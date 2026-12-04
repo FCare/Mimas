@@ -28,6 +28,10 @@ en anglais et on suit son style.
 - **Provisoire** : un comportement non confirmé sur le matériel porte `PROVISOIRE` ou `À FAIRE`
   en commentaire et une ligne dans `ETAT.md`.
 - **Documents** : à chaque étape, mettre à jour `ETAT.md`, et `PLAN.md` si une décision change.
+- **Rendu Vulkan** : ne pas réécrire la logique d'OpenGL ; garder un seul source compilé deux
+  fois et n'isoler que les appels au rendu (`#ifdef KRONOS_VK_BUILD`, fonctions de socle).
+  Après chaque changement, vérifier l'empreinte OpenGL (VF2, 1500 images) et comparer les
+  images Vulkan aux images OpenGL au point près.
 
 ## Commandes
 
@@ -39,6 +43,7 @@ build/frontend/kronos [--bios <bios>] [<disque>]       # interface autonome
 build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so --bios <bios> --disc <image> \
   --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900   # test sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
+build/frontend/kronos-run --vulkan ...                 # même test avec le rendu Vulkan (comparer aux images OpenGL)
 
 # Build libretro historique (RetroArch, buildbot), à garder synchronisé avec yabause/src/libretro/CMakeLists.txt
 make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
@@ -51,6 +56,8 @@ make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
 | `yabause/src/sys` | matériel émulé : SH-2, SCU, SCSP, SMPC, VDP1, VDP2, mémoire, BIOS |
 | `yabause/src/core` | cœurs interchangeables (SH-2 Kronos, 68000 Musashi, rendu OpenGL compute, CD libretro) |
 | `yabause/src/ctrl` | boucle de la machine (`yabause.c`), ST-V, fils d'exécution |
+| `yabause/src/core/video/vulkan` | rendu Vulkan : `vidcs.c`, `vdp1_compute.c`, `rbg_compute.cpp` compilés une seconde fois (renommage `vk_rename.h`) au-dessus de `vk_backend.c`, `vk_vdp1.c`, `vk_rbg.c` (voir `docs/modernisation/VULKAN.md`) |
+| `yabause/src/core/video/common` | partie commune OpenGL/Vulkan (quadrilatères, crochets `g_ygl_backend`) |
 | `yabause/src/libretro` | interface libretro (`libretro.c`), build CMake et Makefile |
 | `frontend/host` | hôte libretro commun |
 | `frontend/app` | interface autonome (SDL3 + Dear ImGui) |
