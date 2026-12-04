@@ -1172,9 +1172,24 @@ void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val)
   WriteLongList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
+/* KRONOS_WATCH=<adresse hexa> : écrit sur la sortie d'erreur chaque écriture longue d'un SH-2
+   à cette adresse (qui, d'où, quelle valeur, quelle ligne). Outil d'étude ; à utiliser avec
+   KRONOS_SH2=interp, le code du dynarec écrivant la RAM haute sans passer par ici. */
+u32 g_watch_addr = 0;
+static void watch_hit(SH2_struct *context, u32 addr, u32 val)
+{
+   static unsigned long n = 0;
+   static long from = -1;
+   if (from < 0) from = getenv("KRONOS_WATCH_FROM") ? atol(getenv("KRONOS_WATCH_FROM")) : 0;  /* première image suivie */
+   if ((long)yabsys.frame_count >= from && n++ < 400)
+      fprintf(stderr, "[watch] %s écrit %08x en %08x, PC %08x PR %08x, image %u ligne %d, cache %d\n", (context == SSH2) ? "esclave" : "maître",
+              val, addr, context ? context->regs.PC : 0, context ? context->regs.PR : 0, yabsys.frame_count, yabsys.LineCount, context ? context->cacheOn : 0);
+}
+
 void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
 {
    int id = addr >> 29;
+   if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 4);
    switch (id)

@@ -116,6 +116,42 @@ partout où la tranche sert d'unité : prise d'interruption en début de tranche
 SH-2, `ScuExec`, et les lectures de `target_cycles` par le DMA du SCU. Faisable mais
 intrusif.
 
+## Analyse du démarrage d'Astal (4 décembre 2026, à la demande de Francois)
+
+Francois : « un jeu comme Astal a besoin d'implémenter le cache pour fonctionner ».
+
+- Sans cache émulé (`kronos_usecache=disabled`, le défaut) : Astal reste sur l'écran de
+  licence Sega. Avec (`--option kronos_usecache=enabled`) : écran titre puis jeu. Le
+  dynarec donne les mêmes traces que l'interpréteur dans les deux cas.
+- Sans cache, le maître boucle en 0x060E5864 : il a mis à 1 le drapeau 0x060F5AFC et
+  attend que sa routine d'interruption de fin d'image (0x060E5928, ligne 226) le remette à
+  zéro. Cette routine n'est plus appelée après l'image 736.
+- Cause : **l'esclave écrit 0x0000000F dans le masque d'interruptions du SCU** (IMS,
+  0x25FE00A0) par la routine du BIOS en 0x060007D4, pendant son initialisation (retour en
+  0x060B7B08). Le maître, lui, règle le masque à 0xFFFFF77C et ses enveloppes
+  d'interruption (0x06000918 / 0x06000942) le sauvent et le restaurent depuis la copie en
+  RAM.
+  - avec cache : l'écriture de l'esclave tombe image 737, ligne 199, au milieu de
+    l'initialisation du maître, qui réécrit 0xFFFFF77C juste après : sans effet ;
+  - sans cache : elle tombe image 737, ligne 0, après la dernière écriture du maître
+    (image 736, ligne 262). Le masque reste à 0xF (VBlank-IN masqué) et chaque enveloppe
+    le restaure tel quel : le maître n'a plus jamais son interruption.
+- C'est donc une course entre les deux SH-2 qui se joue à environ 70 lignes d'écart
+  (plus de 100 000 cycles), décidée par la **vitesse d'exécution** de chacun (le cache
+  change le coût des accès), pas par la finesse de l'entrelacement.
+- Vérifié : avec cache, Astal donne la même image finale avec des tranches de 2, 8, 32,
+  128 et 1000 cycles ; sans cache, il reste bloqué pour toutes ces tailles.
+
+Conséquence pour l'étape D : sur ce jeu, la taille du quantum ne compte pas ; ce qui
+compte est le modèle de coût en cycles (cache). Ce sont deux sujets séparés. Le cache émulé
+coûte cher aujourd'hui (Astal, 3600 images : SH-2+SCU 5,9 s sans, 22,6 s avec) et le
+dynarec n'y gagne rien, puisque chaque accès passe par les fonctions du cache.
+
+Outils ajoutés pour cette analyse (sans effet par défaut) : PC, PR et état du cache des
+deux SH-2 dans `KRONOS_SH2_TRACE` ; `KRONOS_DUMP_HWRAM=<fichier>` (+ `KRONOS_DUMP_FRAME`) ;
+`KRONOS_WATCH=<adresse>` (+ `KRONOS_WATCH_FROM=<image>`), à utiliser avec
+`KRONOS_SH2=interp`.
+
 ## À faire ensuite
 
 0. Attendre l'avis de Francois sur la conception (référence à 1 cycle ? D.1, D.2 ou D.3 ?),

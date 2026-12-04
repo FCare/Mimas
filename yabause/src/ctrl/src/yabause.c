@@ -884,8 +884,27 @@ static u64 sh2_trace_mix(u64 h, const void *data, size_t len) {
   for (; i < len; i++) h = (h ^ p[i]) * 0x100000001B3ull;
   return h;
 }
+/* KRONOS_DUMP_HWRAM=<fichier> : la RAM haute (1 Mo, octets dans l'ordre de la Saturn) et les
+   registres des deux SH-2 à la fin de l'image KRONOS_DUMP_FRAME (1000 par défaut), pour désassembler l'endroit où un jeu reste bloqué. */
+static void sh2_dump_hwram(void) {
+  FILE *f = fopen(getenv("KRONOS_DUMP_HWRAM"), "wb");
+  u32 a; int c, i;
+  if (!f) return;
+  for (a = 0; a < 0x100000; a++) fputc(T2ReadByte(HighWram, a), f);
+  fclose(f);
+  for (c = 0; c < 2; c++) {
+    const SH2_struct *sh = c ? SSH2 : MSH2;
+    fprintf(stderr, "[dump] %s PC %08x PR %08x SR %03x GBR %08x", c ? "esclave" : "maître", sh->regs.PC, sh->regs.PR, sh->regs.SR.all, sh->regs.GBR);
+    for (i = 0; i < 16; i++) fprintf(stderr, " R%d %08x", i, sh->regs.R[i]);
+    fprintf(stderr, "\n");
+  }
+}
+
 static void sh2_trace_frame(void) {
   static unsigned long frame;
+  static long dump_at = -2, dump_n = 0;
+  if (dump_at == -2) dump_at = getenv("KRONOS_DUMP_HWRAM") ? (getenv("KRONOS_DUMP_FRAME") ? atol(getenv("KRONOS_DUMP_FRAME")) : 1000) : -1;
+  if (dump_n++ == dump_at) sh2_dump_hwram();
   u64 hreg = 0xCBF29CE484222325ull, hram;
   if (sh2_trace_on < 0) {
     const char *f = getenv("KRONOS_SH2_TRACE");
@@ -898,7 +917,9 @@ static void sh2_trace_frame(void) {
   hreg = sh2_trace_mix(hreg, &SSH2->cycles, sizeof(SSH2->cycles));
   hram = sh2_trace_mix(hreg, HighWram, 0x100000);
   hram = sh2_trace_mix(hram, LowWram, 0x100000);
-  fprintf(sh2_trace_file, "%lu %016llx %016llx\n", frame++, (unsigned long long)hreg, (unsigned long long)hram);
+  /* après les condensés : PC et PR des deux SH-2, cache actif, pour situer un écart */
+  fprintf(sh2_trace_file, "%lu %016llx %016llx M %08x %08x c%d S %08x %08x c%d\n", frame++, (unsigned long long)hreg, (unsigned long long)hram,
+          MSH2->regs.PC, MSH2->regs.PR, MSH2->cacheOn, SSH2->regs.PC, SSH2->regs.PR, SSH2->cacheOn);
   fflush(sh2_trace_file);
 }
 
@@ -1011,7 +1032,8 @@ int YabauseEmulate(void) {
 //   SH2OnFrame(SSH2);
    u64 cpu_emutime = 0;
 
-   if (sched_on < 0) { sched_on = getenv("KRONOS_SCHED_STATS") != NULL; if (sched_on) atexit(sched_report); }
+   if (sched_on < 0) { sched_on = getenv("KRONOS_SCHED_STATS") != NULL; if (sched_on) atexit(sched_report);
+     { extern u32 g_watch_addr; if (getenv("KRONOS_WATCH")) g_watch_addr = (u32)strtoul(getenv("KRONOS_WATCH"), NULL, 16) & 0x1FFFFFFC; } }
    sched_frames++;
    TRACE_EMULATOR("YabauseEmulate");
    yabsys.LineCount = 0;
