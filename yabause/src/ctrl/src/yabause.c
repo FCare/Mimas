@@ -882,13 +882,23 @@ static u64 sh2_trace_mix(u64 h, const void *data, size_t len) {
   for (; i < len; i++) h = (h ^ p[i]) * 0x100000001B3ull;
   return h;
 }
-/* KRONOS_SH2_CPU=1 : temps processeur du fil principal passé dans SH-2 + SCU, écrit sur la
-   sortie d'erreur à l'arrêt. Contrairement au temps réel de KRONOS_TIMING, il ne dépend
-   presque pas de la charge de la machine. */
+/* KRONOS_SH2_CPU=1 : temps passé par le fil principal dans SH-2 + SCU, écrit sur la sortie
+   d'erreur à l'arrêt. Mesuré au compteur de cycles du processeur hôte quand il existe
+   (une horloge du noyau, deux fois par déciligne, coûtait plus que ce qu'elle mesurait) :
+   c'est du temps réel, à relever machine calme, en prenant le minimum de plusieurs passes. */
 static int sh2_cpu_on = -1;
-static unsigned long long sh2_cpu_ns;
-static inline unsigned long long sh2_cpu_now(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
-static void sh2_cpu_report(void) { fprintf(stderr, "[sh2] temps processeur SH-2+SCU : %.2f s\n", sh2_cpu_ns / 1e9); }
+static unsigned long long sh2_cpu_ticks, sh2_cpu_tick0, sh2_cpu_ns0;
+#if defined(__x86_64__)
+#include <x86intrin.h>
+static inline unsigned long long sh2_cpu_now(void) { return __rdtsc(); }
+#else
+static inline unsigned long long sh2_cpu_now(void) { return tm_now(); }
+#endif
+static void sh2_cpu_report(void) {
+  /* étalonnage du compteur sur toute la durée de l'exécution */
+  const double ns_per_tick = (double)(tm_now() - sh2_cpu_ns0) / (double)(sh2_cpu_now() - sh2_cpu_tick0);
+  fprintf(stderr, "[sh2] temps SH-2+SCU : %.2f s\n", sh2_cpu_ticks * ns_per_tick / 1e9);
+}
 
 static void sh2_trace_frame(void) {
   static unsigned long frame;
@@ -1027,7 +1037,7 @@ int YabauseEmulate(void) {
 
     TM_MARK(0);
     THREAD_LOG("Unlock MSH2\n");
-    if (sh2_cpu_on < 0) { sh2_cpu_on = getenv("KRONOS_SH2_CPU") != NULL; if (sh2_cpu_on) atexit(sh2_cpu_report); }
+    if (sh2_cpu_on < 0) { sh2_cpu_on = getenv("KRONOS_SH2_CPU") != NULL; if (sh2_cpu_on) { sh2_cpu_tick0 = sh2_cpu_now(); sh2_cpu_ns0 = tm_now(); atexit(sh2_cpu_report); } }
     const unsigned long long sh2_cpu_t0 = sh2_cpu_on ? sh2_cpu_now() : 0;
 
     int nb_cycles = cycles[yabsys.DecilineCount][0][!yabsys.IsPal];
@@ -1045,7 +1055,7 @@ int YabauseEmulate(void) {
       PROFILE_STOP("SCU");
     }
 
-    if (sh2_cpu_on) sh2_cpu_ns += sh2_cpu_now() - sh2_cpu_t0;
+    if (sh2_cpu_on) sh2_cpu_ticks += sh2_cpu_now() - sh2_cpu_t0;
     TM_MARK(1);
     if (g_scsp_horizon) {
       /* fin de ligne : rendez-vous avec le fil son, qui émule cette ligne pendant que les

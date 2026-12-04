@@ -19,7 +19,8 @@
 
 /* SH-2 dynarec: x86-64 code emitter (System V ABI). Included by sh2dyn.c only.
 
-   Registers: rbx = SH2_struct, r13 = Dyn (per processor dynarec state), r12d = cycles.
+   Registers: rbx = SH2_struct, r13 = Dyn (per processor dynarec state), r12d = cycles,
+   r14d = SR (stored back to the context before every call into C and at the exit).
    Temporaries: T0 = eax (function result), T1 = esi (2nd argument), T2 = edx (3rd argument),
    T3 = ecx. A call destroys the four temporaries. */
 
@@ -46,6 +47,16 @@ static void be_sub(int d, int s) { EB(0x29); x64_rr(x64r[s], x64r[d]); }
 static void be_and(int d, int s) { EB(0x21); x64_rr(x64r[s], x64r[d]); }
 static void be_or(int d, int s) { EB(0x09); x64_rr(x64r[s], x64r[d]); }
 static void be_xor(int d, int s) { EB(0x31); x64_rr(x64r[s], x64r[d]); }
+/* operations on a field of the context: t = t op [off], [off] = [off] op t, [off] = [off] op imm */
+enum { OP_ADD, OP_OR, OP_AND, OP_SUB, OP_XOR };
+static const u8 x64op[5] = { 0x00, 0x08, 0x20, 0x28, 0x30 };
+static const u8 x64ext[5] = { 0, 1, 4, 5, 6 };
+static void be_ldop(int op, int t, u32 off) { EB(x64op[op] + 3); x64_ctx(x64r[t], off); }
+static void be_stop(int op, u32 off, int t) { EB(x64op[op] + 1); x64_ctx(x64r[t], off); }
+static void be_stopi(int op, u32 off, u32 imm) {
+  if ((s32)imm >= -128 && (s32)imm <= 127) { EB(0x83); x64_ctx(x64ext[op], off); EB(imm); }
+  else { EB(0x81); x64_ctx(x64ext[op], off); ED(imm); }
+}
 static void x64_alui(int ext, int t, u32 imm) { EB(0x81); x64_rr(ext, x64r[t]); ED(imm); }
 static void be_addi(int t, u32 imm) { if (imm) x64_alui(0, t, imm); }
 static void be_ori(int t, u32 imm) { x64_alui(1, t, imm); }
@@ -74,6 +85,18 @@ static void x64_set(int d, int cc) {
 /* d = (a cc b) ? 1 : 0 */
 static void be_setcc(int d, int a, int b, int cc) { EB(0x39); x64_rr(x64r[b], x64r[a]); x64_set(d, cc); }
 static void be_setcci(int d, int a, u32 imm, int cc) { x64_alui(7, a, imm); x64_set(d, cc); }
+/* d = (a cc [off]) ? 1 : 0 */
+static void be_setccm(int d, int a, u32 off, int cc) { EB(0x3B); x64_ctx(x64r[a], off); x64_set(d, cc); }
+/* [off] -= 1; d = ([off] == 0) */
+static void be_dt(u32 off, int d) { EB(0x83); x64_ctx(5, off); EB(1); x64_set(d, CC_EQ); }
+/* SR lives in r14d */
+static void be_sr_get(int t) { EB(0x44); EB(0x89); x64_rr(6, x64r[t]); }
+static void be_sr_put(int t) { EB(0x41); EB(0x89); x64_rr(x64r[t], 6); }
+static void be_sr_andi(u32 imm) { EB(0x41); EB(0x81); EB(0xE6); ED(imm); }
+static void be_sr_ori(u32 imm) { EB(0x41); EB(0x81); EB(0xCE); ED(imm); }
+static void be_setT(int t) { EB(0x41); EB(0x83); EB(0xE6); EB(0xFE); EB(0x41); EB(0x09); x64_rr(x64r[t], 6); }
+static void be_sr_store(void) { EB(0x44); EB(0x89); x64_ctx(6, OFF_SR); }
+static void be_sr_load(void) { EB(0x44); EB(0x8B); x64_ctx(6, OFF_SR); }
 static void be_mul(int d, int s) { EB(0x0F); EB(0xAF); x64_rr(x64r[d], x64r[s]); }
 /* 64-bit product of a and b: a = low half, b = high half. */
 static void be_mul64(int a, int b, int sign) {
@@ -104,6 +127,11 @@ static patch_t be_jnz(int t) { EB(0x85); x64_rr(x64r[t], x64r[t]); EB(0x0F); EB(
 static patch_t be_jmp(void) { EB(0xE9); ED(0); return E - 4; }
 static void be_jmp_to(u8 *target) { patch_t p = be_jmp(); be_bind(p, target); }
 
+/* jump when T is clear / set */
+static patch_t be_jT0(void) { EB(0x41); EB(0xF6); EB(0xC6); EB(1); EB(0x0F); EB(0x84); ED(0); return E - 4; }
+static patch_t be_jT1(void) { EB(0x41); EB(0xF6); EB(0xC6); EB(1); EB(0x0F); EB(0x85); ED(0); return E - 4; }
+static void be_cyc_get(int t) { EB(0x44); EB(0x89); x64_rr(4, x64r[t]); }
+static void be_cyc_addr(int t) { EB(0x41); EB(0x01); x64_rr(x64r[t], 4); }
 static void be_cyc_add(int n) { if (n) { EB(0x41); EB(0x83); EB(0xC4); EB(n); } }
 static void be_cyc_store(void) { EB(0x44); EB(0x89); x64_ctx(4, OFF_CYC); }
 static void be_cyc_load(void) { EB(0x44); EB(0x8B); x64_ctx(4, OFF_CYC); }
@@ -149,12 +177,16 @@ static void be_flush_icache(u8 *from, u8 *to) { (void)from; (void)to; }
 static void be_gen_trampolines(void) {
   dynEnter = (void (*)(SH2_struct *, void *, u8 *))E;
   EB(0x53); EB(0x41); EB(0x54); EB(0x41); EB(0x55); /* push rbx, r12, r13 */
+  EB(0x41); EB(0x56); EB(0x41); EB(0x57);           /* push r14, r15 (keeps the stack aligned) */
   EB(0x48); EB(0x89); EB(0xFB);                     /* mov rbx, rdi */
   EB(0x49); EB(0x89); EB(0xF5);                     /* mov r13, rsi */
   be_cyc_load();
+  be_sr_load();
   EB(0xFF); EB(0xE2);                               /* jmp rdx */
   dynExit = E;
   be_cyc_store();
+  be_sr_store();
+  EB(0x41); EB(0x5F); EB(0x41); EB(0x5E);           /* pop r15, r14 */
   EB(0x41); EB(0x5D); EB(0x41); EB(0x5C); EB(0x5B); /* pop r13, r12, rbx */
   EB(0xC3);
 }
