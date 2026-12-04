@@ -902,6 +902,48 @@ static void sh2_trace_frame(void) {
   fflush(sh2_trace_file);
 }
 
+/* KRONOS_SCHED_STATS=1 : mesure de ce que font les tranches de MIN_STEP_RUN cycles, écrite
+   sur la sortie d'erreur à l'arrêt (instrumentation de l'étape 5, voir
+   docs/modernisation/ORDONNANCEUR.md). Une tranche « au même état » rend le SH-2 avec
+   exactement les registres qu'il avait en entrant, PC compris : il attend. */
+extern scudspregs_struct * ScuDsp;
+unsigned long long g_sched_ici[2];   /* captures d'entrée du FRT : [0] vers le maître, [1] vers l'esclave */
+static int sched_on = -1;
+static struct {
+  unsigned long long slices, same, irq, run[4]; /* run : tranches dans des suites de 1, 2-7, 8-63, 64+ tranches au même état */
+  unsigned streak;
+} sched_cpu[2];
+static unsigned long long sched_scu_dma, sched_scu_dsp, sched_scu_t1, sched_scu_idle, sched_frames;
+static void sched_streak_end(int c) {
+  const unsigned n = sched_cpu[c].streak;
+  if (n) sched_cpu[c].run[n >= 64 ? 3 : n >= 8 ? 2 : n >= 2 ? 1 : 0] += n;
+  sched_cpu[c].streak = 0;
+}
+static void sched_report(void) {
+  int c;
+  for (c = 0; c < 2; c++) {
+    sched_streak_end(c);
+    if (sched_cpu[c].slices == 0) continue;
+    fprintf(stderr, "[ordo] %s : %llu tranches (%.0f par image), %.1f %% au même état (suites de 1 : %.1f %%, 2-7 : %.1f %%, 8-63 : %.1f %%, 64+ : %.1f %%), %.1f interruptions prises par image, %.1f captures FRT reçues par image\n",
+            c ? "esclave" : "maître", sched_cpu[c].slices, (double)sched_cpu[c].slices / sched_frames,
+            100.0 * sched_cpu[c].same / sched_cpu[c].slices, 100.0 * sched_cpu[c].run[0] / sched_cpu[c].slices, 100.0 * sched_cpu[c].run[1] / sched_cpu[c].slices,
+            100.0 * sched_cpu[c].run[2] / sched_cpu[c].slices, 100.0 * sched_cpu[c].run[3] / sched_cpu[c].slices,
+            (double)sched_cpu[c].irq / sched_frames, (double)g_sched_ici[c] / sched_frames);
+  }
+  fprintf(stderr, "[ordo] SCU : %.1f %% des tranches sans rien à faire, DMA %.1f %%, DSP %.1f %%, minuterie 1 %.1f %%\n",
+          100.0 * sched_scu_idle / sched_cpu[0].slices, 100.0 * sched_scu_dma / sched_cpu[0].slices,
+          100.0 * sched_scu_dsp / sched_cpu[0].slices, 100.0 * sched_scu_t1 / sched_cpu[0].slices);
+}
+static void sched_slice(SH2_struct *sh, int req) {
+  const int c = sh->isslave;
+  sh2regs_struct before = sh->regs;
+  sched_cpu[c].slices++;
+  if (sh->intPriority != 0) sched_cpu[c].irq++;
+  sh2ExecuteSync(sh, req);
+  if (memcmp(&before, &sh->regs, sizeof(before)) == 0) { sched_cpu[c].same++; sched_cpu[c].streak++; }
+  else sched_streak_end(c);
+}
+
 int YabauseEmulate(void) {
    int ret = 0;
    yabsys.frame_count++;
@@ -936,6 +978,8 @@ int YabauseEmulate(void) {
 //   SH2OnFrame(SSH2);
    u64 cpu_emutime = 0;
 
+   if (sched_on < 0) { sched_on = getenv("KRONOS_SCHED_STATS") != NULL; if (sched_on) atexit(sched_report); }
+   sched_frames++;
    TRACE_EMULATOR("YabauseEmulate");
    yabsys.LineCount = 0;
    yabsys.DecilineCount = 0;
@@ -1022,15 +1066,28 @@ int YabauseEmulate(void) {
     TM_MARK(0);
     THREAD_LOG("Unlock MSH2\n");
 
+    /* KRONOS_STEP=n : taille de tranche d'essai (étude de l'étape 5 ; change la chronologie) */
+    static int step_run = 0;
+    if (step_run == 0) { const char *e = getenv("KRONOS_STEP"); step_run = e ? atoi(e) : MIN_STEP_RUN; if (step_run < 1) step_run = MIN_STEP_RUN; }
     int nb_cycles = cycles[yabsys.DecilineCount][0][!yabsys.IsPal];
     while (nb_cycles > 0) {
-      int cycles_to_run = (nb_cycles >= MIN_STEP_RUN)?MIN_STEP_RUN:nb_cycles;
+      int cycles_to_run = (nb_cycles >= step_run)?step_run:nb_cycles;
       nb_cycles -= cycles_to_run;
+      if (sched_on) {
+        int w = 0;
+        sched_slice(MSH2, cycles_to_run);
+        if (yabsys.IsSSH2Running) sched_slice(SSH2, cycles_to_run);
+        if ((ScuRegs->dma0.TransferNumber > 0) || (ScuRegs->dma1.TransferNumber > 0) || (ScuRegs->dma2.TransferNumber > 0)) { sched_scu_dma++; w = 1; }
+        if (ScuDsp->ProgControlPort.part.EX) { sched_scu_dsp++; w = 1; }
+        if (ScuRegs->T1MD & 0x1) { sched_scu_t1++; w = 1; }
+        if (!w) sched_scu_idle++;
+      } else {
       sh2ExecuteSync(MSH2, cycles_to_run);
       tm_slices++;
       if (yabsys.IsSSH2Running) {
         sh2ExecuteSync(SSH2, cycles_to_run);
         tm_slices_ssh2++;
+      }
       }
       PROFILE_START("SCU");
       ScuExec(cycles_to_run);

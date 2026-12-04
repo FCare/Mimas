@@ -2437,6 +2437,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
 
 void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, UNUSED u32 addr, UNUSED u16 data)
 {
+   { extern unsigned long long g_sched_ici[2]; g_sched_ici[0]++; }
    FRTExec(MSH2);
    // Set Input Capture Flag
    MSH2->onchip.FTCSR |= 0x80;
@@ -2456,6 +2457,7 @@ void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, 
 
 void FASTCALL SSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, UNUSED u32 addr, UNUSED u16 data)
 {
+   { extern unsigned long long g_sched_ici[2]; g_sched_ici[1]++; }
    FRTExec(SSH2);
    // Set Input Capture Flag
    SSH2->onchip.FTCSR |= 0x80;
