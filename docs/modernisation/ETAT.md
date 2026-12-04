@@ -440,3 +440,29 @@ change n'est pas forcément une régression : comparer les planches.
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
+
+## Banc de test matériel (branche `banc-materiel`, 4 décembre 2026)
+
+Nouvelle démarche de validation demandée par Francois : un programme Saturn autonome qui
+parcourt les capacités documentées et compare à la doc Sega, plutôt que des dizaines de jeux.
+Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écarts dans
+`ECARTS.md`).
+
+- Fait : socle (disque amorçable, bloc de résultats lu par `kronos-run --banc`, rapport,
+  référence enregistrée par rendu) et tranche 1 du VDP1, 73 vérifications par relecture du
+  tampon de tracé. `retro_get_memory_data` expose la mémoire de travail haute.
+- Étendu le soir même aux cas d'usage des jeux : scènes capturées (`rom/scenes.c`) pour les
+  fenêtres du VDP2 dans toutes leurs combinaisons, les sprites du VDP1 dans le VDP2 (types,
+  priorités, RVB et palette, décalages, calcul de couleur), et valeurs limites du VDP1.
+- Résultat : 313 vérifications, 224 conformes, 89 écarts, identiques en OpenGL et en Vulkan.
+  Écarts ouverts (détail dans `tests/materiel/ECARTS.md`) : fenêtres en logique ET (sans
+  fenêtre utilisée, et avec la fenêtre de sprites), fenêtre d'une seule ligne avec l'extérieur
+  actif, fenêtre par ligne avec l'extérieur actif ; VDP1 : damier du maillage inversé, ombre
+  sur un fond sans bit 15, ligne non arrêtée au second code de fin, code de fin RVB non tracé
+  avec ECD = 1, découpe système en (0, 0), polygone débordant du coin du tampon.
+- Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
+  de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
+- PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a
+  encore été confirmé sur MiSTer ou console.
+- Suite : enchaînement VDP1 vers VDP2 dans le temps (FBCR, effacement, EDSR/LOPR/COPR), ombres,
+  fenêtre de calcul de couleur, RBG0, plans à contenu ; puis SCU, SMPC, SCSP, CD-block.

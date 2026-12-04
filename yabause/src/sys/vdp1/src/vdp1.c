@@ -1644,6 +1644,9 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
        FRAMELOG("Wait a bit before the stop. Enough for the command to end\n");
      }
    }
+   // The CPU copy of the draw frame buffer is read back from the GPU once and then kept.
+   // Commands have just been drawn: that copy is stale (hardware test bench, VDP1 section).
+   _Ygl->vdp1fb_read_buf[_Ygl->drawframe] = NULL;
 }
 
 //ensure that registers are set correctly

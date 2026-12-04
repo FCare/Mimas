@@ -59,6 +59,8 @@ struct LibretroHost::Api {
   void (*set_controller_port_device)(unsigned, unsigned);
   bool (*load_game)(const retro_game_info*);
   void (*unload_game)();
+  void* (*get_memory_data)(unsigned);
+  size_t (*get_memory_size)(unsigned);
   void (*run)();
   void (*reset)();
   Gl gl;
@@ -103,6 +105,8 @@ bool LibretroHost::load_core(const std::string& path, std::string* error) {
   get(api_->set_controller_port_device, "retro_set_controller_port_device");
   get(api_->load_game, "retro_load_game");
   get(api_->unload_game, "retro_unload_game");
+  get(api_->get_memory_data, "retro_get_memory_data");
+  get(api_->get_memory_size, "retro_get_memory_size");
   get(api_->run, "retro_run");
   get(api_->reset, "retro_reset");
   if (!ok) return false;
@@ -224,6 +228,19 @@ void LibretroHost::destroy_framebuffer() {
   if (depth_rb_) gl.DeleteRenderbuffers(1, &depth_rb_);
   if (color_tex_) gl.DeleteTextures(1, &color_tex_);
   fbo_ = depth_rb_ = color_tex_ = 0;
+}
+
+std::vector<uint8_t> LibretroHost::read_work_ram(uint32_t offset, size_t size) const {
+  std::vector<uint8_t> out;
+  if (!game_loaded_) return out;
+  const auto* ram = static_cast<const uint8_t*>(api_->get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+  const size_t total = api_->get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
+  if (!ram || offset >= total) return out;
+  if (size > total - offset) size = total - offset;
+  out.resize(size);
+  // Le cœur range chaque mot de 16 bits dans l'ordre de l'hôte (petit-boutiste ici).
+  for (size_t i = 0; i < size; ++i) out[i] = ram[(offset + i) ^ 1];
+  return out;
 }
 
 void LibretroHost::run_frame() {
