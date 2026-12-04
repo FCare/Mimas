@@ -81,10 +81,15 @@ static void sc_capture(void) {
   bm_scene(++numero);
 }
 
+static u32 modele_provisoire;
+void sc_provisoire(void) { modele_provisoire = 1; }   // la prochaine scène à modèle repose sur une lecture personnelle
+
 // Scène à modèle : pas d'image attendue ici, l'état complet est livré au modèle de l'hôte.
 void sc_modele(const char *nom, const char *ref) {
   int i;
   sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  modele_provisoire = 0;
   bm_etat_scene(1);
   for (i = 0; i < 4; i++) attente_vblank();
   bm_scene(++numero);

@@ -66,7 +66,7 @@ contenu, avec le même procédé.
 | Agrandissement et réduction de NBG0 et NBG1 (incréments de 0,25 à 4, ZMCTL), défilement fractionnaire | M | fait (56 scènes) |
 | Mosaïque sur les quatre NBG, pavés de 1 à 16 points | M | fait (20 scènes) |
 | Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | S | à faire |
-| Défilement par ligne, par colonne, zoom par ligne, mosaïque | S | à faire |
+| Défilement par ligne en X et en Y aux quatre intervalles, zoom par ligne, défilement vertical par colonne sur un et deux plans | M | fait (33 scènes, dont 12 provisoires sur le Y par ligne) |
 | RBG0, RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres | S | à faire |
 | Fenêtres de transparence : W0, W1, fenêtre de sprites, intérieur ou extérieur, OU ou ET, les 54 combinaisons sur NBG0, sur les sprites, puis sur NBG0 à NBG3 et sprites ensemble | S | fait (162 scènes) |
 | Fenêtres : bornes (un point, une ligne, une colonne, plein écran, début après fin, fin hors écran, bit 0 de X), fenêtre par ligne | S | fait (20 scènes, 2 provisoires) |
@@ -140,7 +140,7 @@ refus est la liste de ce qui reste.
 | V2-1 | NBG en cellules, 16 et 256 couleurs, tous formats de nom de motif, tailles de plan, cartes, défilement entier | fait |
 | V2-2 | NBG en 2048 et 32 768 couleurs ; bitmaps (tailles, profondeurs jusqu'à 16 M) ; CRAM modes 1 et 2 | fait (reste : cellules en 16 M, décalages d'adresse CRAM non nuls) |
 | V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | fait (76 scènes) ; 60 écarts, tous expliqués dans ECARTS.md |
-| V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | à faire |
+| V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | fait (33 scènes, 15 écarts expliqués) |
 | V2-5 | Reprendre dans le modèle ce que `rom/scenes.c` calcule à la main : calcul de couleur (rapport, addition, étendu, gradation), ombres, décalage de couleur, écran de ligne, fond par ligne, fenêtre de calcul de couleur ; puis les croiser avec des plans à contenu | à faire |
 | V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale | à faire |
 | V2-7 | Sprites : types 8 à F, RVB et palette mêlés dans le modèle, conditions de calcul de couleur | à faire |

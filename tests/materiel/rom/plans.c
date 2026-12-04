@@ -223,6 +223,85 @@ void tests_plans(void) {
         }
   }
 
+  // ---- défilement et zoom par ligne, défilement vertical par colonne (5.3) : NBG0 et NBG1
+  {
+    // sc : bits de SCRCTL du plan (1 colonne, 2 X par ligne, 4 Y par ligne, 8 zoom par ligne, 0x10 à 0x30 intervalle)
+    static const struct { const char *nom; u8 sc, zmctl, aligne, provisoire; } l[] = {
+      {"X PAS 1", 0x02, 0, 0, 0}, {"X PAS 2", 0x12, 0, 0, 0}, {"X PAS 4", 0x22, 0, 0, 0}, {"X PAS 8", 0x32, 0, 0, 0},
+      // Y par ligne : je lis la note de la figure 5.5 comme « la valeur de la table remplace l'avance verticale »
+      {"Y PAS 1", 0x04, 0, 0, 1}, {"Y PAS 2", 0x14, 0, 0, 1}, {"Y PAS 4", 0x24, 0, 0, 1}, {"Y PAS 8", 0x34, 0, 0, 1},
+      {"X ET Y", 0x06, 0, 0, 1}, {"ZOOM PAS 1", 0x08, 0, 0, 0}, {"ZOOM PAS 4", 0x28, 0, 0, 0},
+      {"X Y ZOOM", 0x0E, 0, 0, 1}, {"ZOOM REDUCTION", 0x08, 1, 0, 0},
+      {"COLONNES", 0x01, 0, 1, 0}, {"COLONNES X LIBRE", 0x01, 0, 0, 1}, {"COLONNES ET X", 0x03, 0, 1, 0},
+    };
+    unsigned k;
+    for (n = 0; n < 2; n++)
+      for (k = 0; k < sizeof l / sizeof l[0]; k++) {
+        const char *m = "L N0 ";
+        int b = n ? 0x80 : 0x70, acces = l[k].zmctl ? 2 : 1;
+        plan_simple(n, (int)(k & 1), acces, (k & 1) ? acces * 2 : acces);
+        // table par ligne en 0x10000 : 224 lignes de trois valeurs au plus ; table par colonne en 0x18000
+        for (i = 0; i < 224 * 3; i++) {
+          u32 h = hasard();
+          REG16(VRAM2 + 0x10000 + i * 4) = (u16)(h & 0x7FF);
+          REG16(VRAM2 + 0x10000 + i * 4 + 2) = (u16)((h >> 8) & 0xFF00);
+        }
+        if (l[k].sc & 8) {     // les incréments : de 0,25 à 1 (ou à 2 en réduction), à leur place dans chaque entrée
+          int par = ((l[k].sc >> 1) & 1) + ((l[k].sc >> 2) & 1) + 1, pos = par - 1;
+          for (i = 0; i < 224; i++) {
+            u32 z = 0x40 + hasard() % (l[k].zmctl ? 0x1C0 : 0xC0);
+            REG16(VRAM2 + 0x10000 + (i * par + pos) * 4) = (u16)(z >> 8);
+            REG16(VRAM2 + 0x10000 + (i * par + pos) * 4 + 2) = (u16)(z << 8);
+          }
+        }
+        for (i = 0; i < 41; i++) {
+          u32 h = hasard();
+          REG16(VRAM2 + 0x18000 + i * 4) = (u16)(h & 0x7FF);
+          REG16(VRAM2 + 0x18000 + i * 4 + 2) = (u16)((h >> 8) & 0xFF00);
+        }
+        v2w(n ? 0xA4 : 0xA0, 0); v2w(n ? 0xA6 : 0xA2, 0x8000);        // LSTA : 0x10000 / 2
+        v2w(0x9C, 0); v2w(0x9E, 0xC000);                               // VCSTA : 0x18000 / 2
+        if (l[k].sc & 1) v2w(0x10, (u16)(((n ? 0xD : 0xC) << 12) | 0x0FFF));   // accès à la table par colonne, en A0 au temps T0
+        if (l[k].aligne) v2w(b, (u16)(v2r(b) & 0x7F8));               // défilement X multiple de 8
+        v2w(0x98, (u16)(l[k].zmctl << (n * 8)));
+        v2w(0x9A, (u16)(l[k].sc << (n * 8)));
+        v2w(0x20, (u16)(1 << n));
+        for (i = 0; m[i]; i++) nom[i] = m[i];
+        nom[3] = (char)('0' + n);
+        for (t = 0; l[k].nom[t]; t++) nom[i + t] = l[k].nom[t];
+        nom[i + t] = 0;
+        if (l[k].provisoire) sc_provisoire();
+        sc_modele(nom, "VDP2 5.3");
+        scene++;
+        v2w(0x9A, 0); v2w(0x98, 0); v2w(0x10, 0xFFFF);
+      }
+    // les deux plans avec défilement par colonne : entrées alternées dans la table
+    plan_simple(1, 0, 1, 1);
+    {
+      u16 b0l = v2r(0x18), a1l = v2r(0x14), mp = v2r(0x44), pn = v2r(0x32);
+      plan_simple(0, 0, 1, 1);
+      // NBG1 en plus de NBG0 : mêmes tables, accès ajoutés
+      v2w(0x18, (u16)((v2r(0x18) & 0xF0FF) | 0x0100)); v2w(0x14, (u16)((v2r(0x14) & 0xF0FF) | 0x0500));
+      (void)b0l; (void)a1l;
+      v2w(0x32, pn); v2w(0x44, mp); v2w(0x46, mp);
+      v2w(0x80, 64); v2w(0x84, 32);
+      v2w(0xF8, 0x0203);
+      for (i = 0; i < 82; i++) {
+        u32 h = hasard();
+        REG16(VRAM2 + 0x18000 + i * 4) = (u16)(h & 0x7FF);
+        REG16(VRAM2 + 0x18000 + i * 4 + 2) = (u16)((h >> 8) & 0xFF00);
+      }
+      v2w(0x9C, 0); v2w(0x9E, 0xC000);
+      v2w(0x10, 0xCDFF);                                               // NBG0 en T0 puis NBG1 en T1, même banque
+      v2w(0x70, (u16)(v2r(0x70) & 0x7F8));
+      v2w(0x9A, 0x0101);
+      v2w(0x20, 0x0003);
+      sc_modele("L N0 N1 COLONNES", "VDP2 5.3");
+      scene++;
+      v2w(0x9A, 0); v2w(0x10, 0xFFFF); v2w(0x20, 0);
+    }
+  }
+
   // ---- mosaïque (4.11) : pavés de 1 à 16 points dans chaque sens, sur chacun des quatre plans
   {
     static const u8 pave[5][2] = {{1, 0}, {0, 1}, {3, 3}, {15, 15}, {6, 2}};

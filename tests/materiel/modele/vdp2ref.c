@@ -14,7 +14,8 @@
 //
 // Couvert : NBG0 à NBG3 en cellules (4.2 à 4.9 : motifs 1x1 et 2x2, de 16 à 16 M de couleurs, nom
 // de motif sur 1 ou 2 mots, tailles de plan, cartes), défilement entier et fractionnaire,
-// agrandissement et réduction de NBG0 et NBG1 (5.2), mosaïque (4.11), transparence du
+// agrandissement et réduction de NBG0 et NBG1 (5.2), défilement et zoom par ligne, défilement
+// vertical par colonne (5.3), mosaïque (4.11), transparence du
 // point 0, sprites de types 0 à 7 sur tampon 16 bits (9.1), priorités (11.1), fenêtres de
 // transparence W0, W1 et de sprites (8), écran de fond d'une couleur, bitmaps de NBG0 et NBG1
 // (4.10), CRAM modes 0, 1 et 2 (chapitre 10), décalages d'adresse CRAM.
@@ -117,8 +118,31 @@ static struct point nbg(int n, int x, int y) {
     if (zx > limite) hors_modele("réduction horizontale au-delà de ce que ZMCTL permet");
     if ((zmctl & 2) && couleurs > 0) hors_modele("réduction au quart avec plus de 16 couleurs");
     if ((zmctl & 1) && couleurs > 1) hors_modele("réduction à la moitié avec plus de 256 couleurs");
-    X = ((((reg(b) & 0x7FF) << 8) | (reg(b + 2) >> 8)) + zx * (unsigned)x) >> 8;
-    Y = ((((reg(b + 4) & 0x7FF) << 8) | (reg(b + 6) >> 8)) + zy * (unsigned)y) >> 8;
+    {
+      // 5.3 : table par ligne (valeurs relatives, ajoutées aux registres), lue toutes les 1, 2, 4 ou 8
+      // lignes, dans l'ordre défilement X, défilement Y, incrément X ; entre deux lectures la
+      // coordonnée verticale avance de l'incrément vertical. Table par colonne de 8 points pour Y.
+      unsigned sc = (reg(0x9A) >> (n * 8)) & 0x3F, sx = ((reg(b) & 0x7FF) << 8) | (reg(b + 2) >> 8), sy = ((reg(b + 4) & 0x7FF) << 8) | (reg(b + 6) >> 8);
+      unsigned depuis = (unsigned)y;                 // lignes écoulées depuis la dernière lecture de Y
+      if (sc & 0x0E) {
+        unsigned pas = 1u << ((sc >> 4) & 3), k = (unsigned)y / pas;
+        unsigned t = (((reg(n ? 0xA4 : 0xA0) << 16) | reg(n ? 0xA6 : 0xA2)) & 0x7FFFE) << 1;
+        t += k * 4 * (((sc >> 1) & 1) + ((sc >> 2) & 1) + ((sc >> 3) & 1));
+        if (sc & 2) { sx += ((vram16(t) & 0x7FF) << 8) | (vram16(t + 2) >> 8); t += 4; }
+        if (sc & 4) { sy += ((vram16(t) & 0x7FF) << 8) | (vram16(t + 2) >> 8); t += 4; depuis = (unsigned)y - k * pas; }
+        if (sc & 8) {
+          zx = ((vram16(t) & 7) << 8) | (vram16(t + 2) >> 8);
+          if (zx > limite) hors_modele("incrément par ligne au-delà de ce que ZMCTL permet");
+        }
+      }
+      if ((sc & 1) && !(reg(0x22) & (1u << n))) {   // la mosaïque a priorité sur le défilement par colonne
+        unsigned t = (((reg(0x9C) << 16) | reg(0x9E)) & 0x7FFFE) << 1, deux = (reg(0x9A) & 0x0101) == 0x0101;
+        t += ((unsigned)x >> 3) * (deux ? 8 : 4) + (deux && n ? 4 : 0);   // les deux plans : entrées alternées
+        sy += ((vram16(t) & 0x7FF) << 8) | (vram16(t + 2) >> 8);
+      }
+      X = (sx + zx * (unsigned)x) >> 8;
+      Y = (sy + zy * depuis) >> 8;
+    }
   } else {
     X = (reg(n == 2 ? 0x90 : 0x94) & 0x7FF) + (unsigned)x;
     Y = (reg(n == 2 ? 0x92 : 0x96) & 0x7FF) + (unsigned)y;
@@ -227,7 +251,6 @@ int main(int argc, char **argv) {
   if ((reg(0x0E) & 0x3000) == 0x3000) hors_modele("CRAM mode 3");
   if (reg(0x20) & 0x0030) hors_modele("RBG0 ou RBG1");
   if (reg(0x22) & 0x10) hors_modele("mosaïque sur RBG0");
-  if (reg(0x9A)) hors_modele("défilement par ligne ou par colonne");
   if (reg(0xE2)) hors_modele("ombres");
   if (reg(0xE8)) hors_modele("écran de ligne");
   if (reg(0xEA)) hors_modele("priorité spéciale");
