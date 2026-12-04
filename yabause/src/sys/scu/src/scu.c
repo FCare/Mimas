@@ -1779,8 +1779,15 @@ void ScuExec(u32 timing) {
   ScuRegs->dma2.consumedCycles = 0;
 
    // is dsp executing?
-   if (ScuDsp->ProgControlPort.part.EX) {
-     ScuDspExec(timing>>1);
+   // The DSP runs at half the SH-2 clock: keep the odd cycle for the next slice (a slice of
+   // one cycle used to give the DSP no time at all). Same result as before for even slices.
+   {
+     static u32 dspHalf = 0;
+     const u32 t = timing + dspHalf;
+     dspHalf = t & 1;
+     if (ScuDsp->ProgControlPort.part.EX) {
+       ScuDspExec(t>>1);
+     }
    }
 
    if ( ScuRegs->T1MD & 0x1 ){

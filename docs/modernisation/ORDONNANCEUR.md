@@ -34,6 +34,17 @@ Lecture : le découpage en tranches coûte 15 à 27 % du temps SH-2+SCU, et la c
 actuelle dépend de la taille de tranche (elle ne tient même pas à 1 cycle, qui devrait être
 le cas le plus fidèle).
 
+## Changements de chronologie faits sur cette branche
+
+1. **Demi-cycle du DSP du SCU reporté d'une tranche à l'autre** (`ScuExec`, `dspHalf`).
+   Avant, `timing>>1` perdait un demi-cycle à chaque tranche impaire. Ce n'est pas neutre à
+   32 cycles : les décilignes de 25, 103, 125 et 15 cycles finissent par une tranche
+   impaire, le DSP perdait donc déjà quelques demi-cycles par ligne. Effet mesuré : traces
+   différentes de `modernisation` à partir de l'image 104 (Virtua Fighter 2 et Guardian
+   Heroes) ; image finale de Virtua Fighter 2 différente à 3000 images, celle de Guardian
+   Heroes identique. Avec ce report, la machine démarre à 1 cycle. PROVISOIRE : à valider
+   sur les jeux de référence et le banc matériel avant toute fusion.
+
 ## À faire ensuite
 
 1. Blocage à 1 cycle : expliqué par Francois (4 décembre 2026), des modules tournent à
