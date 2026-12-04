@@ -204,7 +204,7 @@ static const char vdp1_get_textured_f[] =
 "    default:\n"
 "      break;\n"
 "   }\n"
-"   if (nbEnd > 2) return x;"
+"   if (nbEnd >= 2) return x;"
 "  }\n"
 " return 1024;\n"
 "}\n"
@@ -321,7 +321,9 @@ static const char vdp1_get_textured_f[] =
 "      if ((temp == 0x7FFFu) && END) {\n"
 "       valid = false;\n"
 "      }\n"
-"      if (((temp & 0x8000u) == 0) && (!SPD)) {\n"
+/* Manuel VDP1 corrigé (ST-013-R3 Fixed v1.0, Transparent Pixel Disable) : en RVB, le code
+   transparent est 0000H ; avec ECD = 1, 7FFF est une couleur comme les autres. */
+"      if ((temp == 0x0000u) && (!SPD)) {\n"
 "        valid = false;\n"
 "      }\n"
 "      else {\n"
@@ -360,6 +362,8 @@ static const char vdp1_get_pixel_shadow_f[] =
 "  uint color = getColor(pixcmd, uv, valid);\n"
 "  vec4 oldcol = imageLoad(outSurface, P);\n"
 "  uint oldcolor = uint(oldcol.r*255.0) + (uint(oldcol.g*255.0)<<8);\n"
+/* Manuel VDP1 (Shadow) : si le bit 15 du tampon est à 0, le tampon reste tel quel */
+"  if ((oldcolor & 0x8000) == 0) valid = false;\n"
 "  if ((oldcolor & 0x8000) != 0) {\n"
 "   uint Rht = ((oldcolor >> 00) & 0x1F)>>1;\n"
 "   uint Ght = ((oldcolor >> 05) & 0x1F)>>1;\n"
@@ -531,14 +535,10 @@ static char vdp1_draw_mesh_f[] =
 "{\n"
 " valid = true;\n"
 " discarded = false;\n"
-" if( (int(P.y) & 0x01) == 0 ){\n"
-"  if( (int(P.x) & 0x01) == 0 ){\n"
+/* Manuel VDP1 (ST-013-R3, Mesh Enable) : seuls les points où X + Y est pair sont tracés
+   (banc matériel, tests/materiel/ECARTS.md). */
+" if( ((int(P.x) + int(P.y)) & 0x01) == 1 ){\n"
 "   valid = false;\n"
-"  }\n"
-" }else{\n"
-"  if( (int(P.x) & 0x01) == 1 ){\n"
-"    valid = false;\n"
-"  }\n"
 " }\n"
 " if (valid) return getColoredPixel(pixcmd, uv, P, valid);\n"
 " else return vec4(0.0);\n"

@@ -894,6 +894,9 @@ int vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd) {
 			.x= MAX(cmd->CMDXA, MAX(cmd->CMDXB, MAX(cmd->CMDXC, cmd->CMDXD))),
 			.y= MAX(cmd->CMDYA, MAX(cmd->CMDYB, MAX(cmd->CMDYC, cmd->CMDYD)))
 		};
+		/* même règle que drawPolygonLine (manuel VDP1 corrigé, 7.1) */
+		const int outside = (MIN(A.x, B.x) > Vdp1Regs->systemclipX2) || (MIN(A.y, B.y) > Vdp1Regs->systemclipY2)
+		                 || (MAX(A.x, B.x) < 0) || (MAX(A.y, B.y) < 0);
 		A.x = MIN(A.x, Vdp1Regs->systemclipX2);
 		A.y = MIN(A.y, Vdp1Regs->systemclipY2);
 		B.x = MIN(B.x, Vdp1Regs->systemclipX2);
@@ -912,11 +915,7 @@ int vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd) {
 			.x = MIN(A.x, B.x),
 			.y = MIN(A.y, B.y)
 		};
-		if ((tl.x == Vdp1Regs->systemclipX2*tex_ratio) || (tl.y == Vdp1Regs->systemclipY2*tex_ratio))
-		{
-			//Top left point is at limit, so quad will not be displayed, do not compute
-			return 0;
-		}
+		if (outside) return 0;
 
 		point br = (point){
 			.x = MAX(A.x, B.x),
@@ -1067,6 +1066,11 @@ static void drawPolygonLine(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, u3
 	}
 
 	vdp1_upload_ram();
+	/* Manuel VDP1 corrigé (7.1, System Clipping) : les points sur la limite de découpe sont
+	   tracés, y compris pour une découpe en (0, 0) ; on n'écarte que ce qui est entièrement
+	   au-delà de la limite (banc matériel, DECOUPE SYSTEME 0 0, DEBORDEMENT DU TAMPON). */
+	const int outside = (MIN(A.x, B.x) > Vdp1Regs->systemclipX2) || (MIN(A.y, B.y) > Vdp1Regs->systemclipY2)
+	                 || (MAX(A.x, B.x) < 0) || (MAX(A.y, B.y) < 0);
 	A.x = MIN(A.x, Vdp1Regs->systemclipX2);
 	A.y = MIN(A.y, Vdp1Regs->systemclipY2);
 	B.x = MIN(B.x, Vdp1Regs->systemclipX2);
@@ -1082,11 +1086,7 @@ static void drawPolygonLine(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, u3
 		.x = MIN(A.x, B.x),
 		.y = MIN(A.y, B.y)
 	};
-	if ((Bound.x == Vdp1Regs->systemclipX2) || (Bound.y == Vdp1Regs->systemclipY2))
-	{
-		//Top left point is at limit, so quad will not be displayed, do not compute
-		return;
-	}
+	if (outside) return;
 	vdp1_dispatch_lines(cmd_pol, nbTotalLines, nbLines, (type==DISTORTED)||(type==POLYGON), Bound, dx, dy);
 }
 

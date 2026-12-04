@@ -437,6 +437,25 @@ change n'est pas forcément une régression : comparer les planches.
   - À intégrer plus tard : écarts VDP1 trouvés par le banc matériel (branche banc-materiel,
     tests/materiel/ECARTS.md).
 
+- **VDP1 : écarts du banc matériel corrigés** (4 décembre, demande de Francois ; vérifié contre
+  le manuel VDP1 corrigé « ST-013-R3 Fixed v1.0 » de SegaXtreme, qui confirme les attendus du
+  banc). Shaders `vdp1_prog_compute.h` (communs OpenGL et Vulkan) et `vdp1_compute.c` :
+  - maillage : seuls les points où X + Y est pair sont tracés (c'était l'inverse) ;
+  - ombre : si le bit 15 du tampon est à 0, le tampon reste tel quel (la couleur était écrite) ;
+  - codes de fin : la ligne s'arrête au second code (au troisième avant) ;
+  - RVB : le code transparent est 0000H seulement (tout point au bit 15 à 0 était écarté ;
+    7FFF avec ECD = 1 n'était pas tracé) ;
+  - découpe système : les points sur la limite sont tracés, y compris pour une découpe en
+    (0, 0) ; un tracé n'est écarté que s'il est entièrement au-delà ;
+  - relecture du tampon de tracé à jour après un second tracé sans changement de tampon
+    (correction de la branche banc-materiel, fusionnée).
+  - Banc matériel : vérifications VDP1 toutes conformes (235 sur 313 au lieu de 224), OpenGL
+    et Vulkan.
+  - Images : VF2 change de déroulement (la démo diverge vers 3000 images) à cause du maillage
+    seul ; le jeu relit donc le tampon VDP1. Nouvelle empreinte de référence 41EDC69165BF2095.
+    Wing Arms, Panzer Dragoon Zwei, Burning Rangers, Sonic R : quelques points de sprites
+    changent (maillage, codes de fin), sans défaut visible.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
