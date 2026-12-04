@@ -1,0 +1,73 @@
+// Socle du banc de test matériel : types, registres, console, enregistrement des résultats.
+#ifndef BANC_H
+#define BANC_H
+
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned int u32;
+typedef signed short s16;
+typedef signed int s32;
+
+#define REG8(a) (*(volatile u8 *)(a))
+#define REG16(a) (*(volatile u16 *)(a))
+#define REG32(a) (*(volatile u32 *)(a))
+
+// ---- Bloc de résultats, lu par kronos-run (--banc) et par outils/rapport.py -------------
+// Adresse fixe en mémoire de travail haute. Tout est gros-boutiste.
+//   +0x00  "KBM1"
+//   +0x04  état : 0 en cours, 1 terminé
+//   +0x08  nombre d'entrées
+//   +0x0C  scène demandée à la capture (0 : aucune) ; change à chaque nouvelle scène
+//   +0x10  nombre de relevés de zone
+//   +0x40  entrées de 64 octets (struct bm_entree)
+//   +0x10000  relevés de zone (struct bm_releve), pour les premiers écarts de zone
+#define BM_BLOC 0x06080000
+#define BM_MAX_ENTREES 1023
+#define BM_MAX_RELEVES 24
+
+#define BM_CONFORME 1
+#define BM_ECART 2
+#define BM_RELEVE 3     // valeur relevée sans verdict (la doc ne tranche pas)
+// drapeaux
+#define BM_PROVISOIRE 0x01   // attendu déduit de la doc mais à confirmer sur le matériel
+
+struct bm_entree {
+  char nom[28];
+  char ref[12];      // référence dans la doc Sega (manuel et section)
+  u32 attendu;
+  u32 obtenu;
+  u32 aux0, aux1;    // zone : aux0 = x<<16|y du premier écart, aux1 = attendu<<16|obtenu
+  u8 statut, drapeaux;
+  u16 section;
+  u32 reserve;
+};
+
+// Zone de vérification du tampon d'image du VDP1.
+#define ZL 32
+#define ZH 24
+struct bm_releve {
+  u32 entree;
+  u32 origine;       // x<<16|y de la zone à l'écran
+  u16 attendu[ZH][ZL];
+  u16 obtenu[ZH][ZL];
+};
+
+void bm_init(void);
+void bm_section(const char *nom);
+void bm_ref(const char *ref);            // référence doc des vérifications suivantes
+void bm_provisoire(void);                // marque la vérification suivante PROVISOIRE
+int bm_verifie(const char *nom, u32 attendu, u32 obtenu);
+void bm_releve(const char *nom, u32 valeur);
+struct bm_entree *bm_derniere(void);
+struct bm_releve *bm_nouveau_releve(void);
+void bm_scene(u32 numero);               // demande une capture d'écran et tient 8 images
+void bm_fin(void);
+
+void attente_vblank(void);               // attend le début du prochain retour de trame
+void ecrit(int col, int lig, int palette, const char *texte);
+void ecrit_hex(int col, int lig, int palette, u32 v, int chiffres);
+void ecrit_dec(int col, int lig, int palette, u32 v);
+
+void tests_vdp1(void);
+
+#endif

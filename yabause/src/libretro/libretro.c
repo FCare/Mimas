@@ -1863,11 +1863,15 @@ unsigned retro_api_version(void)
 
 void *retro_get_memory_data(unsigned id)
 {
+   /* Work RAM high (0x06000000), as stored by the core: on little endian hosts the bytes of
+      each 16 bit word are swapped (see T2ReadByte). Used by the hardware test bench. */
+   if (id == RETRO_MEMORY_SYSTEM_RAM) return HighWram;
    return NULL;
 }
 
 size_t retro_get_memory_size(unsigned id)
 {
+   if (id == RETRO_MEMORY_SYSTEM_RAM) return 0x100000;
    return 0;
 }
 
