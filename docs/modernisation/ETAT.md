@@ -331,22 +331,36 @@ change n'est pas forcément une régression : comparer les planches.
     ne change pas la valeur ne coupe rien.
   - Garde-fou : un plan coupé plus de 16 fois dans l'image (`KRONOS_VDP2_MAX_CUTS`) ou un
     atlas au-delà de 8192 rangées est refait en entier en fin d'image.
-  - PROVISOIRE : la CRAM ne coupe rien (lue par ligne à la composition) ; les NBG0/NBG1 en
-    mode bitmap sont préparés en fin d'image (coût d'un bitmap coupé, et défaut non expliqué
-    sur Virtual Mahjong : deux bitmaps préparés dès la ligne 0 faussaient le halo du titre
-    même refaits en fin d'image) ; fond, couleur de ligne, fenêtres et RBG en fin d'image.
+  - RBG aussi par bandes (4 décembre) : préparés dès la ligne 0, coupés sur changement de
+    leurs registres ou sur écriture VRAM dans une banque qui leur est réservée (RAMCTL ;
+    toutes les banques si aucune ne l'est), la VRAM des banques écrites part avec chaque
+    calcul (les travaux RBG copient la VRAM à l'appel, rejoués dans l'ordre au GPU).
+  - Défaut trouvé (Virtual Mahjong, halo du titre absent) : l'atlas des motifs n'était
+    remis à zéro qu'à la composition ; une image préparée sans composition laissait ses
+    motifs et l'atlas grandissait sans fin (41 472 rangées, au-delà de la taille d'image
+    maximale du GPU : le plan rangé en haut se lisait à zéro). Il repart de zéro à chaque
+    image (`vk_band_prologue`). Les NBG bitmap sont donc aussi préparés par bandes.
+  - Vérifié : huit jeux de référence et 36 jeux identiques avec et sans bandes ; OpenGL
+    VF2 inchangé (80C48071ACD611AD). Attente de la composition sur 3000 images (machine
+    chargée) : Quake 0,87 s → 0,01 s, Sega Rally 0,24 s → 0,03 s.
+  - Corrigé au passage : `alpha_per_line` au-delà de la dernière ligne et les tableaux de
+    fenêtres au-delà de `rheight` lisaient de la mémoire non initialisée.
+  - PROVISOIRE : la CRAM ne coupe rien (lue par ligne à la composition) ; fond et couleur
+    de ligne en fin d'image.
   - Jeux de test élargis : `JEUX_DE_TEST.md` (36 jeux tirés de l'historique de Kronos).
 - **Banc de test du jeu d'instructions SH-2** (`tests/sh2`, voir son `LISEZMOI.md`) :
-  l'interpréteur contre un modèle de référence indépendant (validé par SingleStepTests/sh4 et
-  la table de décodage de Mednafen), sur les 65 536 codes, seuls et en case de retard, tout
-  l'état comparé (registres, SR, MACH/MACL, PR, PC, accès mémoire, cycles), plus des séquences
+  l'interpréteur contre les manuels Hitachi, seule source de vérité (décision de Francois).
+  Le modèle de référence est le listing C du manuel de programmation SH-1/SH-2, compilé tel
+  quel (`manuel_listing.inc`, fautes d'impression listées), complété par le manuel matériel
+  SH7604 pour les exceptions. Les 65 536 codes, seuls et en case de retard, tout l'état
+  comparé (registres, SR, MACH/MACL, PR, PC, accès mémoire, cycles), plus des séquences
   exécutées par tranches. `tests/sh2/lancer.sh [copie des sources]` : 40 s, réussit si
-  l'empreinte est celle de `tests/sh2/reference`. Résultat : 133 classes d'instruction sur
-  141 conformes en usage normal ; écarts connus listés dans le `LISEZMOI.md` (TAS.B hors
-  zones 0x0/0x2, bit 0 de MACH de MAC.W saturé, quatre LDS/LDC qui ne retiennent pas les
-  interruptions, PC empilé par une instruction illégale, pas d'exception de case de retard
-  illégale). **Non corrigés** : à décider par Francois. La branche `sh2-vitesse` donne la
-  même empreinte que `modernisation`.
+  l'empreinte est celle de `tests/sh2/reference`. Résultat : 136 instructions sur 142
+  conformes en usage normal ; écarts : PC empilé par une instruction illégale, pas
+  d'exception de case de retard illégale, quatre LDS/LDC qui ne retiennent pas les
+  interruptions, TAS.B hors zones 0x0/0x2 (exotique), raccourci voulu de BRA sur place.
+  **Non corrigés** : à décider par Francois. La branche `sh2-vitesse` donne la même
+  empreinte que `modernisation`.
 
 ## En cours
 

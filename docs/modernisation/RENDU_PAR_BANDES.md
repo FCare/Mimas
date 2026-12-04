@@ -133,10 +133,9 @@ la ligne 0, coupures sur registres (table registre → plans) et sur écritures 
 page encore lue pour une ligne à venir (suivi des pages lues par plan et par ligne),
 motifs hors bande non préparés, garde-fou de 16 coupures par plan.
 
+Suite (même jour) : RBG par bandes ; défaut de Virtual Mahjong trouvé (atlas des motifs
+qui grandissait sans fin, voir ETAT.md) et NBG bitmap remis dans les bandes.
+
 Restent ouverts :
-- NBG en mode bitmap préparés en fin d'image. Sur Virtual Mahjong, préparer les deux bitmaps
-  (NBG0 et NBG1) dès la ligne 0 fausse le halo de l'écran titre, même quand tout est masqué
-  puis refait en fin d'image (un seul des deux : correct). Les quadrilatères et leurs bandes
-  sont les mêmes qu'avant ; la cause est un état laissé par la préparation, non trouvé.
 - CRAM : ne coupe rien.
-- RBG, fond, couleur de ligne : en fin d'image.
+- Fond, couleur de ligne : en fin d'image.

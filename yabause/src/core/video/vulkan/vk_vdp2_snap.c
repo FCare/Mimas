@@ -49,7 +49,7 @@ u8 vk_Vdp2RamIsUpdatedSnap(void) { return vk_Vdp2Ram_UpdatedSnap; }
 /* trk_hi[p][page] : 1 + dernière ligne d'écran pour laquelle le plan p a lu la page (0 : pas
    lue). vidcs.c renseigne vk_trk_line (ligne la plus basse servie par la lecture en cours ;
    0x7FFF quand elle n'est pas connue : toute l'image). */
-static u16 trk_hi[4][256];
+static u16 trk_hi[6][256];  /* NBG0..NBG3, RBG0, RBG1 */
 static u16* trk_cur = NULL;
 int vk_trk_line = 0x7FFF;
 #define TRK_PAGE(a) (((a) & 0x7FFFF) >> 12)
@@ -67,7 +67,7 @@ void vk_trk_mark_range(u32 a, u32 size) {
   if (!trk_cur || size == 0) return;
   for (u32 pg = TRK_PAGE(a); pg <= TRK_PAGE(a + size - 1); ++pg) trk_mark(pg << 12);
 }
-/* vidcs.c : début et fin de la préparation d'une bande du plan p (0 à 3) */
+/* vidcs.c : début et fin de la préparation d'une bande du plan p (0 à 3 : NBG, 4 et 5 : RBG) */
 void vk_trk_begin(int p) { memset(trk_hi[p], 0, sizeof(trk_hi[p])); trk_cur = trk_hi[p]; vk_trk_line = 0x7FFF; }
 void vk_trk_end(void) { trk_cur = NULL; vk_trk_line = 0x7FFF; }
 
@@ -118,6 +118,8 @@ static int max_lines(void) { return yabsys.VBlankLineCount < 270 ? yabsys.VBlank
 static int c_in_frame = 0;   /* une ligne 0 a été traitée depuis la dernière fin d'image */
 static int c_next_line = 0;  /* ligne que touchent les écritures en cours */
 static int c_pending = 0;    /* plans à couper à c_next_line (écritures VRAM) */
+u8 vk_rbg_dirty_banks = 0;   /* banques VRAM écrites depuis le dernier envoi aux RBG (vidcs.c) */
+extern int Vdp2GetBank(Vdp2* regs, u32 addr);
 
 static void apply_write(const V2Msg* m) {
   if (m->type == M_CRAM) {
@@ -136,15 +138,28 @@ static void apply_write(const V2Msg* m) {
      inchangée ne coupe rien.
      PROVISOIRE : la CRAM ne coupe rien ; elle est lue par ligne à la composition
      (commongl.c), la préparation des NBG n'y touche presque pas. */
-  if (same || !c_in_frame || !bands_on || c_next_line >= max_lines()) return;
+  if (same) return;
+  const int line = c_next_line < max_lines() ? c_next_line : max_lines() - 1;
+  Vdp2* lr = &vk_Vdp2LinesSnap[line >= 0 ? line : 0];
+  const int bank = Vdp2GetBank(lr, m->addr) & 3;
+  vk_rbg_dirty_banks |= (u8)(1 << bank);
+  if (!c_in_frame || !bands_on || c_next_line >= max_lines()) return;
   const unsigned pg = TRK_PAGE(m->addr), pg2 = TRK_PAGE(m->addr + m->size - 1);
-  for (int p = 0; p < 4; ++p)
+  for (int p = 0; p < 6; ++p)
     if (trk_hi[p][pg] > c_next_line || trk_hi[p][pg2] > c_next_line) c_pending |= 1 << p;
+  /* RBG : le GPU lit la VRAM sans suivi ; une écriture dans une banque réservée aux RBG
+     (RAMCTL, RDBS), ou dans n'importe quelle banque si aucune ne l'est, coupe les RBG
+     affichés à cette ligne. */
+  if (lr->BGON & 0x30) {
+    const int rdbs_all = lr->RAMCTL & 0xFF;
+    if (rdbs_all == 0 || ((lr->RAMCTL >> (bank * 2)) & 3)) c_pending |= lr->BGON & 0x30;
+  }
 }
 
-/* Plans NBG (bits 0 à 3) dont la préparation dépend des registres qui diffèrent entre a et
-   b. Registres propres à un plan (d'après le manuel du VDP2) : seulement ce plan ; registres
-   des RBG et compteurs : aucun NBG ; tout le reste : les quatre (prudent). */
+/* Plans (bits 0 à 3 : NBG0 à NBG3, 4 et 5 : RBG0 et RBG1) dont la préparation dépend des
+   registres qui diffèrent entre a et b. Registres propres à un plan (d'après le manuel du
+   VDP2) : seulement ce plan ; registres des RBG : les deux RBG ; compteurs : aucun ; tout le
+   reste : tous (prudent). */
 static int planes_changed(const Vdp2* a, const Vdp2* b) {
   Vdp2 x, y;
   int m = 0;
@@ -165,17 +180,18 @@ static int planes_changed(const Vdp2* a, const Vdp2* b) {
   /* NBG2, NBG3 */
   OWN(SCXN2, 4); OWN(SCYN2, 4); OWN(PNCN2, 4); OWN(MPABN2, 4); OWN(MPCDN2, 4);
   OWN(SCXN3, 8); OWN(SCYN3, 8); OWN(PNCN3, 8); OWN(MPABN3, 8); OWN(MPCDN3, 8);
-  /* RBG seuls (préparés en fin d'image) */
-  OWN(PNCR, 0); OWN(MPOFR, 0);
-  OWN(MPABRA, 0); OWN(MPCDRA, 0); OWN(MPEFRA, 0); OWN(MPGHRA, 0); OWN(MPIJRA, 0); OWN(MPKLRA, 0); OWN(MPMNRA, 0); OWN(MPOPRA, 0);
-  OWN(MPABRB, 0); OWN(MPCDRB, 0); OWN(MPEFRB, 0); OWN(MPGHRB, 0); OWN(MPIJRB, 0); OWN(MPKLRB, 0); OWN(MPMNRB, 0); OWN(MPOPRB, 0);
-  OWN(RPMD, 0); OWN(RPRCTL, 0); OWN(KTCTL, 0); OWN(KTAOF, 0); OWN(OVPNRA, 0); OWN(OVPNRB, 0); OWN(RPTA, 0);
-  OWN(PRIR, 0); OWN(CCRR, 0);
+  /* RBG seuls */
+#define RB 0x30
+  OWN(PNCR, RB); OWN(MPOFR, RB);
+  OWN(MPABRA, RB); OWN(MPCDRA, RB); OWN(MPEFRA, RB); OWN(MPGHRA, RB); OWN(MPIJRA, RB); OWN(MPKLRA, RB); OWN(MPMNRA, RB); OWN(MPOPRA, RB);
+  OWN(MPABRB, RB); OWN(MPCDRB, RB); OWN(MPEFRB, RB); OWN(MPGHRB, RB); OWN(MPIJRB, RB); OWN(MPKLRB, RB); OWN(MPMNRB, RB); OWN(MPOPRB, RB);
+  OWN(RPMD, RB); OWN(RPRCTL, RB); OWN(KTCTL, RB); OWN(KTAOF, RB); OWN(OVPNRA, RB); OWN(OVPNRB, RB); OWN(RPTA, RB);
+  OWN(PRIR, RB); OWN(CCRR, RB);
   /* registres partagés bit à bit */
   BITS(CHCTLA, 0x00FF, 1); BITS(CHCTLA, 0xFF00, 2);
-  BITS(CHCTLB, 0x000F, 4); BITS(CHCTLB, 0x00F0, 8); BITS(CHCTLB, 0xFF00, 0);
-  BITS(BMPNA, 0x00FF, 1); BITS(BMPNA, 0xFF00, 2); BITS(BMPNB, 0xFFFF, 0);
-  BITS(PLSZ, 0x0003, 1); BITS(PLSZ, 0x000C, 2); BITS(PLSZ, 0x0030, 4); BITS(PLSZ, 0x00C0, 8); BITS(PLSZ, 0xFF00, 0);
+  BITS(CHCTLB, 0x000F, 4); BITS(CHCTLB, 0x00F0, 8); BITS(CHCTLB, 0xFF00, RB);
+  BITS(BMPNA, 0x00FF, 1); BITS(BMPNA, 0xFF00, 2); BITS(BMPNB, 0xFFFF, RB);
+  BITS(PLSZ, 0x0003, 1); BITS(PLSZ, 0x000C, 2); BITS(PLSZ, 0x0030, 4); BITS(PLSZ, 0x00C0, 8); BITS(PLSZ, 0xFF00, RB);
   BITS(MPOFN, 0x000F, 1); BITS(MPOFN, 0x00F0, 2); BITS(MPOFN, 0x0F00, 4); BITS(MPOFN, 0xF000, 8);
   BITS(ZMCTL, 0x00FF, 1); BITS(ZMCTL, 0xFF00, 2);
   OWN(SCRCTL, 1 | 2);  /* NBG0 et NBG1 lisent chacun le défilement vertical par cellule de l'autre */
@@ -184,7 +200,8 @@ static int planes_changed(const Vdp2* a, const Vdp2* b) {
   BITS(CRAOFA, 0x000F, 1); BITS(CRAOFA, 0x00F0, 2); BITS(CRAOFA, 0x0F00, 4); BITS(CRAOFA, 0xF000, 8);
 #undef OWN
 #undef BITS
-  if (memcmp(&x, &y, sizeof(Vdp2))) m = 0xF;
+#undef RB
+  if (memcmp(&x, &y, sizeof(Vdp2))) m = 0x3F;
   return m;
 }
 
@@ -232,7 +249,8 @@ static int process(const V2Msg* m) {
       memcpy(&snap_regs, &end_regs, sizeof(Vdp2));
       memcpy(&vk_Vdp2ExternalSnap, &ext_end, sizeof(ext_end));
       vk_snap_vdp1_tvmr = end_tvmr;
-      vk_Vdp2Ram_UpdatedSnap = end_ram_updated;
+      /* sans bandes : comme avant ; avec : banques écrites depuis le dernier envoi aux RBG */
+      vk_Vdp2Ram_UpdatedSnap = bands_on ? vk_rbg_dirty_banks : end_ram_updated;
       if (cb_end) cb_end(display, redo || !bands_on || !c_in_frame);
       c_in_frame = 0;
       c_pending = 0;
@@ -352,6 +370,7 @@ static void v2_line(int line) {
       memcpy(vk_Vdp2ColorRamSnap, Vdp2ColorRam, 0x1000);
       g_vdp2_msg_resync = 0;
       ring_overflow = 0;
+      vk_rbg_dirty_banks = 0xF;  /* les RBG relisent toute la VRAM */
     }
     memcpy(&ext_start, &Vdp2External, sizeof(ext_start));
     resume();
