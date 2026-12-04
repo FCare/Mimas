@@ -103,3 +103,61 @@ au fil du banc matériel, écart enregistré dans la référence.
 d'état (ils ne l'étaient pas non plus avant) ; une sauvegarde chargée repart cache purgé.
 Outil : `KRONOS_CACHE_STALE=1` signale les lectures où la voie ne contient plus ce qu'il y
 a en mémoire.
+
+## Temps d'accès d'après le cœur MiSTer (5 décembre 2026)
+
+Francois : le coût d'un défaut de cache est inconnu sur la Saturn ; en première approche,
+le déduire du cœur MiSTer, « une implémentation matérielle quasiment fonctionnelle ».
+
+Méthode : plutôt que de compter les états à la lecture, le SH7604 de MiSTer
+(`rtl/SH/SH7604`, `rtl/SH/core`) est simulé avec Verilator et exécute un programme de
+mesure. Tout est dans `outils/temps-sh7604` (`lancer.sh` ; les sources de MiSTer ne sont pas
+dans le dépôt, la copie locale est `~/workspace/saturnVulkan-refs/Saturn_MiSTer`). Le SH7604
+est câblé comme le maître dans `Saturn.sv` (MD = 001000, ROM et RAM basse sur CS0 en 16
+bits, RAM haute en SDRAM sur CS3 en 32 bits) avec les registres que le BIOS écrit (relevés
+dans Kronos : BCR1 = 03F1, BCR2 = 00FC, WCR = 5555, MCR = 0078 pour le maître et 0070 pour
+l'esclave, RTCSR = 0008, RTCOR = 36). Chaque essai répète 16 fois une instruction entre
+deux marques ; on lit la seconde passe (code déjà en cache).
+
+**Limite importante** : la mémoire du banc répond tout de suite (WAIT_N reste à 1). C'est
+exact pour la RAM haute, que le SH7604 pilote seul ; pour la ROM, la RAM basse et les bus A
+et B, ce sont des minima : l'attente que leur impose le reste de la machine (`DCC.sv`,
+SCU) n'est pas simulée. À FAIRE.
+
+Résultats, en cycles par instruction (une instruction sans accès mémoire = 1) :
+
+| Cas | Cycles | Remarque |
+|---|---|---|
+| Cache allumé, lecture, ligne en cache | 1,5 | une lecture sur deux attend : l'accès mémoire et la lecture d'instruction se disputent le cache (conflit IF/MA) |
+| Cache allumé, lecture RAM haute par la zone sans cache | 8,25 | la SDRAM fait une rafale de quatre mots même pour un seul |
+| Cache allumé, **défaut de cache en RAM haute** | 8,2 | même coût qu'une lecture sans cache |
+| Cache allumé, écriture RAM haute (avec ou sans ligne) | 4 | 4 par écriture quand elles se suivent ; une instruction sans accès placée après l'écriture ne coûte rien de plus (le bus finit pendant qu'elle s'exécute) |
+| Cache allumé, lecture ROM ou RAM basse sans cache | 7,7 au moins | sans l'attente externe |
+| Cache allumé, **défaut de cache en RAM basse** | 24 au moins | bus de 16 bits : huit accès |
+| Cache éteint, instruction sans accès, code en ROM | 4,6 | chaque lecture d'instruction passe par le bus |
+| Cache éteint, instruction sans accès, code en RAM haute | 5,2 | |
+| Cache éteint, lecture RAM haute, code en RAM haute | 11 | |
+| Cache éteint, écriture RAM haute, code en RAM haute | 8,7 | |
+
+Le rafraîchissement de la SDRAM (maître) ajoute 1 à 3 % : quelques cycles de temps en
+temps.
+
+Ce que cela dit de Kronos :
+
+- Kronos compte 1 cycle par instruction avec ou sans cache. D'après MiSTer, **cache éteint,
+  le SH-2 est quatre à cinq fois plus lent**, parce que chaque instruction est lue sur le
+  bus. Le BIOS allume le cache du maître dès le démarrage (CCR = 01), donc le cas normal est
+  « cache allumé », et c'est lui qui ressemble au compte actuel de Kronos.
+- La « pénalité de changement de rangée » de Kronos (2 cycles en RAM haute, 4 en RAM basse,
+  cache éteint seulement) n'a pas d'équivalent dans MiSTer. Ce qui existe : un cycle gagné
+  quand deux lectures en SDRAM se suivent.
+- Un défaut de cache coûte environ 7 cycles de plus qu'un succès en RAM haute, 23 de plus
+  au moins en RAM basse. Une lecture par la zone sans cache coûte autant qu'un défaut.
+- Le conflit entre lecture d'instruction et accès mémoire (un demi-cycle en moyenne par
+  lecture en cache) n'est pas compté par Kronos ; le manuel de programmation le décrit.
+
+Proposition pour reporter cela dans Kronos, à valider par Francois : coût d'un défaut et
+d'une lecture hors cache = 7 cycles de plus en RAM haute ; écriture = 3 cycles de bus qui ne
+retardent que l'accès suivant ; cache éteint = coût de lecture de chaque instruction. Le
+dernier point change beaucoup la vitesse des jeux qui éteignent le cache : à mesurer sur
+les jeux avant de l'activer.
