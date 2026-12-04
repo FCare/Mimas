@@ -293,6 +293,14 @@ change n'est pas forcément une régression : comparer les planches.
     dépasse la fenêtre des lignes de VBlank (0,5 ms) : le fil principal l'attend 1,9 s.
     Suite : préparer au fil des lignes avec un état mis à jour aux écritures de registres
     (étape 6), dans ce même fil.
+- **VDP2 : messagerie des écritures VRAM/CRAM** (étape 1 de `RENDU_PAR_BANDES.md`). Les
+  écritures des SH-2 en VRAM et CRAM (`vdp2.c`, crochet `g_vdp2_msg_write`) sont mises en
+  file ; à VBlankIN la copie du fil VDP2 rejoue la file au lieu de recopier 1,5 Mo. Copie
+  complète seulement au premier passage, après un chargement d'état, une remise à zéro de
+  la CRAM ou un débordement de la file (2^20 messages). Les registres par ligne restent
+  copiés (petits).
+  - Vérifié : huit jeux stables et identiques à la référence sur 6000 images ; VF2 3000
+    images même empreinte ; coût de la copie 0,22 s → 0,03 s sur 3000 images.
 
 ## En cours
 

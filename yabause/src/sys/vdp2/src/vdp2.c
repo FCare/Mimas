@@ -43,6 +43,11 @@
 
 u8 * Vdp2Ram;
 u8 * Vdp2ColorRam;
+/* Rendu Vulkan : les écritures en VRAM et CRAM partent aussi en messages datés vers le
+   fil de préparation du VDP2 (vulkan/vk_vdp2_snap.c). g_vdp2_msg_write est renseigné
+   par ce fil ; nul en OpenGL. vdp2_msg_resync : contenu changé autrement (reset, état). */
+void (*g_vdp2_msg_write)(int cram, int size, u32 addr, u32 val) = NULL;
+int g_vdp2_msg_resync = 1;
 Vdp2 * Vdp2Regs;
 Vdp2Internal_struct Vdp2Internal;
 Vdp2External_struct Vdp2External;
@@ -247,6 +252,7 @@ void FASTCALL Vdp2RamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
   }
   Vdp2Ram_Updated = 1;
   T1WriteByte(mem, addr, val);
+  if (g_vdp2_msg_write && mem == Vdp2Ram) g_vdp2_msg_write(0, 1, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -265,6 +271,7 @@ void FASTCALL Vdp2RamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) 
   }
   Vdp2Ram_Updated = 1;
   T1WriteWord(mem, addr, val);
+  if (g_vdp2_msg_write && mem == Vdp2Ram) g_vdp2_msg_write(0, 2, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -283,6 +290,7 @@ void FASTCALL Vdp2RamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) 
   }
   Vdp2Ram_Updated = 1;
   T1WriteLong(mem, addr, val);
+  if (g_vdp2_msg_write && mem == Vdp2Ram) g_vdp2_msg_write(0, 4, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -314,6 +322,7 @@ void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 v
    if (val != T2ReadByte(mem, addr)) {
      T2WriteByte(mem, addr, val);
      nbAddrToUpdate = 1;
+     if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 1, addr, val);
    }
 }
 
@@ -325,6 +334,7 @@ void FASTCALL Vdp2ColorRamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 
    if (val != T2ReadWord(mem, addr)) {
      T2WriteWord(mem, addr, val);
      nbAddrToUpdate = 1;
+     if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 2, addr, val);
    }
 }
 
@@ -334,6 +344,7 @@ void FASTCALL Vdp2ColorRamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 
    addr &= 0xFFF;
    // printf("[VDP2] Update Coloram Long %08X:%08X\n", addr, val);
    T2WriteLong(mem, addr, val);
+   if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 4, addr, val);
    if (Vdp2Internal.ColorMode == 2) {
      nbAddrToUpdate = 1;
    }
@@ -357,6 +368,7 @@ int Vdp2Init(void) {
    Vdp2Reset();
 
    memset(Vdp2ColorRam, 0xFF, 0x1000);
+   g_vdp2_msg_resync = 1;
    nbAddrToUpdate = 1;
    syncVDP2ColorLine(0);
 
@@ -1306,6 +1318,7 @@ int Vdp2LoadState(const void * stream, UNUSED int version, int size)
 
    // Read CRAM
    MemStateRead((void *)Vdp2ColorRam, 0x1000, 1, stream);
+   g_vdp2_msg_resync = 1;
 
    // Read internal variables
    MemStateRead((void *)&Vdp2Internal, sizeof(Vdp2Internal_struct), 1, stream);

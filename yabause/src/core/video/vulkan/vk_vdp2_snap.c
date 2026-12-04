@@ -33,12 +33,60 @@ Vdp2External_struct vk_Vdp2ExternalSnap;  /* cycles d'accès VRAM, interrupteurs
 
 u8 vk_Vdp2RamIsUpdatedSnap(void) { return vk_Vdp2Ram_UpdatedSnap; }
 
-/* Copie l'état vivant (fil principal, au départ de la préparation). */
+/* --- Messagerie : écritures des SH-2 en VRAM et CRAM, datées dans l'ordre (vdp2.c) ---
+   La copie du fil VDP2 est tenue à jour en rejouant ces écritures au lieu de recopier
+   1,3 Mo à chaque image. Une rafale trop longue, un reset ou un chargement d'état font
+   reprendre la copie en entier. */
+typedef struct { u8 cram, size; u32 addr, val; } V2Msg;
+static V2Msg* v2msgs = NULL;
+static size_t v2n = 0, v2cap = 0;
+static int v2overflow = 0;
+extern void (*g_vdp2_msg_write)(int cram, int size, u32 addr, u32 val);
+extern int g_vdp2_msg_resync;
+
+static void v2_msg_write(int cram, int size, u32 addr, u32 val) {
+  if (v2overflow) return;
+  if (v2n == v2cap) {
+    if (v2cap >= (1u << 20)) {  /* plus d'un million d'écritures : copie entière */
+      v2overflow = 1;
+      return;
+    }
+    v2cap = v2cap ? v2cap * 2 : 65536;
+    v2msgs = (V2Msg*)realloc(v2msgs, v2cap * sizeof(V2Msg));
+  }
+  V2Msg* m = &v2msgs[v2n++];
+  m->cram = (u8)cram;
+  m->size = (u8)size;
+  m->addr = addr;
+  m->val = val;
+}
+
+/* Fil principal, au départ de la préparation : met la copie du fil VDP2 à l'état vivant. */
 void vk_vdp2_snapshot(void) {
   if (!vk_Vdp2RamSnap) vk_Vdp2RamSnap = (u8*)malloc(0x100000);
   if (!vk_Vdp2ColorRamSnap) vk_Vdp2ColorRamSnap = (u8*)malloc(0x1000);
-  memcpy(vk_Vdp2RamSnap, Vdp2Ram, 0x100000);
-  memcpy(vk_Vdp2ColorRamSnap, Vdp2ColorRam, 0x1000);
+  g_vdp2_msg_write = v2_msg_write;
+  if (g_vdp2_msg_resync || v2overflow) {
+    memcpy(vk_Vdp2RamSnap, Vdp2Ram, 0x100000);
+    memcpy(vk_Vdp2ColorRamSnap, Vdp2ColorRam, 0x1000);
+    g_vdp2_msg_resync = 0;
+    v2overflow = 0;
+  } else {
+    for (size_t i = 0; i < v2n; ++i) {
+      const V2Msg* m = &v2msgs[i];
+      u8* mem = m->cram ? vk_Vdp2ColorRamSnap : vk_Vdp2RamSnap;
+      if (m->cram) {
+        if (m->size == 1) T2WriteByte(mem, m->addr, (u8)m->val);
+        else if (m->size == 2) T2WriteWord(mem, m->addr, (u16)m->val);
+        else T2WriteLong(mem, m->addr, m->val);
+      } else {
+        if (m->size == 1) T1WriteByte(mem, m->addr, (u8)m->val);
+        else if (m->size == 2) T1WriteWord(mem, m->addr, (u16)m->val);
+        else T1WriteLong(mem, m->addr, m->val);
+      }
+    }
+  }
+  v2n = 0;
   memcpy(&snap_regs, Vdp2Regs, sizeof(Vdp2));
   memcpy(vk_Vdp2LinesSnap, Vdp2Lines, sizeof(vk_Vdp2LinesSnap));
   memcpy(vk_cell_scroll_dataSnap, cell_scroll_data, sizeof(vk_cell_scroll_dataSnap));
