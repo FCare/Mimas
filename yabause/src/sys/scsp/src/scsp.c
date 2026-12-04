@@ -4659,8 +4659,12 @@ scsp_init (u8 *scsp_ram, void (*sint_hand)(u32), void (*mint_hand)(void))
   g_scsp_set_cond_mtx = YabThreadCreateMutex();
   g_scsp_set_cyc_cond  = YabThreadCreateCond();
 
+  /* Par défaut le 68000 et le SCSP avancent dans la boucle principale, entrelacés
+     avec les SH-2 (ScspSyncRun) : l'émulation est alors déterministe. L'ancien fil
+     d'exécution reste disponible pour comparaison (KRONOS_SCSP_THREAD=1). */
+  g_scsp_sync = (getenv("KRONOS_SCSP_THREAD") == NULL);
   thread_running = true;
-  YabThreadStart(YAB_THREAD_SCSP, ScspAsynMainCpu, NULL);
+  if (!g_scsp_sync) YabThreadStart(YAB_THREAD_SCSP, ScspAsynMainCpu, NULL);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -5040,11 +5044,13 @@ ScspDeInit (void)
   ScspUnMuteAudio(1);
   scsp_mute_flags = 0;
   thread_running = false;
-  YabThreadCondSignal(g_scsp_set_cyc_cond);
-  YabSemPost(g_cpu_ready);
-  YabSemPost(g_scsp_ready);
-  // YabThreadWake(YAB_THREAD_SCSP);
-  YabThreadWait(YAB_THREAD_SCSP);
+  if (!g_scsp_sync) {
+    YabThreadCondSignal(g_scsp_set_cyc_cond);
+    YabSemPost(g_cpu_ready);
+    YabSemPost(g_scsp_ready);
+    // YabThreadWake(YAB_THREAD_SCSP);
+    YabThreadWait(YAB_THREAD_SCSP);
+  }
 
   if (scspchannel[0].data32)
     free(scspchannel[0].data32);
@@ -5376,8 +5382,47 @@ void* ScspAsynMainCpu( void * p ){
   return NULL;
 }
 
+/* Mode synchrone : même travail que ScspAsynMainCpu (par échantillon : 256 cycles
+   du 68000 puis le SCSP ; fin d'image après framecnt cycles), mais exécuté par la
+   boucle principale entre deux tranches des SH-2. */
+int g_scsp_sync = 1;
+static u64 sync_budget = 0;     /* m68k_inc du fil */
+static int sync_frame = 0;      /* frame du fil */
+static int sync_frame_done = 1;
+
+u64 ScspSyncRun(u64 max_cycles)
+{
+  const int samplecnt = 256;
+  u64 done = 0;
+  const int framecnt = (44100 * samplecnt) / fps;
+  while (!sync_frame_done && sync_budget >= (u64)samplecnt && max_cycles >= (u64)samplecnt)
+  {
+    sync_budget -= samplecnt;
+    max_cycles -= samplecnt;
+    done += samplecnt;
+    MM68KExec(samplecnt);
+    new_scsp_exec((samplecnt << 1));
+    sync_frame += samplecnt;
+    if (sync_frame >= framecnt)
+    {
+      sync_frame = sync_frame - framecnt;
+      ScspInternalVars->scsptiming2 = 0;
+      ScspInternalVars->scsptiming1 = scsplines;
+      ScspExecAsync();
+      sync_budget = 0;
+      sync_frame_done = 1;
+    }
+  }
+  return done;
+}
+
 void ScspAddCycles(u64 cycles)
 {
+    if (g_scsp_sync) {
+      sync_budget += cycles;
+      sync_frame_done = 0;
+      return;
+    }
     YabThreadLock(g_scsp_set_cyc_mtx);
     newCycles += cycles;
     YabThreadUnLock(g_scsp_set_cyc_mtx);

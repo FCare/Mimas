@@ -93,7 +93,7 @@ change n'est pas forcément une régression : comparer les planches.
   des listes de quadrilatères (`YglQuad*`, `YglCachedQuad*`, `YglQuadRbg0`, `YglGetProgram`).
   Les deux seules opérations propres au rendu passent par `g_ygl_backend`
   (`core/video/common/ygl_backend.h`) : agrandir l'atlas, changer de programme de tracé.
-- **Kronos n'est pas déterministe sous charge** : Virtua Fighter 2 et Guardian Heroes donnent
+- **(Résolu à l'étape 5, voir plus bas) Kronos n'était pas déterministe sous charge** : Virtua Fighter 2 et Guardian Heroes donnent
   des images différentes selon le nombre de jeux lancés en même temps (trois exécutions
   identiques en parallèle donnent la même empreinte, mais huit jeux en parallèle une autre).
   Guardian Heroes atteint le niveau 1 dans une exécution et reste sur un écran noir dans une
@@ -179,6 +179,25 @@ change n'est pas forcément une régression : comparer les planches.
   - À FAIRE : filtres bilinéaire, bicubique, lignes de balayage et agrandisseurs (hq4x...),
     inaccessibles depuis les options libretro actuelles.
 
+- **Étape 5, déterminisme.** Deux causes trouvées :
+  - le 68000 et le SCSP tournaient dans leur propre fil (`ScspAsynMainCpu`), une image entière
+    en parallèle des SH-2 avec un seul rendez-vous par image : les accès des SH-2 à la mémoire
+    son et au SCSP faisaient la course avec le 68000. Mode synchrone par défaut
+    (`g_scsp_sync`, `ScspSyncRun`) : même travail par échantillon (256 cycles du 68000 puis le
+    SCSP, fin d'image après `framecnt` cycles), mais exécuté par la boucle principale, au
+    prorata de chaque tranche (déciligne) des SH-2. L'ancien fil reste disponible pour
+    comparaison avec `KRONOS_SCSP_THREAD=1`. PROVISOIRE : l'entrelacement à la déciligne
+    n'est pas encore au cycle ; c'est l'objet de la suite de l'étape 5.
+  - l'horloge de la Saturn démarrait à l'heure réelle (`time(NULL)`) : deux exécutions ne
+    voyaient pas la même date. `KRONOS_RTC` (secondes depuis 1970) la fixe ; `reference.sh`
+    la règle au 1er janvier 1999. L'horloge avance ensuite avec les images (déjà le cas).
+  - Vérifié : `frontend/test/determinisme.sh` (référence lancée deux fois, huit jeux en même
+    temps) donne les mêmes empreintes pour les huit jeux. Guardian Heroes atteint toujours le
+    niveau 1, Sega Rally la course. En Vulkan, sept jeux ont la même empreinte qu'en OpenGL ;
+    NiGHTS diffère de quelques points (arrondis d'un shader VDP1).
+  - Le fil de tracé des cellules du VDP2 (`Vdp2DrawCell_in_async`) ne change rien au
+    déroulement (il ne fait que préparer l'image) ; laissé tel quel.
+
 ## En cours
 
-Étape 4 : le rendu Vulkan couvre tout ce que les options libretro exposent. Reste à décider du retrait d'OpenGL (étape 4 du plan), puis étape 5 (chronologie).
+Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

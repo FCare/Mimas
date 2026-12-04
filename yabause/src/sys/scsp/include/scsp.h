@@ -100,6 +100,10 @@ void ScspReset(void);
 void ScspHalt(void);
 int ScspChangeVideoFormat(int type);
 void ScspAddCycles(u64 cycles);
+/* Mode synchrone (par défaut) : avance le 68000 et le SCSP d'au plus max_cycles
+   cycles du 68000 dans le budget de l'image ; renvoie les cycles exécutés. */
+extern int g_scsp_sync;
+u64 ScspSyncRun(u64 max_cycles);
 void ScspConvert32uto16s(s32 *srcL, s32 *srcR, s16 *dst, u32 len);
 void ScspReceiveCDDA(const u8 *sector);
 int SoundSaveState(void ** stream);

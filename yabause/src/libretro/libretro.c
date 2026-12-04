@@ -1668,7 +1668,9 @@ bool retro_load_game_common()
    yinit.mpegpath                = NULL;
    yinit.vsyncon                 = 0;
    yinit.clocksync               = 0;
-   yinit.basetime                = 0;
+   /* Horloge de la Saturn : heure réelle, sauf KRONOS_RTC (secondes depuis 1970) pour
+      les tests de non-régression, qui doivent démarrer à la même date. */
+   yinit.basetime                = getenv("KRONOS_RTC") ? (u32)strtoul(getenv("KRONOS_RTC"), NULL, 10) : 0;
    yinit.usethreads              = 1;
    yinit.numthreads              = numthreads;
    yinit.usecache                = g_usecache;

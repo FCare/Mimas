@@ -863,7 +863,10 @@ int YabauseEmulate(void) {
    yabsys.LineCount = 0;
    yabsys.DecilineCount = 0;
 
-   ScspAddCycles((u64)(44100 * 256) / frames);
+   const u64 scsp_frame_cycles = (u64)(44100 * 256) / frames;
+   const u64 scsp_slices = (u64)yabsys.MaxLineCount * DECILINE_STEP;
+   u64 scsp_slice = 0, scsp_done = 0;
+   ScspAddCycles(scsp_frame_cycles);
    SyncCPUtoSCSP();
 
    while (yabsys.LineCount < yabsys.MaxLineCount)
@@ -948,6 +951,12 @@ int YabauseEmulate(void) {
       PROFILE_STOP("SCU");
     }
 
+    if (g_scsp_sync) {
+      /* 68000 et SCSP : leur part de l'image, au prorata des tranches écoulées */
+      const u64 target = scsp_frame_cycles * (++scsp_slice) / scsp_slices;
+      if (target > scsp_done) scsp_done += ScspSyncRun(target - scsp_done);
+    }
+
     PROFILE_START("SMPC");
     SmpcExec(cycles[yabsys.DecilineCount][1][!yabsys.IsPal]);
     PROFILE_STOP("SMPC");
@@ -963,6 +972,7 @@ int YabauseEmulate(void) {
       PROFILE_STOP("Total Emulation");
    }
 
+   if (g_scsp_sync) ScspSyncRun((u64)-1);  /* fin de l'image du SCSP */
    syncVideoMode();
    FPSDisplay();
 
@@ -995,6 +1005,7 @@ int YabauseEmulate(void) {
 
 
 void SyncCPUtoSCSP() {
+  if (g_scsp_sync) return;
   //LOG("[SH2] WAIT SCSP");
     YabSemWait(g_scsp_ready);
     // YabThreadWake(YAB_THREAD_SCSP);

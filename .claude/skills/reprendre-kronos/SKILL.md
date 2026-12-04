@@ -14,6 +14,9 @@ description: Reprendre la modernisation de Kronos (Vulkan, cycles, rendu par lig
 
 # Finir une étape
 
-1. Non-régression sur le tableau des jeux de `ETAT.md`.
+1. Non-régression sur le tableau des jeux de `ETAT.md` : `frontend/test/reference.sh`
+   (empreintes comparées à `docs/modernisation/empreintes-reference.txt`), et
+   `frontend/test/determinisme.sh` (deux exécutions identiques). Pour le rendu Vulkan :
+   `RENDU=vulkan` devant ces scripts.
 2. Mettre à jour `ETAT.md` (et `PLAN.md` si une décision change).
 3. Commit local. **Jamais de push vers GitHub** ; vers `caronboulme` seulement sur demande.
