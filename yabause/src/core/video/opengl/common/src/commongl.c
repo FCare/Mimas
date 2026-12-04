@@ -89,7 +89,7 @@ static void MessageCallback( GLenum source,
 }
 #endif
 
-void YglGenerate();
+void gl_YglGenerate();
 
 
 void showMatrix(YglMatrix *mat, const char* name) {
@@ -375,7 +375,7 @@ static u32* getVDP1Framebuffer(int frame) {
   if (_Ygl->shallVdp1Erase[frame] != 0) {
     _Ygl->shallVdp1Erase[frame] = 0;
     VIDCSEraseWriteVdp1(frame);
-    clearVDP1Framebuffer(frame);
+    gl_clearVDP1Framebuffer(frame);
   }
   if (_Ygl->vdp1fb_read_buf[frame] == NULL) {
     //Pas bien ca
@@ -387,14 +387,14 @@ static u32* getVDP1Framebuffer(int frame) {
   return _Ygl->vdp1fb_read_buf[frame];
 }
 
-u32* getVDP1ReadFramebuffer() {
+u32* gl_getVDP1ReadFramebuffer() {
   //Only drawFrame can be accessed - Read Framebuffer is only used by VDP2
   return getVDP1Framebuffer(_Ygl->drawframe);
 }
 
-u32* getVDP1WriteFramebuffer(int frame) {
+u32* gl_getVDP1WriteFramebuffer(int frame) {
   if (_Ygl->vdp1fb_write_buf[frame] == NULL) {
-    if (_Ygl->vdp1_pbo[0] == 0) YglGenerate();
+    if (_Ygl->vdp1_pbo[0] == 0) gl_YglGenerate();
     glBindTexture(GL_TEXTURE_2D, _Ygl->vdp1AccessTex[frame]);
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, _Ygl->vdp1_pbo[frame]);
     _Ygl->vdp1fb_write_buf[frame] = (u32 *)glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, 512 * 256 * 4, GL_MAP_WRITE_BIT );
@@ -404,7 +404,7 @@ u32* getVDP1WriteFramebuffer(int frame) {
   return _Ygl->vdp1fb_write_buf[frame];
 }
 
-void syncVdp1FBBuffer(u32 addr) {
+void gl_syncVdp1FBBuffer(u32 addr) {
   if (_Ygl->vdp1fb_read_buf[_Ygl->drawframe] != NULL) {
     if (_Ygl->vdp1fb_write_buf[_Ygl->drawframe] != NULL) {
       _Ygl->vdp1fb_read_buf[_Ygl->drawframe][addr] = _Ygl->vdp1fb_write_buf[_Ygl->drawframe][addr];
@@ -412,7 +412,7 @@ void syncVdp1FBBuffer(u32 addr) {
   }
 }
 
-void updateVdp1DrawingFBMem(int frame) {
+void gl_updateVdp1DrawingFBMem(int frame) {
     if (_Ygl->vdp1fb_write_buf[frame] != NULL) {
       glBindTexture(GL_TEXTURE_2D, _Ygl->vdp1AccessTex[frame]);
       glBindBuffer(GL_PIXEL_UNPACK_BUFFER, _Ygl->vdp1_pbo[frame]);
@@ -425,12 +425,12 @@ void updateVdp1DrawingFBMem(int frame) {
     }
 }
 
-void clearVDP1Framebuffer(int frame) {
+void gl_clearVDP1Framebuffer(int frame) {
   invalidateVDP1ReadFramebuffer(frame);
   if (_Ygl->FBDirty[frame] != 0) {
-    u32* buf = getVDP1WriteFramebuffer(frame);
+    u32* buf = gl_getVDP1WriteFramebuffer(frame);
     memset(buf, 0, 512*256*4);
-    updateVdp1DrawingFBMem(frame);
+    gl_updateVdp1DrawingFBMem(frame);
     _Ygl->FBDirty[frame] = 0;
   }
 }
@@ -496,7 +496,7 @@ void YglDestroy() {
   YglDestroyScreenBuffer();
 }
 
-void YglGenerate() {
+void gl_YglGenerate() {
   int status;
   GLuint error;
   float col[4] = {0.0f, 0.0f, 0.0f, 0.0f};
@@ -614,14 +614,14 @@ int VIDCSGenFrameBuffer() {
   }
 
   YglDestroy();
-  YglGenerate();
+  gl_YglGenerate();
 
   for (int j = 0; j<2; j++) {
-    u32 *buf = getVDP1WriteFramebuffer(j);
+    u32 *buf = gl_getVDP1WriteFramebuffer(j);
     for (int i = 0; i < 0x20000; i++) {
       buf[i] = (vdp1_framebuffer[j][i]&0xFFFF)|0xFF000000;
     }
-    updateVdp1DrawingFBMem(j);
+    gl_updateVdp1DrawingFBMem(j);
     _Ygl->vdp1IsNotEmpty[j] = -1;
     _Ygl->FBDirty[j] = 1;
   }
@@ -1842,7 +1842,7 @@ u32 * YglGetColorRamPointer(int line) {
   return &_Ygl->cram_tex_buf[2048*line];
 }
 
-void syncVDP2ColorLine(int line) {
+void gl_syncVDP2ColorLine(int line) {
   //Force a dedicate dline to sync with the current VDP2ColorRam and set it as reference for the other lines
   _Ygl->colorRamIndex = line;
   _Ygl->ColorRamNeedSync = 1;

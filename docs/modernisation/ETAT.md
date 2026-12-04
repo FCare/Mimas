@@ -62,6 +62,22 @@ change n'est pas forcément une régression : comparer les planches.
 | Alone in the Dark | titre, menu de début de partie |
 | 3D Baseball | titre, chargement, match |
 
+- **Vulkan, infrastructure (étape 4, jalon 1)** :
+  - Interface entre émulation et rendu isolée : la table `VIDCore` plus 8 fonctions appelées
+    par `sys/vdp1` et `sys/vdp2` (`getVDP1WriteFramebuffer`, `syncVDP2ColorLine`, ...). Elles
+    passent par `core/video/renderer.c`, qui aiguille vers `gl_*` (OpenGL) ou `vk_*` (Vulkan).
+    L'émulation lit aussi directement des champs de `_Ygl` (`drawframe`, `FBDirty`,
+    `colorRamIndex`...) : en Vulkan, la structure est allouée sans objets OpenGL (PROVISOIRE,
+    à séparer en un état partagé propre).
+  - Cœur : si le frontal préfère Vulkan (`RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER`), contexte
+    `RETRO_HW_CONTEXT_VULKAN` ; `core/video/vulkan/vk_core.c` (volk, outils, GLSL vers SPIR-V
+    par glslang) ; `vidvk.c`, cœur vidéo Vulkan qui présente une mire calculée en compute.
+    Le reste de l'émulation tourne normalement derrière.
+  - `HAVE_VULKAN` : défini par le build CMake (volk et glslang téléchargés). Le Makefile
+    libretro construit sans Vulkan (À FAIRE).
+  - Hôte libretro et `kronos-run --vulkan` (instance sans fenêtre, relecture de l'image).
+  - Vérifié : mire présentée en Vulkan ; en OpenGL, empreinte inchangée (cœur CMake et Makefile).
+
 ## En cours
 
-Étape 4 : Vulkan. D'abord le recensement de l'usage d'OpenGL dans le cœur.
+Étape 4 : interface autonome en Vulkan, puis portage de la composition VDP2.

@@ -1,5 +1,7 @@
 #include "libretro_host.h"
 
+#include <libretro_vulkan.h>
+
 #include <dlfcn.h>
 
 #include <cstdarg>
@@ -127,6 +129,27 @@ void LibretroHost::set_option(const std::string& key, const std::string& value) 
 bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::string* error) {
   get_proc_ = get_proc;
   Gl& gl = api_->gl;
+  if (renderer_ == Renderer::Vulkan) {
+    retro_game_info game{};
+    game.path = path.c_str();
+    if (!api_->load_game(&game)) {
+      if (error) *error = "le cœur refuse ce disque";
+      return false;
+    }
+    api_->get_system_av_info(&av_);
+    if (hw_.context_type == RETRO_HW_CONTEXT_VULKAN) {
+      using_vulkan_ = true;
+      if (!create_vulkan_device(error)) return false;
+    } else {
+      if (error) *error = "le cœur n'a pas demandé de contexte Vulkan";
+      return false;
+    }
+    api_->set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+    api_->set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+    if (hw_.context_reset) hw_.context_reset();
+    game_loaded_ = true;
+    return true;
+  }
   auto load = [&](auto& fn, const char* name) {
     fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(get_proc(name));
     return fn != nullptr;
@@ -162,9 +185,11 @@ bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::str
 
 void LibretroHost::unload_game() {
   if (!game_loaded_) return;
+  if (using_vulkan_ && vk_device_) vkDeviceWaitIdle(vk_device_);
   if (hw_.context_destroy) hw_.context_destroy();
   api_->unload_game();
-  destroy_framebuffer();
+  if (using_vulkan_) destroy_vulkan_device();
+  else destroy_framebuffer();
   game_loaded_ = false;
   frame_valid_ = false;
 }
@@ -201,11 +226,13 @@ void LibretroHost::destroy_framebuffer() {
 void LibretroHost::run_frame() {
   frame_valid_ = false;
   api_->run();
+  if (using_vulkan_) submit_vulkan_frame();
 }
 
 void LibretroHost::reset() { api_->reset(); }
 
 std::vector<uint8_t> LibretroHost::read_rgb() const {
+  if (using_vulkan_) return read_rgb_vulkan();
   const unsigned w = frame_w_, h = frame_h_;
   std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4), rgb(static_cast<size_t>(w) * h * 3);
   if (!w || !h) return rgb;
@@ -253,16 +280,32 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
       *static_cast<const char**>(data) = h.save_dir_.c_str();
       return true;
     case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
-      *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_OPENGL_CORE;
+      *static_cast<unsigned*>(data) = h.renderer_ == Renderer::Vulkan ? RETRO_HW_CONTEXT_VULKAN : RETRO_HW_CONTEXT_OPENGL_CORE;
       return true;
     case RETRO_ENVIRONMENT_SET_HW_RENDER: {
       auto* hw = static_cast<retro_hw_render_callback*>(data);
+      if (hw->context_type == RETRO_HW_CONTEXT_VULKAN) {
+        if (h.renderer_ != Renderer::Vulkan) return false;
+        h.hw_ = *hw;
+        return true;
+      }
+      if (h.renderer_ != Renderer::OpenGL) return false;
       if (hw->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && hw->context_type != RETRO_HW_CONTEXT_OPENGL) return false;
       hw->get_current_framebuffer = get_framebuffer_cb;
       hw->get_proc_address = get_proc_cb;
       h.hw_ = *hw;
       return true;
     }
+    case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE: {
+      auto* ni = static_cast<const retro_hw_render_context_negotiation_interface*>(data);
+      if (ni->interface_type != RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN) return false;
+      h.vk_negotiation_ = data;
+      return true;
+    }
+    case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+      if (!h.using_vulkan_ || !h.vk_interface_) return false;
+      *static_cast<const retro_hw_render_interface**>(data) = static_cast<const retro_hw_render_interface*>(h.vk_interface_);
+      return true;
     case RETRO_ENVIRONMENT_GET_VARIABLE: {
       auto* var = static_cast<retro_variable*>(data);
       auto it = h.options_.find(var->key ? var->key : "");
@@ -296,7 +339,7 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
 }
 
 void LibretroHost::video_cb(const void* data, unsigned w, unsigned h, size_t) {
-  if (data == RETRO_HW_FRAME_BUFFER_VALID) {
+  if (data == RETRO_HW_FRAME_BUFFER_VALID || (g_host->using_vulkan_ && data && g_host->vk_has_image_)) {
     g_host->frame_w_ = w;
     g_host->frame_h_ = h;
     g_host->frame_valid_ = true;

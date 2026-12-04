@@ -732,7 +732,7 @@ int WaitVdp2Async(int sync) {
   return empty;
 }
 
-void waitVdp2DrawScreensEnd(int sync) {
+void gl_waitVdp2DrawScreensEnd(int sync) {
   YglCheckFBSwitch(0);
   if (vdp2busy == 1) {
     WaitVdp2Async(sync);

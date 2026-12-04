@@ -114,7 +114,7 @@ void VIDCSFrameChangeVdp1(){
     FRAMELOG("FB %d is erased now\n", _Ygl->readframe);
     _Ygl->shallVdp1Erase[_Ygl->readframe] = 0;
     VIDCSEraseWriteVdp1(_Ygl->readframe);
-    clearVDP1Framebuffer(_Ygl->readframe);
+    gl_clearVDP1Framebuffer(_Ygl->readframe);
   }
   VIDCSRenderVDP1();
   current_drawframe = _Ygl->drawframe;

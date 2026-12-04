@@ -1,6 +1,7 @@
 // kronos-run : frontal libretro sans fenêtre, pour les tests.
 //
-// Crée un contexte OpenGL 4.3 hors écran (EGL sans surface), fait tourner le jeu
+// Crée un contexte OpenGL 4.3 hors écran (EGL sans surface) ou, avec --vulkan, une
+// instance Vulkan sans fenêtre, fait tourner le jeu
 // N images, appuie sur Start à intervalles réguliers si demandé, et écrit des
 // captures PPM et une empreinte de la dernière image.
 //
@@ -57,10 +58,42 @@ bool make_gl_context(bool quiet) {
   return true;
 }
 
+// Instance Vulkan sans fenêtre et premier GPU (discret de préférence).
+bool make_vulkan(kronos::LibretroHost::VulkanSetup* out, bool quiet) {
+  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+  app.pApplicationName = "kronos-run";
+  app.apiVersion = VK_API_VERSION_1_2;
+  VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+  ici.pApplicationInfo = &app;
+  VkInstance inst;
+  if (vkCreateInstance(&ici, nullptr, &inst) != VK_SUCCESS) return false;
+  uint32_t n = 0;
+  vkEnumeratePhysicalDevices(inst, &n, nullptr);
+  std::vector<VkPhysicalDevice> gpus(n);
+  vkEnumeratePhysicalDevices(inst, &n, gpus.data());
+  if (gpus.empty()) return false;
+  VkPhysicalDevice pick = gpus[0];
+  for (VkPhysicalDevice g : gpus) {
+    VkPhysicalDeviceProperties p;
+    vkGetPhysicalDeviceProperties(g, &p);
+    if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+      pick = g;
+      break;
+    }
+  }
+  VkPhysicalDeviceProperties p;
+  vkGetPhysicalDeviceProperties(pick, &p);
+  if (!quiet) std::fprintf(stderr, "Vulkan %u.%u sur %s\n", VK_API_VERSION_MAJOR(p.apiVersion), VK_API_VERSION_MINOR(p.apiVersion), p.deviceName);
+  out->instance = inst;
+  out->gpu = pick;
+  out->get_instance_proc_addr = vkGetInstanceProcAddr;
+  return true;
+}
+
 void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
-               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--quiet]\n",
+               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet]\n",
                argv0);
 }
 
@@ -69,7 +102,8 @@ void usage(const char* argv0) {
 int main(int argc, char** argv) {
   std::string core, bios, disc, shot;
   unsigned frames = 600, shot_every = 0, tap_start = 0;
-  bool quiet = false;
+  bool quiet = false, vulkan = false;
+  std::vector<std::pair<std::string, std::string>> options;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
@@ -81,6 +115,12 @@ int main(int argc, char** argv) {
     else if (a == "--screenshot-every") shot_every = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--tap-start") tap_start = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--quiet") quiet = true;
+    else if (a == "--vulkan") vulkan = true;
+    else if (a == "--option") {
+      const std::string kv = next();
+      const auto eq = kv.find('=');
+      if (eq != std::string::npos) options.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
+    }
     else {
       usage(argv[0]);
       return 2;
@@ -95,7 +135,13 @@ int main(int argc, char** argv) {
   fs::create_directories(tmp / "kronos");
   fs::create_symlink(fs::absolute(bios), tmp / "kronos" / "saturn_bios.bin");
 
-  if (!make_gl_context(quiet)) {
+  kronos::LibretroHost::VulkanSetup vk;
+  if (vulkan) {
+    if (!make_vulkan(&vk, quiet)) {
+      std::fprintf(stderr, "erreur : instance Vulkan indisponible\n");
+      return 1;
+    }
+  } else if (!make_gl_context(quiet)) {
     std::fprintf(stderr, "erreur : contexte OpenGL 4.3 hors écran indisponible\n");
     return 1;
   }
@@ -107,7 +153,12 @@ int main(int argc, char** argv) {
     host.quiet = quiet;
     host.set_audio_sink([&audio_frames](const int16_t*, size_t n) { audio_frames += n; });
     host.set_directories(tmp.string(), tmp.string());
-    if (!host.load_core(core, &error) || !host.load_game(fs::absolute(disc).string(), egl_proc, &error)) {
+    for (const auto& [k, v] : options) host.set_option(k, v);
+    if (vulkan) {
+      host.set_renderer(kronos::LibretroHost::Renderer::Vulkan);
+      host.set_vulkan(vk);
+    }
+    if (!host.load_core(core, &error) || !host.load_game(fs::absolute(disc).string(), vulkan ? nullptr : egl_proc, &error)) {
       std::fprintf(stderr, "erreur : %s\n", error.c_str());
       return 1;
     }

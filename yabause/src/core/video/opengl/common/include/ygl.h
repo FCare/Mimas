@@ -744,7 +744,7 @@ int YglUpscaleFramebuffer(u32 srcTexture, u32 targetFbo, float w, float h, float
 u32 * YglGetLineColorScreenPointer();
 void YglSetLineColorScreen(u32 * pbuf, int size);
 
-void syncVDP2ColorLine(int line);
+void gl_syncVDP2ColorLine(int line);
 
 //To be removed
 void vdp1_write_gl();
@@ -770,7 +770,7 @@ int Ygl_cleanupNormal(void * p, YglTextureManager *tm);
 int YglSetupWindow(YglProgram * prg);
 void Vdp2GenerateWindowInfo(Vdp2 *varVdp2Regs);
 
-void clearVDP1Framebuffer(int frame);
+void gl_clearVDP1Framebuffer(int frame);
 
 int VIDCSEraseWriteVdp1(int id);
 void VIDCSFrameChangeVdp1();

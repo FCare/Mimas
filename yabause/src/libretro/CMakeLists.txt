@@ -114,7 +114,33 @@ set(SOURCES
   ${ZLIB}/zutil.c
 )
 
+# Rendu Vulkan : volk (chargement des fonctions) et glslang (GLSL vers SPIR-V à l'exécution).
+# Le Makefile libretro construit pour l'instant sans Vulkan (HAVE_VULKAN absent). À FAIRE.
+include(FetchContent)
+set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
+set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
+set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
+set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+set(VOLK_PULL_IN_VULKAN ON CACHE BOOL "" FORCE)
+FetchContent_Declare(volk GIT_REPOSITORY https://github.com/zeux/volk.git GIT_TAG vulkan-sdk-1.4.304.0 GIT_SHALLOW TRUE)
+FetchContent_Declare(glslang GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git GIT_TAG vulkan-sdk-1.4.304.0 GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(volk glslang)
+foreach(t glslang glslang-default-resource-limits SPIRV MachineIndependent GenericCodeGen OSDependent volk)
+  if(TARGET ${t})
+    set_target_properties(${t} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  endif()
+endforeach()
+
+list(APPEND SOURCES
+  ${SRC}/core/video/renderer.c
+  ${SRC}/core/video/vulkan/vk_core.c
+  ${SRC}/core/video/vulkan/vidvk.c)
+
 add_library(kronos_libretro MODULE ${SOURCES})
+target_link_libraries(kronos_libretro PRIVATE volk glslang glslang-default-resource-limits)
 set_target_properties(kronos_libretro PROPERTIES PREFIX "" OUTPUT_NAME kronos_libretro)
 target_include_directories(kronos_libretro PRIVATE
   ${MUSASHI_GEN} ${CMAKE_CURRENT_SOURCE_DIR} ${SRC}
@@ -122,6 +148,7 @@ target_include_directories(kronos_libretro PRIVATE
   ${SRC}/sys/memory/include ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
   ${SRC}/core/video/opengl/core/include ${SRC}/core/video/opengl/compute_shader/include
   ${SRC}/core/video/opengl/common/include ${SRC}/core/video/soft ${SRC}/core/sh2/sh2_kronos/include
+  ${SRC}/core/video ${SRC}/core/video/vulkan
   ${SRC}/core/peripheral/common ${SRC}/core/net ${SRC}/core/net/linux ${SRC}/core/m68k ${SRC}/core/osd/include
   ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads ${SRC}/ctrl/threads/linux
   ${RETRO}/include ${MUSASHI} ${CHDR}/src ${LZMA}/C ${CHDR}/deps/crypto ${FLAC}/include ${FLAC}/src/libFLAC/include ${ZLIB})
@@ -132,7 +159,7 @@ target_compile_definitions(kronos_libretro PRIVATE
   __LIBRETRO__ HAVE_LIBGL VERSION="2.7.0" HAVE_LROUND _7ZIP_ST FLAC__HAS_OGG=0 FLAC__NO_DLL NO_CLI
   HAVE_BUILTIN_BSWAP16=1 HAVE_BUILTIN_BSWAP32=1 HAVE_C99_VARIADIC_MACROS=1 HAVE_FLOORF=1 HAVE_GETTIMEOFDAY=1
   HAVE_STDINT_H=1 HAVE_SYS_TIME_H=1 IMPROVED_SAVESTATES HAVE_GLSYM_PRIVATE CELL_ASYNC=1 HAVE_THREADS=1 USE_CACHE=1
-  _OGL3_ ARCH_IS_LINUX=1 HAVE_SYS_PARAM_H GIT_VERSION=" ${KRONOS_GIT}")
+  _OGL3_ ARCH_IS_LINUX=1 HAVE_SYS_PARAM_H HAVE_VULKAN GIT_VERSION=" ${KRONOS_GIT}")
 target_compile_options(kronos_libretro PRIVATE -ffast-math -funroll-loops
   $<$<CONFIG:Release>:-O3> $<$<CONFIG:RelWithDebInfo>:-O3>
   $<$<COMPILE_LANGUAGE:C>:-Wno-implicit-function-declaration -Wno-incompatible-pointer-types -Wno-int-conversion>)

@@ -31,6 +31,11 @@
 
 #include "m68kcore.h"
 #include "vidcs.h"
+#ifdef HAVE_VULKAN
+#include "vidvk.h"
+#include "vk_core.h"
+#endif
+#include "renderer.h"
 #include "ygl.h"
 #include "sh2int_kronos.h"
 #include "libretro_core_options.h"
@@ -667,6 +672,9 @@ SoundInterface_struct *SNDCoreList[] = {
 
 VideoInterface_struct *VIDCoreList[] = {
     &VIDCS,
+#ifdef HAVE_VULKAN
+    &VIDVK,
+#endif
     NULL
 };
 
@@ -822,12 +830,84 @@ static bool try_init_context(u32 context_type)
    return false;
 }
 
+#ifdef HAVE_VULKAN
+/* --- Contexte Vulkan (docs/modernisation/VULKAN.md) --- */
+
+static void vk_context_reset(void)
+{
+   const struct retro_hw_render_interface_vulkan *iface = NULL;
+   if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void **)&iface) || !kvk_init(iface))
+   {
+      log_cb(RETRO_LOG_ERROR, "Vulkan : interface du frontal indisponible\n");
+      return;
+   }
+   if (first_ctx_reset == 1)
+   {
+      first_ctx_reset = 0;
+      YabauseInit(&yinit);
+      init_cheevos();
+      if (g_videoformattype != -1)
+         YabauseSetVideoFormat(g_videoformattype);
+      OSDChangeCore(OSDCORE_DUMMY);
+   }
+   else
+   {
+      if (VIDCore) VIDCore->Init();
+      retro_reinit_av_info();
+   }
+   game_width = _Ygl->width;
+   game_height = _Ygl->height;
+   set_variable_visibility();
+   resolution_need_update = true;
+   rendering_started = true;
+}
+
+static void vk_context_destroy(void)
+{
+   if (VIDCore) VIDCore->DeInit();
+   kvk_deinit();
+   rendering_started = false;
+}
+
+static const VkApplicationInfo *vk_application_info(void)
+{
+   static const VkApplicationInfo info = {
+      VK_STRUCTURE_TYPE_APPLICATION_INFO, NULL, "Kronos", 0, "Kronos", 0, VK_API_VERSION_1_1 };
+   return &info;
+}
+
+static bool try_init_vulkan(void)
+{
+   static const struct retro_hw_render_context_negotiation_interface_vulkan negotiation = {
+      RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN,
+      RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
+      vk_application_info, NULL, NULL, NULL, NULL };
+   memset(&hw_render, 0, sizeof(hw_render));
+   hw_render.context_type = RETRO_HW_CONTEXT_VULKAN;
+   hw_render.version_major = VK_API_VERSION_1_1;
+   hw_render.context_reset = vk_context_reset;
+   hw_render.context_destroy = vk_context_destroy;
+   if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
+      return false;
+   environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&negotiation);
+   g_renderer_vulkan = 1;
+   log_cb(RETRO_LOG_INFO, "Rendu Vulkan\n");
+   return true;
+}
+#endif
+
 static bool init_hw_context()
 {
    u32 preferred_context;
    bool found_context = false;
    if (!environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred_context))
       preferred_context = RETRO_HW_CONTEXT_DUMMY;
+   g_renderer_vulkan = 0;
+   // Le frontal préfère Vulkan (pilote vidéo Vulkan de RetroArch, interface autonome) : rendu Vulkan.
+#ifdef HAVE_VULKAN
+   if (preferred_context == RETRO_HW_CONTEXT_VULKAN && try_init_vulkan())
+      return true;
+#endif
    // always requests a gl core context, because mesa will always fail giving a gl compat context above 3.0
    //if (preferred_context == RETRO_HW_CONTEXT_OPENGL || preferred_context == RETRO_HW_CONTEXT_OPENGL_CORE || preferred_context == RETRO_HW_CONTEXT_DUMMY)
       found_context = try_init_context(RETRO_HW_CONTEXT_OPENGL_CORE);
@@ -1574,7 +1654,11 @@ bool retro_load_game_common()
    if (!init_hw_context())
       return false;
 
+#ifdef HAVE_VULKAN
+   yinit.vidcoretype             = g_renderer_vulkan ? VIDCORE_VK : VIDCORE_CS;
+#else
    yinit.vidcoretype             = VIDCORE_CS;
+#endif
    yinit.percoretype             = PERCORE_LIBRETRO;
    yinit.sh2coretype             = 8;
    yinit.sndcoretype             = SNDCORE_LIBRETRO;
