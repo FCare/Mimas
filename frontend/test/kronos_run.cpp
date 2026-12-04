@@ -204,6 +204,7 @@ int main(int argc, char** argv) {
               std::fwrite(bloc.data(), 1, bloc.size(), out);
               std::fclose(out);
             }
+            for (int k = 0; k < 10 && !host.frame_valid(); ++k) host.run_frame();  // le cœur saute parfois des images
             if (host.frame_valid()) {
               last = host.read_rgb();
               write_ppm(banc + ".fin.ppm", last, host.frame_width(), host.frame_height());

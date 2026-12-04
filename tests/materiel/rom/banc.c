@@ -57,6 +57,10 @@ static void init_affichage(void) {
   REG16(VDP2 + 0x30) = 0x8000;                  // PNCN0 : nom de motif sur un mot
   REG16(VDP2 + 0x40) = 0x0202;                  // plans A et B de NBG0 en VRAM 0x4000
   REG16(VDP2 + 0x42) = 0x0202;
+  REG16(VDP2 + 0x78) = 1;                       // pas de zoom : incréments de coordonnées à 1,0
+  REG16(VDP2 + 0x7C) = 1;
+  REG16(VDP2 + 0x88) = 1;
+  REG16(VDP2 + 0x8C) = 1;
   REG16(VDP2 + 0xAC) = 0x0003;                  // table de couleur de fond en fin de VRAM
   REG16(VDP2 + 0xAE) = 0xFFFF;
   REG16(VDP2 + 0xE0) = 0x0020;                  // SPCTL : sprites type 0, RVB et palette mêlés

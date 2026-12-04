@@ -1,0 +1,84 @@
+# Banc de test matériel
+
+Un programme Saturn autonome (`rom/`), lancé dans Kronos depuis un disque de test, qui exerce
+une à une les capacités documentées de la machine et compare chaque résultat à ce que la
+documentation de Sega annonce. On ne cherche plus les défauts en lançant des jeux : on
+parcourt la doc. Le plan complet est dans `COUVERTURE.md`.
+
+Le SH-2 a son propre banc (`tests/sh2`), qui n'a pas besoin de l'émulateur entier.
+
+## Lancer
+
+```bash
+tests/materiel/lancer.sh                 # construit le disque, le lance (4 s), compare à la référence
+tests/materiel/lancer.sh --vulkan        # même chose avec le rendu Vulkan
+tests/materiel/lancer.sh --enregistrer   # après une correction voulue de l'émulateur
+tests/materiel/lancer.sh <copie>         # sur une autre copie des sources (elle doit avoir kronos-run --banc)
+```
+
+Comme pour le banc SH-2, `lancer.sh` ne réussit pas sur « zéro écart » mais sur « rien n'a
+changé » : les résultats doivent être ceux de `reference/resultats-<rendu>.tsv`, où figurent
+les écarts connus de Kronos. Le rapport complet est écrit dans
+`banc-materiel-build/<copie>/rapport-<rendu>.txt` ; pour chaque écart sur le tampon d'image il
+montre la zone attendue et la zone obtenue côte à côte.
+
+Il faut :
+
+- un compilateur croisé `sh-elf-gcc`. Aucun n'est installé par le système ; celui du poste de
+  Francois est dans `~/workspace/kronos-deps/sh-elf/install` et se reconstruit par
+  `~/workspace/kronos-deps/sh-elf/construire.sh` (binutils 2.43.1 et gcc 14.2, C seul, 10 min,
+  sans sudo). Variable `SH_ELF` pour un autre préfixe ;
+- `xorriso` ;
+- les blocs de démarrage de Sega (code de sécurité et codes de zone, exigés par le BIOS dans
+  la zone système du disque). Ils ne sont pas dans le dépôt : `construire.sh` les prend dans
+  une copie locale de libyaul (`~/workspace/libyaul/libyaul/ip/blobs`, variable `BLOBS`) ;
+- le BIOS (variable `BIOS`).
+
+Le disque obtenu (`banc-materiel-build/<copie>/banc.iso`) est un disque Saturn ordinaire : il
+démarre aussi sur une vraie console ou sur MiSTer, et affiche à l'écran les sections, les
+écarts en rouge et le décompte. C'est le moyen prévu pour confirmer les attendus sur le
+matériel.
+
+## Comment un test rend son verdict
+
+Le programme tient un bloc de résultats en mémoire de travail (0x06080000, format dans
+`rom/banc.h`) : une entrée par vérification, avec son nom, la section du manuel, la valeur
+attendue et la valeur obtenue. `kronos-run --banc <préfixe>` surveille ce bloc, s'arrête
+quand le programme a fini et écrit `<préfixe>.bin` ; `outils/rapport.py` le met en forme.
+Pour cela le cœur expose la mémoire de travail haute par `retro_get_memory_data`.
+
+Trois sortes de vérification :
+
+1. **Valeur** : un registre ou une case mémoire relue par le programme (`bm_verifie`).
+2. **Zone du tampon d'image du VDP1** : le programme trace, relit le tampon de tracé et le
+   compare point par point à un modèle calculé d'après le manuel (`vdp1.c`). Le résultat est
+   le nombre de points en écart.
+3. **Scène** (prévu pour le VDP2, dont la sortie n'est pas relisible) : le programme affiche
+   une scène et la signale (`bm_scene`), `kronos-run` la capture, et l'image est comparée à
+   celle qu'un modèle sur l'hôte calcule d'après le manuel.
+
+## Règles d'écriture d'un test
+
+- La doc de Sega fait foi (manuels dans `~/workspace/saturnVulkan-refs/sega-docs`, PDF et
+  texte extrait, téléchargés de techdocs.exodusemulator.com). Chaque vérification porte la
+  section du manuel (`bm_ref`). Aucun émulateur n'est une source de vérité.
+- Ne vérifier que ce que le manuel fixe sans ambiguïté. Quand il ne décrit pas un détail
+  (échantillonnage d'une texture agrandie, tracé d'une oblique quelconque), choisir une figure
+  qui ne dépend pas de ce détail (texture unie, figure alignée sur les axes).
+- Un attendu qui reste une lecture personnelle porte `bm_provisoire()` : il est rapporté
+  « provisoire » jusqu'à confirmation sur MiSTer ou sur console.
+- Quand le manuel ne dit rien, `bm_releve` enregistre la valeur sans verdict.
+- Le programme ne dépend d'aucune bibliothèque : il initialise lui-même ce dont il se sert.
+
+## Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `COUVERTURE.md` | plan de couverture : ce qui est testé, ce qui reste, par quelle méthode |
+| `rom/banc.h`, `rom/banc.c` | socle : affichage de texte, bloc de résultats, enchaînement des tranches |
+| `rom/vdp1.c` | tranche VDP1 |
+| `rom/crt0.s`, `rom/lien.ld` | démarrage et édition de liens (chargement en 0x06004000) |
+| `ip/ip.s` | zone système du disque |
+| `construire.sh`, `lancer.sh` | construction du disque, lancement et comparaison |
+| `outils/rapport.py` | lecture du bloc de résultats |
+| `reference/` | résultats enregistrés, par rendu |

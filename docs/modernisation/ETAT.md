@@ -385,3 +385,23 @@ change n'est pas forcément une régression : comparer les planches.
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
+
+## Banc de test matériel (branche `banc-materiel`, 4 décembre 2026)
+
+Nouvelle démarche de validation demandée par Francois : un programme Saturn autonome qui
+parcourt les capacités documentées et compare à la doc Sega, plutôt que des dizaines de jeux.
+Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écarts dans
+`ECARTS.md`).
+
+- Fait : socle (disque amorçable, bloc de résultats lu par `kronos-run --banc`, rapport,
+  référence enregistrée par rendu) et tranche 1 du VDP1, 73 vérifications par relecture du
+  tampon de tracé. `retro_get_memory_data` expose la mémoire de travail haute.
+- Résultat : 64 conformes, 9 écarts, identiques en OpenGL et en Vulkan. Écarts ouverts :
+  damier du maillage inversé, ombre sur un fond sans bit 15, ligne non arrêtée au second code
+  de fin, code de fin RVB non tracé avec ECD = 1.
+- Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
+  de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
+- PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a
+  encore été confirmé sur MiSTer ou console.
+- Suite : VDP1 tranche 2 (FBCR, effacement, EDSR/LOPR/COPR dans le temps), puis VDP2 par
+  scènes capturées (il faut le modèle sur l'hôte), SCU, SMPC, SCSP, CD-block.
