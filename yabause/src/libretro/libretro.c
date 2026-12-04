@@ -67,6 +67,7 @@ static int addon_cart_type = CART_NONE;
 static int mesh_mode = ORIGINAL_MESH;
 static int banding_mode = ORIGINAL_BANDING;
 static int video_filter_type = 0;
+static int upscale_filter = 0;  /* UP_NONE, UP_HQ4X, UP_4XBRZ, UP_6XBRZ */
 
 static int g_skipframe = 0;
 static int g_videoformattype = -1;
@@ -737,12 +738,19 @@ void retro_reinit_av_info(void)
     environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &av_info);
 }
 
+#ifdef HAVE_VULKAN
+extern void vk_output_size(int* w, int* h);
+#endif
 void YuiSwapBuffers(void)
 {
    int prev_game_width = game_width;
    int prev_game_height = game_height;
    game_width = _Ygl->width;
    game_height = _Ygl->height;
+#ifdef HAVE_VULKAN
+   /* en Vulkan, l'image présentée peut être agrandie (hq4x, xBRZ) */
+   if (g_renderer_vulkan) vk_output_size(&game_width, &game_height);
+#endif
    if (resolution_need_update || (prev_game_width != game_width) || (prev_game_height != game_height)) {
      retro_reinit_av_info();
    }
@@ -1095,6 +1103,16 @@ void check_variables(void)
          banding_mode = ORIGINAL_BANDING;
       else if (strcmp(var.value, "enabled") == 0)
          banding_mode = IMPROVED_BANDING;
+   }
+
+   var.key = "kronos_upscale_filter";
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (strcmp(var.value, "hq4x") == 0) upscale_filter = 1;
+      else if (strcmp(var.value, "4xbrz") == 0) upscale_filter = 2;
+      else if (strcmp(var.value, "6xbrz") == 0) upscale_filter = 3;
+      else upscale_filter = 0;
    }
 
    var.key = "kronos_video_filter_type";
@@ -1685,6 +1703,7 @@ bool retro_load_game_common()
    yinit.stv_favorite_region     = stv_favorite_region;
    yinit.resolution_mode         = resolution_mode;
    yinit.video_filter_type       = video_filter_type;
+   yinit.video_upscale_type      = upscale_filter;
    yinit.auto_cart               = 1;
 
    return true;
@@ -1899,6 +1918,7 @@ void retro_run(void)
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_BANDING_MODE, banding_mode);
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_WIREFRAME, wireframe_mode);
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_FILTERMODE, video_filter_type);
+      if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_UPSCALMODE, upscale_filter);
       // changing video format on the fly is causing issues
       //if (g_videoformattype != -1)
       //   YabauseSetVideoFormat(g_videoformattype);

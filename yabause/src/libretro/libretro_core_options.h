@@ -176,15 +176,29 @@ struct retro_core_option_definition option_defs_us[] = {
    },
    {
       "kronos_video_filter_type",
-      "Deinterlace Filter",
-      "Apply deinterlace filter.",
+      "Output Filter",
+      "Deinterlace filter (adaptative, bob) or scanlines.",
       {
          { "0", "None" },
          { "3", "Adaptative" },
          { "5", "Bob" },
+         { "6", "Scanlines" },
          { NULL, NULL},
       },
       "0"
+   },
+   {
+      "kronos_upscale_filter",
+      "Upscale Filter",
+      "Enlarge the picture with hq4x or xBRZ (Vulkan renderer). The core then outputs a 4x or 6x picture.",
+      {
+         { "none", "None" },
+         { "hq4x", "hq4x" },
+         { "4xbrz", "4xBRZ" },
+         { "6xbrz", "6xBRZ" },
+         { NULL, NULL},
+      },
+      "none"
    },
    {
       "kronos_wireframe_mode",

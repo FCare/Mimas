@@ -104,6 +104,7 @@ struct App {
       host->set_vulkan(vk->setup());
     }
     host->set_directories(system_dir, kronos::Settings::config_dir());
+    apply_video_options();
     host->set_audio_sink([this](const int16_t* data, size_t frames) {
       // Au-delà de 0,15 s en attente, on jette : la latence ne doit pas grandir.
       if (SDL_GetAudioStreamQueued(audio) < static_cast<int>(44100 * 4 * 0.15))
@@ -257,6 +258,37 @@ struct App {
                                              ImVec2(0, v), ImVec2(u, 0));
   }
 
+  // Filtres d'image : options du cœur, appliquées au chargement et à chaque changement.
+  void apply_video_options() {
+    if (!host) return;
+    host->set_option("kronos_upscale_filter", settings.upscale_filter);
+    host->set_option("kronos_video_filter_type", settings.output_filter);
+  }
+
+  void filter_menu() {
+    static const char* const kUp[][2] = {{"none", "Aucun"}, {"hq4x", "hq4x"}, {"4xbrz", "4xBRZ"}, {"6xbrz", "6xBRZ"}};
+    static const char* const kOut[][2] = {
+        {"0", "Aucun"}, {"6", "Lignes de balayage"}, {"3", "Désentrelacement adaptatif"}, {"5", "Désentrelacement bob"}};
+    if (ImGui::BeginMenu("Agrandissement")) {
+      for (const auto& e : kUp)
+        if (ImGui::MenuItem(e[1], nullptr, settings.upscale_filter == e[0])) {
+          settings.upscale_filter = e[0];
+          settings.save();
+          apply_video_options();
+        }
+      ImGui::EndMenu();
+    }
+    if (ImGui::BeginMenu("Filtre de sortie")) {
+      for (const auto& e : kOut)
+        if (ImGui::MenuItem(e[1], nullptr, settings.output_filter == e[0])) {
+          settings.output_filter = e[0];
+          settings.save();
+          apply_video_options();
+        }
+      ImGui::EndMenu();
+    }
+  }
+
   void draw_menu() {
     if (fullscreen && !ImGui::IsMousePosValid()) return;
     if (!ImGui::BeginMainMenuBar()) return;
@@ -289,6 +321,8 @@ struct App {
       if (ImGui::MenuItem("Plein écran", "F11", fullscreen)) toggle_fullscreen();
       if (ImGui::MenuItem("Échelle entière", nullptr, &settings.integer_scale)) settings.save();
       if (ImGui::MenuItem("Images par seconde", nullptr, &settings.show_fps)) settings.save();
+      ImGui::Separator();
+      filter_menu();
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Réglages")) {

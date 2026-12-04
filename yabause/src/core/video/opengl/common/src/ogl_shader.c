@@ -1837,12 +1837,12 @@ const char fblit_img[] =
 const char fblit_img_end[] =
   "} \n";
 
-static const char fblitnear_img[] =
+const char fblitnear_img[] =
   "vec4 Filter( sampler2D textureSampler, vec2 TexCoord ) \n"
   "{ \n"
   "     return texture( textureSampler, TexCoord ) ; \n"
   "} \n";
-static const char fblitnear_interlace_img[] =
+const char fblitnear_interlace_img[] =
   "vec4 Filter( sampler2D textureSampler, vec2 TexCoord ) \n"
   "{ \n"
   "     ivec2 texSize = textureSize(textureSampler,0);\n"

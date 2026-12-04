@@ -198,6 +198,24 @@ change n'est pas forcément une régression : comparer les planches.
   - Le fil de tracé des cellules du VDP2 (`Vdp2DrawCell_in_async`) ne change rien au
     déroulement (il ne fait que préparer l'image) ; laissé tel quel.
 
+- **Filtres de l'ancienne interface (demande de Francois) : hq4x, 4xBRZ, 6xBRZ, lignes de
+  balayage**, en Vulkan, avec les mêmes shaders qu'OpenGL : leurs déclarations (uniformes,
+  entrées et sorties) passent par `upscale_shader_decl.h`, une variante par rendu, texte
+  OpenGL inchangé. Option du cœur `kronos_upscale_filter` (none, hq4x, 4xbrz, 6xbrz) et valeur
+  « Scanlines » (6) de `kronos_video_filter_type` ; menu Affichage de l'interface
+  (Agrandissement, Filtre de sortie), gardés dans `kronos.ini`. Le cœur présente alors une
+  image agrandie (4x ou 6x ; 2x pour les lignes de balayage hors entrelacé, sinon elles ne se
+  voient pas) et donne cette taille au frontal (`vk_output_size`). Les passes plein écran
+  s'enchaînent avec des dépendances de sous-passe explicites.
+  - Vérifié (sur llvmpipe, voir ci-dessous) : 4xBRZ et 6xBRZ lissent comme attendu, lignes de
+    balayage visibles, interface autonome en 4xBRZ.
+  - À VÉRIFIER : hq4x donne des bords proches d'un simple agrandissement ; à comparer à
+    OpenGL. En OpenGL (libretro), ces filtres restent sans effet visible : l'image est
+    ramenée à la taille du jeu.
+  - Le 4 décembre vers 11 h, le pilote NVIDIA a été mis à jour sans redémarrage (« Driver/library
+    version mismatch ») : OpenGL ne démarre plus et Vulkan tombe sur llvmpipe. Les essais
+    ci-dessus ont tourné sur llvmpipe ; à refaire sur la carte après redémarrage.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

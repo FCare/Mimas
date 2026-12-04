@@ -35,6 +35,13 @@
 #include "vdp1_compute.h"
 #include "vk_vdp1.h"
 #include "vk_rbg.h"
+/* Filtres d'agrandissement et lignes de balayage d'OpenGL (déclarations Vulkan par
+   upscale_shader_decl.h, sous KRONOS_VK_BUILD). */
+#include "hq4x_shader.h"
+#include "hq4x_lut.h"
+#include "4xbrz_shader.h"
+#include "6xbrz_shader.h"
+#include "scanline_shader.h"
 
 extern Ygl* _Ygl;
 extern int GlWidth, GlHeight;  /* vidcs.c (renommés vk_*) : taille de la fenêtre */
@@ -58,6 +65,7 @@ extern void getVDP2DrawCode(int index, const char* out[18], const char* start[7]
 extern const char Yglprg_vdp2_drawfb_gl_cram_f[];
 /* ogl_shader.c : filtres de sortie (YglBlitFramebuffer) */
 extern const char fblit_img[], fblit_img_end[], fboadaptative_img[], fboadaptative_debug_img[], fbobob_img[];
+extern const char fblitnear_img[], fblitnear_interlace_img[];
 extern int WinS[enBGMAX + 1];       /* vidcs.c (renommés vk_*) */
 extern int WinS_mode[enBGMAX + 1];
 
@@ -103,6 +111,7 @@ typedef struct {
   VkCommandBuffer cmd;
   VkDescriptorSet comp_set;  /* composition : plans et uniformes de cette image */
   VkDescriptorSet blit_set;  /* filtre de sortie : lit la composition */
+  VkDescriptorSet up_set;    /* agrandissement : composition et table hq4x */
   VkDescriptorSet rbg_set[2]; /* tracé des plans RBG : leur image calculée */
   KvkBuffer upload;    /* données par ligne puis atlas */
   KvkBuffer vertices;  /* positions puis coordonnées de texture des plans */
@@ -158,7 +167,15 @@ static struct {
   VkRenderPass final_pass;
   VkDescriptorSetLayout blit_set_layout;
   VkPipelineLayout blit_layout;
-  VkPipeline blit_pipe[AA_SCANLINE + 1];
+  VkPipeline blit_pipe[AA_SCANLINE + 2];  /* + lignes de balayage en entrelacé */
+  /* agrandissement hq4x / xBRZ (YglUpscaleFramebuffer) */
+  KvkImage up, lut;
+  VkFramebuffer up_fb;
+  VkDescriptorSetLayout up_set_layout;
+  VkPipelineLayout up_layout;
+  VkPipeline up_pipe[UP_6XBRZ + 1];
+  KvkBuffer up_vbo;
+  unsigned shown_w, shown_h;
   VkRenderPass out_pass;
   VkFramebuffer out_fb;
   unsigned out_w, out_h;
@@ -478,27 +495,109 @@ static VkPipeline compose_pipeline(int index) {
 }
 
 static VkPipeline blit_pipeline(int aamode) {
-  if (R.blit_pipe[aamode]) return R.blit_pipe[aamode];
+  /* lignes de balayage : variante entrelacée dans la case suivante */
+  const int interlaced = (_Ygl->interlace != NORMAL_INTERLACE);
+  const int slot = (aamode == AA_SCANLINE && interlaced) ? AA_SCANLINE + 1 : aamode;
+  if (R.blit_pipe[slot]) return R.blit_pipe[slot];
   const char* filter = NULL;
+  const char* extra = "";
   switch (aamode) {
     case AA_ADAPTATIVE_FILTER: filter = fboadaptative_img; break;
     case AA_ADAPTATIVE_DEBUG_FILTER: filter = fboadaptative_debug_img; break;
     case AA_BOB_FILTER: filter = fbobob_img; break;
-    default: return VK_NULL_HANDLE;  /* À FAIRE : bilinéaire, bicubique, lignes (hors options libretro) */
+    case AA_SCANLINE:
+      filter = interlaced ? fblitnear_interlace_img : fblitnear_img;
+      extra = interlaced ? Yglprg_blit_scanline_interlace_is_f : Yglprg_blit_scanline_is_f;
+      break;
+    default: return VK_NULL_HANDLE;  /* À FAIRE : bilinéaire, bicubique (hors options libretro) */
   }
-  size_t len = strlen(kBlitHeader) + strlen(filter) + strlen(fblit_img) + strlen(fblit_img_end) + 1;
+  size_t len = strlen(kBlitHeader) + strlen(filter) + strlen(fblit_img) + strlen(extra) + strlen(fblit_img_end) + 1;
   char* src = (char*)malloc(len);
-  snprintf(src, len, "%s%s%s%s", kBlitHeader, filter, fblit_img, fblit_img_end);
+  snprintf(src, len, "%s%s%s%s%s", kBlitHeader, filter, fblit_img, extra, fblit_img_end);
   VkShaderModule vs = kvk_compile_glsl(kBlitVert, VK_SHADER_STAGE_VERTEX_BIT, "sortie (sommets)");
   VkShaderModule fs = kvk_compile_glsl(src, VK_SHADER_STAGE_FRAGMENT_BIT, "sortie");
   free(src);
   if (vs && fs) {
     KvkGraphicsDesc d = {vs, fs, NULL, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, R.blit_layout, R.final_pass};
-    R.blit_pipe[aamode] = make_graphics(&d);
+    R.blit_pipe[slot] = make_graphics(&d);
   }
   if (vs) vkDestroyShaderModule(g_vk.device, vs, NULL);
   if (fs) vkDestroyShaderModule(g_vk.device, fs, NULL);
-  return R.blit_pipe[aamode];
+  return R.blit_pipe[slot];
+}
+
+static VkFramebuffer make_fb(VkRenderPass pass, KvkImage* img);
+
+/* YglUpscaleFramebuffer : mêmes shaders, mêmes sommets (VertexCoord, TexCoord). */
+static VkPipeline up_pipeline(int upmode) {
+  if (upmode <= UP_NONE || upmode > UP_6XBRZ) return VK_NULL_HANDLE;
+  if (R.up_pipe[upmode]) return R.up_pipe[upmode];
+  const char* vsrc = upmode == UP_HQ4X ? Yglprg_blit_hq4x_v : upmode == UP_4XBRZ ? Yglprg_blit_4xbrz_v : Yglprg_blit_6xbrz_v;
+  const char* fsrc = upmode == UP_HQ4X ? Yglprg_blit_hq4x_f : upmode == UP_4XBRZ ? Yglprg_blit_4xbrz_f : Yglprg_blit_6xbrz_f;
+  VkShaderModule vs = kvk_compile_glsl(vsrc, VK_SHADER_STAGE_VERTEX_BIT, "agrandissement (sommets)");
+  VkShaderModule fs = kvk_compile_glsl(fsrc, VK_SHADER_STAGE_FRAGMENT_BIT, "agrandissement");
+  if (vs && fs) {
+    VkVertexInputBindingDescription bind[2] = {{0, 2 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX},
+                                               {1, 2 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX}};
+    VkVertexInputAttributeDescription attr[2] = {{0, 0, VK_FORMAT_R32G32_SFLOAT, 0}, {1, 1, VK_FORMAT_R32G32_SFLOAT, 0}};
+    VkPipelineVertexInputStateCreateInfo vi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    vi.vertexBindingDescriptionCount = 2;
+    vi.pVertexBindingDescriptions = bind;
+    vi.vertexAttributeDescriptionCount = 2;
+    vi.pVertexAttributeDescriptions = attr;
+    KvkGraphicsDesc d = {vs, fs, &vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, R.up_layout, R.final_pass};
+    R.up_pipe[upmode] = make_graphics(&d);
+  }
+  if (vs) vkDestroyShaderModule(g_vk.device, vs, NULL);
+  if (fs) vkDestroyShaderModule(g_vk.device, fs, NULL);
+  return R.up_pipe[upmode];
+}
+
+static int up_scale_of(int upmode) {
+  switch (upmode) {
+    case UP_6XBRZ: return 6;
+    case UP_HQ4X:
+    case UP_4XBRZ: return 4;
+    default: return 1;
+  }
+}
+
+/* Image cible d'une passe plein écran, recréée si la taille change. */
+static int ensure_pass_target(KvkImage* img, VkFramebuffer* fb, unsigned w, unsigned h) {
+  if (img->image && img->width == w && img->height == h) return 1;
+  vkDeviceWaitIdle(g_vk.device);
+  if (*fb) vkDestroyFramebuffer(g_vk.device, *fb, NULL);
+  *fb = VK_NULL_HANDLE;
+  kvk_image_destroy(img);
+  if (!kvk_image_create(img, w, h, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+    return 0;
+  *fb = make_fb(R.final_pass, img);
+  return 1;
+}
+
+static void full_pass(VkCommandBuffer cmd, VkFramebuffer fb, unsigned w, unsigned h) {
+  VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+  rbi.renderPass = R.final_pass;
+  rbi.framebuffer = fb;
+  rbi.renderArea.extent.width = w;
+  rbi.renderArea.extent.height = h;
+  vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+  VkViewport vp = {0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f};
+  VkRect2D sc = {{0, 0}, {w, h}};
+  vkCmdSetViewport(cmd, 0, 1, &vp);
+  vkCmdSetScissor(cmd, 0, 1, &sc);
+}
+
+/* Taille de l'image présentée (agrandie par hq4x / xBRZ), pour libretro.c. */
+void vk_output_size(int* w, int* h) {
+  if (R.shown_w && R.shown_h) {
+    *w = (int)R.shown_w;
+    *h = (int)R.shown_h;
+  } else {
+    *w = _Ygl->width;
+    *h = _Ygl->height;
+  }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -520,11 +619,30 @@ static VkRenderPass make_pass(VkAttachmentLoadOp load) {
   sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
   sub.colorAttachmentCount = 1;
   sub.pColorAttachments = &ref;
+  /* Les passes s'enchaînent (plans, composition, agrandissement, sortie) : ce que
+     la précédente a écrit est lu par la suivante. */
+  VkSubpassDependency dep[2] = {{0}};
+  dep[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+  dep[0].dstSubpass = 0;
+  dep[0].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+  dep[0].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+                         VK_ACCESS_SHADER_READ_BIT;
+  dep[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  dep[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+  dep[1].srcSubpass = 0;
+  dep[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+  dep[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  dep[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  dep[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+  dep[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
   VkRenderPassCreateInfo rpi = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
   rpi.attachmentCount = 1;
   rpi.pAttachments = &att;
   rpi.subpassCount = 1;
   rpi.pSubpasses = &sub;
+  rpi.dependencyCount = 2;
+  rpi.pDependencies = dep;
   VkRenderPass rp = VK_NULL_HANDLE;
   vkCreateRenderPass(g_vk.device, &rpi, NULL, &rp);
   return rp;
@@ -571,13 +689,7 @@ static int ensure_targets(unsigned lw, unsigned lh, unsigned ow, unsigned oh) {
     return 0;
   R.out_fb = make_fb(R.out_pass, &R.out);
   R.out_fresh = 1;
-  if (R.final_fb) vkDestroyFramebuffer(g_vk.device, R.final_fb, NULL);
-  R.final_fb = VK_NULL_HANDLE;
-  kvk_image_destroy(&R.final);
-  if (!kvk_image_create(&R.final, ow, oh, VK_FORMAT_R8G8B8A8_UNORM,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
-    return 0;
-  R.final_fb = make_fb(R.final_pass, &R.final);
+
   /* Écran de fond : une colonne d'une ligne par ligne de sortie (voir upload_frame). */
   kvk_image_destroy(&R.back);
   if (!data_image(&R.back, 1, oh, VK_FORMAT_R8G8B8A8_UNORM)) return 0;
@@ -632,6 +744,7 @@ static int vk_render_init(void) {
   sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   vkCreateSampler(g_vk.device, &sci, NULL, &R.sampler);
 
+  if (!data_image(&R.lut, hq4x_LUT.width, hq4x_LUT.height, VK_FORMAT_R8G8B8A8_UNORM)) return 0;
   if (!data_image(&R.cram, 2048, 512, VK_FORMAT_R8G8B8A8_UNORM) || !data_image(&R.cmap, 512, 1, VK_FORMAT_R8G8B8A8_UNORM) ||
       !data_image(&R.reg, NB_VDP2_REG, 512, VK_FORMAT_R8_UNORM) || !data_image(&R.win[0], 512, 1, VK_FORMAT_R8G8B8A8_UNORM) ||
       !data_image(&R.win[1], 512, 1, VK_FORMAT_R8G8B8A8_UNORM) ||
@@ -677,6 +790,28 @@ static int vk_render_init(void) {
     vkCreatePipelineLayout(g_vk.device, &bpl, NULL, &R.blit_layout);
   }
 
+  /* Agrandissement : composition (0) et table hq4x (1), tailles poussées */
+  {
+    VkDescriptorSetLayoutBinding ub[2] = {{0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+                                          {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL}};
+    VkDescriptorSetLayoutCreateInfo uli = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    uli.bindingCount = 2;
+    uli.pBindings = ub;
+    vkCreateDescriptorSetLayout(g_vk.device, &uli, NULL, &R.up_set_layout);
+    VkPushConstantRange upr = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 4 * sizeof(float)};
+    VkPipelineLayoutCreateInfo upl = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    upl.setLayoutCount = 1;
+    upl.pSetLayouts = &R.up_set_layout;
+    upl.pushConstantRangeCount = 1;
+    upl.pPushConstantRanges = &upr;
+    vkCreatePipelineLayout(g_vk.device, &upl, NULL, &R.up_layout);
+    /* sommets d'YglUpscaleFramebuffer : positions puis coordonnées de texture */
+    static const float up_vertices[16] = {1.0f, -1.0f, -1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f,
+                                          1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f};
+    if (!buffer_create(&R.up_vbo, sizeof(up_vertices), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)) return 0;
+    memcpy(R.up_vbo.mapped, up_vertices, sizeof(up_vertices));
+  }
+
   /* Composition */
   VkDescriptorSetLayoutBinding cb[1 + KVK_COMPOSE_SAMPLERS];
   VkDescriptorSetLayoutBinding ub = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
@@ -695,10 +830,10 @@ static int vk_render_init(void) {
   /* Composition : un jeu de descripteurs par image en vol, car les plans liés
      (s_texture0..5) et le tampon d'uniformes changent à chaque image. */
   VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                 3 * (1 + 2 * KVK_MAX_FRAMES) + (KVK_COMPOSE_SAMPLERS + 1) * KVK_MAX_FRAMES},
+                                 3 * (1 + 2 * KVK_MAX_FRAMES) + (KVK_COMPOSE_SAMPLERS + 3) * KVK_MAX_FRAMES},
                                 {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, KVK_MAX_FRAMES}};
   VkDescriptorPoolCreateInfo dpi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-  dpi.maxSets = 1 + 4 * KVK_MAX_FRAMES;
+  dpi.maxSets = 1 + 5 * KVK_MAX_FRAMES;
   dpi.poolSizeCount = 2;
   dpi.pPoolSizes = ps;
   vkCreateDescriptorPool(g_vk.device, &dpi, NULL, &R.pool);
@@ -717,6 +852,8 @@ static int vk_render_init(void) {
     }
   dai.pSetLayouts = &R.blit_set_layout;
   for (unsigned f = 0; f < R.nframes; ++f) vkAllocateDescriptorSets(g_vk.device, &dai, &R.frame[f].blit_set);
+  dai.pSetLayouts = &R.up_set_layout;
+  for (unsigned f = 0; f < R.nframes; ++f) vkAllocateDescriptorSets(g_vk.device, &dai, &R.frame[f].up_set);
   dai.pSetLayouts = &R.comp_set_layout;
   for (unsigned f = 0; f < R.nframes; ++f) {
     VkDescriptorSet set;
@@ -761,6 +898,25 @@ static int vk_render_init(void) {
                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   }
+  /* table de hq4x, envoyée une fois */
+  KvkBuffer lut_stage;
+  const size_t lut_bytes = (size_t)hq4x_LUT.width * hq4x_LUT.height * 4;
+  if (!buffer_create(&lut_stage, lut_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return 0;
+  memcpy(lut_stage.mapped, hq4x_LUT.pixel_data, lut_bytes);
+  kvk_image_barrier(cmd, R.lut.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  {
+    VkBufferImageCopy region = {0};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent.width = hq4x_LUT.width;
+    region.imageExtent.height = hq4x_LUT.height;
+    region.imageExtent.depth = 1;
+    vkCmdCopyBufferToImage(cmd, lut_stage.buffer, R.lut.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+  }
+  kvk_image_barrier(cmd, R.lut.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   vkEndCommandBuffer(cmd);
   VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
   si.commandBufferCount = 1;
@@ -769,6 +925,7 @@ static int vk_render_init(void) {
   vkQueueSubmit(g_vk.queue, 1, &si, VK_NULL_HANDLE);
   vkQueueWaitIdle(g_vk.queue);
   if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
+  buffer_destroy(&lut_stage);
   R.ready = 1;
   return 1;
 }
@@ -786,8 +943,16 @@ static void vk_render_deinit(void) {
   if (R.out_fb) vkDestroyFramebuffer(d, R.out_fb, NULL);
   if (R.final_fb) vkDestroyFramebuffer(d, R.final_fb, NULL);
   kvk_image_destroy(&R.final);
-  for (int i = 0; i <= AA_SCANLINE; ++i)
+  for (int i = 0; i <= AA_SCANLINE + 1; ++i)
     if (R.blit_pipe[i]) vkDestroyPipeline(d, R.blit_pipe[i], NULL);
+  for (int i = 0; i <= UP_6XBRZ; ++i)
+    if (R.up_pipe[i]) vkDestroyPipeline(d, R.up_pipe[i], NULL);
+  if (R.up_fb) vkDestroyFramebuffer(d, R.up_fb, NULL);
+  kvk_image_destroy(&R.up);
+  kvk_image_destroy(&R.lut);
+  buffer_destroy(&R.up_vbo);
+  vkDestroyPipelineLayout(d, R.up_layout, NULL);
+  vkDestroyDescriptorSetLayout(d, R.up_set_layout, NULL);
   vkDestroyPipelineLayout(d, R.blit_layout, NULL);
   vkDestroyDescriptorSetLayout(d, R.blit_set_layout, NULL);
   vkDestroyRenderPass(d, R.final_pass, NULL);
@@ -1437,33 +1602,58 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   }
-  /* Filtre de sortie (YglBlitFramebuffer) : seulement en entrelacé, comme OpenGL. */
+  /* Sortie (YglBlitFramebuffer) : agrandissement hq4x / xBRZ éventuel, puis filtre. */
+  {
+    static int last_aa = -1, last_up = -1;
+    if (getenv("KRONOS_VK_TRACE") && (last_aa != (int)_Ygl->aamode || last_up != (int)_Ygl->upmode))
+      YuiMsg("[vulkan] sortie : filtre %d, agrandissement %d\n", (int)_Ygl->aamode, (int)_Ygl->upmode);
+    last_aa = (int)_Ygl->aamode;
+    last_up = (int)_Ygl->upmode;
+  }
   KvkImage* shown = &R.out;
+  const int upmode = _Ygl->upmode;
+  VkPipeline up = upmode != UP_NONE ? up_pipeline(upmode) : VK_NULL_HANDLE;
+  if (up) {
+    const int k = up_scale_of(upmode);
+    const unsigned uw = (unsigned)(k * _Ygl->rwidth), uh = (unsigned)(k * _Ygl->rheight);
+    if (ensure_pass_target(&R.up, &R.up_fb, uw, uh)) {
+      write_image_desc(fr->up_set, 0, R.out.view);
+      write_image_desc(fr->up_set, 1, R.lut.view);
+      /* TextureSize : la composition ; DrawingSize : l'image Saturn (comme OpenGL) */
+      const float upc[4] = {(float)ow, (float)oh, (float)_Ygl->rwidth, (float)_Ygl->rheight};
+      full_pass(cmd, R.up_fb, uw, uh);
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, up);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, R.up_layout, 0, 1, &fr->up_set, 0, NULL);
+      vkCmdPushConstants(cmd, R.up_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(upc), upc);
+      VkBuffer vb[2] = {R.up_vbo.buffer, R.up_vbo.buffer};
+      VkDeviceSize vo[2] = {0, 8 * sizeof(float)};
+      vkCmdBindVertexBuffers(cmd, 0, 2, vb, vo);
+      vkCmdDraw(cmd, 4, 1, 0, 0);
+      vkCmdEndRenderPass(cmd);
+      shown = &R.up;
+    }
+  }
+  /* Filtres de désentrelacement seulement en entrelacé, comme OpenGL ; lignes de
+     balayage toujours. */
   int aamode = _Ygl->aamode;
   if (_Ygl->interlace == NORMAL_INTERLACE && aamode >= AA_ADAPTATIVE_FILTER && aamode < AA_SCANLINE) aamode = AA_NONE;
   VkPipeline blit = aamode != AA_NONE ? blit_pipeline(aamode) : VK_NULL_HANDLE;
-  if (blit) {
-    write_image_desc(fr->blit_set, 0, R.out.view);
+  /* Les lignes de balayage assombrissent une ligne de sortie sur deux : hors
+     entrelacé, il faut une sortie deux fois plus grande que l'image (l'ancienne
+     interface l'obtenait par la taille de sa fenêtre). */
+  const unsigned out_k = (aamode == AA_SCANLINE && _Ygl->interlace == NORMAL_INTERLACE) ? 2u : 1u;
+  if (blit && ensure_pass_target(&R.final, &R.final_fb, out_k * shown->width, out_k * shown->height)) {
+    const unsigned fw = out_k * shown->width, fh = out_k * shown->height;
+    write_image_desc(fr->blit_set, 0, shown->view);
     KvkBlitPush bp;
-    bp.fWidth = (float)ow;
-    bp.fHeight = (float)oh;
-    bp.lineNumber[0] = (float)oh;
-    bp.lineNumber[1] = (float)oh;
-    int decim = (int)((oh + oh) / oh);
-    if (decim < 2) decim = 2;
-    bp.decim = (float)decim;
+    bp.fWidth = (float)shown->width;
+    bp.fHeight = (float)shown->height;
+    bp.lineNumber[0] = (float)shown->height;
+    bp.lineNumber[1] = (float)fh;
+    bp.decim = 2.0f;
     bp.field = (Vdp2Regs->TVSTAT >> 1) & 0x1;
     bp.scale = (int)_Ygl->vdp1ratio;
-    VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    rbi.renderPass = R.final_pass;
-    rbi.framebuffer = R.final_fb;
-    rbi.renderArea.extent.width = ow;
-    rbi.renderArea.extent.height = oh;
-    vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-    VkViewport vp = {0.0f, 0.0f, (float)ow, (float)oh, 0.0f, 1.0f};
-    VkRect2D sc = {{0, 0}, {ow, oh}};
-    vkCmdSetViewport(cmd, 0, 1, &vp);
-    vkCmdSetScissor(cmd, 0, 1, &sc);
+    full_pass(cmd, R.final_fb, fw, fh);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blit);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, R.blit_layout, 0, 1, &fr->blit_set, 0, NULL);
     vkCmdPushConstants(cmd, R.blit_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(bp), &bp);
@@ -1471,6 +1661,8 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     vkCmdEndRenderPass(cmd);
     shown = &R.final;
   }
+  R.shown_w = shown->width;
+  R.shown_h = shown->height;
   vkEndCommandBuffer(cmd);
 
   struct retro_vulkan_image img;

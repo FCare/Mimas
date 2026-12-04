@@ -17,6 +17,10 @@ struct Settings {
   bool smooth = false;
   bool show_fps = false;
   std::string renderer = "vulkan";  // "vulkan" ou "opengl" (pris en compte au démarrage)
+  // Options du cœur : agrandissement (kronos_upscale_filter : none, hq4x, 4xbrz, 6xbrz) et
+  // filtre de sortie (kronos_video_filter_type : 0 aucun, 3 adaptatif, 5 bob, 6 lignes de balayage).
+  std::string upscale_filter = "none";
+  std::string output_filter = "0";
 
   static std::string config_dir();
   void load();

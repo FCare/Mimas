@@ -1,11 +1,11 @@
 #ifndef __HQ4x_INCLUDE_H__
 #define __HQ4x_INCLUDE_H__
+#include "upscale_shader_decl.h"
 static const GLchar Yglprg_blit_hq4x_v[] =
 "#version 310 es \n"
 " layout (location = 0) in vec2 VertexCoord; \n"
 " layout (location = 1) in vec2 TexCoord; \n"
-" uniform vec2 DrawingSize;\n"
-" out vec4 vTexCoord[4];\n"
+HQ4X_V_DECL
 " void main()\n"
 " {\n"
 " 	gl_Position = vec4(VertexCoord, 0.0, 1.0);\n"
@@ -42,11 +42,7 @@ static const GLchar Yglprg_blit_hq4x_f[] =
 "#endif\n"
 "#define SCALE 4.0\n" 
 "\n"
-"uniform sampler2D Texture;\n"
-"uniform sampler2D LUT;\n"
-"uniform vec2 DrawingSize;\n"
-"in vec4 vTexCoord[4];\n"
-"out vec4 fragColor;\n"
+HQ4X_F_DECL
 "const mat3 yuv_matrix = mat3(0.299, 0.587, 0.114, -0.169, -0.331, 0.5, 0.5, -0.419, -0.081);\n"
 "const vec3 yuv_threshold = vec3(48.0/255.0, 7.0/255.0, 6.0/255.0);\n"
 "const vec3 yuv_offset = vec3(0, 0.5, 0.5);\n"
