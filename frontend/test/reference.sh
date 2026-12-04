@@ -6,8 +6,6 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT="${1:?dossier de sortie}"
 FRAMES="${2:-6000}"
-CORE=build/yabause/src/libretro/kronos_libretro.so
-RUN=build/frontend/kronos-run
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
 BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
 # Horloge de la Saturn fixée (1er janvier 1999) : sinon elle suit l'heure réelle et deux
@@ -30,7 +28,17 @@ mkdir -p "$OUT"
 # Garde-fou : chaque exécution est plafonnée (une fuite ne doit pas faire tuer la session
 # par le noyau, qui a déjà vu un kronos-run monter à 58 Go).
 ulimit -v 6000000
-cmake --build build >/dev/null
+# Binaires figés dans $OUT/bin : on peut recompiler pendant que le test tourne.
+# KRONOS_BIN=<dossier> : prendre kronos-run et kronos_libretro.so de ce dossier, sans compiler.
+mkdir -p "$OUT/bin"
+if [ -n "${KRONOS_BIN:-}" ]; then
+  cp "$KRONOS_BIN/kronos-run" "$KRONOS_BIN/kronos_libretro.so" "$OUT/bin/"
+else
+  cmake --build build >/dev/null
+  cp build/frontend/kronos-run build/yabause/src/libretro/kronos_libretro.so "$OUT/bin/"
+fi
+CORE="$OUT/bin/kronos_libretro.so"
+RUN="$OUT/bin/kronos-run"
 i=0
 for g in "${GAMES[@]}"; do
   i=$((i + 1))

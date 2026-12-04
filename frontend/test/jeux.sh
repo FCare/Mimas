@@ -12,12 +12,19 @@ export KRONOS_RTC="${KRONOS_RTC:-915148800}"
 RENDU_OPT="--vulkan"; [ "${RENDU:-vulkan}" = "opengl" ] && RENDU_OPT=""
 mkdir -p "$OUT"
 ulimit -v 6000000   # garde-fou mémoire par exécution
-cmake --build build >/dev/null
+# Binaires figés dans $OUT/bin (KRONOS_BIN=<dossier> : les prendre là, sans compiler).
+mkdir -p "$OUT/bin"
+if [ -n "${KRONOS_BIN:-}" ]; then
+  cp "$KRONOS_BIN/kronos-run" "$KRONOS_BIN/kronos_libretro.so" "$OUT/bin/"
+else
+  cmake --build build >/dev/null
+  cp build/frontend/kronos-run build/yabause/src/libretro/kronos_libretro.so "$OUT/bin/"
+fi
 i=0
 while IFS= read -r g; do
   [ -z "$g" ] && continue
   i=$((i + 1))
-  ( timeout 900 build/frontend/kronos-run --quiet $RENDU_OPT --core build/yabause/src/libretro/kronos_libretro.so \
+  ( timeout 900 "$OUT/bin/kronos-run" --quiet $RENDU_OPT --core "$OUT/bin/kronos_libretro.so" \
       --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" --frames "$FRAMES" --tap-start 300 \
       --screenshot "$OUT/j$i" --screenshot-every 2000 > "$OUT/j$i.log" 2>&1 || true
     echo "$g" >> "$OUT/j$i.log" ) &
