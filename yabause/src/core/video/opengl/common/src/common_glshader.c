@@ -1784,6 +1784,36 @@ const GLchar * Yglprg_vdp2_common_part_screen[14] = {
 
 const GLchar * pYglprg_vdp2_blit_f[BLIT_TEXTURE_NB_PROG][18];
 
+/* Morceaux du programme de composition d'indice `index` (même découpage que
+   initVDP2DrawCode) ; partagé avec le rendu Vulkan, qui fournit ses propres
+   en-têtes (start, draw, end, final). */
+void getVDP2DrawCode(int index, const char* out[18], const char* start[7], const char* draw, const char* end, const char* final) {
+  int n = index % 4;
+  int i = (index / 4) % 5;
+  int m = (index / 20) % 14;
+  int l = (index / 280) % 16;
+  int k = (index / 4480) % 2;
+  int j = index / 8960;
+  out[0] = start[m%7];
+  out[1] = Yglprg_vdp2_common_start;
+  out[2] = vdp2blit_palette_mode_f[k];
+  out[3] = vdp2blit_sprite_code_f[n];
+  out[4] = vdp2blit_srite_type_f[l];
+  out[5] = draw;
+  out[6] = Yglprg_vdp2_common_draw;
+  out[7] = Yglprg_color_condition_f[i];
+  out[8] = Yglprg_color_mode_f[j];
+  out[9] = Yglprg_vdp2_drawfb_cram_eiploge_f;
+  out[10] = vdp2blit_filter_f;
+  out[11] = Yglprg_vdp2_common_part;
+  out[12] = Yglprg_vdp2_common_part_screen[m];
+  out[13] = Yglprg_vdp2_common_end[m];
+  out[14] = end;
+  out[15] = Yglprg_vdp2_common_final[m];
+  out[16] = final;
+  out[17] = NULL;
+}
+
 void initVDP2DrawCode(const GLchar* start[7], const GLchar* draw, const GLchar* end, const GLchar* final) {
   int m_start = 0;
   //VDP2 programs
@@ -1892,8 +1922,9 @@ int YglInitShader(int id, const GLchar * vertex[], int vcount, const GLchar * fr
     return 0;
 }
 
-int setupVDP2Prog(Vdp2* varVdp2Regs, int nb_screen, int CS) {
-  int pgid = PG_VDP2_DRAWFRAMEBUFF_NONE;
+/* Indice du programme de composition (pgid - PG_VDP2_DRAWFRAMEBUFF_NONE) pour
+   l'état VDP1/VDP2 courant ; partagé avec le rendu Vulkan. */
+int getVDP2ProgIndex(Vdp2* varVdp2Regs, int nb_screen) {
   int condition = 0;
   int fb_mode = 0;
   int mode = getSpriteRenderMode(varVdp2Regs) - NONE; // 4x
@@ -1923,9 +1954,11 @@ int setupVDP2Prog(Vdp2* varVdp2Regs, int nb_screen, int CS) {
     fb_mode +=1;
   }
 
-  pgid += 4*(5*(14*(16*(2*mode+colormode)+spritetype)+screen_nb)+condition)+fb_mode;
+  return 4*(5*(14*(16*(2*mode+colormode)+spritetype)+screen_nb)+condition)+fb_mode;
+}
 
-  LOG_SHADER("get = %d (%d %d %d %d %d %d)\n", pgid-PG_VDP2_DRAWFRAMEBUFF_NONE, mode, colormode, spritetype, screen_nb, condition, fb_mode);
+int setupVDP2Prog(Vdp2* varVdp2Regs, int nb_screen, int CS) {
+  int pgid = PG_VDP2_DRAWFRAMEBUFF_NONE + getVDP2ProgIndex(varVdp2Regs, nb_screen);
 
   if (_prgid[pgid] == 0) {
    if (YglInitDrawFrameBufferShaders(pgid, CS) != 0) {

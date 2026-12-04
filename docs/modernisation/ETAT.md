@@ -108,13 +108,22 @@ change n'est pas forcément une régression : comparer les planches.
   la mire a disparu, `VIDVK` est la table `vk_VIDCS`.
   - Vérifié : les plans NBG s'affichent en Vulkan (logo SEGA, titres de Guardian Heroes, Virtual
     Hydlide, Daytona, menus de NiGHTS) ; empreinte OpenGL de VF2 inchangée.
-  - PROVISOIRE : composition par plus haute priorité seulement (pas de calcul de couleur,
-    fenêtres, couleur de ligne, décalage de couleur, ombres) ; pas de VDP1 ni de RBG
-    (le déroulement de certains jeux change donc en Vulkan) ; pas d'agrandissement interne ;
-    tampon de sommets de 32 Mo (au-delà, le reste de l'image est perdu) ; soumission d'une seule
-    liste de commandes réutilisée (attente de `wait_sync_index`).
+- **Vulkan, jalon 3 : composition complète.** Le programme de composition est le même
+  qu'en OpenGL : `getVDP2DrawCode` (common_glshader.c) donne ses morceaux GLSL, le Vulkan
+  ne change que l'en-tête (uniformes en bloc std140, liaisons explicites ; `kComposeHeader`
+  dans `vk_backend.c`). Un pipeline par variante, créé au premier usage. Mêmes données par
+  ligne qu'OpenGL : registres VDP2 (`YglFillVdp2Reg`, extrait de `YglUpdateVdp2Reg`),
+  fenêtres, CRAM et table de lignes, décalage de couleur, couleur de ligne, écran de fond.
+  Ressources par image en vol (tampon de commandes, transferts, sommets, uniformes,
+  descripteurs) selon l'index de synchronisation du frontal.
+  - Vérifié : BIOS et écran de licence SEGA identiques au pixel près à OpenGL (Guardian
+    Heroes, image 600) ; à l'image 300 seuls diffèrent les éclats du BIOS, tracés par le VDP1.
+    Empreinte OpenGL de VF2 inchangée.
+  - PROVISOIRE : pas de VDP1 ni de RBG (le déroulement de certains jeux change donc en
+    Vulkan) ; pas d'agrandissement interne ni de filtre de sortie ; tampon de sommets de
+    32 Mo par image ; toutes les données par ligne et l'atlas utilisé recopiés à chaque image
+    (environ 4,5 Mo).
 
 ## En cours
 
-Étape 4 : porter le shader de composition (`ogl_shader.c`, YglBlitTexture), puis VDP1 compute
-et RBG compute en Vulkan.
+Étape 4 : VDP1 compute (`vdp1_compute.c`) puis RBG compute (`rbg_compute.cpp`) en Vulkan.

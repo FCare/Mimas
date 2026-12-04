@@ -112,5 +112,7 @@ coordonnées, le sommet est multiplié par `rbgModelView` puis `y` est inversé 
 ligne 0 en haut, ce qui évite le retournement fait par OpenGL). Le shader CRAM lit la ligne de
 la CRAM dans `colorRamIndexFull` avec la ligne d'écran `gl_FragCoord.y / (hauteur cible / rheight)`.
 
-Suite : porter `YglBlitTexture` (composition), puis `vdp1_compute.c` (le shader compute du VDP1
+Composition : faite (jalon 3), même GLSL qu'OpenGL réassemblé par `getVDP2DrawCode`.
+
+Suite : `vdp1_compute.c` (le shader compute du VDP1
 est du GLSL 4.3, proche de ce que glslang accepte pour Vulkan), puis `rbg_compute.cpp`.

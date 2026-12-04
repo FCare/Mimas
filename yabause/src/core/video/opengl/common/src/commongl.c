@@ -1145,7 +1145,9 @@ void YglSetVDP2Reg(u8 * pbuf, int start, int size){
   return;
 }
 
-void YglUpdateVdp2Reg() {
+/* Registres VDP2 par ligne vers _Ygl->vdp2buf (travail processeur, partagé avec
+   le rendu Vulkan) ; renvoie 1 si le tampon a changé. */
+int YglFillVdp2Reg(void) {
   int needupdate = 0;
   int size = sizeof(char);
   int step = (_Ygl->interlace == DOUBLE_INTERLACE)?2:1;
@@ -1184,6 +1186,12 @@ void YglUpdateVdp2Reg() {
       memcpy(&_Ygl->vdp2buf[i*NB_VDP2_REG*size], bufline, NB_VDP2_REG*size);
     }
   }
+  return needupdate;
+}
+
+void YglUpdateVdp2Reg() {
+  int size = sizeof(char);
+  int needupdate = YglFillVdp2Reg();
   if (needupdate) {
       u8 * pbuf = YglGetVDP2RegPointer();
       memcpy(pbuf, _Ygl->vdp2buf, _Ygl->rheight*size*NB_VDP2_REG);
