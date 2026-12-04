@@ -44,3 +44,31 @@ Portage fidèle, sans repenser l'architecture (ce sera le rôle du rendu par lig
 
 Pendant la transition, une option du cœur choisit OpenGL ou Vulkan : le tableau de référence
 compare les deux rendus image par image.
+
+## Chemin de rendu actuel d'une image (relevé le 4 décembre 2026)
+
+`VIDCSVdp2Draw` (vidcs.c, appelé à la fin de trame par `sys/vdp2`) puis `VIDCSRender` (yglcs.c) :
+
+1. **Tracé des plans par le processeur** : `VIDCSVdp2DrawScreens` → `Vdp2DrawNBG0..3`,
+   `Vdp2DrawRBG0`. Les points des cellules sont écrits par le processeur (fils `ASYNC_CELL`)
+   dans un atlas de textures `YglTM_vdp2` (tampon mappé), avec des listes de quadrilatères par
+   plan (`YglProgram`).
+2. **Plans vers cibles de rendu** : pour chaque plan NBG, `DrawVDP2Screen` dessine ses
+   quadrilatères texturés par l'atlas dans une attache de `_Ygl->screen_fbo` (une par plan) ; les
+   RBG sont calculés en compute (`rbg_compute.cpp`) dans `_Ygl->rbg_compute_fbotex[0..1]`.
+3. **Écran de fond** : `YglDrawBackScreen` (couleur unique ou par ligne).
+4. **Composition** : `YglBlitTexture` (ogl_shader.c), un seul gros programme choisi parmi des
+   variantes, qui lit jusqu'à 6 plans, le tampon VDP1 (`GetCSVDP1fb`), les fenêtres
+   (`WinS`, `Win0`, `Win1`, opérateur), la couleur de ligne, le calcul de couleur (`modescreens`),
+   les modes RVB, flou, ombre, priorités, et la table de lignes de la CRAM (`cram_map_tex`).
+5. **Sortie** : `YglBlitFramebuffer` vers le tampon du frontal, avec filtre d'agrandissement.
+
+### Portage prévu de cette partie
+
+- Atlas `YglTM_vdp2` : tampon visible du processeur, copié dans une image à chaque trame.
+- Étape 2 : passe de rendu par plan (quadrilatères texturés) vers des images ; mêmes listes de
+  sommets que la version OpenGL.
+- Étape 4 : programme de composition traduit de `ogl_shader.c` (uniformes vers tampon
+  uniforme ou constantes poussées), même logique.
+- Étape 5 : sortie et filtres.
+- Le tampon VDP1 reste vide tant que le VDP1 n'est pas porté (étape 3 du plan Vulkan).
