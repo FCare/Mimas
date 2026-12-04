@@ -374,7 +374,13 @@ typedef struct {
    GLuint interuput_texture;
    u16 systemClipX2;
    u16 systemClipY2;
+   short band_y0, band_y1;  /* lignes [band_y0, band_y1) tracées par ce programme (rendu par bandes, Vulkan) */
 } YglProgram;
+
+/* Bande de lignes en cours de préparation (rendu Vulkan par bandes) : chaque programme
+   de quadrilatères la mémorise ; [0, YGL_BAND_ALL) veut dire « toute l'image ». */
+#define YGL_BAND_ALL 0x7FFF
+extern short g_ygl_band[2];
 
 typedef struct {
    int prgcount;

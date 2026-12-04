@@ -163,3 +163,9 @@
 #define Vdp2RamIsUpdated vk_Vdp2RamIsUpdatedSnap
 #define Vdp2External vk_Vdp2ExternalSnap
 #endif
+
+/* Pages de VRAM lues par la préparation (mesure KRONOS_COUNT_BANDS, puis suivi des
+   lectures par plan pour couper les bandes) : vk_vdp2_snap.c. */
+#define Vdp2RamReadByte vk_trk_rb
+#define Vdp2RamReadWord vk_trk_rw
+#define Vdp2RamReadLong vk_trk_rl

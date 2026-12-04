@@ -73,6 +73,8 @@ void YglTMAllocate(YglTextureManager * tm, YglTexture * output, unsigned int w, 
 u32 write_fb[2][512*256] = {0};
 
 
+short g_ygl_band[2] = {0, YGL_BAND_ALL};
+
 YglProgram * YglGetProgram( YglSprite * input, int prg, YglTextureManager *tm, int prio)
 {
    YglLevel   *level;
@@ -83,6 +85,8 @@ YglProgram * YglGetProgram( YglSprite * input, int prg, YglTextureManager *tm, i
     if (progNew == 0){
       level->prgcurrent++;
       g_ygl_backend.program_change(level, prg);
+      level->prg[level->prgcurrent].band_y0 = g_ygl_band[0];
+      level->prg[level->prgcurrent].band_y1 = g_ygl_band[1];
       progNew = 1;
     }
 
@@ -96,7 +100,15 @@ YglProgram * YglGetProgram( YglSprite * input, int prg, YglTextureManager *tm, i
      g_ygl_backend.program_change(level, prg);
      level->prg[level->prgcurrent].id = input->idScreen;
    }
+   else if (level->prg[level->prgcurrent].band_y0 != g_ygl_band[0] || level->prg[level->prgcurrent].band_y1 != g_ygl_band[1]) {
+     /* nouvelle bande : nouveau programme, pour que le tracé la limite à ses lignes */
+     level->prgcurrent++;
+     g_ygl_backend.program_change(level, prg);
+     level->prg[level->prgcurrent].id = input->idScreen;
+   }
    program = &level->prg[level->prgcurrent];
+   program->band_y0 = g_ygl_band[0];
+   program->band_y1 = g_ygl_band[1];
 
    if ((program->currentQuad + YGL_MAX_NEED_BUFFER) >= program->maxQuad) {
      program->maxQuad += YGL_MAX_NEED_BUFFER*32;

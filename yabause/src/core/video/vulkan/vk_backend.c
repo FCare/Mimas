@@ -1343,6 +1343,20 @@ static int draw_screen(VkCommandBuffer cmd, KvkFrame* fr, int id, size_t* voff) 
       memcpy((char*)fr->vertices.mapped + *voff + pos_bytes, p->textcoords, tc_bytes);
       const int cram = (p->prgid == PG_VDP2_NORMAL_CRAM || p->prgid == PG_VDP2_MOSAIC_CRAM);
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, cram ? R.pipe_cram : R.pipe_normal);
+      {
+        /* rendu par bandes : le programme ne trace que ses lignes */
+        VkRect2D bsc = sc;
+        if (p->band_y0 != 0 || p->band_y1 != YGL_BAND_ALL) {
+          const int lines = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
+          int y0 = (int)((long)th * p->band_y0 / lines), y1 = (int)((long)th * p->band_y1 / lines);
+          if (y0 < 0) y0 = 0;
+          if (y1 > (int)th) y1 = (int)th;
+          if (y1 < y0) y1 = y0;
+          bsc.offset.y = y0;
+          bsc.extent.height = (uint32_t)(y1 - y0);
+        }
+        vkCmdSetScissor(cmd, 0, 1, &bsc);
+      }
       VkDescriptorSet set = p->interuput_texture ? fr->rbg_set[(p->interuput_texture - 1) & 1] : R.layer_set;
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, R.layer_layout, 0, 1, &set, 0, NULL);
       vkCmdPushConstants(cmd, R.layer_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);

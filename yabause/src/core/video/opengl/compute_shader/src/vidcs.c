@@ -631,7 +631,9 @@ static void FASTCALL Vdp2DrawCell(Vdp2Ctrl *ctrl) {
 }
 
 static void requestDrawCell(Vdp2Ctrl *ctrl) {
-#ifdef CELL_ASYNC
+#if defined(CELL_ASYNC) && !defined(KRONOS_VK_BUILD)
+   /* Vulkan : la préparation tourne déjà dans son fil (vk_vdp2_snap.c) ; un passage de
+      message par cellule y coûtait plus que le tracé. */
    ctrl->order = CELL_SINGLE;
    Vdp2DrawCell(ctrl);
 #else
@@ -640,7 +642,9 @@ static void requestDrawCell(Vdp2Ctrl *ctrl) {
 }
 
 static void requestDrawCellQuad(Vdp2Ctrl *ctrl) {
-#ifdef CELL_ASYNC
+#if defined(CELL_ASYNC) && !defined(KRONOS_VK_BUILD)
+   /* Vulkan : la préparation tourne déjà dans son fil (vk_vdp2_snap.c) ; un passage de
+      message par cellule y coûtait plus que le tracé. */
    ctrl->order = CELL_QUAD;
    Vdp2DrawCell(ctrl);
 #else
@@ -2357,6 +2361,16 @@ void VIDCSVdp2Draw(void)
 
 #define VDP2_DRAW_LINE 0
 extern u8 Vdp2Ram_Updated;
+#ifdef KRONOS_VK_BUILD
+#include <time.h>
+unsigned long long g_tm_prep_part_ns[3];  /* mesure : 0 fenêtres/fond/couleur de ligne, 1 RBG, 2 NBG */
+static unsigned long long prep_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
+#define PREP_T(v) unsigned long long v = prep_now()
+#define PREP_ADD(k, a, b) g_tm_prep_part_ns[k] += (b) - (a)
+#else
+#define PREP_T(v)
+#define PREP_ADD(k, a, b)
+#endif
 static void VIDCSVdp2DrawScreens(void)
 {
   u64 before;
@@ -2365,6 +2379,7 @@ static void VIDCSVdp2DrawScreens(void)
   char str[64];
 LOG_ASYN("===================================\n");
 
+  PREP_T(t0);
   _Ygl->useLineColorOffset[0] = 0;
   _Ygl->useLineColorOffset[1] = 0;
 
@@ -2379,13 +2394,41 @@ LOG_ASYN("===================================\n");
   }
   Vdp2DrawBackScreen(&Vdp2Lines[VDP2_DRAW_LINE]);
   Vdp2DrawLineColorScreen(&Vdp2Lines[VDP2_DRAW_LINE]);
+  PREP_T(t1);
+  PREP_ADD(0, t0, t1);
 
   Vdp2DrawRBG0();
+#ifdef KRONOS_VK_BUILD
+  PREP_T(t2);
+  PREP_ADD(1, t1, t2);
+  {
+    /* Rendu par bandes : KRONOS_VDP2_FORCE_CUT=n coupe chaque plan NBG en deux bandes
+       [0, n) et [n, fin) préparées avec le même état ; l'image doit rester identique. */
+    static int force_cut = -1;
+    if (force_cut < 0) { const char* e = getenv("KRONOS_VDP2_FORCE_CUT"); force_cut = e ? atoi(e) : 0; }
+    int nb = force_cut > 0 ? 2 : 1;
+    for (int b = 0; b < nb; ++b) {
+      if (nb > 1) { g_ygl_band[0] = b ? force_cut : 0; g_ygl_band[1] = b ? YGL_BAND_ALL : force_cut; }
+      Vdp2DrawNBG3(&Vdp2Lines[VDP2_DRAW_LINE]);
+      Vdp2DrawNBG2(&Vdp2Lines[VDP2_DRAW_LINE]);
+      Vdp2DrawNBG1(&Vdp2Lines[VDP2_DRAW_LINE]);
+      Vdp2DrawNBG0(&Vdp2Lines[VDP2_DRAW_LINE]);
+    }
+    g_ygl_band[0] = 0; g_ygl_band[1] = YGL_BAND_ALL;
+  }
+  PREP_T(t3);
+  PREP_ADD(2, t2, t3);
+#else
   Vdp2DrawNBG3(&Vdp2Lines[VDP2_DRAW_LINE]);
   Vdp2DrawNBG2(&Vdp2Lines[VDP2_DRAW_LINE]);
   Vdp2DrawNBG1(&Vdp2Lines[VDP2_DRAW_LINE]);
   Vdp2DrawNBG0(&Vdp2Lines[VDP2_DRAW_LINE]);
+#endif
   Vdp2DrawRBG1();
+#ifdef KRONOS_VK_BUILD
+  PREP_T(t4);
+  PREP_ADD(1, t3, t4);
+#endif
 
 LOG_ASYN("*********************************\n");
 

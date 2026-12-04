@@ -46,6 +46,18 @@ aux écritures de registres au lieu d'être réévalué à chaque passage.
   qui touche ce qu'un plan lit **coupe la bande à cette ligne** ; les lignes passées gardent
   l'ancien contenu. Plus juste que la préparation actuelle (mémoire de fin d'image).
 
+## Mesures (4 décembre 2026, huit jeux, 3000 images, `KRONOS_COUNT_BANDS=1`)
+
+- Registres changés en cours d'image : moins de 2 % des images (NiGHTS 54, Rally 35, les
+  autres moins de 12). Préparer une bande « dès sa fin » ne gagne donc rien.
+- Écritures VRAM pendant l'affichage dans une page de 4 Ko lue par la préparation :
+  Daytona 49 % des images, NiGHTS 19 %, VF2 10 %, Rally 5 %, les quatre autres moins de 0,2 %.
+  (Pages lues par image : 11 à 43 ; les lectures RBG faites sur GPU ne sont pas comptées.)
+
+Conséquence : la préparation part **dès la ligne 0** avec l'état de ce moment ; une écriture
+VRAM/CRAM qui touche ce qu'un plan lit, ou un changement de registre, coupe sa bande et la
+suite est refaite. Les étapes 2 et 3 ci-dessous sont donc réalisées ensemble.
+
 ## Ordre de réalisation
 
 1. Messagerie datée SH-2 → fil VDP2 (registres, VRAM, CRAM), état propre au fil VDP2 ;
