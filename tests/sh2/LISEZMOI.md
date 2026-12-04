@@ -81,15 +81,15 @@ Le manuel ne suffit pas, ou se contredit, à trois endroits (détail dans `sh2re
 1. **MAC.L avec S = 1.** Le listing imprimé ignore le signe de l'accumulateur ; le texte
    décrit sans équivoque une saturation sur 48 bits entre H'FFFF800000000000 et
    H'00007FFFFFFFFFFF. Le modèle applique le texte. Si les 16 bits hauts de MACH ne
-   prolongent pas le signe du bit 47, le cas est classé « manuel contradictoire ».
+   prolongent pas le signe du bit 47, le cas est classé « non tranché par le manuel ».
 2. **MAC.W avec S = 1 et dépassement.** Le texte dit que le bit 0 de MACH est mis à 1 ; le
-   listing marque cette ligne « SH-1 seulement ». Le modèle suit le listing (MACH inchangé)
-   et classe ces cas « manuel contradictoire ».
+   listing marque cette ligne « SH-1 seulement ». Francois a tranché (4 décembre 2026) : on
+   suit le listing, MACH reste inchangé sur SH-2.
 3. **Instruction illégale et case de retard illégale.** Pas de listing : le modèle applique
    les sections 4.5.3 et 4.5.4 et le tableau 4.11 du manuel matériel.
 
-Les cas « manuel contradictoire » sont comparés mais rapportés à part, jamais comptés comme
-écarts de l'interpréteur.
+Les cas « non tranchés par le manuel » (MAC.L, point 1) sont comparés mais rapportés à part,
+jamais comptés comme écarts de l'interpréteur.
 
 Deux contrôles du modèle lui-même :
 
@@ -107,21 +107,29 @@ banc compare dans la convention de Kronos.
 
 ## Écarts de l'interpréteur avec le manuel (4 décembre 2026)
 
-Sur les 142 instructions du manuel, 136 sont conformes en usage normal : registres, SR,
-MACH/MACL, PR, PC, accès mémoire dans l'ordre du listing, cycles. Les écarts :
+Sur 32,5 millions de tests, 2 445 diffèrent du manuel, tous dans les deux cas ci-dessous,
+laissés tels quels :
 
 | Instruction | Écart | Manuel |
 |---|---|---|
-| Instruction illégale | le PC empilé est l'adresse de l'instruction suivante (`PC + 2` dans `SH2undecoded`) au lieu de l'adresse de l'instruction illégale | matériel 4.5.4, tableau 4.11 : « start address of the undefined code » |
-| Case de retard illégale : code indéfini, BF, BT, BF/S, BT/S, BRA, BSR, BRAF, BSRF, JMP, JSR, RTS, RTE ou TRAPA placé juste après un branchement retardé | pas d'exception de case illégale (vecteur 6, PC empilé = destination du branchement) : l'instruction de la case est exécutée, un code indéfini passe par le vecteur 4 | matériel 4.5.3, tableau 4.9 ; programmation 6.1 |
-| LDS Rm,PR ; LDS.L @Rm+,PR ; LDS.L @Rm+,MACL ; LDC Rm,VBR | ne retiennent pas les interruptions jusqu'à l'instruction suivante (les 20 autres formes de LDC/LDS/STC/STS le font) | programmation 6.27 et 6.28 : « Interrupt disabled instruction » ; matériel tableau 4.10 |
-| TAS.B @Rn avec Rn hors des zones 0x0 et 0x2 | la lecture se fait à `0x20000000 \| Rn`, l'écriture à `Rn`. En zone 0x0 ou 0x2 c'est conforme (la lecture de TAS passe à travers le cache, matériel 8.4.4) ; ailleurs, par exemple à 0xC0000000, ce n'est plus la même adresse. Cas exotique | programmation 6.66 : lecture et écriture à la même adresse |
+| TAS.B @Rn avec Rn hors des zones 0x0 et 0x2 | la lecture se fait à `0x20000000 \| Rn`, l'écriture à `Rn`. En zone 0x0 ou 0x2 c'est conforme et voulu (la lecture de TAS passe à travers le cache, matériel 8.4.4) ; ailleurs, par exemple à 0xC0000000, ce n'est plus la même adresse. Cas exotique | programmation 6.66 : lecture et écriture à la même adresse |
 | BRA sur place (0xAFFE) | la case de retard n'est pas exécutée et le pas coûte le reste de la tranche : raccourci voulu de Kronos pour les boucles d'attente | — |
 
-Rapporté à part, le manuel se contredisant : MAC.L avec S = 1 quand les 16 bits hauts de MACH
-ne prolongent pas le signe de l'accumulateur de 48 bits (Kronos additionne les 64 bits).
-Pour un accumulateur normal, Kronos est conforme au texte. Pour MAC.W avec S = 1, Kronos
-fait comme le listing (MACH inchangé).
+Rapporté à part, le manuel ne tranchant pas : MAC.L avec S = 1 quand les 16 bits hauts de
+MACH ne prolongent pas le signe de l'accumulateur de 48 bits (Kronos additionne les 64
+bits). Pour un accumulateur normal, Kronos est conforme au texte.
+
+Corrigés le 4 décembre 2026 dans `sh2_opcodes.c`, à la demande de Francois :
+
+- instruction illégale : le PC empilé est l'adresse de l'instruction illégale (c'était
+  l'adresse suivante) ; matériel 4.5.4 et tableau 4.11 ;
+- case de retard illégale : un code indéfini, BF, BT, BF/S, BT/S, BRA, BSR, BRAF, BSRF, JMP,
+  JSR, RTS, RTE ou TRAPA placé juste après un branchement retardé lève l'exception du
+  vecteur 6, avec la destination du branchement comme PC empilé (l'instruction de la case
+  était exécutée) ; matériel 4.5.3 et tableau 4.9 ;
+- LDS Rm,PR, LDS.L @Rm+,PR, LDS.L @Rm+,MACL et LDC Rm,VBR retiennent les interruptions
+  jusqu'à l'instruction suivante, comme les autres LDC/LDS/STC/STS ; programmation 6.27 et
+  6.28, matériel tableau 4.10.
 
 ## Ce que le banc ne couvre pas
 

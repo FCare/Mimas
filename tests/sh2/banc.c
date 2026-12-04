@@ -244,7 +244,7 @@ typedef struct {
   int cycles;           /* interpréteur testé : cycles consommés */
   int cyc_min, cyc_max; /* référence : intervalle du manuel ; -1 : non donné */
   int event;
-  int ambiguous;        /* référence : le manuel se contredit sur ce cas */
+  int ambiguous;        /* référence : le manuel ne tranche pas ce cas */
   /* Référence seulement : état après la première instruction quand elle retient les
      interruptions et qu'une seconde a donc été exécutée dans le même pas. */
   int has_first;
@@ -827,7 +827,7 @@ int main(int argc, char **argv) {
   if (!only_sequences) {
     printf("\n== Écarts de comportement ==\n");
     printf("(%d sortes d'écart)\n", print_all_groups(0));
-    printf("\n== Cas où le manuel se contredit (MAC.W et MAC.L avec S = 1), non comptés comme écarts ==\n");
+    printf("\n== Cas que le manuel ne tranche pas (MAC.L avec S = 1 et MACH hors 48 bits), non comptés comme écarts ==\n");
     printf("(%d sortes de différence)\n", print_all_groups(1));
     printf("\n== Écarts de cycles (%d groupes ; référence = colonne « State » du manuel, sans contention) ==\n", n_cgroups);
     for (i = 0; i < n_cgroups;) {
@@ -846,7 +846,7 @@ int main(int argc, char **argv) {
     FILE *f = fopen(summary_path, "w");
     if (f) {
       char fields[256];
-      for (i = 0; i < n_groups; i++) { mask_text(groups[i].mask, fields, sizeof(fields)); fprintf(f, "%s\t%s\t%s%s\t%ld\n", mode_names[groups[i].mode], sh2ref_class_name(groups[i].cls), fields, groups[i].amb ? " (manuel contradictoire)" : "", groups[i].count); }
+      for (i = 0; i < n_groups; i++) { mask_text(groups[i].mask, fields, sizeof(fields)); fprintf(f, "%s\t%s\t%s%s\t%ld\n", mode_names[groups[i].mode], sh2ref_class_name(groups[i].cls), fields, groups[i].amb ? " (non tranché par le manuel)" : "", groups[i].count); }
       fclose(f);
     }
   }
@@ -854,7 +854,7 @@ int main(int argc, char **argv) {
   if (!only_sequences) {
     printf("Codes %04X à %04X, %ld tests exécutés, %ld tirages écartés (pas de cas valide trouvé)\n", op_lo, op_hi, tests, skipped);
     printf("Comportement : %ld tests en écart avec le manuel\n", failed);
-    printf("Manuel contradictoire : %ld tests concernés, %ld où l'interpréteur diffère de la lecture retenue\n", ambiguous_tests, ambiguous_diffs);
+    printf("Non tranché par le manuel : %ld tests concernés, %ld où l'interpréteur diffère de la lecture retenue\n", ambiguous_tests, ambiguous_diffs);
     printf("Cycles : %ld tests en écart sur %ld comparés, en %d groupes\n", cycle_diffs, cycle_tests, n_cgroups);
   }
   if (sequences > 0) printf("Séquences : %ld programmes, %ld en écart\n", sequences, seq_failed);

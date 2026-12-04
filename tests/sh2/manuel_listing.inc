@@ -15,8 +15,8 @@
    Lignes du SH-1 retirées (le manuel les marque « For SH-1 CPU, not needed for SH-2 CPU ») :
    - LDSMACH, LDSMMACH, STSMACH, STSMMACH, MACW (S = 0) : extension de signe de MACH sur 10 bits ;
    - MACW (S = 1) : « if (src==0 || src==2) MACH|=0x00000001; ». Le texte de la même
-     rubrique dit pourtant que le bit 0 de MACH est mis à 1 au dépassement : le manuel se
-     contredit sur ce point, sh2ref.c signale ces cas comme ambigus.
+     rubrique dit pourtant que le bit 0 de MACH est mis à 1 au dépassement ; Francois a
+     tranché (4 décembre 2026) : on suit le listing, cette mise à 1 est réservée au SH-1.
 
    Fautes d'impression corrigées :
    - ADDV : « s rc » ; MOVWS4 : « Wr ite_Word » ; RTE : « unsigned l ong » (espaces en trop) ;

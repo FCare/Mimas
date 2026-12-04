@@ -360,12 +360,14 @@ change n'est pas forcément une régression : comparer les planches.
   SH7604 pour les exceptions. Les 65 536 codes, seuls et en case de retard, tout l'état
   comparé (registres, SR, MACH/MACL, PR, PC, accès mémoire, cycles), plus des séquences
   exécutées par tranches. `tests/sh2/lancer.sh [copie des sources]` : 40 s, réussit si
-  l'empreinte est celle de `tests/sh2/reference`. Résultat : 136 instructions sur 142
-  conformes en usage normal ; écarts : PC empilé par une instruction illégale, pas
-  d'exception de case de retard illégale, quatre LDS/LDC qui ne retiennent pas les
-  interruptions, TAS.B hors zones 0x0/0x2 (exotique), raccourci voulu de BRA sur place.
-  **Non corrigés** : à décider par Francois. La branche `sh2-vitesse` donne la même
-  empreinte que `modernisation`.
+  l'empreinte est celle de `tests/sh2/reference`.
+- **Interpréteur SH-2 corrigé d'après le manuel** (`sh2_opcodes.c`, demande de Francois) : PC
+  empilé par une instruction illégale ; exception de case de retard illégale (vecteur 6) ;
+  LDS Rm,PR, LDS.L @Rm+,PR, LDS.L @Rm+,MACL et LDC Rm,VBR retiennent les interruptions.
+  Au banc, il ne reste que TAS.B hors zones 0x0/0x2 (exotique) et le raccourci voulu de
+  BRA sur place. MAC.W avec S = 1 : on suit le listing du manuel (bit 0 de MACH réservé au
+  SH-1), décision de Francois. **À reporter** dans la branche `sh2-vitesse`, dont
+  l'empreinte au banc doit redevenir celle de `tests/sh2/reference`.
 
 ## En cours
 

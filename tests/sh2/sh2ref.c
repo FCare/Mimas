@@ -10,7 +10,7 @@
 
    Ce fichier ne contient que le décodage (tableau des codes du manuel), les ressources que
    le manuel demande au lecteur de fournir en 6.1, et les trois endroits où le manuel ne
-   donne pas de listing ou se contredit (voir « Écarts au listing » plus bas). */
+   donne pas de listing ou contredit son propre texte (voir « Écarts au listing » plus bas). */
 #include "sh2ref.h"
 
 #include <stddef.h>
@@ -113,7 +113,7 @@
   X(LDC_SR, "LDC Rm,SR", LDCSR(n), 1, 1, 1) \
   X(LDC_GBR, "LDC Rm,GBR", LDCGBR(n), 1, 1, 1) \
   X(LDC_VBR, "LDC Rm,VBR", LDCVBR(n), 1, 1, 1) \
-  X(MACW, "MAC.W @Rm+,@Rn+", macw(m,n), 2, 3, 0) \
+  X(MACW, "MAC.W @Rm+,@Rn+", MACW(m,n), 2, 3, 0) \
   X(MOVLL4, "MOV.L @(disp,Rm),Rn", MOVLL4(m,d4,n), 1, 1, 0) \
   X(MOVBL, "MOV.B @Rm,Rn", MOVBL(m,n), 1, 1, 0) \
   X(MOVWL, "MOV.W @Rm,Rn", MOVWL(m,n), 1, 1, 0) \
@@ -290,7 +290,6 @@ int sh2ref_slot_illegal(uint16_t op) {
 
 static Sh2Ref *cur;
 static int cyc_min, cyc_max, cyc_undefined;
-static uint32_t last_words[2]; /* deux derniers mots lus, pour reconnaître le dépassement de MAC.W */
 
 #define long int
 
@@ -317,11 +316,7 @@ struct SR0 {
 #define T ((*(struct SR0 *)(&SR)).T0)
 
 static unsigned char Read_Byte(unsigned long Addr) { return (unsigned char)cur->read(cur->bus, Addr, 1); }
-static unsigned short Read_Word(unsigned long Addr) {
-  const unsigned short v = (unsigned short)cur->read(cur->bus, Addr, 2);
-  last_words[0] = last_words[1]; last_words[1] = v;
-  return v;
-}
+static unsigned short Read_Word(unsigned long Addr) { return (unsigned short)cur->read(cur->bus, Addr, 2); }
 static unsigned long Read_Long(unsigned long Addr) { return cur->read(cur->bus, Addr, 4); }
 static void Write_Byte(unsigned long Addr, unsigned long Data) { cur->write(cur->bus, Addr, 1, Data & 0xFF); }
 static void Write_Word(unsigned long Addr, unsigned long Data) { cur->write(cur->bus, Addr, 2, Data & 0xFFFF); }
@@ -367,17 +362,8 @@ static void macl(long m, long n) {
 
 /* 2. MAC.W avec S = 1 et dépassement. Le texte dit « If an overflow occurs, the LSB of the
       MACH register is set to 1 » ; le listing marque la ligne qui le fait « For SH-1 CPU,
-      not needed for SH-2 CPU ». On exécute le listing tel qu'il est annoté pour le SH-2
-      (MACH inchangé) et on signale le cas ambigu : le manuel ne tranche pas. */
-static void macw(long m, long n) {
-  const int32_t macl_before = (int32_t)MACL;
-  const int saturating = S == 1;
-  MACW(m, n);
-  if (saturating) {
-    const int64_t sum = (int64_t)macl_before + (int32_t)(int16_t)last_words[0] * (int32_t)(int16_t)last_words[1];
-    if (sum > 0x7FFFFFFF || sum < -(int64_t)0x80000000) cur->ambiguous = 1;
-  }
-}
+      not needed for SH-2 CPU ». Décision de Francois (4 décembre 2026) : on suit le listing,
+      MACH reste inchangé sur SH-2. MACW est donc appelée telle quelle, sans rien ici. */
 
 static void execute(int cls, unsigned op) {
   const long n = (op >> 8) & 0xF, m = (op >> 4) & 0xF, i = op & 0xFF, d4 = op & 0xF, d12 = op & 0xFFF;

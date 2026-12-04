@@ -49,7 +49,7 @@ typedef struct Sh2Ref {
   int event;       /* SH2REF_EV_* */
   int int_inhibit; /* 1 : aucune interruption n'est acceptée avant l'instruction suivante */
   int delayed;     /* 1 : un branchement retardé a été pris, sa case a été exécutée */
-  int ambiguous;   /* 1 : le manuel se contredit sur ce cas (MAC.W ou MAC.L avec S = 1) */
+  int ambiguous;   /* 1 : le manuel ne tranche pas ce cas (MAC.L avec S = 1, MACH hors 48 bits) */
 } Sh2Ref;
 
 /* Exécute une instruction ; si c'est un branchement retardé pris, exécute aussi sa case
