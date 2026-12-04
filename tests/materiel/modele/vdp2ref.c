@@ -18,7 +18,9 @@
 // vertical par colonne (5.3), mosaïque (4.11), transparence du
 // point 0, sprites de types 0 à 7 sur tampon 16 bits (9.1), priorités (11.1), fenêtres de
 // transparence W0, W1 et de sprites (8), écran de fond d'une couleur, bitmaps de NBG0 et NBG1
-// (4.10), CRAM modes 0, 1 et 2 (chapitre 10), décalages d'adresse CRAM.
+// (4.10), CRAM modes 0, 1 et 2 (chapitre 10), décalages d'adresse CRAM, calcul de couleur
+// par rapport ou par addition, rapport pris dessus ou dessous, calcul étendu, fenêtre de
+// calcul (chapitre 12), décalage de couleur (13), ombres normale et MSB (14).
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,7 +73,9 @@ static int transparent_par_fenetre(unsigned r, int x, int y, int bit_sw) {
 }
 
 // ---- plans NBG en cellules (chapitre 4) ------------------------------------------------
-struct point { int visible; unsigned couleur; int priorite; int rvb; };   // rvb : couleur directe sur 24 bits, sinon indice de CRAM
+struct point { int visible; unsigned couleur; int priorite; int rvb; int cc; unsigned rapport; int ecran; int ombre_msb; };
+// rvb : couleur directe sur 24 bits, sinon indice de CRAM ; cc : calcul de couleur demandé pour ce point ;
+// ecran : 0 à 3 NBG, 5 fond, 6 sprites (bits de CCCTL, CLOFEN, SDCTL)
 
 // Lit le point numéro `i` d'un motif ou d'un bitmap qui commence en `adr` (4.3, 4.10).
 // couleurs : 0 = 16, 1 = 256, 2 = 2048, 3 = 32 768 (RVB), 4 = 16 M (RVB). palette : numéro sur 7 bits.
@@ -92,7 +96,7 @@ static void point_de(struct point *p, unsigned couleurs, unsigned adr, unsigned 
 
 static struct point nbg(int n, int x, int y) {
   static const unsigned a_pncn[4] = {0x30, 0x32, 0x34, 0x36};
-  struct point p = {0, 0, 0, 0};
+  struct point p = {0, 0, 0, 0, 0, 0, 0, 0};
   unsigned chctla = reg(0x28), chctlb = reg(0x2A), bgon = reg(0x20);
   unsigned bitmap = 0, bmsz = 0;
   unsigned grand, couleurs, pncn = reg(a_pncn[n]), plsz = (reg(0x3A) >> (n * 2)) & 3;
@@ -148,6 +152,9 @@ static struct point nbg(int n, int x, int y) {
     Y = (reg(n == 2 ? 0x92 : 0x96) & 0x7FF) + (unsigned)y;
   }
   p.priorite = (reg(n < 2 ? 0xF8 : 0xFA) >> ((n & 1) * 8)) & 7;
+  p.ecran = n;
+  p.cc = (reg(0xEC) >> n) & 1;
+  p.rapport = (reg(n < 2 ? 0x108 : 0x10A) >> ((n & 1) * 8)) & 31;
   if (bitmap) {
     // 4.10 : bitmap de 512 ou 1024 points sur 256 ou 512, par blocs de 20000H désignés par MPOFN ;
     // la palette vient de BMPNA (trois bits, par pas de 256 couleurs)
@@ -218,23 +225,51 @@ static struct point nbg(int n, int x, int y) {
 }
 
 // ---- sprites (chapitre 9) --------------------------------------------------------------
-static struct point sprite(int x, int y, int *bit_sw) {
-  static const struct { int pr_bits, pr_dec, dc_bits; } t[8] = {{2, 14, 11}, {3, 13, 11}, {1, 14, 11}, {2, 13, 11}, {2, 13, 10}, {3, 12, 11}, {3, 12, 10}, {3, 12, 9}};
-  struct point p = {0, 0, 0, 0};
-  unsigned spctl = reg(0xE0), type = spctl & 15, v = tampon(x, y), pr, dc;
+// *ombre : 0 rien, sinon 1 + numéro du registre de priorité d'un point d'ombre (normale ou MSB transparente)
+static struct point sprite(int x, int y, int *bit_sw, int *ombre) {
+  static const struct { int pr_bits, pr_dec, cc_bits, cc_dec, dc_bits; } t[8] = {
+    {2, 14, 3, 11, 11}, {3, 13, 2, 11, 11}, {1, 14, 3, 11, 11}, {2, 13, 2, 11, 11}, {2, 13, 3, 10, 10}, {3, 12, 1, 11, 11}, {3, 12, 2, 10, 10}, {3, 12, 3, 9, 9}};
+  struct point p = {0, 0, 0, 0, 0, 0, 6, 0};
+  unsigned spctl = reg(0xE0), type = spctl & 15, v = tampon(x, y), pr, cc, dc, msb = 0, n;
   *bit_sw = 0;
+  *ombre = 0;
   if (type > 7) hors_modele("type de sprite 8 bits");
   if (spctl & 0x20) hors_modele("sprites RVB et palette mêlés");
-  if ((spctl & 0x10) && type >= 2) { *bit_sw = (v >> 15) & 1; v &= 0x7FFF; }
-  else if (type >= 2 && (v & 0x8000)) hors_modele("ombre MSB");
-  pr = (v >> t[type].pr_dec) & ((1u << t[type].pr_bits) - 1);
+  if (type >= 2) { msb = (v >> 15) & 1; v &= 0x7FFF; }
+  if ((spctl & 0x10) && type >= 2) { *bit_sw = (int)msb; msb = 0; }   // bit 15 = fenêtre de sprites, plus d'ombre MSB (8.1)
+  pr = (v >> t[type].pr_dec) & ((1u << t[type].pr_bits) - 1);         // bits absents : poids forts à 0 (9.2)
+  cc = (v >> t[type].cc_dec) & ((1u << t[type].cc_bits) - 1);
   dc = v & ((1u << t[type].dc_bits) - 1);
-  if (!dc) return p;
-  if (dc == ((1u << t[type].dc_bits) - 2)) hors_modele("ombre normale");
-  p.couleur = dc + (((reg(0xE6) >> 4) & 7) << 8);
   p.priorite = (reg(0xF0 + (pr >> 1) * 2) >> ((pr & 1) * 8)) & 7;
+  // 14 : ombre normale = couleur toute à 1 sauf le bit 0 ; ombre MSB transparente = bit 15 seul
+  if (dc == ((1u << t[type].dc_bits) - 2)) { *ombre = 1 + (int)pr; return p; }
+  if (msb && !v) { if (reg(0xE2) & 0x100) *ombre = 1 + (int)pr; return p; }
+  if (!dc) return p;
+  p.ombre_msb = (int)msb;                                              // ombre MSB sur le sprite lui-même
+  p.couleur = dc + (((reg(0xE6) >> 4) & 7) << 8);
   p.visible = p.priorite != 0;
+  // 9.2 : calcul de couleur des sprites selon SPCCEN et la condition SPCCCS / SPCCN
+  n = (spctl >> 8) & 7;
+  switch ((spctl >> 12) & 3) {
+    case 0: p.cc = (unsigned)p.priorite <= n; break;
+    case 1: p.cc = (unsigned)p.priorite == n; break;
+    case 2: p.cc = (unsigned)p.priorite >= n; break;
+    default: hors_modele("condition de calcul de couleur des sprites par le bit 15");
+  }
+  p.cc = p.cc && ((reg(0xEC) >> 6) & 1);
+  p.rapport = (reg(0x100 + (cc >> 1) * 2) >> ((cc & 1) * 8)) & 31;
   return p;
+}
+
+static unsigned melange(unsigned a, unsigned b, unsigned pa, unsigned pb) {   // (a * pa + b * pb) / 32 par composante
+  unsigned c, r = 0;
+  for (c = 0; c < 24; c += 8) r |= ((((a >> c) & 255) * pa + ((b >> c) & 255) * pb) / 32) << c;
+  return r;
+}
+static unsigned somme(unsigned a, unsigned b) {
+  unsigned c, r = 0;
+  for (c = 0; c < 24; c += 8) { unsigned v = ((a >> c) & 255) + ((b >> c) & 255); r |= (v > 255 ? 255 : v) << c; }
+  return r;
 }
 
 int main(int argc, char **argv) {
@@ -251,28 +286,69 @@ int main(int argc, char **argv) {
   if ((reg(0x0E) & 0x3000) == 0x3000) hors_modele("CRAM mode 3");
   if (reg(0x20) & 0x0030) hors_modele("RBG0 ou RBG1");
   if (reg(0x22) & 0x10) hors_modele("mosaïque sur RBG0");
-  if (reg(0xE2)) hors_modele("ombres");
   if (reg(0xE8)) hors_modele("écran de ligne");
   if (reg(0xEA)) hors_modele("priorité spéciale");
-  if (reg(0xEC)) hors_modele("calcul de couleur");
+  if (reg(0xEC) & 0x8000) hors_modele("gradation");
+  if (reg(0xEC) & 0x0030) hors_modele("calcul de couleur sur RBG0 ou sur l'écran de ligne");
+  if (reg(0xEE)) hors_modele("calcul de couleur spécial");
   if (reg(0xD4) & 0x00FF) hors_modele("fenêtre sur RBG0");
-  if (reg(0xD6)) hors_modele("fenêtres de rotation ou de calcul de couleur");
-  if (reg(0x110)) hors_modele("décalage de couleur");
+  if (reg(0xD6) & 0x00FF) hors_modele("fenêtre de paramètres de rotation");
+  if (reg(0x110) & 0x10) hors_modele("décalage de couleur sur RBG0");
   if (reg(0xAC) & 0x8000) hors_modele("fond par ligne");
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++) {
-      int sw;
-      struct point s = sprite(x, y, &sw), meilleur = {0, 0, 0, 0};
-      unsigned c;
-      if (s.visible && !transparent_par_fenetre(reg(0xD4) >> 8, x, y, sw)) meilleur = s;
-      // à priorité égale : sprite, puis NBG0, NBG1, NBG2, NBG3 (table 11.1)
+      int sw, ombre, nb = 0, i, j;
+      struct point pile[6], s = sprite(x, y, &sw, &ombre), fond = {1, 0, 0, 1, 0, 0, 5, 0};
+      unsigned c, ccctl = reg(0xEC);
+      // écrans visibles en ce point, fenêtres de transparence appliquées, rangés par priorité ;
+      // à priorité égale : sprite, puis NBG0 à NBG3 (table 11.1)
+      if (s.visible && !transparent_par_fenetre(reg(0xD4) >> 8, x, y, sw)) pile[nb++] = s;
       for (n = 0; n < 4; n++) {
         struct point p = nbg(n, x, y);
         unsigned r = (reg(n < 2 ? 0xD0 : 0xD2) >> ((n & 1) * 8)) & 0xFF;
-        if (p.visible && p.priorite > meilleur.priorite && !transparent_par_fenetre(r, x, y, sw)) meilleur = p;
+        if (p.visible && !transparent_par_fenetre(r, x, y, sw)) pile[nb++] = p;
       }
-      if (meilleur.visible) c = meilleur.rvb ? meilleur.couleur : cram(meilleur.couleur);
-      else c = rvb15(vram16((((reg(0xAC) & 7) << 16) | reg(0xAE)) << 1));   // écran de fond (BKTA)
+      for (i = 1; i < nb; i++)
+        for (j = i; j > 0 && pile[j].priorite > pile[j - 1].priorite; j--) { struct point t = pile[j]; pile[j] = pile[j - 1]; pile[j - 1] = t; }
+      fond.couleur = rvb15(vram16((((reg(0xAC) & 7) << 16) | reg(0xAE)) << 1));   // écran de fond (BKTA)
+      fond.rapport = (reg(0x10E) >> 8) & 31;
+      pile[nb++] = fond;
+      for (i = 0; i < nb; i++)
+        if (!pile[i].rvb) { pile[i].couleur = cram(pile[i].couleur); pile[i].rvb = 1; }
+      // 12.1, calcul étendu : la deuxième image devient la moyenne des deuxième et troisième si
+      // l'écran de la deuxième a son bit de calcul (pour un sprite, seul SPCCEN compte), sauf gradation
+      if ((ccctl & 0x0400) && !(ccctl & 0x8000) && nb >= 3) {
+        int e2 = pile[1].ecran;
+        if (e2 != 5 && ((ccctl >> e2) & 1)) pile[1].couleur = melange(pile[1].couleur, pile[2].couleur, 16, 16);
+      }
+      c = pile[0].couleur;
+      // calcul de couleur : décidé par l'image du dessus (12.1), sauf dans la zone active de la fenêtre de calcul (8.2)
+      if (pile[0].cc && nb >= 2 && !transparent_par_fenetre(reg(0xD6) >> 8, x, y, sw)) {
+        if (ccctl & 0x0100) c = somme(pile[0].couleur, pile[1].couleur);
+        else {
+          unsigned r = (ccctl & 0x0200) ? pile[1].rapport : pile[0].rapport;   // rapport de l'image du dessus ou de la deuxième
+          c = melange(pile[0].couleur, pile[1].couleur, 31 - r, r + 1);
+        }
+      }
+      // 14 : ombre. Un point d'ombre de sprite, s'il est au moins aussi prioritaire que l'image du
+      // dessus, divise par deux la luminosité de celle-ci si son écran accepte l'ombre (SDCTL) ;
+      // un sprite marqué par le bit 15 est lui-même assombri.
+      if (ombre) {
+        int po = (reg(0xF0 + ((ombre - 1) >> 1) * 2) >> (((ombre - 1) & 1) * 8)) & 7;
+        if (po && po >= pile[0].priorite && ((reg(0xE2) >> pile[0].ecran) & 1)) c = (c >> 1) & 0x7F7F7F;
+      }
+      if (pile[0].ecran == 6 && pile[0].ombre_msb) c = (c >> 1) & 0x7F7F7F;
+      // 13 : décalage de couleur de l'écran du dessus, appliqué au résultat
+      if ((reg(0x110) >> pile[0].ecran) & 1) {
+        unsigned b = ((reg(0x112) >> pile[0].ecran) & 1) ? 0x11A : 0x114, k, r = 0;
+        for (k = 0; k < 3; k++) {
+          int d = (int)(reg(b + k * 2) & 0x1FF), v;
+          if (d & 0x100) d -= 0x200;
+          v = (int)((c >> (k * 8)) & 255) + d;
+          r |= (unsigned)(v < 0 ? 0 : v > 255 ? 255 : v) << (k * 8);
+        }
+        c = r;
+      }
       image[(y * L + x) * 3] = (uint8_t)c;
       image[(y * L + x) * 3 + 1] = (uint8_t)(c >> 8);
       image[(y * L + x) * 3 + 2] = (uint8_t)(c >> 16);

@@ -74,6 +74,7 @@ void tests_vdp1(void);
 void tests_scenes(void);
 void tests_plans(void);
 void sc_provisoire(void);
+void sc_tolerance(u32 t);
 void sc_modele(const char *nom, const char *ref);   // scène dont l'image attendue vient du modèle de l'hôte
 
 // ---- État de scène pour le modèle de référence sur l'hôte (modele/vdp2ref.c) ------------

@@ -41,6 +41,37 @@ static void vide_sprites(void) {
   attente_vblank();
 }
 
+// Trace huit barres verticales de 40 points entre les lignes y0 et y1 (valeur 0 : pas de barre),
+// puis présente le tampon. Le reste du tampon est vide.
+static void barres(const u16 *v, int y0, int y1) {
+  volatile u16 *c = (volatile u16 *)0x25C00000;
+  int i, k, n = 0;
+  for (i = 0; i < 16; i++) c[i] = 0;
+  c[0] = 9; c[10] = 319; c[11] = 223;
+  n = 1;
+  for (k = -1; k < 8; k++) {
+    volatile u16 *q = c + n * 16;
+    if (k >= 0 && !v[k]) continue;
+    for (i = 0; i < 16; i++) q[i] = 0;
+    q[0] = 4; q[2] = 0x00C0;
+    q[3] = k < 0 ? 0 : v[k];
+    q[6] = (u16)(k < 0 ? 0 : k * 40); q[7] = (u16)(k < 0 ? 0 : y0);
+    q[8] = (u16)(k < 0 ? 319 : k * 40 + 39); q[9] = q[7];
+    q[10] = q[8]; q[11] = (u16)(k < 0 ? 223 : y1);
+    q[12] = q[6]; q[13] = q[11];
+    n++;
+  }
+  c[n * 16] = 0x8000;
+  REG16(0x25D00004) = 1;
+  for (i = 0; i < 2000000; i++)
+    if (REG16(0x25D00010) & 2) break;
+  bm_etat_tampon();
+  attente_vblank();
+  REG16(0x25D00002) = 3;
+  attente_vblank();
+  attente_vblank();
+}
+
 // Pose le mode de la CRAM puis la remplit dans ce mode (un changement de mode change la
 // façon dont la CRAM est lue : on ne suppose rien de son contenu d'avant).
 static int mode_cram = -1;
@@ -321,6 +352,76 @@ void tests_plans(void) {
         scene++;
         v2w(0x22, 0);
       }
+  }
+
+  // ---- calcul de couleur (12), décalage de couleur (13), ombres (14) sur des plans à contenu :
+  // NBG0 (priorité 5), NBG1 (4), NBG2 (3), et des sprites dont les bits choisissent les registres
+  // de priorité 0 à 3 (6, 4, 2, 6) et les rapports 0 à 7. L'arrondi des mélanges n'est pas
+  // donné par le manuel : un cran de tolérance.
+  {
+    static const struct { const char *nom; u16 ccctl, spctl, wctld, clofen, sdctl; u8 tampon, provisoire; } c[] = {
+      {"C RAPPORT N0", 0x0001, 0, 0, 0, 0, 0, 0}, {"C RAPPORT N0 N1 N2", 0x0007, 0, 0, 0, 0, 0, 0},
+      {"C PAR LE DESSOUS", 0x0207, 0, 0, 0, 0, 0, 0}, {"C ADDITION", 0x0107, 0, 0, 0, 0, 0, 0},
+      {"C SPRITES PRIO <= 4", 0x0040, 0x0400, 0, 0, 0, 0, 0}, {"C SPRITES PRIO = 6", 0x0040, 0x1600, 0, 0, 0, 0, 0},
+      {"C SPRITES PRIO >= 4", 0x0040, 0x2400, 0, 0, 0, 0, 0}, {"C SPRITES ET PLANS", 0x0047, 0x2000, 0, 0, 0, 0, 0},
+      {"C DESSOUS AVEC SPRITES", 0x0247, 0x2000, 0, 0, 0, 0, 0}, {"C ADDITION AVEC SPRITES", 0x0147, 0x2000, 0, 0, 0, 0, 0},
+      {"C FENETRE INTERIEUR", 0x0047, 0x2000, 0x0200, 0, 0, 0, 0}, {"C FENETRE EXTERIEUR", 0x0047, 0x2000, 0x0300, 0, 0, 0, 0},
+      {"C ETENDU", 0x0447, 0x2000, 0, 0, 0, 0, 0}, {"C ETENDU SANS NBG1", 0x0445, 0x2000, 0, 0, 0, 0, 0},
+      {"C ETENDU SANS SPRITES", 0x0407, 0x2000, 0, 0, 0, 0, 0}, {"C ETENDU PAR LE DESSOUS", 0x0647, 0x2000, 0, 0, 0, 0, 0},
+      {"C ETENDU CONDITION FAUSSE", 0x0447, 0x1700, 0, 0, 0, 0, 0},
+      {"C DECALAGE", 0, 0, 0, 0x006F, 0, 0, 0}, {"C DECALAGE ET CALCUL", 0x0047, 0x2000, 0, 0x006F, 0, 0, 0},
+      {"C DECALAGE SPRITES SEULS", 0x0047, 0x2000, 0, 0x0040, 0, 0, 0},
+      {"C OMBRE NORMALE PARTOUT", 0, 0, 0, 0, 0x003F, 1, 0}, {"C OMBRE NORMALE NBG0", 0, 0, 0, 0, 0x0001, 1, 0},
+      {"C OMBRE NORMALE FOND", 0, 0, 0, 0, 0x0020, 1, 0}, {"C OMBRE NORMALE ET CALCUL", 0x0007, 0, 0, 0, 0x003F, 1, 1},
+      {"C OMBRE MSB", 0, 0x0003, 0, 0, 0x013F, 2, 1}, {"C OMBRE MSB SANS TPSDSL", 0, 0x0003, 0, 0, 0x003F, 2, 0},
+    };
+    static const u16 barres_cc[8] = {0x0200, 0x4A01, 0x9202, 0xDA03, 0x2204, 0x6A05, 0xB206, 0xFA07};   // priorité k & 3, rapport k
+    static const u16 barres_on[8] = {0x07FE, 0x47FE, 0x87FE, 0xC7FE, 0x0210, 0x4211, 0x8212, 0xC213};   // ombre normale, puis sprites
+    static const u16 barres_om[8] = {0x8000, 0xA000, 0xC000, 0xE000, 0x8210, 0xA211, 0x4212, 0x6213};   // type 3 : ombres MSB, sprites marqués ou non
+    unsigned k;
+    int dernier = -1;
+    for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+      v2w(0x20, 0);
+      if (c[k].tampon != dernier) { barres(c[k].tampon == 0 ? barres_cc : c[k].tampon == 1 ? barres_on : barres_om, 40, 183); dernier = c[k].tampon; }
+      pose_cram(0);
+      remplit_plan(PLAN_A, 0, 0, 0, 1);
+      remplit_plan(PLAN_B, 0, 0, 0, 1);
+      v2w(0x18, 0x012F); v2w(0x1A, 0xFFFF);                      // noms de motif de NBG0, NBG1, NBG2 en B0
+      v2w(0x14, 0x456F); v2w(0x16, 0xFFFF);                      // leurs motifs en A1
+      v2w(0x28, 0); v2w(0x2A, 0);
+      v2w(0x30, 0x8004); v2w(0x32, 0x8004); v2w(0x34, 0x8004);
+      v2w(0x3A, 0); v2w(0x3C, 0);
+      v2w(0x40, (u16)((PLAN_A / 0x2000) * 0x0101)); v2w(0x42, (u16)((PLAN_A / 0x2000) * 0x0101));
+      v2w(0x44, (u16)((PLAN_B / 0x2000) * 0x0101)); v2w(0x46, (u16)((PLAN_B / 0x2000) * 0x0101));
+      v2w(0x48, (u16)((PLAN_A / 0x2000) * 0x0101)); v2w(0x4A, (u16)((PLAN_A / 0x2000) * 0x0101));
+      v2w(0x70, (u16)(hasard() & 0x7FF)); v2w(0x72, 0); v2w(0x74, (u16)(hasard() & 0x7FF)); v2w(0x76, 0);
+      v2w(0x80, (u16)(hasard() & 0x7FF)); v2w(0x82, 0); v2w(0x84, (u16)(hasard() & 0x7FF)); v2w(0x86, 0);
+      v2w(0x90, (u16)(hasard() & 0x7FF)); v2w(0x92, (u16)(hasard() & 0x7FF));
+      v2w(0xF8, 0x0405); v2w(0xFA, 0x0003);
+      v2w(0xF0, 0x0406); v2w(0xF2, 0x0602); v2w(0xF4, 0); v2w(0xF6, 0);
+      v2w(0x100, 0x0400); v2w(0x102, 0x0C08); v2w(0x104, 0x1410); v2w(0x106, 0x1F1B);   // rapports des sprites : 0, 4, ..., 27, 31
+      v2w(0x108, 0x140A); v2w(0x10A, 0x001E); v2w(0x10E, 0x0800);                       // NBG0 10, NBG1 20, NBG2 30, fond 8
+      v2w(0xC0, 60 * 2); v2w(0xC2, 30); v2w(0xC4, 259 * 2); v2w(0xC6, 149);             // W0, pour la fenêtre de calcul
+      v2w(0xD6, c[k].wctld);
+      v2w(0xE0, c[k].spctl); v2w(0xE2, c[k].sdctl);
+      v2w(0x110, c[k].clofen); v2w(0x112, 0x002A);                                      // décalage B pour NBG1, NBG3, fond
+      v2w(0x114, 40); v2w(0x116, (u16)(-56) & 0x1FF); v2w(0x118, 255);
+      v2w(0x11A, (u16)(-256) & 0x1FF); v2w(0x11C, 24); v2w(0x11E, (u16)(-8) & 0x1FF);
+      v2w(0xEC, c[k].ccctl);
+      v2w(0x20, 0x0007);
+      for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
+      nom[i] = 0;
+      if (c[k].provisoire) sc_provisoire();
+      sc_tolerance(1);
+      sc_modele(nom, "VDP2 12 13 14");
+      scene++;
+    }
+    v2w(0x20, 0);
+    v2w(0xEC, 0); v2w(0xE0, 0); v2w(0xE2, 0); v2w(0xD6, 0); v2w(0x110, 0); v2w(0x112, 0);
+    for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
+    for (i = 0x100; i < 0x110; i += 2) v2w(i, 0);
+    v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
+    vide_sprites();
   }
 
   // ---- bitmaps (4.10) : NBG0 jusqu'à 16 M de couleurs, NBG1 jusqu'à 32 768 ; les quatre tailles.

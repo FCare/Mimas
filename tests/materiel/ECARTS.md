@@ -1,16 +1,17 @@
 # Écarts de Kronos relevés par le banc matériel
 
 État au 4 décembre 2026 (fin de soirée), après reprise de `modernisation` (commits 0722fb179 et
-a1ee35c46 du fil VDP1/VDP2) : 801 vérifications, 674 conformes, 127 écarts. OpenGL et Vulkan donnent
+a1ee35c46 du fil VDP1/VDP2) : 827 vérifications, 696 conformes, 131 écarts. OpenGL et Vulkan donnent
 les mêmes verdicts, mais sur 36 scènes (16 de zoom, les 20 de mosaïque) le nombre de points en
 écart n'est pas le même d'un rendu à l'autre : les deux rendus ne font donc pas exactement la même image sur ces fonctions. Détail dans le rapport de `lancer.sh` ; pour une scène,
 `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart et
 `.scene-N.modele.ppm` l'image attendue.
 
-Les scènes à modèle (plans à contenu) : 364, dont 239 conformes au point près. Sont conformes
+Les scènes à modèle (plans à contenu) : 390, dont 261 conformes. Sont conformes
 partout : cellules et bitmaps en 16, 256 et 32 768 couleurs, CRAM modes 0 et 1, défilement
 entier et fractionnaire sans zoom, agrandissement par 2 à défilement entier, défilement par
-ligne en X et en Y à tous les intervalles.
+ligne en X et en Y à tous les intervalles, calcul de couleur par rapport et par addition,
+calcul étendu, fenêtre de calcul, décalage de couleur, ombre normale (à un cran près sur 5 bits).
 Tous les écarts des scènes à modèle sont maintenant expliqués, aucun n'est resté non trié.
 
 **Attention** : le modèle de référence date du 4 décembre 2026 et n'a été confronté qu'à
@@ -26,6 +27,8 @@ reste à établir lequel a tort, par relecture ou par mesure sur console.
 | Zoom et réduction de NBG0 et NBG1 : 44 scènes `Z Nx ...` (toutes sauf l'incrément 1 et l'agrandissement par 2 à défilement entier) | 5.2 : coordonnée affichée = incrément × compteur + défilement, partie fractionnaire jetée | Kronos échantillonne au centre du point d'écran : il prend (compteur + 0,5) × incrément. Vérifié ligne par ligne (`outils/lignes_sources.py`) : à 0,75 il affiche les lignes 0, 1, 1, 2, 3, 4, 4 là où le manuel donne 0, 0, 1, 2, 3, 3, 4. En réduction exacte par 2 la position tombe pile entre deux points du plan et le résultat dépend de l'arrondi du GPU, d'où un point d'écart entre OpenGL et Vulkan |
 | Zoom par ligne (`L Nx ZOOM ...`, `L Nx X Y ZOOM`, 8 scènes) | 5.3 et 5.2 | même cause que le zoom : échantillonnage au centre du point d'écran |
 | Défilement vertical par colonne (`L Nx COLONNES ...`, `L N0 N1 COLONNES`, 7 scènes) | 5.3 : les valeurs de la table sont prises « dans l'ordre à partir de la cellule de gauche de l'écran » | Kronos décale la table d'une entrée : la colonne c utilise l'entrée c + 1, même quand le défilement horizontal est multiple de 8. Vérifié colonne par colonne. À mesurer sur console : ce décalage a l'air voulu |
+| Rapport de calcul pris sur la deuxième image quand celle-ci est l'écran de fond (`C PAR LE DESSOUS`, `C DESSOUS AVEC SPRITES`, `C ETENDU PAR LE DESSOUS`) | 12.1 et registre CCRLB : en mode « par la deuxième image », le fond a son propre rapport (BKCCRT) | écart sur les seuls points où le fond est la deuxième image (environ 270 par scène) : Kronos n'y applique pas BKCCRT |
+| `C OMBRE MSB` (provisoire) | 14 : la phrase du manuel sur la priorité de l'ombre MSB transparente est ambiguë | une ombre de priorité 4 assombrit NBG0 de priorité 5 dans Kronos, pas dans mon modèle ; l'ombre normale, elle, suit la même règle des deux côtés |
 | Mosaïque verticale sur NBG0 (4 scènes) | 4.11 : tout le pavé prend la couleur de son coin haut gauche | Kronos prend la dernière ligne du pavé au lieu de la première (pavé de 2 : ligne + 1 ; pavé de 4 : ligne + 3) |
 | Mosaïque sur NBG1, NBG2, NBG3 (15 scènes) | 4.11 | le plan n'est pas affiché du tout |
 | `M N0 H02 V01` | 4.11 | conforme sauf la dernière ligne de l'écran, qui montre le fond |
