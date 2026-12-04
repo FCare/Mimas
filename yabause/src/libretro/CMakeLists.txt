@@ -52,6 +52,7 @@ set(SOURCES
   ${SRC}/ctrl/src/stv.c
   ${SRC}/core/m68k/m68kcore.c
   ${SRC}/core/sh2/sh2_kronos/src/sh2int.c
+  ${SRC}/core/sh2/sh2_kronos/src/sh2dyn.c
   ${SRC}/core/sh2/sh2_kronos/src/sh2_opcodes.c
   ${SRC}/core/video/opengl/core/src/vidogl.c
   ${SRC}/core/video/opengl/core/src/yglcache.c
@@ -145,7 +146,8 @@ list(APPEND SOURCES
   ${SRC}/core/video/vulkan/vk_vdp1.c
   ${SRC}/core/video/vulkan/rbg_compute_vk.cpp
   ${SRC}/core/video/vulkan/vk_rbg.c
-  ${SRC}/core/video/vulkan/vk_vdp2_snap.c)
+  ${SRC}/core/video/vulkan/vk_vdp2_snap.c
+  ${SRC}/core/video/vulkan/vk_vdp1_fil.c)
 
 add_library(kronos_libretro MODULE ${SOURCES})
 target_link_libraries(kronos_libretro PRIVATE volk glslang glslang-default-resource-limits)

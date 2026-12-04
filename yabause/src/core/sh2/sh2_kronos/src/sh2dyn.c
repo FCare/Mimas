@@ -1,0 +1,996 @@
+/*  Copyright 2026 Francois Caron
+
+    This file is part of Kronos.
+
+    Kronos is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or
+    (at your option) any later version.
+
+    Kronos is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Kronos; if not, write to the Free Software
+    Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
+*/
+
+/*! \file sh2dyn.c
+    \brief SH-2 dynamic recompiler on top of the Kronos interpreter.
+
+    The interpreter stays the reference: the dynarec only runs, as native code, runs of
+    instructions that the interpreter has already decoded, and it must leave the machine in
+    exactly the state the interpreter would (registers, cycles, order and arguments of the
+    memory accesses, hooks of the decoded code table). See docs/modernisation/SH2_DYNAREC.md.
+
+    Rules that keep it exact:
+    - a block covers consecutive entries of the decoded code table (cacheCode) that all hold
+      the handler of the instruction found in memory; any later change of one of these
+      entries (write to the code, interrupt hook, BUP hook) is reported by cacheSet and
+      disables or kills the block, and the interpreter takes over;
+    - memory accesses call the same functions as the handlers, with regs.PC and cycles
+      holding the values the handler would have at that point;
+    - the slice ends at the first instruction where cycles >= target_cycles, as in the
+      interpreter loop: the test is done after every instruction;
+    - the delay slot instruction is fetched through the memory path at every execution,
+      like SH2delay does, and compared with the one that was compiled;
+    - anything not translated (RTE, TRAPA, SLEEP, LDC SR, MAC, TAS, illegal codes...) calls
+      the interpreter handler. */
+
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+#include "sh2core.h"
+#include "memory.h"
+#include "sh2int_kronos.h"
+#include "sh2dyn.h"
+
+int (*SH2DynPeekHook)(u32 addr, u16 *op) = NULL;
+int SH2DynThreshold = 4;
+int SH2DynForce = 0;
+SH2DynStats SH2DynStat;
+SH2DynMemFast SH2DynMem = { 0xFFFFFFFFu, 0, NULL, { 0 } };
+
+#if SH2DYN_AVAILABLE
+
+#include <sys/mman.h>
+
+extern void FASTCALL SH2KronosInterpreterExec(SH2_struct *context, u32 cycles);
+
+/* ------------------------------------------------------------------ state ------ */
+
+#define MAX_INSTR 64          /* instructions per block (a block spans at most two pages) */
+#define HASH_BITS 16
+#define HASH_SIZE (1 << HASH_BITS)
+#define ARENA_SIZE (48u << 20)
+#define ARENA_MARGIN (64u << 10) /* room kept for one block */
+#define POOL_SIZE (32u << 20)
+
+typedef struct Block {
+  u32 pc;               /* address of the first instruction */
+  u32 lo;               /* index of its entry in cacheCode[cpu][zone] */
+  u16 n;                /* number of entries covered */
+  u8 cpu, zone;
+  u32 *mm;              /* mismatch word, in the code arena: 0 = the block may run */
+  u8 *code;             /* header (entry for linked jumps) */
+  struct Block *hnext;  /* hash chain */
+  struct Block *pnext[2]; /* chains of the (one or two) pages it covers */
+  u32 page[2];
+  u32 off[MAX_INSTR];   /* native offset of each instruction, from code */
+  u16 ops[MAX_INSTR];
+} Block;
+
+/* Per processor. The first fields are read by the generated code. */
+typedef struct {
+  u8 exitFlag;          /* a table entry covered by a block of this processor changed */
+  u32 resIdx;           /* where the last block stopped: instruction index... */
+  Block *resBlk;        /* ...in this block (NULL: left the block) */
+  u8 *link;             /* jump to patch once the destination block is known */
+  u32 seqPC;            /* address following the last interpreted instruction */
+  int fromNative;
+  Block *hash[HASH_SIZE];
+  u8 heat[HASH_SIZE];
+} Dyn;
+
+#define DYN_EXITFLAG ((int)offsetof(Dyn, exitFlag))
+#define DYN_RESIDX ((int)offsetof(Dyn, resIdx))
+#define DYN_RESBLK ((int)offsetof(Dyn, resBlk))
+#define DYN_LINK ((int)offsetof(Dyn, link))
+
+#define OFF_R(n) ((u32)(offsetof(SH2_struct, regs.R) + 4 * (n)))
+#define OFF_SR ((u32)offsetof(SH2_struct, regs.SR))
+#define OFF_GBR ((u32)offsetof(SH2_struct, regs.GBR))
+#define OFF_VBR ((u32)offsetof(SH2_struct, regs.VBR))
+#define OFF_MACH ((u32)offsetof(SH2_struct, regs.MACH))
+#define OFF_MACL ((u32)offsetof(SH2_struct, regs.MACL))
+#define OFF_PR ((u32)offsetof(SH2_struct, regs.PR))
+#define OFF_PC ((u32)offsetof(SH2_struct, regs.PC))
+#define OFF_CYC ((u32)offsetof(SH2_struct, cycles))
+#define OFF_TGT ((u32)offsetof(SH2_struct, target_cycles))
+#define OFF_DNI ((u32)offsetof(SH2_struct, doNotInterrupt))
+#define OFF_INSTR ((u32)offsetof(SH2_struct, instruction))
+#define OFF_IRA ((u32)offsetof(SH2_struct, interruptReturnAddress))
+#define OFF_BD ((u32)offsetof(SH2_struct, branchDepth))
+#define OFF_ABUS ((u32)offsetof(SH2_struct, isAccessingCPUBUS))
+#define OFF_CACHEON ((u32)offsetof(SH2_struct, cacheOn))
+
+static Dyn *dyn[2];
+static u8 *arena, *arenaStart; /* arenaStart: after the trampolines */
+static u8 *E;                  /* emission pointer */
+static u8 *pool; static size_t poolUsed;
+static Block **pageHead[2][9];
+static void (*dynEnter)(SH2_struct *, void *, u8 *);
+static u8 *dynExit;
+static int statsAtExit;
+
+#ifdef SH2DYN_PROFILE
+#include <x86intrin.h>
+static u64 profNative, profExec, profMem, profMemCalls, profExecCalls, profNull = 0;
+#define PROF_T0() const u64 prof_t0 = __rdtsc()
+#define PROF_ADD(v) (v) += __rdtsc() - prof_t0
+#else
+#define PROF_T0()
+#define PROF_ADD(v)
+#endif
+
+enum { T0, T1, T2, T3 };
+
+#if defined(__x86_64__)
+#include "sh2dyn_x64.h"
+#elif defined(__aarch64__)
+#include "sh2dyn_a64.h"
+#endif
+
+/* ----------------------------------------------------------- block tables ------ */
+
+static INLINE u32 hashPC(u32 pc) { return ((pc >> 1) ^ (pc >> 13)) & (HASH_SIZE - 1); }
+
+static Block *lookup(Dyn *d, u32 pc) {
+  Block *b = d->hash[hashPC(pc)];
+  while (b != NULL && b->pc != pc) b = b->hnext;
+  return b;
+}
+
+static void pageUnlink(Block *b, int k) {
+  Block **pp = &pageHead[b->cpu][b->zone][b->page[k]];
+  while (*pp != b) { Block *o = *pp; pp = &o->pnext[o->page[0] == b->page[k] ? 0 : 1]; }
+  *pp = b->pnext[k];
+  sh2dynPageUse[b->cpu][b->zone][b->page[k]]--;
+}
+
+/* The code of the block changed for good: it will never run again. Its native code stays
+   in place until the next flush (it may be the block that is running). */
+static void killBlock(Block *b) {
+  Dyn *d = dyn[b->cpu];
+  Block **pp = &d->hash[hashPC(b->pc)];
+  while (*pp != b) pp = &(*pp)->hnext;
+  *pp = b->hnext;
+  pageUnlink(b, 0);
+  if (b->page[1] != b->page[0]) pageUnlink(b, 1);
+  *b->mm |= 0x80000000u;
+  SH2DynStat.killed++;
+}
+
+void SH2DynCacheWrite(int cpu, int zone, u32 idx, opcode_func old, opcode_func nw) {
+  const u32 page = idx >> SH2DYN_PAGE_SHIFT;
+  Block *b = pageHead[cpu][zone][page];
+  while (b != NULL) {
+    Block *next = b->pnext[b->page[0] == page ? 0 : 1];
+    if (idx - b->lo < b->n) {
+      const opcode_func expected = opcodeTable[b->ops[idx - b->lo]];
+      const int wasOk = (old == expected), isOk = (nw == expected);
+      if (isOk) { if (!wasOk) (*b->mm)--; }
+      else if ((nw != decode) && !SH2KronosIsHook(nw)) killBlock(b); /* other instruction */
+      else if (wasOk) (*b->mm)++;                                   /* hook or not decoded: interpreter */
+      dyn[cpu]->exitFlag = 1;
+      SH2DynStat.mismatchEvents++;
+    }
+    b = next;
+  }
+}
+
+static void flushAll(void) {
+  int c, z;
+  for (c = 0; c < 2; c++) {
+    Dyn *d = dyn[c];
+    memset(d->hash, 0, sizeof(d->hash));
+    memset(d->heat, 0, sizeof(d->heat));
+    d->resBlk = NULL; d->link = NULL; d->exitFlag = 1;
+    for (z = 0; z < 9; z++) if (pageHead[c][z] != NULL) {
+      const size_t pages = ((size_t)cacheSize[z] >> SH2DYN_PAGE_SHIFT) + 1;
+      memset(pageHead[c][z], 0, pages * sizeof(Block *));
+      memset(sh2dynPageUse[c][z], 0, pages * sizeof(u16));
+    }
+  }
+  E = arenaStart;
+  poolUsed = 0;
+  SH2DynStat.flushes++;
+}
+
+/* Instruction code at addr, read without any side effect. 0 if the zone cannot be compiled. */
+static int peek(u32 addr, u16 *op) {
+  if (SH2DynPeekHook != NULL) return SH2DynPeekHook(addr, op);
+  switch (cacheId[(addr >> 20) & 0xFFF]) {
+    case 0: *op = T2ReadWord(BiosRom, addr & 0x7FFFF); return 1;
+    case 1: *op = T2ReadWord(LowWram, addr & 0xFFFFF); return 1;
+    case 6: *op = T2ReadWord(HighWram, addr & 0xFFFFF); return 1;
+    default: return 0;
+  }
+}
+
+/* ------------------------------------------------------------ translation ------ */
+
+/* Jumps out of the instruction flow, resolved once the body of the block is emitted. */
+enum { FX_RESUME, FX_LEAVE, FX_LINK, FX_DYN, FX_INTRA };
+typedef struct { patch_t at; u8 kind, dni; u32 arg; } Fixup;
+static Fixup fix[MAX_INSTR * 8];
+static u8 *fixTarget[MAX_INSTR * 8];
+static int nfix;
+
+static struct {
+  Block *b;
+  int i;        /* index of the instruction being translated */
+  u32 pc;       /* its address */
+  int delay;    /* translating a delay slot instruction: regs.PC already holds destination - 2 */
+  int hadCall;  /* the instruction called C code: the exit flag must be tested */
+} tr;
+
+static void addFix(patch_t at, int kind, u32 arg, int dni) {
+  fix[nfix].at = at; fix[nfix].kind = (u8)kind; fix[nfix].arg = arg; fix[nfix].dni = (u8)dni; nfix++;
+}
+
+#define setT(t) be_setT(t)
+
+/* Call into C: regs.PC and cycles must hold what the handler would have. */
+/* Any call: cycles and SR go back to the context first. reloadSR: the callee may change SR
+   (instruction handlers; the memory functions never touch the registers of the processor). */
+static void ccall(void *fn, int reloadSR) {
+  be_cyc_store(); be_sr_store();
+  be_call(fn);
+  be_cyc_load();
+  if (reloadSR) be_sr_load();
+  tr.hadCall = 1;
+}
+static void callC(void *fn) {
+  if (!tr.delay) be_sti(OFF_PC, tr.pc);
+  ccall(fn, 0);
+}
+#ifdef SH2DYN_PROFILE
+static u8 FASTCALL pRB(SH2_struct *c, u32 a) { u8 r; PROF_T0(); r = SH2MappedMemoryReadByte(c, a); PROF_ADD(profMem); profMemCalls++; return r; }
+static u16 FASTCALL pRW(SH2_struct *c, u32 a) { u16 r; PROF_T0(); r = SH2MappedMemoryReadWord(c, a); PROF_ADD(profMem); profMemCalls++; return r; }
+static u32 FASTCALL pRL(SH2_struct *c, u32 a) { u32 r; PROF_T0(); r = SH2MappedMemoryReadLong(c, a); PROF_ADD(profMem); profMemCalls++; return r; }
+static void FASTCALL pWB(SH2_struct *c, u32 a, u8 v) { PROF_T0(); SH2MappedMemoryWriteByte(c, a, v); PROF_ADD(profMem); profMemCalls++; }
+static void FASTCALL pWW(SH2_struct *c, u32 a, u16 v) { PROF_T0(); SH2MappedMemoryWriteWord(c, a, v); PROF_ADD(profMem); profMemCalls++; }
+static void FASTCALL pWL(SH2_struct *c, u32 a, u32 v) { PROF_T0(); SH2MappedMemoryWriteLong(c, a, v); PROF_ADD(profMem); profMemCalls++; }
+#define SH2MappedMemoryReadByte pRB
+#define SH2MappedMemoryReadWord pRW
+#define SH2MappedMemoryReadLong pRL
+#define SH2MappedMemoryWriteByte pWB
+#define SH2MappedMemoryWriteWord pWW
+#define SH2MappedMemoryWriteLong pWL
+#endif
+static void rdCall(int size);
+static void wrCall(int size);
+/* address in T1 -> value in T0 (not extended) */
+static void rd(int size) {
+  /* high work RAM, same row as the last access, bus state unchanged: the memory function
+     would do nothing but read; otherwise call it */
+  patch_t p[3], done;
+  be_ram_check(p);
+  be_ram_load(size);
+  done = be_jmp();
+  be_bind(p[0], E); be_bind(p[1], E); be_bind(p[2], E);
+  rdCall(size);
+  be_bind(done, E);
+}
+static void rdCall(int size) {
+  callC(size == 1 ? (void *)SH2MappedMemoryReadByte : size == 2 ? (void *)SH2MappedMemoryReadWord : (void *)SH2MappedMemoryReadLong);
+}
+/* address in T1, value in T2 */
+static void wr(int size) {
+  /* high work RAM, same row as the last access, bus state unchanged, aligned, no decoded
+     code in the page: the memory function would do nothing but write; otherwise call it */
+  patch_t p[5], done;
+  int i;
+  const int np = be_ram_wcheck(size, p);
+  be_ram_store(size);
+  done = be_jmp();
+  for (i = 0; i < np; i++) be_bind(p[i], E);
+  wrCall(size);
+  be_bind(done, E);
+}
+static void wrCall(int size) {
+  if (size == 1) be_zext8(T2, T2); else if (size == 2) be_zext16(T2, T2);
+  callC(size == 1 ? (void *)SH2MappedMemoryWriteByte : size == 2 ? (void *)SH2MappedMemoryWriteWord : (void *)SH2MappedMemoryWriteLong);
+}
+static void sext(int size) { if (size == 1) be_sext8(T0, T0); else if (size == 2) be_sext16(T0, T0); }
+
+static void iraCheck(void) { /* if (sh->interruptReturnAddress != 0) sh->branchDepth++; */
+  patch_t p;
+  be_ld(T0, OFF_IRA); p = be_jz(T0); be_inc16(OFF_BD); be_bind(p, E);
+}
+
+/* Emits the instruction itself (no PC, no cycle bookkeeping), following the handler of
+   sh2_opcodes.c statement by statement. Returns 0, having emitted nothing, when the
+   instruction is left to its handler. *cyc: cycles the handler adds at its end.
+   *dni: the handler ends with SH2next (no interrupt before the next instruction). */
+static int body(u16 op, int *cyc, int *dni) {
+  const int n = (op >> 8) & 15, m = (op >> 4) & 15;
+  const u32 RN = OFF_R(n), RM = OFF_R(m);
+  const u32 pc = tr.pc;
+  int size, k;
+  *cyc = 1; *dni = 0;
+  if (opcodeTable[op] == SH2undecoded) return 0;
+  switch (op >> 12) {
+    case 0x0:
+      switch (op & 0xF) {
+        case 0x2: { /* STC SR/GBR/VBR,Rn */
+          if (m > 2) return 0;
+          if (m == 0) { be_sr_get(T0); be_andi(T0, 0x3F3); } else be_ld(T0, m == 1 ? OFF_GBR : OFF_VBR);
+          be_st(RN, T0); *dni = 1; return 1;
+        }
+        case 0x4: case 0x5: case 0x6: /* MOV Rm,@(R0,Rn) */
+          size = 1 << ((op & 0xF) - 4);
+          be_ld(T1, RN); be_ld(T0, OFF_R(0)); be_add(T1, T0); be_ld(T2, RM); wr(size); return 1;
+        case 0x7: /* MUL.L */
+          be_ld(T0, RN); be_ld(T1, RM); be_mul(T0, T1); be_st(OFF_MACL, T0); *cyc = 2; return 1;
+        case 0x8:
+          if (op == 0x0008) { be_sr_andi(~1u); return 1; }      /* CLRT */
+          if (op == 0x0018) { be_sr_ori(1); return 1; }          /* SETT */
+          if (op == 0x0028) { be_sti(OFF_MACH, 0); be_sti(OFF_MACL, 0); return 1; }                     /* CLRMAC */
+          return 0;
+        case 0x9:
+          if (op == 0x0009) return 1;                                                                    /* NOP */
+          if (op == 0x0019) { be_sr_andi(~0x301u); return 1; }   /* DIV0U */
+          if ((op & 0xF0FF) == 0x0029) { be_sr_get(T0); be_andi(T0, 1); be_st(RN, T0); return 1; }  /* MOVT */
+          return 0;
+        case 0xA: /* STS MACH/MACL/PR,Rn */
+          if (m > 2) return 0;
+          be_ld(T0, m == 0 ? OFF_MACH : m == 1 ? OFF_MACL : OFF_PR); be_st(RN, T0); *dni = 1; return 1;
+        case 0xC: case 0xD: case 0xE: /* MOV @(R0,Rm),Rn */
+          size = 1 << ((op & 0xF) - 0xC);
+          be_ld(T1, RM); be_ld(T0, OFF_R(0)); be_add(T1, T0); rd(size); sext(size); be_st(RN, T0); return 1;
+        default: return 0;
+      }
+    case 0x1: /* MOV.L Rm,@(disp,Rn) */
+      be_ld(T1, RN); be_addi(T1, (op & 0xF) << 2); be_ld(T2, RM); wr(4); return 1;
+    case 0x2:
+      switch (op & 0xF) {
+        case 0x0: case 0x1: case 0x2: /* MOV Rm,@Rn */
+          size = 1 << (op & 0xF);
+          be_ld(T1, RN); be_ld(T2, RM); wr(size); return 1;
+        case 0x4: case 0x5: case 0x6: /* MOV Rm,@-Rn */
+          size = 1 << ((op & 0xF) - 4);
+          be_ld(T1, RN); be_addi(T1, (u32)-size); be_ld(T2, RM); wr(size);
+          be_stopi(OP_ADD, RN, (u32)-size); return 1;
+        case 0x7: /* DIV0S */
+          be_ld(T0, RN); be_shri(T0, 31); be_ld(T1, RM); be_shri(T1, 31);
+          be_sr_get(T3); be_andi(T3, ~0x301u);
+          be_mov(T2, T0); be_xor(T2, T1); be_or(T3, T2);
+          be_shli(T0, 8); be_or(T3, T0); be_shli(T1, 9); be_or(T3, T1);
+          be_sr_put(T3); return 1;
+        case 0x8: /* TST */
+          be_ld(T0, RN); be_ldop(OP_AND, T0, RM); be_setcci(T0, T0, 0, CC_EQ); setT(T0); return 1;
+        case 0x9: be_ld(T0, RM); be_stop(OP_AND, RN, T0); return 1;
+        case 0xA: be_ld(T0, RM); be_stop(OP_XOR, RN, T0); return 1;
+        case 0xB: be_ld(T0, RM); be_stop(OP_OR, RN, T0); return 1;
+        case 0xC: /* CMP/STR: T = 1 if any byte of Rn ^ Rm is zero */
+          be_ld(T0, RN); be_ld(T1, RM); be_xor(T0, T1);
+          be_mov(T1, T0); be_addi(T1, (u32)-0x01010101); be_not(T0); be_and(T0, T1); be_andi(T0, 0x80808080u);
+          be_setcci(T0, T0, 0, CC_NE); setT(T0); return 1;
+        case 0xD: /* XTRCT */
+          be_ld(T0, RM); be_shli(T0, 16); be_ld(T1, RN); be_shri(T1, 16); be_or(T0, T1); be_st(RN, T0); return 1;
+        case 0xE: /* MULU */
+          be_ld(T0, RN); be_zext16(T0, T0); be_ld(T1, RM); be_zext16(T1, T1); be_mul(T0, T1); be_st(OFF_MACL, T0); return 1;
+        case 0xF: /* MULS */
+          be_ld(T0, RN); be_sext16(T0, T0); be_ld(T1, RM); be_sext16(T1, T1); be_mul(T0, T1); be_st(OFF_MACL, T0); return 1;
+        default: return 0;
+      }
+    case 0x3:
+      switch (op & 0xF) {
+        case 0x0: k = CC_EQ; goto compare;
+        case 0x2: k = CC_HS; goto compare;
+        case 0x3: k = CC_GE; goto compare;
+        case 0x6: k = CC_HI; goto compare;
+        case 0x7: k = CC_GT;
+        compare:
+          be_ld(T0, RN); be_setccm(T0, T0, RM, k); setT(T0); return 1;
+        case 0x5: /* DMULU */
+          be_ld(T0, RN); be_ld(T1, RM); be_mul64(T0, T1, 0); be_st(OFF_MACL, T0); be_st(OFF_MACH, T1); *cyc = 2; return 1;
+        case 0xD: /* DMULS */
+          be_ld(T0, RN); be_ld(T1, RM); be_mul64(T0, T1, 1); be_st(OFF_MACL, T0); be_st(OFF_MACH, T1); *cyc = 2; return 1;
+        case 0x8: be_ld(T0, RM); be_stop(OP_SUB, RN, T0); return 1;
+        case 0xC: be_ld(T0, RM); be_stop(OP_ADD, RN, T0); return 1;
+        case 0xE: /* ADDC: tmp1 = Rn + Rm; Rn = tmp1 + T; T = (tmp0 > tmp1) | (tmp1 > Rn) */
+          be_ld(T0, RN); be_ld(T1, RM); be_add(T1, T0);
+          be_sr_get(T2); be_andi(T2, 1); be_add(T2, T1); be_st(RN, T2);
+          be_setcc(T0, T0, T1, CC_HI); be_setcc(T1, T1, T2, CC_HI); be_or(T0, T1);
+          setT(T0); return 1;
+        case 0xA: /* SUBC: tmp1 = Rn - Rm; Rn = tmp1 - T; T = (tmp0 < tmp1) | (tmp1 < Rn) */
+          be_ld(T0, RN); be_ld(T2, RM); be_mov(T1, T0); be_sub(T1, T2);
+          be_sr_get(T2); be_andi(T2, 1); be_neg(T2); be_add(T2, T1); be_st(RN, T2);
+          be_setcc(T0, T0, T1, CC_LO); be_setcc(T1, T1, T2, CC_LO); be_or(T0, T1);
+          setT(T0); return 1;
+        case 0xF: /* ADDV: T = signed overflow */
+          be_ld(T0, RN); be_ld(T1, RM); be_mov(T2, T0); be_add(T2, T1); be_st(RN, T2);
+          be_xor(T1, T0); be_not(T1); be_xor(T0, T2); be_and(T0, T1); be_shri(T0, 31); setT(T0); return 1;
+        case 0xB: /* SUBV */
+          be_ld(T0, RN); be_ld(T1, RM); be_mov(T2, T0); be_sub(T2, T1); be_st(RN, T2);
+          be_xor(T1, T0); be_xor(T0, T2); be_and(T0, T1); be_shri(T0, 31); setT(T0); return 1;
+        default: return 0; /* DIV1: handler */
+      }
+    case 0x4: {
+      const u32 R = RN;
+      switch (op & 0xFF) {
+        case 0x00: case 0x20: /* SHLL, SHAL */
+          be_ld(T0, R); be_mov(T1, T0); be_shri(T1, 31); be_shli(T0, 1); be_st(R, T0); setT(T1); return 1;
+        case 0x01: /* SHLR */
+          be_ld(T0, R); be_mov(T1, T0); be_andi(T1, 1); be_shri(T0, 1); be_st(R, T0); setT(T1); return 1;
+        case 0x21: /* SHAR */
+          be_ld(T0, R); be_mov(T1, T0); be_andi(T1, 1); be_sari(T0, 1); be_st(R, T0); setT(T1); return 1;
+        case 0x04: /* ROTL */
+          be_ld(T0, R); be_mov(T1, T0); be_shri(T1, 31); be_rori(T0, 31); be_st(R, T0); setT(T1); return 1;
+        case 0x05: /* ROTR */
+          be_ld(T0, R); be_mov(T1, T0); be_andi(T1, 1); be_rori(T0, 1); be_st(R, T0); setT(T1); return 1;
+        case 0x24: /* ROTCL */
+          be_ld(T0, R); be_mov(T1, T0); be_shri(T1, 31); be_shli(T0, 1);
+          be_sr_get(T2); be_andi(T2, 1); be_or(T0, T2); be_st(R, T0);
+          setT(T1); return 1;
+        case 0x25: /* ROTCR */
+          be_ld(T0, R); be_mov(T1, T0); be_andi(T1, 1); be_shri(T0, 1);
+          be_sr_get(T2); be_shli(T2, 31); be_or(T0, T2); be_st(R, T0);
+          setT(T1); return 1;
+        case 0x08: be_ld(T0, R); be_shli(T0, 2); be_st(R, T0); return 1;
+        case 0x18: be_ld(T0, R); be_shli(T0, 8); be_st(R, T0); return 1;
+        case 0x28: be_ld(T0, R); be_shli(T0, 16); be_st(R, T0); return 1;
+        case 0x09: be_ld(T0, R); be_shri(T0, 2); be_st(R, T0); return 1;
+        case 0x19: be_ld(T0, R); be_shri(T0, 8); be_st(R, T0); return 1;
+        case 0x29: be_ld(T0, R); be_shri(T0, 16); be_st(R, T0); return 1;
+        case 0x10: /* DT */
+          be_dt(R, T0); setT(T0); return 1;
+        case 0x11: /* CMP/PZ */
+          be_ld(T0, R); be_setcci(T0, T0, 0, CC_GE); setT(T0); return 1;
+        case 0x15: /* CMP/PL */
+          be_ld(T0, R); be_setcci(T0, T0, 0, CC_GT); setT(T0); return 1;
+        case 0x0A: be_ld(T0, R); be_st(OFF_MACH, T0); *dni = 1; return 1;                 /* LDS Rm,MACH */
+        case 0x1A: be_ld(T0, R); be_st(OFF_MACL, T0); *dni = 1; return 1;                 /* LDS Rm,MACL */
+        case 0x2A: iraCheck(); be_ld(T0, R); be_st(OFF_PR, T0); *dni = 1; return 1;       /* LDS Rm,PR */
+        case 0x1E: be_ld(T0, R); be_st(OFF_GBR, T0); *dni = 1; return 1;                  /* LDC Rm,GBR */
+        case 0x2E: be_ld(T0, R); be_st(OFF_VBR, T0); *dni = 1; return 1;                  /* LDC Rm,VBR */
+        case 0x02: case 0x12: case 0x22: case 0x03: case 0x13: case 0x23: { /* STS.L / STC.L xx,@-Rn */
+          const u32 src = (op & 0xFF) == 0x02 ? OFF_MACH : (op & 0xFF) == 0x12 ? OFF_MACL : (op & 0xFF) == 0x22 ? OFF_PR
+                        : (op & 0xFF) == 0x03 ? OFF_SR : (op & 0xFF) == 0x13 ? OFF_GBR : OFF_VBR;
+          be_ld(T1, R); be_addi(T1, (u32)-4); be_st(R, T1); if (src == OFF_SR) be_sr_get(T2); else be_ld(T2, src); wr(4);
+          *cyc = ((op & 0xF) == 3) ? 2 : 1; *dni = 1; return 1;
+        }
+        case 0x06: case 0x16: case 0x26: case 0x17: case 0x27: { /* LDS.L / LDC.L @Rm+,xx */
+          const u32 dst = (op & 0xFF) == 0x06 ? OFF_MACH : (op & 0xFF) == 0x16 ? OFF_MACL : (op & 0xFF) == 0x26 ? OFF_PR
+                        : (op & 0xFF) == 0x17 ? OFF_GBR : OFF_VBR;
+          if ((op & 0xFF) == 0x26) iraCheck();
+          be_ld(T1, R); rd(4); be_st(dst, T0);
+          be_stopi(OP_ADD, R, 4);
+          *cyc = ((op & 0xF) == 7) ? 3 : 1; *dni = 1; return 1;
+        }
+        default: return 0; /* JSR, JMP: branches; LDC SR, LDC.L SR, TAS, MAC.W: handler */
+      }
+    }
+    case 0x5: /* MOV.L @(disp,Rm),Rn */
+      be_ld(T1, RM); be_addi(T1, (op & 0xF) << 2); rd(4); be_st(RN, T0); return 1;
+    case 0x6:
+      switch (op & 0xF) {
+        case 0x0: case 0x1: case 0x2: /* MOV @Rm,Rn */
+          size = 1 << (op & 0xF);
+          be_ld(T1, RM); rd(size); sext(size); be_st(RN, T0); return 1;
+        case 0x4: case 0x5: case 0x6: /* MOV @Rm+,Rn */
+          size = 1 << ((op & 0xF) - 4);
+          be_ld(T1, RM); rd(size); sext(size); be_st(RN, T0);
+          if (n != m) be_stopi(OP_ADD, RM, size);
+          return 1;
+        case 0x3: be_ld(T0, RM); be_st(RN, T0); return 1;
+        case 0x7: be_ld(T0, RM); be_not(T0); be_st(RN, T0); return 1;
+        case 0x8: /* SWAP.B */
+          be_ld(T0, RM); be_mov(T1, T0); be_andi(T1, 0xFFFF0000u); be_mov(T2, T0); be_andi(T2, 0xFF); be_shli(T2, 8);
+          be_shri(T0, 8); be_andi(T0, 0xFF); be_or(T0, T1); be_or(T0, T2); be_st(RN, T0); return 1;
+        case 0x9: be_ld(T0, RM); be_rori(T0, 16); be_st(RN, T0); return 1;
+        case 0xA: /* NEGC: temp = 0 - Rm; Rn = temp - T; T = (0 < temp) | (temp < Rn) */
+          be_ld(T0, RM); be_neg(T0); be_sr_get(T2); be_andi(T2, 1);
+          be_mov(T1, T0); be_sub(T1, T2); be_st(RN, T1);
+          be_setcci(T2, T0, 0, CC_NE); be_setcc(T0, T0, T1, CC_LO); be_or(T0, T2);
+          setT(T0); return 1;
+        case 0xB: be_ld(T0, RM); be_neg(T0); be_st(RN, T0); return 1;
+        case 0xC: be_ld(T0, RM); be_zext8(T0, T0); be_st(RN, T0); return 1;
+        case 0xD: be_ld(T0, RM); be_zext16(T0, T0); be_st(RN, T0); return 1;
+        case 0xE: be_ld(T0, RM); be_sext8(T0, T0); be_st(RN, T0); return 1;
+        case 0xF: be_ld(T0, RM); be_sext16(T0, T0); be_st(RN, T0); return 1;
+        default: return 0;
+      }
+    case 0x7: /* ADD #imm,Rn */
+      be_stopi(OP_ADD, RN, (u32)(s32)(s8)op); return 1;
+    case 0x8:
+      switch (n) {
+        case 0x0: be_ld(T1, RM); be_addi(T1, op & 0xF); be_ld(T2, OFF_R(0)); wr(1); return 1;          /* MOV.B R0,@(disp,Rn) */
+        case 0x1: be_ld(T1, RM); be_addi(T1, (op & 0xF) << 1); be_ld(T2, OFF_R(0)); wr(2); return 1;   /* MOV.W R0,@(disp,Rn) */
+        case 0x4: be_ld(T1, RM); be_addi(T1, op & 0xF); rd(1); sext(1); be_st(OFF_R(0), T0); return 1;
+        case 0x5: be_ld(T1, RM); be_addi(T1, (op & 0xF) << 1); rd(2); sext(2); be_st(OFF_R(0), T0); return 1;
+        case 0x8: /* CMP/EQ #imm,R0 */
+          be_ld(T0, OFF_R(0)); be_setcci(T0, T0, (u32)(s32)(s8)op, CC_EQ); setT(T0); return 1;
+        default: return 0; /* BT, BF, BT/S, BF/S: branches */
+      }
+    case 0x9: /* MOV.W @(disp,PC),Rn */
+      if (tr.delay) return 0;
+      be_movi(T1, pc + ((op & 0xFF) << 1) + 4); rd(2); sext(2); be_st(RN, T0); return 1;
+    case 0xC:
+      switch (n) {
+        case 0x0: case 0x1: case 0x2: /* MOV R0,@(disp,GBR) */
+          be_ld(T1, OFF_GBR); be_addi(T1, (op & 0xFF) << n); be_ld(T2, OFF_R(0)); wr(1 << n); return 1;
+        case 0x4: case 0x5: case 0x6: /* MOV @(disp,GBR),R0 */
+          size = 1 << (n - 4);
+          be_ld(T1, OFF_GBR); be_addi(T1, (op & 0xFF) << (n - 4)); rd(size); sext(size); be_st(OFF_R(0), T0); return 1;
+        case 0x7: /* MOVA */
+          if (tr.delay) return 0;
+          be_sti(OFF_R(0), ((pc + 4) & 0xFFFFFFFCu) + ((op & 0xFF) << 2)); return 1;
+        case 0x8: be_ld(T0, OFF_R(0)); be_andi(T0, op & 0xFF); be_setcci(T0, T0, 0, CC_EQ); setT(T0); return 1; /* TST # */
+        case 0x9: be_stopi(OP_AND, OFF_R(0), op & 0xFF); return 1;
+        case 0xA: be_stopi(OP_XOR, OFF_R(0), op & 0xFF); return 1;
+        case 0xB: be_stopi(OP_OR, OFF_R(0), op & 0xFF); return 1;
+        default: return 0; /* TRAPA, TST.B, AND.B, XOR.B, OR.B: handler */
+      }
+    case 0xD: /* MOV.L @(disp,PC),Rn */
+      if (tr.delay) return 0;
+      be_movi(T1, ((pc + 4) & 0xFFFFFFFCu) + ((op & 0xFF) << 2)); rd(4); be_st(RN, T0); return 1;
+    case 0xE: /* MOV #imm,Rn */
+      be_sti(RN, (u32)(s32)(s8)op); return 1;
+    default: return 0;
+  }
+}
+
+/* Kinds of instruction, for the structure of the block. */
+enum {
+  K_BODY,     /* translated by body() */
+  K_SEQ,      /* handler called, execution goes on in the block */
+  K_END,      /* handler called, then back to the dispatcher (anything may have happened) */
+  K_BT, K_BF, K_BTS, K_BFS, K_BRA, K_BSR, K_BRAF, K_BSRF, K_JMP, K_JSR, K_RTS
+};
+
+static u8 scratch[512];
+
+static int kindOf(u16 op) {
+  int cyc, dni, ok;
+  u8 *save;
+  if (opcodeTable[op] == SH2undecoded) return K_END;
+  if (op == 0xAFFE && opcodeTable[op] == SH2InfiniteLoop) return K_END;
+  if ((op & 0xFF00) == 0x8900) return K_BT;
+  if ((op & 0xFF00) == 0x8B00) return K_BF;
+  if ((op & 0xFF00) == 0x8D00) return K_BTS;
+  if ((op & 0xFF00) == 0x8F00) return K_BFS;
+  if ((op & 0xF000) == 0xA000) return K_BRA;
+  if ((op & 0xF000) == 0xB000) return K_BSR;
+  if ((op & 0xF0FF) == 0x0023) return K_BRAF;
+  if ((op & 0xF0FF) == 0x0003) return K_BSRF;
+  if ((op & 0xF0FF) == 0x402B) return K_JMP;
+  if ((op & 0xF0FF) == 0x400B) return K_JSR;
+  if (op == 0x000B) return K_RTS;
+  if ((op & 0xF00F) == 0x3004) return K_SEQ;                                   /* DIV1 */
+  if ((op & 0xF00F) == 0x000F || (op & 0xF00F) == 0x400F) return K_SEQ;        /* MAC.L, MAC.W */
+  if ((op & 0xF0FF) == 0x401B) return K_SEQ;                                   /* TAS.B */
+  if ((op & 0xFC00) == 0xCC00) return K_SEQ;                                   /* TST.B, AND.B, XOR.B, OR.B */
+  save = E; E = scratch; tr.delay = 0; tr.pc = 0;
+  ok = body(op, &cyc, &dni);
+  E = save;
+  return ok ? K_BODY : K_END;
+}
+
+static int isUncond(int k) { return k == K_END || (k >= K_BRA && k <= K_RTS); }
+static int hasDelay(int k) { return k >= K_BTS && k != K_BF && k != K_BT; }
+
+static void SH2DynRtsTail(SH2_struct *sh) {
+  sh->branchDepth--;
+  if ((sh->branchDepth < 0) && (SH2Core->updateInterruptReturnHandling != NULL))
+    SH2Core->updateInterruptReturnHandling(sh);
+}
+
+/* Leaves the instruction flow towards address dest (known when compiling). */
+static void leave(u32 dest, int dni) {
+  const Block *b = tr.b;
+  const u32 j = (dest - b->pc) >> 1;
+  if (dni) { addFix(be_jmp(), FX_LEAVE, dest, 1); return; }
+  if (dest >= b->pc && j < b->n && !(dest & 1)) {
+    patch_t p;
+    addFix(be_cyc_check(), FX_RESUME, j, 0);
+    if (tr.hadCall) addFix(be_flag_check(), FX_RESUME, j, 0);
+    p = be_jmp();
+    if ((int)j <= tr.i) be_bind(p, b->code + b->off[j]); else addFix(p, FX_INTRA, j, 0);
+  } else {
+    addFix(be_cyc_check(), FX_LEAVE, dest, 0);
+    addFix(be_jmp(), FX_LINK, dest, 0);
+  }
+}
+
+/* After an instruction that goes on to the next one. */
+static void postSeq(int cyc, int dni) {
+  const Block *b = tr.b;
+  be_cyc_add(cyc);
+  if (tr.i == b->n - 1) { leave(tr.pc + 2, dni); return; }
+  if (dni) {
+    if (tr.hadCall) addFix(be_flag_check(), FX_RESUME, tr.i + 1, 1);
+    return;
+  }
+  addFix(be_cyc_check(), FX_RESUME, tr.i + 1, 0);
+  if (tr.hadCall) addFix(be_flag_check(), FX_RESUME, tr.i + 1, 0);
+}
+
+enum { TAIL_NONE, TAIL_RTS };
+static void emitTail(int tail) {
+  if (tail == TAIL_RTS) {
+    patch_t p;
+    be_ld(T0, OFF_IRA); p = be_jz(T0);
+    ccall((void *)SH2DynRtsTail, 0);
+    be_bind(p, E);
+  }
+}
+
+/* Delay slot of a taken branch, when the slot instruction is translated. regs.PC already
+   holds destination - 2 and the cycles of the branch are counted. Like SH2delay, the slot
+   is fetched through the memory path; if it is no longer the instruction that was compiled,
+   C code runs it and the block is left through the dispatcher. */
+static void emitDelay(u32 slotpc, u16 slotop, int dynDest, int tail, int *dni) {
+  const u32 pc = tr.pc;
+  int cyc;
+  patch_t pok;
+  be_movi(T1, slotpc);
+  be_cyc_store(); be_sr_store(); be_call((void *)krfetchlist[(slotpc >> 20) & 0xFFF]); tr.hadCall = 1;
+  be_zext16(T0, T0);
+  be_setcci(T3, T0, slotop, CC_EQ);
+  pok = be_jnz(T3);
+  be_mov(T2, T0); be_movi(T1, slotpc);
+  be_call((void *)SH2KronosDelaySlotExec); be_cyc_load(); be_sr_load();
+  emitTail(tail);
+  addFix(be_jmp(), FX_DYN, 0, 0);
+  be_bind(pok, E);
+  be_cyc_load();
+  be_st16i(OFF_INSTR, slotop);
+  tr.delay = 1; tr.pc = slotpc;
+  body(slotop, &cyc, dni);
+  tr.pc = pc; tr.delay = 0;
+  be_cyc_add(cyc);
+  if (dynDest) { be_ld(T0, OFF_PC); be_addi(T0, 2); be_st(OFF_PC, T0); }
+  emitTail(tail);
+}
+
+/* Delay slot always run by C code (instruction not translated, or illegal in a slot). */
+static void emitDelayC(u32 slotpc, int tail) {
+  be_movi(T1, slotpc);
+  be_cyc_store(); be_sr_store(); be_call((void *)krfetchlist[(slotpc >> 20) & 0xFFF]); tr.hadCall = 1;
+  be_zext16(T2, T0); be_movi(T1, slotpc);
+  be_call((void *)SH2KronosDelaySlotExec); be_cyc_load(); be_sr_load();
+  emitTail(tail);
+}
+
+/* Branch with a delay slot, once regs.PC = destination - 2 and the cycles are set.
+   dest: destination when known at compile time (dynDest = 0). */
+static void emitDelayedExit(u32 slotpc, u16 slotop, int dynDest, u32 dest, int tail) {
+  int dni, cyc, d2, native;
+  u8 *save = E;
+  const u32 pc = tr.pc;
+  /* is the slot instruction translated? (probe in the scratch buffer) */
+  E = scratch; tr.delay = 1; tr.pc = slotpc;
+  native = body(slotop, &cyc, &d2);
+  tr.pc = pc; tr.delay = 0; E = save;
+  if (!native) {
+    emitDelayC(slotpc, tail);
+    addFix(be_jmp(), FX_DYN, 0, 0);
+    return;
+  }
+  emitDelay(slotpc, slotop, dynDest, tail, &dni);
+  if (dynDest) {
+    if (dni) be_st8i(OFF_DNI, 1);
+    addFix(be_jmp(), FX_DYN, 0, 0);
+  } else leave(dest, dni);
+}
+
+static void emitHandler(u16 op) { be_sti(OFF_PC, tr.pc); ccall((void *)opcodeTable[op], 1); }
+
+static void translate(u16 op, int kind) {
+  const u32 pc = tr.pc;
+  const int n = (op >> 8) & 15;
+  int cyc, dni;
+  u16 slotop = 0;
+  patch_t p;
+  tr.hadCall = 0; tr.delay = 0;
+  if (hasDelay(kind)) peek(pc + 2, &slotop);
+  switch (kind) {
+    case K_BODY: body(op, &cyc, &dni); postSeq(cyc, dni); break;
+    case K_SEQ: emitHandler(op); postSeq(0, 0); break;
+    case K_END: emitHandler(op); addFix(be_jmp(), FX_DYN, 0, 0); break;
+    case K_BT: case K_BF: {
+      const u32 dest = pc + 4 + ((u32)(s32)(s8)op << 1);
+      p = (kind == K_BT) ? be_jT0() : be_jT1();
+      be_cyc_add(3); leave(dest, 0);
+      be_bind(p, E);
+      postSeq(1, 0);
+      break;
+    }
+    case K_BTS: case K_BFS: {
+      const u32 dest = pc + 4 + ((u32)(s32)(s8)op << 1);
+      p = (kind == K_BTS) ? be_jT0() : be_jT1();
+      be_sti(OFF_PC, dest - 2); be_cyc_add(2);
+      emitDelayedExit(pc + 2, slotop, 0, dest, TAIL_NONE);
+      be_bind(p, E);
+      tr.hadCall = 0;
+      postSeq(1, 0);
+      break;
+    }
+    case K_BRA: case K_BSR: {
+      u32 disp = op & 0xFFF, dest;
+      if (disp & 0x800) disp |= 0xFFFFF000u;
+      dest = pc + 4 + (disp << 1);
+      if (kind == K_BSR) { iraCheck(); be_sti(OFF_PR, pc + 4); }
+      be_sti(OFF_PC, dest - 2); be_cyc_add(2);
+      emitDelayedExit(pc + 2, slotop, 0, dest, TAIL_NONE);
+      break;
+    }
+    case K_BRAF: case K_BSRF:
+      if (kind == K_BSRF) { iraCheck(); be_sti(OFF_PR, pc + 4); }
+      be_ld(T0, OFF_R(n)); be_addi(T0, pc + 2); be_st(OFF_PC, T0); be_cyc_add(2);
+      emitDelayedExit(pc + 2, slotop, 1, 0, TAIL_NONE);
+      break;
+    case K_JMP: case K_JSR:
+      if (kind == K_JSR) { iraCheck(); be_sti(OFF_PR, pc + 4); }
+      be_ld(T0, OFF_R(n)); be_addi(T0, (u32)-2); be_st(OFF_PC, T0); be_cyc_add(2);
+      emitDelayedExit(pc + 2, slotop, 1, 0, TAIL_NONE);
+      break;
+    case K_RTS:
+      be_ld(T0, OFF_PR); be_addi(T0, (u32)-2); be_st(OFF_PC, T0); be_cyc_add(2);
+      emitDelayedExit(pc + 2, slotop, 1, 0, TAIL_RTS);
+      break;
+  }
+}
+
+/* "DT Rn ; BF" looping on itself: a count-down, 4 cycles a turn, with no effect but Rn,
+   T and the cycles. Before the DT, skips at once the m turns that the slice and Rn allow:
+   m = min((target - 1 - cycles) / 4, Rn - 1). After them the state is exactly the one
+   the loop would have reached turn by turn (T = 0, back on the DT, cycles < target);
+   the remaining turns are executed normally. Not applied when the slice is already over
+   (instruction forced by doNotInterrupt). */
+static void emitCountdown(u32 RN) {
+  patch_t p0, p1, p2;
+  be_cyc_get(T0); be_ld(T1, OFF_TGT);
+  be_setcc(T3, T0, T1, CC_LO); p0 = be_jz(T3);
+  be_sub(T1, T0); be_addi(T1, (u32)-1); be_shri(T1, 2);
+  be_ld(T0, RN); be_addi(T0, (u32)-1);
+  be_setcc(T3, T1, T0, CC_HI); p1 = be_jz(T3); be_mov(T1, T0); be_bind(p1, E);
+  p2 = be_jz(T1);
+  be_stop(OP_SUB, RN, T1);
+  be_shli(T1, 2); be_cyc_addr(T1);
+  be_sr_andi(~1u);
+  be_bind(p2, E); be_bind(p0, E);
+}
+
+/* Compiles the block starting at pc. NULL when the first instruction cannot be compiled
+   now (not decoded yet, hook, zone without direct access). */
+static Block *compileBlock(SH2_struct *ctx, u32 pc) {
+  const int cpu = ctx->isslave;
+  const int zone = cacheId[(pc >> 20) & 0xFFF];
+  const u32 lo = (pc >> 1) & cacheMask[zone];
+  u16 ops[MAX_INSTR]; u8 kinds[MAX_INSTR];
+  int n = 0, i, k;
+  Block *b;
+  patch_t hdr;
+  u8 *tail, *hdrFail;
+
+  if (pageHead[cpu][zone] == NULL || (pc & 1)) return NULL;
+  while (n < MAX_INSTR) {
+    const u32 a = pc + 2u * (u32)n;
+    u16 op, slot;
+    opcode_func entry;
+    if ((a >> 20) != (pc >> 20)) break;
+    if (!peek(a, &op)) break;
+    entry = cacheCode[cpu][zone][lo + n];
+    if (entry == decode && SH2DynForce) { SH2KronosCacheSet(cpu, zone, lo + n, opcodeTable[op]); entry = opcodeTable[op]; }
+    if (entry != opcodeTable[op]) break;
+    k = kindOf(op);
+    if (hasDelay(k) && ((((a + 2) >> 20) != (pc >> 20)) || !peek(a + 2, &slot))) break;
+    ops[n] = op; kinds[n] = (u8)k; n++;
+    if (isUncond(k)) break;
+  }
+  if (n == 0) return NULL;
+
+  if ((size_t)(arena + ARENA_SIZE - E) < ARENA_MARGIN || poolUsed + sizeof(Block) > POOL_SIZE) flushAll();
+  b = (Block *)(pool + poolUsed); poolUsed += (sizeof(Block) + 15) & ~(size_t)15;
+  memset(b, 0, sizeof(*b));
+  b->pc = pc; b->lo = lo; b->n = (u16)n; b->cpu = (u8)cpu; b->zone = (u8)zone;
+  memcpy(b->ops, ops, sizeof(u16) * (size_t)n);
+
+  E = (u8 *)(((uintptr_t)E + 15) & ~(uintptr_t)15);
+  b->mm = (u32 *)E; *b->mm = 0; E += 16;
+  b->code = E;
+  hdr = be_header(b->mm);
+  nfix = 0;
+  tr.b = b;
+  for (i = 0; i < n; i++) {
+    b->off[i] = (u32)(E - b->code);
+    tr.i = i; tr.pc = pc + 2u * (u32)i;
+    if ((ops[i] & 0xF0FF) == 0x4010 && i + 1 < n && kinds[i + 1] == K_BF && (ops[i + 1] & 0xFF) == 0xFD)
+      emitCountdown(OFF_R((ops[i] >> 8) & 15));
+    translate(ops[i], kinds[i]);
+  }
+  /* out of line: exits */
+  hdrFail = E; be_stub_leave(pc, 0);
+  be_bind(hdr, hdrFail);
+  tail = E; be_stub_tail(b);
+  for (i = 0; i < nfix; i++) {
+    const Fixup *f = &fix[i];
+    int j;
+    switch (f->kind) {
+      case FX_DYN: be_bind(f->at, dynExit); break;
+      case FX_INTRA: be_bind(f->at, b->code + b->off[f->arg]); break;
+      case FX_LINK: be_bind(f->at, E); be_stub_link(f->arg, f->at); break;
+      default: /* FX_RESUME, FX_LEAVE: one stub per distinct exit */
+        for (j = 0; j < i; j++)
+          if (fix[j].kind == f->kind && fix[j].arg == f->arg && fix[j].dni == f->dni) break;
+        if (j < i) { be_bind(f->at, fixTarget[j]); fixTarget[i] = fixTarget[j]; break; }
+        fixTarget[i] = E;
+        be_bind(f->at, E);
+        if (f->kind == FX_RESUME) be_stub_resume(pc + 2u * f->arg, f->arg, f->dni, tail);
+        else be_stub_leave(f->arg, f->dni);
+        break;
+    }
+  }
+  be_flush_icache(b->code, E);
+
+  /* registration */
+  {
+    Dyn *d = dyn[cpu];
+    const u32 h = hashPC(pc);
+    b->hnext = d->hash[h]; d->hash[h] = b;
+    b->page[0] = lo >> SH2DYN_PAGE_SHIFT; b->page[1] = (lo + (u32)n - 1) >> SH2DYN_PAGE_SHIFT;
+    b->pnext[0] = pageHead[cpu][zone][b->page[0]]; pageHead[cpu][zone][b->page[0]] = b;
+    sh2dynPageUse[cpu][zone][b->page[0]]++;
+    if (b->page[1] != b->page[0]) {
+      b->pnext[1] = pageHead[cpu][zone][b->page[1]]; pageHead[cpu][zone][b->page[1]] = b;
+      sh2dynPageUse[cpu][zone][b->page[1]]++;
+    }
+  }
+  SH2DynStat.compiled++;
+  return b;
+}
+
+/* ------------------------------------------------------------- execution ------ */
+
+static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles);
+FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles) {
+#ifdef SH2DYN_PROFILE
+  static int nul = -1;
+  if (nul < 0) nul = getenv("KRONOS_SH2DYN_NUL") != NULL;
+  profExecCalls++;
+  if (nul) { context->cycles += cycles; return; } /* mesure du coût hors SH-2 : rien n'est exécuté */
+#endif
+  PROF_T0();
+  dynExecInner(context, cycles);
+  PROF_ADD(profExec);
+}
+static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
+  Dyn *d = dyn[context->isslave];
+  if (arena == NULL) { SH2KronosInterpreterExec(context, cycles); return; } /* no executable memory */
+  context->target_cycles = context->cycles + cycles;
+  if (context->intPriority != 0) SH2HandleInterrupts(context); /* it does nothing otherwise */
+  while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    const u32 pc = context->regs.PC;
+    u8 *entry = NULL;
+    u32 id;
+    context->doNotInterrupt = 0;
+    if (d->resBlk != NULL) {
+      /* resume inside the block left at the end of the previous slice */
+      Block *b = d->resBlk;
+      d->resBlk = NULL;
+      if ((*b->mm == 0) && (pc == b->pc + 2u * d->resIdx)) entry = b->code + b->off[d->resIdx];
+    }
+    if ((entry == NULL) && (d->fromNative || (pc != d->seqPC))) {
+      Block *b = lookup(d, pc);
+      SH2DynStat.lookups++;
+      if (b == NULL) {
+        const u32 h = hashPC(pc);
+        if (SH2DynForce || (++d->heat[h] >= SH2DynThreshold)) {
+          d->heat[h] = 0;
+          b = compileBlock(context, pc); /* may flush everything, d->link included */
+        }
+      }
+      if (b != NULL) {
+        if (d->link != NULL) { be_patch_link(d->link, b->code); SH2DynStat.links++; }
+        if (*b->mm == 0) entry = b->code + b->off[0];
+      }
+    }
+    d->link = NULL;
+    if (entry != NULL) {
+      d->exitFlag = 0;
+      d->fromNative = 1;
+      SH2DynStat.enters++;
+      { PROF_T0(); dynEnter(context, d, entry); PROF_ADD(profNative); }
+      continue;
+    }
+    d->fromNative = 0;
+    d->seqPC = pc + 2;
+    SH2DynStat.interpreted++;
+    id = cacheId[(pc >> 20) & 0xFFF];
+    cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
+  }
+  d->link = NULL;
+  context->target_cycles = 0;
+}
+
+static void printStats(void) {
+#ifdef SH2DYN_PROFILE
+  fprintf(stderr, "SH2 dynarec profil (Gcycles TSC): Exec %.2f, dont natif %.2f, dont appels mémoire %.2f (%llu appels), %llu appels à Exec\n", profExec / 1e9, profNative / 1e9, profMem / 1e9, (unsigned long long)profMemCalls, (unsigned long long)profExecCalls);
+#endif
+  fprintf(stderr, "SH2 dynarec: %llu blocs compilés, %llu tués, %llu purges, %llu entrées en code natif, %llu instructions interprétées, %llu recherches, %llu liens, %llu changements de table\n",
+          (unsigned long long)SH2DynStat.compiled, (unsigned long long)SH2DynStat.killed, (unsigned long long)SH2DynStat.flushes,
+          (unsigned long long)SH2DynStat.enters, (unsigned long long)SH2DynStat.interpreted, (unsigned long long)SH2DynStat.lookups,
+          (unsigned long long)SH2DynStat.links, (unsigned long long)SH2DynStat.mismatchEvents);
+}
+
+int SH2KronosDynarecInit(void) {
+  static const int zones[3] = { 0, 1, 6 };
+  int c, z;
+  const char *e;
+  if (SH2KronosInterpreterInit() != 0) return -1;
+  if ((e = getenv("KRONOS_SH2DYN_THRESHOLD")) != NULL) SH2DynThreshold = atoi(e);
+  if (SH2DynThreshold < 1) SH2DynThreshold = 1;
+  if (SH2DynThreshold > 255) SH2DynThreshold = 255;
+  if (arena == NULL) {
+    arena = mmap(NULL, ARENA_SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (arena == MAP_FAILED) {
+      /* the system refuses writable and executable memory: the core runs as the interpreter */
+      arena = NULL;
+      fprintf(stderr, "SH2 dynarec: pas de mémoire exécutable, interpréteur utilisé\n");
+      return 0;
+    }
+    pool = malloc(POOL_SIZE);
+    E = arena;
+    be_gen_trampolines();
+    be_flush_icache(arena, E);
+    arenaStart = E;
+    for (c = 0; c < 2; c++) {
+      dyn[c] = calloc(1, sizeof(Dyn));
+      for (z = 0; z < 3; z++) {
+        const size_t pages = ((size_t)cacheSize[zones[z]] >> SH2DYN_PAGE_SHIFT) + 1;
+        pageHead[c][zones[z]] = calloc(pages, sizeof(Block *));
+        sh2dynPageUse[c][zones[z]] = calloc(pages, sizeof(u16));
+      }
+    }
+    if (getenv("KRONOS_SH2DYN_STATS") != NULL && !statsAtExit) { statsAtExit = 1; atexit(printStats); }
+  }
+  SH2DynMemRefresh();
+  flushAll();
+  dyn[0]->fromNative = dyn[1]->fromNative = 0;
+  dyn[0]->seqPC = dyn[1]->seqPC = 1;
+  return 0;
+}
+
+void SH2KronosDynarecDeInit(void) {
+  int c, z;
+  SH2KronosInterpreterDeInit();
+  if (arena == NULL) return;
+  for (c = 0; c < 2; c++) {
+    for (z = 0; z < 9; z++) {
+      free(pageHead[c][z]); pageHead[c][z] = NULL;
+      free(sh2dynPageUse[c][z]); sh2dynPageUse[c][z] = NULL;
+    }
+    free(dyn[c]); dyn[c] = NULL;
+  }
+  munmap(arena, ARENA_SIZE); arena = NULL;
+  free(pool); pool = NULL;
+}
+
+#else /* no code generator for this host: the dynarec core is the interpreter */
+
+extern void FASTCALL SH2KronosInterpreterExec(SH2_struct *context, u32 cycles);
+void SH2DynCacheWrite(int cpu, int zone, u32 idx, opcode_func old, opcode_func nw) { (void)cpu; (void)zone; (void)idx; (void)old; (void)nw; }
+FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles) { SH2KronosInterpreterExec(context, cycles); }
+int SH2KronosDynarecInit(void) { return SH2KronosInterpreterInit(); }
+void SH2KronosDynarecDeInit(void) { SH2KronosInterpreterDeInit(); }
+
+#endif

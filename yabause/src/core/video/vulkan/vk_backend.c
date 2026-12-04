@@ -37,6 +37,7 @@
 #include "vdp1_compute.h"
 #include "vk_vdp1.h"
 #include "vk_rbg.h"
+extern void vk_vdp1_sync(void);
 /* Filtres d'agrandissement et lignes de balayage d'OpenGL (déclarations Vulkan par
    upscale_shader_decl.h, sous KRONOS_VK_BUILD). */
 #include "hq4x_shader.h"
@@ -1471,6 +1472,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   }
 
   /* Le tracé VDP1 en attente part avant la composition, qui le lit. */
+  vk_vdp1_sync();
   vk1_flush(0);
   rt1 = rnd_now();
   g_vk.iface->wait_sync_index(g_vk.iface->handle);
@@ -1721,6 +1723,7 @@ static unsigned g_vdp1_w, g_vdp1_h;
 
 /* vdp1_compute_init quand la taille du tampon VDP1 change. */
 static void vdp1_ensure(void) {
+  vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (!R.ready) return;
   if (vk1_ready() && g_vdp1_w == (unsigned)_Ygl->vdp1width && g_vdp1_h == (unsigned)_Ygl->vdp1height) return;
   vdp1_compute_init(_Ygl->vdp1width, _Ygl->vdp1height, _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f);
@@ -1733,18 +1736,13 @@ GLuint GetCSVDP1fb(int id) { return (GLuint)(id == 0 ? get_vdp1_tex(_Ygl->readfr
 
 /* Même logique que yglcs.c. */
 int VIDCSEraseWriteVdp1(int id) {
+  vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   float col[4] = {0.0f};
   if (!vk1_ready()) return 0;
   _Ygl->vdp1_stencil_mode = 0;
   u16 color = Vdp1Regs->EWDR;
-  int shift = ((Vdp1Regs->TVMR & 0x1) == 1) ? 4 : 3;
   int limits[4] = {0};
-  limits[0] = ((Vdp1Regs->EWLR >> 9) & 0x3F) << shift;
-  limits[1] = ((Vdp1Regs->EWLR) & 0x1FF);
-  limits[2] = (((Vdp1Regs->EWRR >> 9) & 0x7F) << shift) - 1;
-  limits[3] = ((Vdp1Regs->EWRR) & 0x1FF);
-  if ((limits[2] == -1) || (limits[3] == 0)) return 0;
-  if ((limits[0] >= limits[2]) || (limits[1] > limits[3])) return 0;
+  Vdp1EraseLimits(limits);  /* manuel VDP1 corrigé 4.4 : zone, ou un point si X1 >= X3 ou Y1 > Y3 */
   col[0] = (color & 0xFF) / 255.0f;
   col[1] = ((color >> 8) & 0xFF) / 255.0f;
   vdp1_clear(id, col, limits);
@@ -1755,6 +1753,7 @@ void VIDCSFinsihDraw(void) {}
 void VIDCSRenderVDP1(void) {}
 
 void VIDCSFrameChangeVdp1(void) {
+  vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   u32 current_drawframe = 0;
   if (_Ygl->shallVdp1Erase[_Ygl->readframe] != 0) {
     _Ygl->shallVdp1Erase[_Ygl->readframe] = 0;
@@ -1772,6 +1771,7 @@ void VIDCSFrameChangeVdp1(void) {
 /* --- Tampon VDP1 vu par l'émulation (renderer.c), logique de commongl.c --- */
 
 static u32* vdp1_framebuffer(int frame) {
+  vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (_Ygl->shallVdp1Erase[frame] != 0) {
     _Ygl->shallVdp1Erase[frame] = 0;
     VIDCSEraseWriteVdp1(frame);
@@ -1787,6 +1787,7 @@ static u32* vdp1_framebuffer(int frame) {
 u32* vk_getVDP1ReadFramebuffer(void) { return vdp1_framebuffer(_Ygl->drawframe); }
 
 u32* vk_getVDP1WriteFramebuffer(int frame) {
+  vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (_Ygl->vdp1fb_write_buf[frame] == NULL) {
     vdp1_ensure();
     _Ygl->vdp1fb_write_buf[frame] = g_vdp1_write[frame & 1];
@@ -1795,11 +1796,13 @@ u32* vk_getVDP1WriteFramebuffer(int frame) {
 }
 
 void vk_syncVdp1FBBuffer(u32 addr) {
+  vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (_Ygl->vdp1fb_read_buf[_Ygl->drawframe] != NULL && _Ygl->vdp1fb_write_buf[_Ygl->drawframe] != NULL)
     _Ygl->vdp1fb_read_buf[_Ygl->drawframe][addr] = _Ygl->vdp1fb_write_buf[_Ygl->drawframe][addr];
 }
 
 void vk_updateVdp1DrawingFBMem(int frame) {
+  vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (_Ygl->vdp1fb_write_buf[frame] != NULL) {
     vk1_upload_access(frame, g_vdp1_write[frame & 1]);
     _Ygl->vdp1fb_write_buf[frame] = NULL;
@@ -1807,6 +1810,7 @@ void vk_updateVdp1DrawingFBMem(int frame) {
 }
 
 void vk_clearVDP1Framebuffer(int frame) {
+  vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   _Ygl->vdp1fb_read_buf[frame] = NULL;
   if (_Ygl->FBDirty[frame] != 0) {
     u32* buf = vk_getVDP1WriteFramebuffer(frame);

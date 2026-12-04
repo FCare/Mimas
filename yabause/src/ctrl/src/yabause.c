@@ -112,15 +112,23 @@ ScspDsp scsp_dsp = { 0 };
    famille d'appels, écrit à l'arrêt. */
 #include <time.h>
 static unsigned long long tm_ns[5];  /* 0 événements VDP, 1 SH-2+SCU, 2 son, 3 SMPC+CD, 4 fin d'image */
+/* KRONOS_TIMING=2 : en plus, temps processeur du fil principal par famille (un appel
+   système par mesure : la boucle en est ralentie, ne comparer que les proportions). */
+static unsigned long long tm_cpu_ns[5];
+static unsigned long long tm_loop_ns, tm_loop_cpu_ns;  /* boucle entière : temps réel, temps processeur du fil */
+static unsigned long long tm_slices, tm_slices_ssh2, tm_frames;  /* tranches de MIN_STEP_RUN cycles */
 static int tm_on = -1;
 static inline unsigned long long tm_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
+static inline unsigned long long tm_cpu_now(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
 void YabauseTimingReport(void) {
   extern unsigned long long g_tm_vdp1_ns, g_tm_vdp2_ns, g_tm_compose_ns;
 #ifdef HAVE_VULKAN
   extern unsigned long long g_tm_prep_wait_ns, g_tm_rbg_flush_ns, g_tm_prep_run_ns;
   if (tm_on > 0) YuiMsg("[temps] fil VDP2 : préparation %.2f s, attente du fil %.2f s, calculs RBG rejoués %.2f s\n",
                         g_tm_prep_run_ns / 1e9, g_tm_prep_wait_ns / 1e9, g_tm_rbg_flush_ns / 1e9);
-  extern unsigned long long g_tm_render_ns[4];
+  extern unsigned long long g_tm_render_ns[4], g_tm_vdp1_add_ns, g_vdp1_add_count, g_tm_vdp1_sync_ns, g_vdp1_syncs, g_vdp1_syncs_waited;
+  if (tm_on > 0) YuiMsg("[temps] fil VDP1 : attentes %.2f s (%llu synchronisations dont %llu avec attente)\n", g_tm_vdp1_sync_ns / 1e9, g_vdp1_syncs, g_vdp1_syncs_waited);
+  if (tm_on > 0) YuiMsg("[temps] VDP1 : vdp1_add %.2f s (%llu commandes)\n", g_tm_vdp1_add_ns / 1e9, g_vdp1_add_count);
   if (tm_on > 0) YuiMsg("[temps] composition : tracé VDP1 en attente %.2f s, attente de l'image GPU %.2f s, données par ligne %.2f s, plans + composition %.2f s\n",
                         g_tm_render_ns[0] / 1e9, g_tm_render_ns[1] / 1e9, g_tm_render_ns[2] / 1e9, g_tm_render_ns[3] / 1e9);
   extern unsigned long long g_tm_prep_part_ns[3], g_tm_prep_cpu_ns, g_band_ns[3], g_band_cuts, g_band_cut_planes, g_band_fallbacks;
@@ -134,6 +142,14 @@ void YabauseTimingReport(void) {
                         g_tm_vdp1_ns / 1e9, g_tm_vdp2_ns / 1e9, g_tm_compose_ns / 1e9);
   if (tm_on > 0) YuiMsg("[temps] événements VDP %.2f s, SH-2+SCU %.2f s, son %.2f s, SMPC+CD %.2f s, fin d'image %.2f s\n",
                         tm_ns[0] / 1e9, tm_ns[1] / 1e9, tm_ns[2] / 1e9, tm_ns[3] / 1e9, tm_ns[4] / 1e9);
+  if (tm_on > 1) YuiMsg("[temps] processeur du fil principal : événements VDP %.2f s, SH-2+SCU %.2f s, son %.2f s, SMPC+CD %.2f s, fin d'image %.2f s\n",
+                        tm_cpu_ns[0] / 1e9, tm_cpu_ns[1] / 1e9, tm_cpu_ns[2] / 1e9, tm_cpu_ns[3] / 1e9, tm_cpu_ns[4] / 1e9);
+  if (tm_on > 0) YuiMsg("[temps] boucle principale : %.2f s réels, %.2f s de processeur (attentes %.2f s) ; %llu images, %llu tranches (%llu avec le SH-2 esclave)\n",
+                        tm_loop_ns / 1e9, tm_loop_cpu_ns / 1e9, (tm_loop_ns - tm_loop_cpu_ns) / 1e9, tm_frames, tm_slices, tm_slices_ssh2);
+  extern unsigned long long g_tm_hz_join_ns;
+  if (tm_on > 0) YuiMsg("[temps] attente active du fil son par le fil principal %.2f s\n", g_tm_hz_join_ns / 1e9);
+  extern void SH2TimingReport(void);
+  if (tm_on > 0) SH2TimingReport();
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -855,6 +871,37 @@ void SyncCPUtoSCSP();
 u64 g_m68K_dec_cycle = 0;
 
 
+/* KRONOS_SH2_TRACE=<fichier> : une ligne par image avec un condensé de l'état des deux SH-2
+   (registres, cycles) et de la RAM de travail. Deux exécutions qui se comportent de la même
+   façon donnent le même fichier : c'est le critère pour comparer l'interpréteur et le
+   recompilateur dynamique. */
+static FILE *sh2_trace_file;
+static int sh2_trace_on = -1;
+static u64 sh2_trace_mix(u64 h, const void *data, size_t len) {
+  const u8 *p = (const u8 *)data;
+  size_t i;
+  for (i = 0; i + 8 <= len; i += 8) { u64 v; memcpy(&v, p + i, 8); h = (h ^ v) * 0x100000001B3ull; h ^= h >> 29; }
+  for (; i < len; i++) h = (h ^ p[i]) * 0x100000001B3ull;
+  return h;
+}
+static void sh2_trace_frame(void) {
+  static unsigned long frame;
+  u64 hreg = 0xCBF29CE484222325ull, hram;
+  if (sh2_trace_on < 0) {
+    const char *f = getenv("KRONOS_SH2_TRACE");
+    sh2_trace_on = (f != NULL) && ((sh2_trace_file = fopen(f, "w")) != NULL);
+  }
+  if (!sh2_trace_on) return;
+  hreg = sh2_trace_mix(hreg, &MSH2->regs, sizeof(MSH2->regs));
+  hreg = sh2_trace_mix(hreg, &MSH2->cycles, sizeof(MSH2->cycles));
+  hreg = sh2_trace_mix(hreg, &SSH2->regs, sizeof(SSH2->regs));
+  hreg = sh2_trace_mix(hreg, &SSH2->cycles, sizeof(SSH2->cycles));
+  hram = sh2_trace_mix(hreg, HighWram, 0x100000);
+  hram = sh2_trace_mix(hram, LowWram, 0x100000);
+  fprintf(sh2_trace_file, "%lu %016llx %016llx\n", frame++, (unsigned long long)hreg, (unsigned long long)hram);
+  fflush(sh2_trace_file);
+}
+
 int YabauseEmulate(void) {
    int ret = 0;
    yabsys.frame_count++;
@@ -875,6 +922,8 @@ int YabauseEmulate(void) {
 
    DoMovie();
 
+   SH2TimersFrameEnd(MSH2);
+   SH2TimersFrameEnd(SSH2);
    MSH2->cycles = 0;
    MSH2->divcycles = 0;
    MSH2->frtcycles = 0;
@@ -897,9 +946,12 @@ int YabauseEmulate(void) {
    ScspAddCycles(scsp_frame_cycles);
    SyncCPUtoSCSP();
 
-   if (tm_on < 0) tm_on = getenv("KRONOS_TIMING") != NULL;
+   if (tm_on < 0) { const char *e = getenv("KRONOS_TIMING"); tm_on = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
    unsigned long long tm_t = tm_on ? tm_now() : 0;
-#define TM_MARK(k) do { if (tm_on) { unsigned long long n_ = tm_now(); tm_ns[k] += n_ - tm_t; tm_t = n_; } } while (0)
+   unsigned long long tm_c = tm_on ? tm_cpu_now() : 0;
+   const unsigned long long tm_t0 = tm_t, tm_c0 = tm_c;
+#define TM_MARK(k) do { if (tm_on) { unsigned long long n_ = tm_now(); tm_ns[k] += n_ - tm_t; tm_t = n_; \
+     if (tm_on > 1) { n_ = tm_cpu_now(); tm_cpu_ns[k] += n_ - tm_c; tm_c = n_; } } } while (0)
    while (yabsys.LineCount < yabsys.MaxLineCount)
    {
       PROFILE_START("Total Emulation");
@@ -975,8 +1027,10 @@ int YabauseEmulate(void) {
       int cycles_to_run = (nb_cycles >= MIN_STEP_RUN)?MIN_STEP_RUN:nb_cycles;
       nb_cycles -= cycles_to_run;
       sh2ExecuteSync(MSH2, cycles_to_run);
+      tm_slices++;
       if (yabsys.IsSSH2Running) {
         sh2ExecuteSync(SSH2, cycles_to_run);
+        tm_slices_ssh2++;
       }
       PROFILE_START("SCU");
       ScuExec(cycles_to_run);
@@ -1019,6 +1073,7 @@ int YabauseEmulate(void) {
 
    if (g_scsp_sync && !g_scsp_horizon) ScspSyncRun((u64)-1);  /* fin de l'image du SCSP */
    TM_MARK(2);
+   if (tm_on) { tm_loop_ns += tm_now() - tm_t0; tm_loop_cpu_ns += tm_cpu_now() - tm_c0; tm_frames++; }
    syncVideoMode();
    FPSDisplay();
 
@@ -1046,6 +1101,7 @@ int YabauseEmulate(void) {
 #endif
 #endif
 
+   sh2_trace_frame();
    return ret;
 }
 

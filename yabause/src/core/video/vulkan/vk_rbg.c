@@ -321,7 +321,9 @@ void vkrbg_dispatch(int prg, int target, const void* cram, const void* rotwin, c
   j->gy = groups_y;
 }
 
+extern void vk_vdp1_sync(void);
 void vkrbg_flush(void) {
+  if (njobs) vk_vdp1_sync();  /* même lot de commandes GPU que le VDP1 */
   for (size_t i = 0; i < njobs; ++i) {
     RbgJob* j = &jobs[i];
     if (j->kind == 0) rbg_resize_now(j->w, j->h);

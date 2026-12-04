@@ -41,8 +41,19 @@ else
   echo "  git clone --depth 1 https://github.com/SingleStepTests/sh4.git \"$SH4_TESTS\""
 fi
 echo
+# Le recompilateur dynamique, s'il existe dans cette copie des sources, passe le même banc en
+# même temps, dans ses deux modes : tout compiler à la première visite (chaque test passe
+# par le code natif), et compiler à la deuxième visite ce que l'interpréteur a décodé (le
+# régime de l'émulateur). Les deux doivent donner l'empreinte de l'interpréteur.
+dyn=0
+if [ $# -eq 0 ] && [ -f "$racine/yabause/src/core/sh2/sh2_kronos/src/sh2dyn.c" ]; then
+  dyn=1
+  BANC_SH2=dynarec "$sortie/banc" > "$sortie/rapport-dynarec.txt" 2>&1 &
+  BANC_SH2=dynarec BANC_DYN_SEUIL=2 "$sortie/banc" > "$sortie/rapport-dynarec-seuil.txt" 2>&1 &
+fi
 "$sortie/banc" --resume "$sortie/ecarts.tsv" "$@" > "$sortie/rapport.txt"
 code=$?   # 1 : écarts sur le pas unique (connus ou non) ; 4 : séquences en écart
+wait
 tail -n 6 "$sortie/rapport.txt"
 echo "Rapport complet : $sortie/rapport.txt"
 if [ $# -gt 0 ]; then exit $echec; fi
@@ -62,5 +73,16 @@ else
   echo "Écarts retirés (<) et ajoutés (>) par rapport à la référence (contexte, instruction, champs, nombre) :"
   diff "$ici/reference/ecarts.tsv" "$sortie/ecarts.tsv" | grep '^[<>]' | head -n 60
   echo "(aucune ligne : même liste d'écarts, mais des résultats différents ; comparer les rapports)"
+fi
+if [ $dyn -eq 1 ]; then
+  for r in rapport-dynarec rapport-dynarec-seuil; do
+    if [ "$(tail -n 1 "$sortie/$r.txt")" = "$empreinte" ]; then
+      echo "Recompilateur dynamique ($r.txt) : même empreinte que l'interpréteur."
+    else
+      echec=1
+      echo "RECOMPILATEUR DYNAMIQUE DIFFÉRENT DE L'INTERPRÉTEUR ($sortie/$r.txt) :"
+      tail -n 4 "$sortie/$r.txt"
+    fi
+  done
 fi
 exit $echec

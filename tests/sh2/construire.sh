@@ -49,13 +49,24 @@ compile_kronos() {
 }
 compile_kronos "$src/core/sh2/sh2_kronos/src/sh2_opcodes.c" "$sortie/sh2_opcodes.o"
 compile_kronos "$src/core/sh2/sh2_kronos/src/sh2int.c" "$sortie/sh2int.o"
+# Le recompilateur dynamique, s'il existe dans cette copie des sources (BANC_SH2=dynarec le choisit).
+objs_dyn=()
+if [ -f "$src/core/sh2/sh2_kronos/src/sh2dyn.c" ]; then
+  kflags+=(-DKRONOS_HAS_DYNAREC)
+  for f in "$src"/core/sh2/sh2_kronos/src/sh2dyn*.h "$src/core/sh2/sh2_kronos/include/sh2dyn.h"; do
+    [ "$f" -nt "$sortie/sh2dyn.o" ] && rm -f "$sortie/sh2dyn.o" "$sortie/sh2int.o"
+  done
+  compile_kronos "$src/core/sh2/sh2_kronos/src/sh2int.c" "$sortie/sh2int.o"
+  compile_kronos "$src/core/sh2/sh2_kronos/src/sh2dyn.c" "$sortie/sh2dyn.o"
+  objs_dyn=("$sortie/sh2dyn.o")
+fi
 
 "$CC" "${OPT[@]}" "${kflags[@]}" -I"$ici" -c "$ici/kronos_glue.c" -o "$sortie/kronos_glue.o"
 # Le listing du manuel accède à SR par une structure de champs de bits posée dessus et
 # contient des instructions sans effet (fautes d'impression laissées telles quelles).
 "$CC" "${OPT[@]}" -Wall -Wextra -Wno-unused-value -fno-strict-aliasing -c "$ici/sh2ref.c" -o "$sortie/sh2ref.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -c "$ici/banc.c" -o "$sortie/banc.o"
-"$CC" -o "$sortie/banc" "$sortie/banc.o" "$sortie/sh2ref.o" "$sortie/kronos_glue.o" "$sortie/sh2int.o" "$sortie/sh2_opcodes.o"
-"$CC" "${OPT[@]}" -Wall -Wextra -o "$sortie/sst_sh4" "$ici/sst_sh4.c" "$sortie/sh2ref.o"
-"$CC" "${OPT[@]}" -Wall -Wextra -o "$sortie/verif_decodage" "$ici/verif_decodage.c" "$sortie/sh2ref.o"
+"$CC" ${LDFLAGS:-} -o "$sortie/banc" "$sortie/banc.o" "$sortie/sh2ref.o" "$sortie/kronos_glue.o" "$sortie/sh2int.o" "$sortie/sh2_opcodes.o" "${objs_dyn[@]}"
+"$CC" ${LDFLAGS:-} "${OPT[@]}" -Wall -Wextra -o "$sortie/sst_sh4" "$ici/sst_sh4.c" "$sortie/sh2ref.o"
+"$CC" ${LDFLAGS:-} "${OPT[@]}" -Wall -Wextra -o "$sortie/verif_decodage" "$ici/verif_decodage.c" "$sortie/sh2ref.o"
 echo "construit dans $sortie"

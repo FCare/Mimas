@@ -250,6 +250,7 @@ void Vdp1VBlankOUT(void);
 void Vdp1VBlankIN(void);
 void Vdp1VBlankIN_It(void);
 void Vdp1SwitchFrame(void);
+int Vdp1EraseLimits(int *limits);
 
 #ifdef __cplusplus
 }

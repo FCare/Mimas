@@ -45,6 +45,10 @@
 
 u8 * Vdp1Ram;
 int vdp1Ram_update_start;
+/* Rendu Vulkan : écritures VRAM envoyées au fil VDP1 (vulkan/vk_vdp1_fil.c), VRAM à
+   recopier après un chargement d'état. */
+void (*g_vdp1_ram_hook)(int size, u32 addr, u32 val) = NULL;
+void (*g_vdp1_resync_hook)(void) = NULL;
 int vdp1Ram_update_end;
 int VDP1_MASK = 0xFFFF;
 
@@ -182,6 +186,7 @@ void FASTCALL Vdp1RamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
    if (vdp1Ram_update_start > addr) vdp1Ram_update_start = addr;
    if (vdp1Ram_update_end < addr+1) vdp1Ram_update_end = addr + 1;
    T1WriteByte(mem, addr, val);
+   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(1, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -200,6 +205,7 @@ void FASTCALL Vdp1RamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) 
    if (vdp1Ram_update_start > addr) vdp1Ram_update_start = addr;
    if (vdp1Ram_update_end < addr+2) vdp1Ram_update_end = addr + 2;
    T1WriteWord(mem, addr, val);
+   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(2, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -218,6 +224,7 @@ void FASTCALL Vdp1RamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) 
    if (vdp1Ram_update_start > addr) vdp1Ram_update_start = addr;
    if (vdp1Ram_update_end < addr+4) vdp1Ram_update_end = addr + 4;
    T1WriteLong(mem, addr, val);
+   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(4, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1811,6 +1818,7 @@ int Vdp1LoadState(const void * stream, UNUSED int version, int size)
 
    // Read VDP1 ram
    MemStateRead((void *)Vdp1Ram, 0x80000, 1, stream);
+   if (g_vdp1_resync_hook) g_vdp1_resync_hook();
    vdp1Ram_update_start = 0x0;
    vdp1Ram_update_end = 0x80000;
 #ifdef IMPROVED_SAVESTATES
@@ -2911,20 +2919,27 @@ void ToggleVDP1(void)
 }
 //////////////////////////////////////////////////////////////////////////////
 
-static int getVdp1ErasePixelLine() {
+/* Zone d'effacement (manuel VDP1 corrigé, 4.4) : X1 = réglage x 8 (x 16 en 8 bits/point),
+   X3 = réglage x 8 - 1 (x 16 - 1), Y en lignes. Si X1 >= X3 ou Y1 > Y3, l'effacement porte sur
+   1 point en (X1, Y1) (8 points en rotation 8 bits) : la zone devient (X1, Y1)-(X1 + 1, Y1).
+   limits = {X1, Y1, X3, Y3} bornes comprises. Rend 0 si la zone est réduite à ce point. */
+int Vdp1EraseLimits(int *limits) {
   int shift = ((Vdp1Regs->TVMR & 0x1) == 1)?4:3;
-  int limits[4] = {0};
   limits[0] = ((Vdp1Regs->EWLR>>9)&0x3F)<<shift;
   limits[1] = ((Vdp1Regs->EWLR)&0x1FF); //TODO: manage double interlace
   limits[2] = (((Vdp1Regs->EWRR>>9)&0x7F)<<shift) - 1;
   limits[3] = ((Vdp1Regs->EWRR)&0x1FF); //TODO: manage double interlace
-
-  //Prohibited value - Example Quake first screens
-  if ((limits[2] == -1)||(limits[3] == 0)) return 0;
-
-  if ((limits[0]>=limits[2])||(limits[1]>limits[3])) {
-    return 0; //No erase write when invalid area - Should be done only for one dot but no idea of which dot it shall be
+  if ((limits[0] >= limits[2]) || (limits[1] > limits[3])) {
+    limits[2] = limits[0] + (((Vdp1Regs->TVMR & 0x1) == 1) ? 8 : 1) - 1;
+    limits[3] = limits[1];
+    return 0;
   }
+  return 1;
+}
+
+static int getVdp1ErasePixelLine() {
+  int limits[4];
+  if (!Vdp1EraseLimits(limits)) return 0;  /* un point : rien à compter */
   int nbPix = ((limits[2]-limits[0])*(limits[3]-limits[1]))>>(Vdp1Regs->TVMR & 0x1);
   if (yabsys.IsPal == 0) {
     return nbPix/(1820 - 200);

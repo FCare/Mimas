@@ -254,6 +254,9 @@ void pushRBG(RBGDrawInfo* val) {
 }
 
 static void VIDCSSetupVdp1Scale(int scale) {
+#ifdef KRONOS_VK_BUILD
+  vk_vdp1_sync();
+#endif
   if (scale == 1) {
     VIDCS.Vdp1NormalSpriteDraw = VIDCSVdp1NormalSpriteDraw;
     VIDCS.Vdp1ScaledSpriteDraw = VIDCSVdp1ScaledSpriteDraw;
@@ -279,6 +282,22 @@ static void VIDCSSetupVdp1Scale(int scale) {
   }
 }
 
+#ifdef KRONOS_VK_BUILD
+/* Rendu Vulkan : le tracé VDP1 part dans son fil (vulkan/vk_vdp1_fil.c). */
+extern void vk_vdp1_post_add(vdp1cmd_struct* cmd, int clip);
+extern void vk_vdp1_post_add_upscale(vdp1cmd_struct* cmd, int clip);
+extern void vk_vdp1_post_start(int upscale);
+extern void vk_vdp1_post_end(int upscale);
+extern void vk_vdp1_sync(void);
+#define VK1_ADD(c, k) vk_vdp1_post_add((c), (k))
+#define VK1_ADD_UP(c, k) vk_vdp1_post_add_upscale((c), (k))
+static void VIDCSStartVdp1Render(void) { vk_vdp1_post_start(0); }
+static void VIDCSStartVdp1RenderUpscale(void) { vk_vdp1_post_start(1); }
+static void VIDCSEndVdp1Render(void) { vk_vdp1_post_end(0); }
+static void VIDCSEndVdp1RenderUpscale(void) { vk_vdp1_post_end(1); }
+#else
+#define VK1_ADD(c, k) vdp1_add((c), (k))
+#define VK1_ADD_UP(c, k) vdp1_add_upscale((c), (k))
 static void VIDCSStartVdp1Render(void) {
  startVdp1Render();
 }
@@ -292,6 +311,7 @@ static void VIDCSEndVdp1Render(void) {
 static void VIDCSEndVdp1RenderUpscale(void) {
   endVdp1RenderUpscale();
 }
+#endif
 
 #define CELL_SINGLE 0x1
 #define CELL_QUAD   0x2
@@ -853,7 +873,7 @@ void addCSCommands(vdp1cmd_struct* cmd, int type)
   YuiMsg("=> %d (%d %d %d %d => %d %d) %f %f %f %f\n", cmd->nbStep, ADx, ADy, BCx, BCy, nbStepAD, nbStepBC, cmd->uAstepx, cmd->uAstepy, cmd->uBstepx, cmd->uBstepy);
   YuiMsg("==============\n");
 #endif
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -885,7 +905,7 @@ void VIDCSVdp1NormalSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   }
   cmd->type = QUAD;
 
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 
   LOG_CMD("%d\n", __LINE__);
 }
@@ -900,7 +920,7 @@ void VIDCSVdp1ScaledSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   }
 
   cmd->type = QUAD;
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 
   LOG_CMD("%d\n", __LINE__);
 }
@@ -916,7 +936,7 @@ void VIDCSVdp1DistortedSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   }
 
   cmd->type = DISTORTED;
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 
   return;
 }
@@ -925,7 +945,7 @@ void VIDCSVdp1PolygonDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 {
   // cmd->type = POLYGON;
   cmd->type = POLYGON;
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
   return;
 }
 
@@ -935,7 +955,7 @@ void VIDCSVdp1PolylineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 
   cmd->type = POLYLINE;
 
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -946,7 +966,7 @@ void VIDCSVdp1LineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 
   cmd->type = LINE;
 
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -965,7 +985,7 @@ void VIDCSVdp1UserClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   regs->userclipY1 = cmd->CMDYA;
   regs->userclipX2 = cmd->CMDXC;
   regs->userclipY2 = cmd->CMDYC;
-  vdp1_add(cmd,1);
+  VK1_ADD(cmd,1);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -976,7 +996,7 @@ void VIDCSVdp1SystemClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   cmd->type = SYSTEM_CLIPPING;
   regs->systemclipX2 = cmd->CMDXC;
   regs->systemclipY2 = cmd->CMDYC;
-  vdp1_add(cmd,1);
+  VK1_ADD(cmd,1);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -999,7 +1019,7 @@ void VIDCSVdp1NormalSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs
   }
   cmd->type = QUAD;
 
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 
   LOG_CMD("%d\n", __LINE__);
 }
@@ -1037,7 +1057,7 @@ void VIDCSVdp1ScaledSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs
   }
 
   cmd->type = QUAD;
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 
   LOG_CMD("%d\n", __LINE__);
 }
@@ -1071,7 +1091,7 @@ void VIDCSVdp1PolylineDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 
   cmd->type = POLYLINE;
 
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1082,7 +1102,7 @@ void VIDCSVdp1LineDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 
   cmd->type = LINE;
 
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1101,7 +1121,7 @@ void VIDCSVdp1UserClippingUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   regs->userclipY1 = cmd->CMDYA;
   regs->userclipX2 = cmd->CMDXC;
   regs->userclipY2 = cmd->CMDYC;
-  vdp1_add_upscale(cmd,1);
+  VK1_ADD_UP(cmd,1);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1112,10 +1132,13 @@ void VIDCSVdp1SystemClippingUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   cmd->type = SYSTEM_CLIPPING;
   regs->systemclipX2 = cmd->CMDXC;
   regs->systemclipY2 = cmd->CMDYC;
-  vdp1_add_upscale(cmd,1);
+  VK1_ADD_UP(cmd,1);
 }
 
 void VIDCSVdp1DrawFB(void) {
+#ifdef KRONOS_VK_BUILD
+  vk_vdp1_sync();
+#endif
   VIDCSRenderVDP1();
   vdp1_write();
 }
@@ -2314,6 +2337,10 @@ int VIDCSIsFullscreen(void) {
 
 int VIDCSVdp1Reset(void)
 {
+#ifdef KRONOS_VK_BUILD
+  extern void vk_vdp1_resync_ram(void);
+  vk_vdp1_resync_ram();
+#endif
   return 0;
 }
 
@@ -3216,84 +3243,46 @@ void Vdp2GenerateWindowInfo(Vdp2 *varVdp2Regs)
   }
 }
 
-// 0 .. outside,1 .. inside
-static INLINE int Vdp2CheckWindow(vdp2draw_struct *info, int x, int y, int area, u32* win)
+/* Le motif (x, y) - (x + w, y + h) est-il tout entier transparent pour la fenêtre `win`
+   (mode 0 : zone transparente à l'intérieur, 1 : à l'extérieur) ? Examine chaque ligne,
+   pas seulement les quatre coins : une fenêtre d'un point ou d'une ligne peut tomber au
+   milieu d'un motif (manuel VDP2 corrigé 8.1 : les bords font partie de l'intérieur ;
+   début > fin : fenêtre vide). Une ligne vide vaut 0x000000FF (début 255 > fin 0) ;
+   0 est une fenêtre valide d'un point en 0. */
+static int Vdp2TileAllTransparent(int x, int y, int w, int h, int mode, const u32* win)
 {
-  if (y < 0) return 0;
-
-  // if (_Ygl->interlace == DOUBLE_INTERLACE) y >>= 1;
-
-  if (y >= _Ygl->rheight) return 0;
-  int upLx = win[y] & 0xFFFF;
-  int upRx = (win[y] >> 16) & 0xFFFF;
-  // inside
-  if (area == 1)
-  {
-    if (win[y] == 0) return 0;
-    if (x >= upLx && x <= upRx)
-    {
-      return 1;
+  int y0 = y < 0 ? 0 : y, y1 = y + h;
+  if (y1 >= _Ygl->rheight) y1 = _Ygl->rheight - 1;
+  for (int v = y0; v <= y1; v++) {
+    const int s = win[v] & 0xFFFF, e = (win[v] >> 16) & 0xFFFF;
+    const int vide = s > e;
+    if (mode == 0) {
+      /* transparent dans la fenêtre : il faut qu'elle couvre tout le motif */
+      if (vide || s > x || e < x + w) return 0;
+    } else {
+      /* transparent hors de la fenêtre : il ne faut aucun point du motif dedans */
+      if (!vide && s <= x + w && e >= x) return 0;
     }
-    else {
-      return 0;
-    }
-    // outside
   }
-  else {
-    if (win[y] == 0) return 1;
-    if (x < upLx) return 1;
-    if (x > upRx) return 1;
-    return 0;
-  }
-  return 0;
+  return 1;
 }
 
-// 0 .. all outsize, 1~3 .. partly inside, 4.. all inside
+// 0 .. motif entièrement transparent (inutile de le tracer), 1 .. à tracer
 static int FASTCALL Vdp2CheckWindowRange(Vdp2Ctrl *ctrl, int x, int y, int w, int h)
 {
-  if (_Ygl->Win0[ctrl->info.idScreen]  != 0 && _Ygl->Win1[ctrl->info.idScreen]  == 0)
-  {
-    if(Vdp2CheckWindow(&ctrl->info, x, y, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-    if(Vdp2CheckWindow(&ctrl->info, x + w, y, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-    if(Vdp2CheckWindow(&ctrl->info, x + w, y + h, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-    if(Vdp2CheckWindow(&ctrl->info, x, y + h, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-    return 0;
+  const int id = ctrl->info.idScreen;
+  const int u0 = _Ygl->Win0[id] != 0, u1 = _Ygl->Win1[id] != 0;
+  const int t0 = u0 && Vdp2TileAllTransparent(x, y, w, h, _Ygl->Win0_mode[id], _Ygl->win[0]);
+  const int t1 = u1 && Vdp2TileAllTransparent(x, y, w, h, _Ygl->Win1_mode[id], _Ygl->win[1]);
+  if (_Ygl->Win_op[id] == 0) {
+    /* OU : transparent dès qu'une fenêtre le dit */
+    return (t0 || t1) ? 0 : 1;
   }
-  else if (_Ygl->Win0[ctrl->info.idScreen]  == 0 && _Ygl->Win1[ctrl->info.idScreen]  != 0)
-  {
-    if(Vdp2CheckWindow(&ctrl->info, x, y, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-    if(Vdp2CheckWindow(&ctrl->info, x + w, y, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-    if(Vdp2CheckWindow(&ctrl->info, x + w, y + h, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-    if(Vdp2CheckWindow(&ctrl->info, x, y + h, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-    return 0;
-  }
-  else if (_Ygl->Win0[ctrl->info.idScreen]  != 0 && _Ygl->Win1[ctrl->info.idScreen]  != 0)
-  {
-    if (_Ygl->Win_op[ctrl->info.idScreen] == 0)
-    {
-      if(Vdp2CheckWindow(&ctrl->info, x, y, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x, y, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x + w, y, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x + w, y, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x + w, y + h, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x + w, y + h, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x, y + h, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x, y + h, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-      return 0;
-    }
-    else {
-      if(Vdp2CheckWindow(&ctrl->info, x, y, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x, y, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x + w, y, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x + w, y, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x + w, y + h, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x + w, y + h, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x, y + h, _Ygl->Win0_mode[ctrl->info.idScreen], _Ygl->win[0])) return 1;
-      if(Vdp2CheckWindow(&ctrl->info, x, y + h, _Ygl->Win1_mode[ctrl->info.idScreen], _Ygl->win[1])) return 1;
-      return 0;
-    }
-  }
-  return 0;
+  /* ET : transparent seulement si toutes les fenêtres utilisées le disent ; la fenêtre de
+     sprites n'est connue qu'à la composition, on ne peut alors rien écarter. */
+  if (_Ygl->WinS[id] != 0) return 1;
+  if ((!u0 || t0) && (!u1 || t1) && (u0 || u1)) return 0;
+  return 1;
 }
 
 static void Vdp2GenLineinfo(vdp2draw_struct *info)

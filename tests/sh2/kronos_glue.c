@@ -20,6 +20,9 @@
 #include "error.h"
 #include "yui.h"
 #include "sh2int_kronos.h"
+#ifdef KRONOS_HAS_DYNAREC
+#include "sh2dyn.h"
+#endif
 
 #include "dut.h"
 
@@ -29,6 +32,14 @@ SH2Interface_struct *SH2Core = NULL;
 yabsys_struct yabsys;
 /* Lus par l'avance rapide des boucles de la branche sh2-vitesse ; sans effet ailleurs. */
 u32 lastHWRamBankCol = 0, lastLWRamBankCol = 0;
+
+#ifdef KRONOS_HAS_DYNAREC
+/* Le dynarec lit le code des zones compilables directement en mémoire : ici, par le banc. */
+u8 *HighWram = NULL, *LowWram = NULL, *BiosRom = NULL;
+static int glue_peek(u32 addr, u16 *op) { *op = tm_fetch(addr); return 1; }
+/* Pas de RAM de la Saturn ici : la lecture directe du code natif n'est jamais prise. */
+void SH2DynMemRefresh(void) { }
+#endif
 
 static int fetch_probe; /* compte les lectures pendant le repérage des zones de code */
 
@@ -89,6 +100,18 @@ void dut_init(void) {
   SSH2->isslave = 1;
   memset(&yabsys, 0, sizeof(yabsys));
   SH2Core = &SH2KronosInterpreter;
+#ifdef KRONOS_HAS_DYNAREC
+  /* BANC_SH2=dynarec : le recompilateur. BANC_DYN_SEUIL=n : compile un bloc à sa n-ième
+     visite, une fois ses instructions décodées par l'interpréteur, comme dans l'émulateur ;
+     sans cette variable, tout est compilé à la première visite (mode banc), pour que
+     chaque test passe par le code natif. */
+  if (getenv("BANC_SH2") && !strcmp(getenv("BANC_SH2"), "dynarec")) {
+    SH2Core = &SH2KronosDynarec;
+    SH2DynPeekHook = glue_peek;
+    if (getenv("BANC_DYN_SEUIL")) SH2DynThreshold = atoi(getenv("BANC_DYN_SEUIL"));
+    else SH2DynForce = 1;
+  }
+#endif
   SH2Core->Init();
   /* Les zones où l'interpréteur accepte du code lisent par SH2MappedMemoryReadWord ; les
      autres rendent 0xFFFF sans lire. On repère les premières en regardant si la lecture a

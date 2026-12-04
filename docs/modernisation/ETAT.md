@@ -368,6 +368,41 @@ change n'est pas forcément une régression : comparer les planches.
   BRA sur place. MAC.W avec S = 1 : on suit le listing du manuel (bit 0 de MACH réservé au
   SH-1), décision de Francois. **À reporter** dans la branche `sh2-vitesse`, dont
   l'empreinte au banc doit redevenir celle de `tests/sh2/reference`.
+- **Vitesse des SH-2** (plan `SH2_VITESSE.md`, branche `sh2-vitesse`, demande de Francois).
+  Comportement émulé inchangé à chaque étape.
+  - Étape 0, mesures : `KRONOS_TIMING=1` donne en plus le temps processeur du fil
+    principal, le nombre de tranches, l'attente active du fil son et les compteurs de
+    l'invalidation ; `KRONOS_TIMING=2` le temps processeur par famille (ralentit). Le fil
+    principal calcule : il n'attend presque pas (VF2 : 17,8 s de processeur pour 19,7 s).
+  - Étape 1, invalidation du code décodé à la page (`sh2int.c`, `codePages`, `cacheSet`) :
+    un compte par page de 4 Ko, par processeur et par zone, des entrées de `cacheCode` qui
+    ne valent pas `decode`. `-DSH2_CODE_PAGE_CHECK` recompte les pages.
+  - Étape 2, fin de tranche (`SH2Exec`, `ScuExec`) : `FRTExec` donne le nombre de cycles
+    avant son prochain événement (`frtWake`) et n'est rappelé qu'à ce moment ; WDT à l'arrêt
+    et DMA sans canal actif ne sont plus appelés ; `SH2TimersCatchUp` ramène les compteurs
+    à la fin de la dernière tranche avant tout accès aux registres internes, en fin d'image
+    et à la sauvegarde d'état. La tranche reste à 32 cycles.
+  - Étape 3, accès directs (`memory.c`, `DirectRead*`, `DirectWrite*`, `ABUS_ACCESS`).
+  - Étape 4, interpréteur par blocs : quatre essais exacts, aucun gain net, rien n'est
+    gardé dans le code (détail et mesures dans `SH2_VITESSE.md`, code dans l'historique).
+  - Étape 5, fil son : après l'attente active, le fil son s'endort sur un futex s'il n'a
+    rien reçu depuis 2 ms ; le fil principal ne dort pas (`scsp.c`, `hz_wait_until`).
+    `KRONOS_SCSP_SPIN=1` : jamais de sommeil. Un sommeil sans délai ralentissait trois fois
+    une machine surchargée (deux réveils du noyau par ligne). `kronos-run --pace` : 60
+    images par seconde, pour mesurer le processeur au rythme réel.
+  - Mesures (3000 images, Vulkan, machine calme), temps « SH-2 + SCU » avant → après :
+    VF2 11,7 s → 8,3 s ; Sega Rally 14,8 s → 11,3 s ; Burning Rangers 13,7 s → 10,6 s
+    (minimum de trois passes alternées, `frontend/test/vitesse.sh`).
+    Au rythme réel (VF2, 1500 images) : 33,7 s → 17,8 s de temps utilisateur.
+  - Vérifié sur l'état final, avant la reprise des corrections du jeu d'instructions :
+    8 jeux de référence identiques sur 6000 images, 36 jeux de test identiques avant/après
+    (6000 images), `determinisme.sh` stable (3000 images), banc `tests/sh2` à l'empreinte
+    enregistrée. Empreintes identiques sur VF2, Sega Rally et Burning Rangers à chaque étape.
+  - PROVISOIRE : avec 16 processus en boucle sur la machine, VF2 reste 25 % plus lent
+    qu'en attente active pure (réveils du fil son) ; sans effet à 8 jeux en parallèle.
+    Le sommeil n'existe que sous Linux et Android (ailleurs : cession en boucle).
+  - À FAIRE si on veut aller plus loin : ne pas exécuter un SH-2 qui attend (avec
+    l'ordonnanceur à horizons), chemin mémoire ; voir la fin de `SH2_VITESSE.md`.
 
 - **Composition : attente du GPU et course dans le suivi des bandes** (4 décembre).
   - KRONOS_TIMING détaille la composition (`g_tm_render_ns`) : tracé VDP1 en attente,
@@ -381,6 +416,75 @@ change n'est pas forcément une régression : comparer les planches.
     pouvaient dépendre de l'ordre des fils (non-déterminisme vu sous charge sur NiGHTS et
     Sega Rally). Variables du suivi propres au fil (`_Thread_local`). determinisme.sh :
     huit jeux stables et identiques à la référence (6000 images).
+
+- **VDP1 : le tracé dans son fil** (rendu Vulkan, demande de Francois : VDP1 et VDP2 chacun
+  dans son fil avec une messagerie ; `vulkan/vk_vdp1_fil.c`). Le fil des SH-2 garde tout ce
+  que voit l'émulation (lecture de la liste de commandes, cycles VDP1 par ligne, EDSR, COPR,
+  découpage, interruption de fin de tracé). Il envoie au fil VDP1, par une file sans verrou :
+  les écritures dans la VRAM du VDP1 (crochet `g_vdp1_ram_hook`, copie propre au fil), chaque
+  commande à tracer avec les registres VDP1 et SPCTL du moment, début et fin de tracé. Dans
+  vdp1_compute_vk.c et vk_vdp1.c, `Vdp1Regs`, `Vdp1Ram`, `Vdp2Regs` et la zone de VRAM à
+  envoyer renvoient à l'état du fil (`vk_vdp1_fil.h`). Tout ce qui touche au framebuffer
+  VDP1 ou au lot de commandes GPU depuis le fil principal (lecture/écriture du framebuffer
+  par le CPU, effacement, échange, composition, calculs RBG) attend d'abord le fil VDP1
+  (`vk_vdp1_sync`). Le fil n'est réveillé que s'il dort. `KRONOS_VDP1_FIL=0` : tracé dans le
+  fil principal.
+  - Vérifié : determinisme.sh (huit jeux stables, identiques à la référence) ; 36 jeux
+    identiques avec et sans fil VDP1.
+  - VF2 3000 images : VDP1 dans le fil des SH-2 0,67 s → 0,06 s ; attentes du fil principal
+    0,02 s (12 000 synchronisations). Gain réel faible (le tracé ne coûtait que ~1,2 µs par
+    commande), noyé dans le bruit de mesure de la machine partagée.
+  - À intégrer plus tard : écarts VDP1 trouvés par le banc matériel (branche banc-materiel,
+    tests/materiel/ECARTS.md).
+
+- **VDP1 : écarts du banc matériel corrigés** (4 décembre, demande de Francois ; vérifié contre
+  le manuel VDP1 corrigé « ST-013-R3 Fixed v1.0 » de SegaXtreme, qui confirme les attendus du
+  banc). Shaders `vdp1_prog_compute.h` (communs OpenGL et Vulkan) et `vdp1_compute.c` :
+  - maillage : seuls les points où X + Y est pair sont tracés (c'était l'inverse) ;
+  - ombre : si le bit 15 du tampon est à 0, le tampon reste tel quel (la couleur était écrite) ;
+  - codes de fin : la ligne s'arrête au second code (au troisième avant) ;
+  - RVB : le code transparent est 0000H seulement (tout point au bit 15 à 0 était écarté ;
+    7FFF avec ECD = 1 n'était pas tracé) ;
+  - découpe système : les points sur la limite sont tracés, y compris pour une découpe en
+    (0, 0) ; un tracé n'est écarté que s'il est entièrement au-delà ;
+  - relecture du tampon de tracé à jour après un second tracé sans changement de tampon
+    (correction de la branche banc-materiel, fusionnée).
+  - Banc matériel : vérifications VDP1 toutes conformes (235 sur 313 au lieu de 224), OpenGL
+    et Vulkan.
+  - Images : VF2 change de déroulement (la démo diverge vers 3000 images) à cause du maillage
+    seul ; le jeu relit donc le tampon VDP1. Nouvelle empreinte de référence 41EDC69165BF2095.
+    Wing Arms, Panzer Dragoon Zwei, Burning Rangers, Sonic R : quelques points de sprites
+    changent (maillage, codes de fin), sans défaut visible.
+
+- **Effacement, ombre du fond et fenêtres : écarts du banc corrigés** (4 décembre, demande de
+  Francois ; chaque attendu revérifié sur les manuels VDP1 et VDP2 corrigés) :
+  - effacement (VDP1 §4.4) : si X1 ≥ X3 ou Y1 > Y3, un point est effacé en (X1, Y1) (8 en
+    rotation 8 bits) ; Kronos n'effaçait rien, et EWRR = 0 était écarté (« valeur interdite,
+    Quake »). Calcul de la zone mis en commun : `Vdp1EraseLimits` (sys/vdp1), utilisé par
+    OpenGL, Vulkan et le minutage de l'effacement. **À vérifier sur Quake** (premiers écrans).
+  - ombre sur l'écran de fond (VDP2 ch. 14, BKSDEN) : le fond était bien assombri mais la
+    couleur affichée en avait été copiée avant (`colortop`) ; corrigé dans le shader de
+    composition commun.
+  - fenêtres (VDP2 §8.1) : l'éviction des motifs avant tracé (`Vdp2CheckWindowRange`) ne
+    regardait que les quatre coins d'un motif et prenait une fenêtre d'un point en (0, 0)
+    pour vide ; une fenêtre d'un point ou d'une ligne au milieu d'un motif faisait écarter
+    tout le motif. Elle examine maintenant chaque ligne du motif (fenêtres par ligne
+    comprises) et n'écarte rien en ET quand la fenêtre de sprites est utilisée.
+  - logique ET (WCTL, xxLOG) : sans fenêtre utilisée, tout l'écran est zone active en ET
+    (Kronos : rien) ; la fenêtre de sprites était inversée en ET.
+  - Banc : 3 écarts restants sur 313, OpenGL et Vulkan. T1327 : le banc lit le tampon dès
+    la fin du VBLANK (ligne 261) alors que l'échange des tampons se fait au HBlank suivant
+    (ligne 262), comme dans Mednafen ; c'est la vérification qui est trop tôt (signalé au fil
+    du banc). T643 et T908 : comportements observés sur console, absents du manuel
+    (provisoires).
+  - Images (8 jeux de référence et 36 jeux, 6000 images) : deux changements, le reste
+    identique. Sonic R : les reflets dans l'eau apparaissent (fenêtres en ET). NiGHTS : une
+    colonne de points en x = 0, lignes 128 à 223 : le jeu met une table de fenêtres par ligne
+    à 0-0 sur NBG3 (W0 et W1 extérieur actif, ET) ; d'après le manuel (bords compris) et
+    Mednafen (`x >= début && x <= fin`), c'est une fenêtre d'un point, donc NBG3 visible
+    en x = 0. Avant, l'éviction des motifs le cachait par accident. **À confirmer sur
+    console** (colonne d'ordinaire hors de l'écran visible d'un téléviseur). Nouvelle
+    empreinte NiGHTS AEEFCB57CFEB2330.
 
 ## En cours
 
@@ -416,3 +520,22 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   encore été confirmé sur MiSTer ou console.
 - Suite : enchaînement VDP1 vers VDP2 dans le temps (FBCR, effacement, EDSR/LOPR/COPR), ombres,
   fenêtre de calcul de couleur, RBG0, plans à contenu ; puis SCU, SMPC, SCSP, CD-block.
+
+- **Recompilateur dynamique SH-2** (fusionné dans `modernisation` et cœur SH-2 par défaut
+  sur décision de Francois, 4 décembre 2026 ; détail dans `SH2_DYNAREC.md`, skill `dynarec-sh2`).
+  - Couche au-dessus de l'interpréteur : ne compile que ce que l'interpréteur a décodé,
+    suspend ou tue ses blocs dès qu'une entrée de `cacheCode` change (`cacheSet`), appelle
+    les mêmes fonctions mémoire, teste la fin de tranche après chaque instruction, relit le
+    créneau de retard. Émetteurs x86-64 et ARM64 (`sh2dyn.c`, `sh2dyn_x64.h`,
+    `sh2dyn_a64.h`). Cœur par défaut ; `KRONOS_SH2=interp` pour l'interpréteur.
+  - Vérifié : banc `tests/sh2` à l'empreinte de référence pour le dynarec dans ses deux
+    modes (x86-64 ; ARM64 sous qemu) ; les huit jeux de référence et Burning Rangers
+    identiques à l'interpréteur à chacune des 6000 images (`KRONOS_SH2_TRACE`, `frontend/test/sh2-dynarec.sh`).
+  - Mesuré (x86-64, 6000 images, SH-2+SCU) : 19 à 32 % de temps en moins selon le jeu
+    (Virtua Fighter 2 18,8 s → 13,8 s ; Daytona 19,8 s → 13,4 s ; Burning Rangers 24,0 s →
+    19,5 s ; tableau dans `SH2_DYNAREC.md`). À refaire machine calme.
+  - PROVISOIRE : ARM64 jamais lancé sur un téléphone (qemu seulement), vitesse ARM64 non
+    mesurée ; accès directs à la RAM haute couverts par les traces de jeux, pas par le
+    banc. Le build Android `jni/` ne compile pas aujourd'hui (rendu OpenGL, `VERSION`),
+    sans rapport avec le dynarec.
+  - À FAIRE : essai sur un téléphone ; option libretro ; RAM basse en accès direct, sauts calculés sans répartiteur.
