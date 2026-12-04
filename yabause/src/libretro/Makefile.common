@@ -65,6 +65,7 @@ INCLUDE_DIRS := $(CORE_DIR) \
 	$(SOURCE_DIR)/core/video/opengl/compute_shader/include \
 	$(SOURCE_DIR)/core/video/opengl/common/include \
 	$(SOURCE_DIR)/core/video \
+	$(SOURCE_DIR)/core/video/common \
 	$(SOURCE_DIR)/core/video/soft \
 	$(SOURCE_DIR)/core/sh2/sh2_kronos/include \
 	$(SOURCE_DIR)/core/peripheral/common \
@@ -132,6 +133,7 @@ SOURCES_C := \
 	$(SOURCE_DIR)/core/video/opengl/common/src/vidshared.c \
 	$(SOURCE_DIR)/ctrl/src/yabause.c \
 	$(SOURCE_DIR)/core/video/renderer.c \
+	$(SOURCE_DIR)/core/video/common/ygl_quads.c \
 	$(LIBRETRO_COMM_DIR)/compat/compat_posix_string.c \
 	$(LIBRETRO_COMM_DIR)/compat/compat_strl.c \
 	$(LIBRETRO_COMM_DIR)/compat/fopen_utf8.c \

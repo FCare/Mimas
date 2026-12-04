@@ -40,6 +40,8 @@ Ordre revu le 4 décembre 2026 à la demande de Francois : Vulkan avant les cycl
 4. **Vulkan** : portage fidèle du rendu actuel (vidcs : VDP1 et VDP2 en compute) vers Vulkan,
    contexte `RETRO_HW_CONTEXT_VULKAN` ; l'interface autonome et l'outil de test passent en
    Vulkan. Le tableau de référence compare ancien et nouveau rendu image par image.
-5. **Chronologie** : instrumentation, puis ordonnanceur à horizons, SH-2 et bus au cycle.
+5. **Chronologie** : instrumentation, puis ordonnanceur à horizons, SH-2 et bus au cycle ;
+   supprimer la dépendance au temps réel des fils d'exécution (Kronos n'est pas déterministe
+   sous charge, voir ETAT.md).
 6. **Rendu par ligne** : file de commandes par ligne alimentant le backend Vulkan et un rendu
    logiciel de référence.

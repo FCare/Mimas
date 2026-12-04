@@ -136,6 +136,7 @@ endforeach()
 
 list(APPEND SOURCES
   ${SRC}/core/video/renderer.c
+  ${SRC}/core/video/common/ygl_quads.c
   ${SRC}/core/video/vulkan/vk_core.c
   ${SRC}/core/video/vulkan/vidvk.c)
 
@@ -148,7 +149,7 @@ target_include_directories(kronos_libretro PRIVATE
   ${SRC}/sys/memory/include ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
   ${SRC}/core/video/opengl/core/include ${SRC}/core/video/opengl/compute_shader/include
   ${SRC}/core/video/opengl/common/include ${SRC}/core/video/soft ${SRC}/core/sh2/sh2_kronos/include
-  ${SRC}/core/video ${SRC}/core/video/vulkan
+  ${SRC}/core/video ${SRC}/core/video/vulkan ${SRC}/core/video/common
   ${SRC}/core/peripheral/common ${SRC}/core/net ${SRC}/core/net/linux ${SRC}/core/m68k ${SRC}/core/osd/include
   ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads ${SRC}/ctrl/threads/linux
   ${RETRO}/include ${MUSASHI} ${CHDR}/src ${LZMA}/C ${CHDR}/deps/crypto ${FLAC}/include ${FLAC}/src/libFLAC/include ${ZLIB})

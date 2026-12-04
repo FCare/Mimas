@@ -85,6 +85,19 @@ change n'est pas forcément une régression : comparer les planches.
 - Le cœur présente en Vulkan une image à la taille exacte de l'image Saturn (convention
   RetroArch : l'image est échantillonnée en entier).
 
+- **Partie commune OpenGL/Vulkan** : `core/video/common/ygl_quads.c` reçoit, extraits de
+  `commongl.c` sans changement de logique, l'allocation dans l'atlas du VDP2 et la construction
+  des listes de quadrilatères (`YglQuad*`, `YglCachedQuad*`, `YglQuadRbg0`, `YglGetProgram`).
+  Les deux seules opérations propres au rendu passent par `g_ygl_backend`
+  (`core/video/common/ygl_backend.h`) : agrandir l'atlas, changer de programme de tracé.
+- **Kronos n'est pas déterministe sous charge** : Virtua Fighter 2 et Guardian Heroes donnent
+  des images différentes selon le nombre de jeux lancés en même temps (trois exécutions
+  identiques en parallèle donnent la même empreinte, mais huit jeux en parallèle une autre).
+  Guardian Heroes atteint le niveau 1 dans une exécution et reste sur un écran noir dans une
+  autre : c'est l'écran noir noté à l'étape 3. Les fils d'exécution du cœur (son, VDP1,
+  tracé des cellules) dépendent du temps réel. À traiter à l'étape de la chronologie ; d'ici
+  là, pour ces deux jeux, comparer les planches et pas les empreintes.
+
 ## En cours
 
-Étape 4 : portage de la composition VDP2 en Vulkan.
+Étape 4 : compiler `vidcs.c` une seconde fois pour Vulkan, puis le rendu final VDP2.
