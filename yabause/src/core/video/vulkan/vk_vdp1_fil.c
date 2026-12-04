@@ -1,0 +1,246 @@
+/*  Fil VDP1 (rendu Vulkan) : le tracé des commandes VDP1 sort du fil des SH-2.
+
+    Le fil des SH-2 garde tout ce que voit l'émulation : lecture de la liste de commandes,
+    minutage (cycles VDP1 par ligne), registres (EDSR, COPR, découpage), interruption de fin
+    de tracé (sys/vdp1/src/vdp1.c). Il n'envoie au fil VDP1 que le travail de tracé, dans
+    l'ordre, par une file sans verrou :
+      - les écritures dans la VRAM du VDP1 (le fil VDP1 tient sa propre copie) ;
+      - chaque commande à tracer (vdp1_add / vdp1_add_upscale) avec les registres VDP1
+        (découpage, TVMR) et SPCTL du VDP2 du moment ;
+      - début et fin de tracé (startVdp1Render / endVdp1Render).
+    Tout ce qui lit ou change le framebuffer VDP1 ou le lot de commandes GPU depuis le fil
+    principal (lecture/écriture du framebuffer par le CPU, effacement, échange des tampons,
+    composition, calculs RBG) attend d'abord que le fil VDP1 ait tout traité
+    (vk_vdp1_sync). Le résultat ne dépend donc pas de l'ordre des fils.
+
+    Dans vdp1_compute_vk.c et vk_vdp1.c, Vdp1Regs, Vdp1Ram, Vdp2Regs et le suivi de la
+    VRAM à envoyer sont renvoyés vers l'état propre au fil VDP1 (vk_vdp1_fil.h).
+    KRONOS_VDP1_FIL=0 : tracé dans le fil principal (comportement d'avant). */
+#include <stdlib.h>
+#include <string.h>
+
+#include "core.h"
+#include "threads.h"
+#include "vdp1.h"
+#include "vdp2.h"
+#include "yabause.h"
+
+/* État vu par le tracé (vk_vdp1_fil.h) */
+Vdp1 vk1_regs_cur;
+Vdp2 vk1_vdp2_cur;          /* seul SPCTL sert */
+u8* vk1_ram = NULL;         /* copie de la VRAM du VDP1 */
+int vk1_ram_start = 0x0, vk1_ram_end = 0x80000;  /* zone à envoyer au GPU */
+int vk1_ram_dirty = 1;
+
+/* Fonctions de tracé (seconde compilation de vdp1_compute.c, renommées vk_*) */
+extern int vk_vdp1_add(vdp1cmd_struct* cmd, int clipcmd);
+extern int vk_vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd);
+extern void vk_startVdp1Render(void);
+extern void vk_endVdp1Render(void);
+extern void vk_startVdp1RenderUpscale(void);
+extern void vk_endVdp1RenderUpscale(void);
+
+enum { V1_RAM = 0, V1_ADD = 1, V1_ADD_UP = 2, V1_START = 3, V1_END = 4, V1_START_UP = 5, V1_END_UP = 6 };
+typedef struct {
+  int type, clip;
+  u32 addr, val;
+  int size;
+  vdp1cmd_struct cmd;
+  Vdp1 regs;
+  u16 spctl;
+} V1Msg;
+
+#define V1_RING 8192
+static V1Msg* ring = NULL;
+static size_t ring_head = 0, ring_tail = 0;
+static int fil_on = -1;
+static int started = 0;
+static volatile int quit = 0;
+static YabSem* go = NULL;
+static YabSem* idle_sem = NULL;
+static volatile int sync_wanted = 0;
+static int sleeping = 0;  /* le fil VDP1 attend un réveil */
+
+static void apply(const V1Msg* m) {
+  switch (m->type) {
+    case V1_RAM:
+      if (m->size == 1) T1WriteByte(vk1_ram, m->addr, (u8)m->val);
+      else if (m->size == 2) T1WriteWord(vk1_ram, m->addr, (u16)m->val);
+      else T1WriteLong(vk1_ram, m->addr, m->val);
+      vk1_ram_dirty = 1;
+      if (vk1_ram_start > (int)m->addr) vk1_ram_start = (int)m->addr;
+      if (vk1_ram_end < (int)(m->addr + m->size)) vk1_ram_end = (int)(m->addr + m->size);
+      return;
+    default:
+      break;
+  }
+  memcpy(&vk1_regs_cur, &m->regs, sizeof(Vdp1));
+  vk1_vdp2_cur.SPCTL = m->spctl;
+  switch (m->type) {
+    case V1_ADD: { vdp1cmd_struct c = m->cmd; vk_vdp1_add(&c, m->clip); break; }
+    case V1_ADD_UP: { vdp1cmd_struct c = m->cmd; vk_vdp1_add_upscale(&c, m->clip); break; }
+    case V1_START: vk_startVdp1Render(); break;
+    case V1_END: vk_endVdp1Render(); break;
+    case V1_START_UP: vk_startVdp1RenderUpscale(); break;
+    case V1_END_UP: vk_endVdp1RenderUpscale(); break;
+  }
+}
+
+static void drain(void) {
+  for (;;) {
+    const size_t head = __atomic_load_n(&ring_head, __ATOMIC_ACQUIRE);
+    size_t tail = ring_tail;
+    if (tail == head) return;
+    while (tail != head) {
+      apply(&ring[tail % V1_RING]);
+      ++tail;
+      __atomic_store_n(&ring_tail, tail, __ATOMIC_RELEASE);
+    }
+  }
+}
+
+static _Thread_local int in_worker = 0;
+static void* worker(void* p) {
+  (void)p;
+  in_worker = 1;
+  for (;;) {
+    drain();
+    if (__atomic_exchange_n(&sync_wanted, 0, __ATOMIC_ACQ_REL)) YabSemPost(idle_sem);
+    /* s'endormir, sauf si un message ou une demande est arrivé entre-temps */
+    __atomic_store_n(&sleeping, 1, __ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&ring_head, __ATOMIC_SEQ_CST) != ring_tail || __atomic_load_n(&sync_wanted, __ATOMIC_SEQ_CST)) {
+      if (__atomic_exchange_n(&sleeping, 0, __ATOMIC_SEQ_CST)) continue;
+    }
+    YabSemWait(go);
+    if (quit) break;
+  }
+  return NULL;
+}
+
+extern void (*g_vdp1_ram_hook)(int size, u32 addr, u32 val);
+extern void (*g_vdp1_resync_hook)(void);
+static void ram_hook(int size, u32 addr, u32 val);
+void vk_vdp1_resync_ram(void);
+static int enabled(void) {
+  if (fil_on < 0) {
+    const char* e = getenv("KRONOS_VDP1_FIL");
+    fil_on = !(e && *e == '0');
+  }
+  return fil_on;
+}
+
+static void ensure(void) {
+  if (!vk1_ram) {
+    vk1_ram = (u8*)calloc(1, 0x80000);
+    if (Vdp1Ram) memcpy(vk1_ram, Vdp1Ram, 0x80000);  /* sinon : recopiée à la remise à zéro */
+    vk1_ram_start = 0;
+    vk1_ram_end = 0x80000;
+    vk1_ram_dirty = 1;
+    g_vdp1_ram_hook = ram_hook;
+    g_vdp1_resync_hook = vk_vdp1_resync_ram;
+  }
+  if (enabled() && !started) {
+    ring = (V1Msg*)malloc(sizeof(V1Msg) * V1_RING);
+    go = YabThreadCreateSem(0);
+    idle_sem = YabThreadCreateSem(0);
+    quit = 0;
+    YabThreadStart(YAB_THREAD_VDP1_0, worker, NULL);
+    started = 1;
+  }
+}
+
+/* Fil principal : réserve une place (attend si la file est pleine). */
+static void v1_wake(void);
+static V1Msg* reserve(void) {
+  while (ring_head - __atomic_load_n(&ring_tail, __ATOMIC_ACQUIRE) >= V1_RING) {
+    v1_wake();
+    YabThreadYield();
+  }
+  return &ring[ring_head % V1_RING];
+}
+static void v1_wake(void) {
+  if (__atomic_exchange_n(&sleeping, 0, __ATOMIC_SEQ_CST)) YabSemPost(go);
+}
+static void commit(void) {
+  __atomic_store_n(&ring_head, ring_head + 1, __ATOMIC_SEQ_CST);
+  v1_wake();
+}
+
+static void post(int type, vdp1cmd_struct* cmd, int clip) {
+  ensure();
+  /* sans fil, ou depuis le tracé lui-même (drawQuad relance startVdp1Render) : tout de suite */
+  if (!started || in_worker) {
+    V1Msg m;
+    m.type = type;
+    m.clip = clip;
+    if (cmd) m.cmd = *cmd;
+    if (in_worker) { m.regs = vk1_regs_cur; m.spctl = vk1_vdp2_cur.SPCTL; }
+    else { memcpy(&m.regs, Vdp1Regs, sizeof(Vdp1)); m.spctl = Vdp2Regs->SPCTL; }
+    apply(&m);
+    if (cmd) *cmd = m.cmd;
+    return;
+  }
+  V1Msg* m = reserve();
+  m->type = type;
+  m->clip = clip;
+  if (cmd) m->cmd = *cmd;
+  memcpy(&m->regs, Vdp1Regs, sizeof(Vdp1));
+  m->spctl = Vdp2Regs->SPCTL;
+  commit();
+}
+
+void vk_vdp1_post_add(vdp1cmd_struct* cmd, int clip) { post(V1_ADD, cmd, clip); }
+void vk_vdp1_post_add_upscale(vdp1cmd_struct* cmd, int clip) { post(V1_ADD_UP, cmd, clip); }
+void vk_vdp1_post_start(int upscale) { post(upscale ? V1_START_UP : V1_START, NULL, 0); }
+void vk_vdp1_post_end(int upscale) { post(upscale ? V1_END_UP : V1_END, NULL, 0); }
+
+/* Écriture SH-2/DMA dans la VRAM du VDP1 (crochet de sys/vdp1/src/vdp1.c). */
+static void ram_hook(int size, u32 addr, u32 val) {
+  if (!started) {
+    if (!vk1_ram) return;
+    V1Msg m;
+    m.type = V1_RAM; m.size = size; m.addr = addr & 0x7FFFF; m.val = val;
+    apply(&m);
+    return;
+  }
+  V1Msg* m = reserve();
+  m->type = V1_RAM;
+  m->size = size;
+  m->addr = addr & 0x7FFFF;
+  m->val = val;
+  commit();
+}
+
+/* Fil principal : attend que le fil VDP1 ait tout tracé ; ensuite l'état du tracé est
+   celui du fil principal (registres VDP1 vivants). */
+#include <time.h>
+unsigned long long g_tm_vdp1_sync_ns, g_vdp1_syncs, g_vdp1_syncs_waited;
+void vk_vdp1_sync(void) {
+  if (in_worker) return;  /* appelée par le tracé lui-même (vdp1_write…) */
+  ensure();
+  g_vdp1_syncs++;
+  if (started && __atomic_load_n(&ring_tail, __ATOMIC_ACQUIRE) != ring_head) {
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    __atomic_store_n(&sync_wanted, 1, __ATOMIC_SEQ_CST);
+    v1_wake();
+    YabSemWait(idle_sem);
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    g_tm_vdp1_sync_ns += (unsigned long long)(b.tv_sec - a.tv_sec) * 1000000000ull + (b.tv_nsec - a.tv_nsec);
+    g_vdp1_syncs_waited++;
+  }
+  if (Vdp1Regs) memcpy(&vk1_regs_cur, Vdp1Regs, sizeof(Vdp1));
+  if (Vdp2Regs) vk1_vdp2_cur.SPCTL = Vdp2Regs->SPCTL;
+}
+
+/* Fil principal, après un chargement d'état ou une remise à zéro : VRAM recopiée. */
+void vk_vdp1_resync_ram(void) {
+  vk_vdp1_sync();
+  if (!vk1_ram || !Vdp1Ram) return;
+  memcpy(vk1_ram, Vdp1Ram, 0x80000);
+  vk1_ram_start = 0;
+  vk1_ram_end = 0x80000;
+  vk1_ram_dirty = 1;
+}
+
+void vk_vdp1_fil_init(void) { ensure(); }

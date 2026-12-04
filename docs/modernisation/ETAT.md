@@ -417,17 +417,63 @@ change n'est pas forcément une régression : comparer les planches.
     Sega Rally). Variables du suivi propres au fil (`_Thread_local`). determinisme.sh :
     huit jeux stables et identiques à la référence (6000 images).
 
+- **VDP1 : le tracé dans son fil** (rendu Vulkan, demande de Francois : VDP1 et VDP2 chacun
+  dans son fil avec une messagerie ; `vulkan/vk_vdp1_fil.c`). Le fil des SH-2 garde tout ce
+  que voit l'émulation (lecture de la liste de commandes, cycles VDP1 par ligne, EDSR, COPR,
+  découpage, interruption de fin de tracé). Il envoie au fil VDP1, par une file sans verrou :
+  les écritures dans la VRAM du VDP1 (crochet `g_vdp1_ram_hook`, copie propre au fil), chaque
+  commande à tracer avec les registres VDP1 et SPCTL du moment, début et fin de tracé. Dans
+  vdp1_compute_vk.c et vk_vdp1.c, `Vdp1Regs`, `Vdp1Ram`, `Vdp2Regs` et la zone de VRAM à
+  envoyer renvoient à l'état du fil (`vk_vdp1_fil.h`). Tout ce qui touche au framebuffer
+  VDP1 ou au lot de commandes GPU depuis le fil principal (lecture/écriture du framebuffer
+  par le CPU, effacement, échange, composition, calculs RBG) attend d'abord le fil VDP1
+  (`vk_vdp1_sync`). Le fil n'est réveillé que s'il dort. `KRONOS_VDP1_FIL=0` : tracé dans le
+  fil principal.
+  - Vérifié : determinisme.sh (huit jeux stables, identiques à la référence) ; 36 jeux
+    identiques avec et sans fil VDP1.
+  - VF2 3000 images : VDP1 dans le fil des SH-2 0,67 s → 0,06 s ; attentes du fil principal
+    0,02 s (12 000 synchronisations). Gain réel faible (le tracé ne coûtait que ~1,2 µs par
+    commande), noyé dans le bruit de mesure de la machine partagée.
+  - À intégrer plus tard : écarts VDP1 trouvés par le banc matériel (branche banc-materiel,
+    tests/materiel/ECARTS.md).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
 
-- **Recompilateur dynamique SH-2** (branche `sh2-dynarec`, non fusionnée ; demande de
-  Francois du 4 décembre 2026 ; détail dans `SH2_DYNAREC.md`, skill `dynarec-sh2`).
+## Banc de test matériel (branche `banc-materiel`, 4 décembre 2026)
+
+Nouvelle démarche de validation demandée par Francois : un programme Saturn autonome qui
+parcourt les capacités documentées et compare à la doc Sega, plutôt que des dizaines de jeux.
+Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écarts dans
+`ECARTS.md`).
+
+- Fait : socle (disque amorçable, bloc de résultats lu par `kronos-run --banc`, rapport,
+  référence enregistrée par rendu) et tranche 1 du VDP1, 73 vérifications par relecture du
+  tampon de tracé. `retro_get_memory_data` expose la mémoire de travail haute.
+- Étendu le soir même aux cas d'usage des jeux : scènes capturées (`rom/scenes.c`) pour les
+  fenêtres du VDP2 dans toutes leurs combinaisons, les sprites du VDP1 dans le VDP2 (types,
+  priorités, RVB et palette, décalages, calcul de couleur), et valeurs limites du VDP1.
+- Résultat : 313 vérifications, 224 conformes, 89 écarts, identiques en OpenGL et en Vulkan.
+  Écarts ouverts (détail dans `tests/materiel/ECARTS.md`) : fenêtres en logique ET (sans
+  fenêtre utilisée, et avec la fenêtre de sprites), fenêtre d'une seule ligne avec l'extérieur
+  actif, fenêtre par ligne avec l'extérieur actif ; VDP1 : damier du maillage inversé, ombre
+  sur un fond sans bit 15, ligne non arrêtée au second code de fin, code de fin RVB non tracé
+  avec ECD = 1, découpe système en (0, 0), polygone débordant du coin du tampon.
+- Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
+  de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
+- PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a
+  encore été confirmé sur MiSTer ou console.
+- Suite : enchaînement VDP1 vers VDP2 dans le temps (FBCR, effacement, EDSR/LOPR/COPR), ombres,
+  fenêtre de calcul de couleur, RBG0, plans à contenu ; puis SCU, SMPC, SCSP, CD-block.
+
+- **Recompilateur dynamique SH-2** (fusionné dans `modernisation` et cœur SH-2 par défaut
+  sur décision de Francois, 4 décembre 2026 ; détail dans `SH2_DYNAREC.md`, skill `dynarec-sh2`).
   - Couche au-dessus de l'interpréteur : ne compile que ce que l'interpréteur a décodé,
     suspend ou tue ses blocs dès qu'une entrée de `cacheCode` change (`cacheSet`), appelle
     les mêmes fonctions mémoire, teste la fin de tranche après chaque instruction, relit le
     créneau de retard. Émetteurs x86-64 et ARM64 (`sh2dyn.c`, `sh2dyn_x64.h`,
-    `sh2dyn_a64.h`). Activé par `KRONOS_SH2=dynarec` ; l'interpréteur reste le défaut.
+    `sh2dyn_a64.h`). Cœur par défaut ; `KRONOS_SH2=interp` pour l'interpréteur.
   - Vérifié : banc `tests/sh2` à l'empreinte de référence pour le dynarec dans ses deux
     modes (x86-64 ; ARM64 sous qemu) ; les huit jeux de référence et Burning Rangers
     identiques à l'interpréteur à chacune des 6000 images (`KRONOS_SH2_TRACE`, `frontend/test/sh2-dynarec.sh`).
@@ -438,5 +484,4 @@ change n'est pas forcément une régression : comparer les planches.
     mesurée ; accès directs à la RAM haute couverts par les traces de jeux, pas par le
     banc. Le build Android `jni/` ne compile pas aujourd'hui (rendu OpenGL, `VERSION`),
     sans rapport avec le dynarec.
-  - À FAIRE : décision de Francois sur la fusion et sur le cœur par défaut ; option
-    libretro ; RAM basse en accès direct, sauts calculés sans répartiteur.
+  - À FAIRE : essai sur un téléphone ; option libretro ; RAM basse en accès direct, sauts calculés sans répartiteur.

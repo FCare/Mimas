@@ -1681,8 +1681,11 @@ bool retro_load_game_common()
 #endif
    yinit.percoretype             = PERCORE_LIBRETRO;
    yinit.sh2coretype             = 8;
-   /* KRONOS_SH2=dynarec : recompilateur dynamique (sh2dyn.c), même comportement que l'interpréteur */
-   if (getenv("KRONOS_SH2") && !strcmp(getenv("KRONOS_SH2"), "dynarec")) yinit.sh2coretype = SH2CORE_KRONOS_DYNAREC;
+   /* Cœur SH-2 par défaut : le recompilateur dynamique (sh2dyn.c), même comportement que
+      l'interpréteur ; là où il n'a pas d'émetteur, il se comporte comme lui.
+      KRONOS_SH2=interp : l'interpréteur. */
+   yinit.sh2coretype = SH2CORE_KRONOS_DYNAREC;
+   if (getenv("KRONOS_SH2") && !strcmp(getenv("KRONOS_SH2"), "interp")) yinit.sh2coretype = SH2CORE_KRONOS_INTERPRETER;
    yinit.sndcoretype             = SNDCORE_LIBRETRO;
    yinit.m68kcoretype            = M68KCORE_MUSASHI;
    yinit.regionid                = REGION_AUTODETECT;
@@ -1867,11 +1870,15 @@ unsigned retro_api_version(void)
 
 void *retro_get_memory_data(unsigned id)
 {
+   /* Work RAM high (0x06000000), as stored by the core: on little endian hosts the bytes of
+      each 16 bit word are swapped (see T2ReadByte). Used by the hardware test bench. */
+   if (id == RETRO_MEMORY_SYSTEM_RAM) return HighWram;
    return NULL;
 }
 
 size_t retro_get_memory_size(unsigned id)
 {
+   if (id == RETRO_MEMORY_SYSTEM_RAM) return 0x100000;
    return 0;
 }
 

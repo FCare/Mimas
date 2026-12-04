@@ -1090,7 +1090,22 @@ static void drawPolygonLine(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, u3
 	vdp1_dispatch_lines(cmd_pol, nbTotalLines, nbLines, (type==DISTORTED)||(type==POLYGON), Bound, dx, dy);
 }
 
+#ifdef KRONOS_VK_BUILD
+#include <time.h>
+unsigned long long g_tm_vdp1_add_ns, g_vdp1_add_count;
+static int vdp1_add_in(vdp1cmd_struct* cmd, int clipcmd);
+int vdp1_add(vdp1cmd_struct* cmd, int clipcmd) {  /* mesure KRONOS_TIMING */
+  struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a);
+  int r = vdp1_add_in(cmd, clipcmd);
+  clock_gettime(CLOCK_MONOTONIC, &b);
+  g_tm_vdp1_add_ns += (unsigned long long)(b.tv_sec - a.tv_sec) * 1000000000ull + (b.tv_nsec - a.tv_nsec);
+  g_vdp1_add_count++;
+  return r;
+}
+static int vdp1_add_in(vdp1cmd_struct* cmd, int clipcmd) {
+#else
 int vdp1_add(vdp1cmd_struct* cmd, int clipcmd) {
+#endif
 
 	if (_Ygl->vdp1IsNotEmpty[_Ygl->drawframe] != -1) {
 		if (VIDCore->endVdp1Render) VIDCore->endVdp1Render();

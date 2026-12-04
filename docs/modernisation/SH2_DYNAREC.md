@@ -1,12 +1,12 @@
-# Recompilateur dynamique SH-2 (branche `sh2-dynarec`)
+# Recompilateur dynamique SH-2
 
 Demande de Francois (4 décembre 2026) : un dynarec SH-2 plus rapide que l'interpréteur
 actuel **et exact**. Cibles : Linux x86-64 et Android ARM64. C'est l'étape 6 de
 `SH2_VITESSE.md`.
 
-État : écrit pour x86-64 et ARM64, exact sur tout ce qui a été vérifié, non fusionné dans
-`modernisation` (accord de Francois attendu). L'interpréteur reste le défaut ;
-`KRONOS_SH2=dynarec` choisit le dynarec (cœur `SH2CORE_KRONOS_DYNAREC`, 10).
+État : écrit pour x86-64 et ARM64, exact sur tout ce qui a été vérifié. Fusionné dans
+`modernisation` et cœur SH-2 par défaut (`SH2CORE_KRONOS_DYNAREC`, 10) sur décision de
+Francois (4 décembre 2026). `KRONOS_SH2=interp` choisit l'interpréteur.
 
 ## Pourquoi les anciens dynarecs ont été retirés
 
@@ -174,7 +174,8 @@ reste se partage entre le coût fixe de chaque tranche de 32 cycles (85 millions
   mémoire est plate) ; ils le sont par les traces des jeux.
 - À FAIRE (vitesse) : accès directs à la RAM basse ; sauts calculés sans repasser par le répartiteur ; boucles d'attente
   sur un registre interne (FTCSR) ; registres du SH-2 dans des registres hôtes sur ARM64.
-- À FAIRE : option libretro pour choisir le cœur (aujourd'hui `KRONOS_SH2=dynarec`) ;
+- À FAIRE : option libretro pour choisir le cœur (aujourd'hui `KRONOS_SH2=interp` pour
+  l'interpréteur) ;
   Windows (mémoire exécutable, convention d'appel) : le cœur y retombe sur l'interpréteur.
 - Le coût par tranche de 32 cycles borne le gain : il se traite avec l'ordonnancement
   (étape 5 du plan général), pas dans le dynarec.

@@ -254,6 +254,9 @@ void pushRBG(RBGDrawInfo* val) {
 }
 
 static void VIDCSSetupVdp1Scale(int scale) {
+#ifdef KRONOS_VK_BUILD
+  vk_vdp1_sync();
+#endif
   if (scale == 1) {
     VIDCS.Vdp1NormalSpriteDraw = VIDCSVdp1NormalSpriteDraw;
     VIDCS.Vdp1ScaledSpriteDraw = VIDCSVdp1ScaledSpriteDraw;
@@ -279,6 +282,22 @@ static void VIDCSSetupVdp1Scale(int scale) {
   }
 }
 
+#ifdef KRONOS_VK_BUILD
+/* Rendu Vulkan : le tracé VDP1 part dans son fil (vulkan/vk_vdp1_fil.c). */
+extern void vk_vdp1_post_add(vdp1cmd_struct* cmd, int clip);
+extern void vk_vdp1_post_add_upscale(vdp1cmd_struct* cmd, int clip);
+extern void vk_vdp1_post_start(int upscale);
+extern void vk_vdp1_post_end(int upscale);
+extern void vk_vdp1_sync(void);
+#define VK1_ADD(c, k) vk_vdp1_post_add((c), (k))
+#define VK1_ADD_UP(c, k) vk_vdp1_post_add_upscale((c), (k))
+static void VIDCSStartVdp1Render(void) { vk_vdp1_post_start(0); }
+static void VIDCSStartVdp1RenderUpscale(void) { vk_vdp1_post_start(1); }
+static void VIDCSEndVdp1Render(void) { vk_vdp1_post_end(0); }
+static void VIDCSEndVdp1RenderUpscale(void) { vk_vdp1_post_end(1); }
+#else
+#define VK1_ADD(c, k) vdp1_add((c), (k))
+#define VK1_ADD_UP(c, k) vdp1_add_upscale((c), (k))
 static void VIDCSStartVdp1Render(void) {
  startVdp1Render();
 }
@@ -292,6 +311,7 @@ static void VIDCSEndVdp1Render(void) {
 static void VIDCSEndVdp1RenderUpscale(void) {
   endVdp1RenderUpscale();
 }
+#endif
 
 #define CELL_SINGLE 0x1
 #define CELL_QUAD   0x2
@@ -853,7 +873,7 @@ void addCSCommands(vdp1cmd_struct* cmd, int type)
   YuiMsg("=> %d (%d %d %d %d => %d %d) %f %f %f %f\n", cmd->nbStep, ADx, ADy, BCx, BCy, nbStepAD, nbStepBC, cmd->uAstepx, cmd->uAstepy, cmd->uBstepx, cmd->uBstepy);
   YuiMsg("==============\n");
 #endif
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -885,7 +905,7 @@ void VIDCSVdp1NormalSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   }
   cmd->type = QUAD;
 
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 
   LOG_CMD("%d\n", __LINE__);
 }
@@ -900,7 +920,7 @@ void VIDCSVdp1ScaledSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   }
 
   cmd->type = QUAD;
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 
   LOG_CMD("%d\n", __LINE__);
 }
@@ -916,7 +936,7 @@ void VIDCSVdp1DistortedSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   }
 
   cmd->type = DISTORTED;
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 
   return;
 }
@@ -925,7 +945,7 @@ void VIDCSVdp1PolygonDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 {
   // cmd->type = POLYGON;
   cmd->type = POLYGON;
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
   return;
 }
 
@@ -935,7 +955,7 @@ void VIDCSVdp1PolylineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 
   cmd->type = POLYLINE;
 
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -946,7 +966,7 @@ void VIDCSVdp1LineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 
   cmd->type = LINE;
 
-  vdp1_add(cmd,0);
+  VK1_ADD(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -965,7 +985,7 @@ void VIDCSVdp1UserClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   regs->userclipY1 = cmd->CMDYA;
   regs->userclipX2 = cmd->CMDXC;
   regs->userclipY2 = cmd->CMDYC;
-  vdp1_add(cmd,1);
+  VK1_ADD(cmd,1);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -976,7 +996,7 @@ void VIDCSVdp1SystemClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   cmd->type = SYSTEM_CLIPPING;
   regs->systemclipX2 = cmd->CMDXC;
   regs->systemclipY2 = cmd->CMDYC;
-  vdp1_add(cmd,1);
+  VK1_ADD(cmd,1);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -999,7 +1019,7 @@ void VIDCSVdp1NormalSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs
   }
   cmd->type = QUAD;
 
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 
   LOG_CMD("%d\n", __LINE__);
 }
@@ -1037,7 +1057,7 @@ void VIDCSVdp1ScaledSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs
   }
 
   cmd->type = QUAD;
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 
   LOG_CMD("%d\n", __LINE__);
 }
@@ -1071,7 +1091,7 @@ void VIDCSVdp1PolylineDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 
   cmd->type = POLYLINE;
 
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1082,7 +1102,7 @@ void VIDCSVdp1LineDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 
   cmd->type = LINE;
 
-  vdp1_add_upscale(cmd,0);
+  VK1_ADD_UP(cmd,0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1101,7 +1121,7 @@ void VIDCSVdp1UserClippingUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   regs->userclipY1 = cmd->CMDYA;
   regs->userclipX2 = cmd->CMDXC;
   regs->userclipY2 = cmd->CMDYC;
-  vdp1_add_upscale(cmd,1);
+  VK1_ADD_UP(cmd,1);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1112,10 +1132,13 @@ void VIDCSVdp1SystemClippingUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
   cmd->type = SYSTEM_CLIPPING;
   regs->systemclipX2 = cmd->CMDXC;
   regs->systemclipY2 = cmd->CMDYC;
-  vdp1_add_upscale(cmd,1);
+  VK1_ADD_UP(cmd,1);
 }
 
 void VIDCSVdp1DrawFB(void) {
+#ifdef KRONOS_VK_BUILD
+  vk_vdp1_sync();
+#endif
   VIDCSRenderVDP1();
   vdp1_write();
 }
@@ -2314,6 +2337,10 @@ int VIDCSIsFullscreen(void) {
 
 int VIDCSVdp1Reset(void)
 {
+#ifdef KRONOS_VK_BUILD
+  extern void vk_vdp1_resync_ram(void);
+  vk_vdp1_resync_ram();
+#endif
   return 0;
 }
 

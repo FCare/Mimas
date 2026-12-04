@@ -10,9 +10,8 @@ description: Reprendre ou modifier le recompilateur dynamique SH-2 de Kronos (x8
 2. `docs/modernisation/SH2_INTERPRETEUR.md` : table du code décodé, crochets, tranches.
 3. `tests/sh2/LISEZMOI.md` : le banc (la référence est le manuel Hitachi SH7604, lui seul).
 
-Branche `sh2-dynarec`, copie de travail `.worktrees/sh2-dynarec`. Ne pas fusionner dans
-`modernisation` sans l'accord de Francois. L'interpréteur reste le défaut ;
-`KRONOS_SH2=dynarec` active le dynarec.
+Le dynarec est le cœur SH-2 par défaut depuis le 4 décembre 2026 (décision de Francois) ;
+`KRONOS_SH2=interp` choisit l'interpréteur, qui reste la référence de comparaison.
 
 # Règle
 
@@ -58,5 +57,4 @@ l'échantillonneur `frontend/test/profil` ne voit pas le code produit.
 
 # Finir
 
-Mettre à jour `SH2_DYNAREC.md` (résultats, limites) et `ETAT.md`. Commit local sur
-`sh2-dynarec`, jamais de push sans demande.
+Mettre à jour `SH2_DYNAREC.md` (résultats, limites) et `ETAT.md`. Commit local, jamais de push sans demande.

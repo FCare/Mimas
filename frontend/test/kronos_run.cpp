@@ -95,14 +95,16 @@ bool make_vulkan(kronos::LibretroHost::VulkanSetup* out, bool quiet) {
 void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
-               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet] [--pace]\n",
+               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet] [--pace]\n"
+               "          [--banc <préfixe>]   banc matériel (tests/materiel) : s'arrête quand le programme de test\n"
+               "                               a fini, écrit <préfixe>.bin (bloc de résultats) et les captures de scènes\n",
                argv0);
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string core, bios, disc, shot;
+  std::string core, bios, disc, shot, banc;
   unsigned frames = 600, shot_every = 0, tap_start = 0;
   bool quiet = false, vulkan = false;
   bool pace = false;  // --pace : 60 images par seconde (comme un frontal), pour mesurer le processeur consommé au rythme réel
@@ -117,6 +119,7 @@ int main(int argc, char** argv) {
     else if (a == "--screenshot") shot = next();
     else if (a == "--screenshot-every") shot_every = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--tap-start") tap_start = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--banc") banc = next();
     else if (a == "--quiet") quiet = true;
     else if (a == "--vulkan") vulkan = true;
     else if (a == "--pace") pace = true;
@@ -169,7 +172,16 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> last;
     unsigned pending_shot = 0;  // capture en attente d'une image valide (le cœur saute parfois des images)
     const auto pace_start = std::chrono::steady_clock::now();
-    for (unsigned f = 1; f <= frames; ++f) {
+    // Banc matériel : le programme de test tient un bloc de résultats en 0x06080000
+    // (tests/materiel/rom/banc.h). Mot 1 : terminé ; mot 3 : scène à capturer.
+    const uint32_t banc_offset = 0x80000;
+    auto mot = [](const std::vector<uint8_t>& v, size_t i) {
+      return i * 4 + 3 < v.size() ? (uint32_t(v[i * 4]) << 24) | (uint32_t(v[i * 4 + 1]) << 16) | (uint32_t(v[i * 4 + 2]) << 8) | v[i * 4 + 3] : 0u;
+    };
+    uint32_t banc_scene = 0, banc_capture = 0;
+    unsigned banc_attente = 0;
+    bool banc_fini = false;
+    for (unsigned f = 1; f <= frames && !banc_fini; ++f) {
       if (pace) std::this_thread::sleep_until(pace_start + std::chrono::microseconds(16683ll * (f - 1)));
       // Start enfoncé pendant 4 images toutes les `tap_start` images.
       host.set_buttons(0, (tap_start && f >= tap_start && (f % tap_start) < 4) ? (1u << RETRO_DEVICE_ID_JOYPAD_START) : 0);
@@ -179,6 +191,52 @@ int main(int argc, char** argv) {
         last = host.read_rgb();
         if (pending_shot) write_ppm(shot + "." + std::to_string(pending_shot) + ".ppm", last, host.frame_width(), host.frame_height());
         pending_shot = 0;
+      }
+      if (!banc.empty()) {
+        const std::vector<uint8_t> tete = host.read_work_ram(banc_offset, 0x40);
+        if (mot(tete, 0) == 0x4B424D31) {
+          const uint32_t scene = mot(tete, 3);
+          if (scene != banc_scene) {  // nouvelle scène : capture trois images plus tard
+            banc_scene = banc_capture = scene;
+            banc_attente = 3;
+          }
+          if (banc_attente > 1) --banc_attente;
+          // Le cœur saute parfois une image : on attend la première image valide.
+          if (banc_capture && banc_attente == 1 && host.frame_valid()) {
+            banc_attente = 0;
+            write_ppm(banc + ".scene-" + std::to_string(banc_capture) + ".ppm", host.read_rgb(), host.frame_width(), host.frame_height());
+            // Image attendue de la scène, calculée par le programme de test (en-tête de 60 octets, puis plages).
+            const std::vector<uint8_t> tete_scene = host.read_work_ram(banc_offset + 0x24000, 60);
+            const std::vector<uint8_t> att = host.read_work_ram(banc_offset + 0x24000, 60 + size_t(mot(tete_scene, 10)) * 4);
+            if (std::FILE* out = std::fopen((banc + ".scene-" + std::to_string(banc_capture) + ".att").c_str(), "wb")) {
+              std::fwrite(att.data(), 1, att.size(), out);
+              std::fclose(out);
+            }
+            banc_capture = 0;
+          }
+          if (mot(tete, 1) == 1) {
+            const std::vector<uint8_t> bloc = host.read_work_ram(banc_offset, 0x24000);
+            if (std::FILE* out = std::fopen((banc + ".bin").c_str(), "wb")) {
+              std::fwrite(bloc.data(), 1, bloc.size(), out);
+              std::fclose(out);
+            }
+            for (int k = 0; k < 10 && !host.frame_valid(); ++k) host.run_frame();  // le cœur saute parfois des images
+            if (host.frame_valid()) {
+              last = host.read_rgb();
+              write_ppm(banc + ".fin.ppm", last, host.frame_width(), host.frame_height());
+            }
+            std::printf("banc terminé à l'image %u\n", f);
+            banc_fini = true;
+          }
+        }
+      }
+    }
+    if (!banc.empty() && !banc_fini) {
+      std::fprintf(stderr, "erreur : le programme de test n'a pas terminé en %u images\n", frames);
+      const std::vector<uint8_t> bloc = host.read_work_ram(banc_offset, 0x24000);
+      if (std::FILE* out = std::fopen((banc + ".bin").c_str(), "wb")) {
+        std::fwrite(bloc.data(), 1, bloc.size(), out);
+        std::fclose(out);
       }
     }
     std::printf("%u images ; dernière image %ux%u ; son %llu échantillons ; empreinte %016llX\n", frames, host.frame_width(),
