@@ -30,7 +30,7 @@ void Settings::load() {
     else if (key == "integer_scale") integer_scale = value == "1";
     else if (key == "smooth") smooth = value == "1";
     else if (key == "show_fps") show_fps = value == "1";
-    else if (key == "renderer") renderer = value == "vulkan" ? "vulkan" : "opengl";
+    else if (key == "renderer") renderer = value == "opengl" ? "opengl" : "vulkan";
   }
 }
 

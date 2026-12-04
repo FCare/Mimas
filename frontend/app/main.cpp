@@ -246,7 +246,7 @@ struct App {
     const ImVec2 p0(area_pos.x + (area.x - w) * 0.5f, area_pos.y + (area.y - h) * 0.5f);
     if (vk) {
       // Vulkan : le cœur présente une image à la taille exacte, origine en haut à gauche.
-      const ImTextureID tex = vk->texture_for(host->vk_image());
+      const ImTextureID tex = vk->texture_for(host->vk_image(), host->frame_width(), host->frame_height());
       if (tex) ImGui::GetBackgroundDrawList()->AddImage(tex, p0, ImVec2(p0.x + w, p0.y + h));
       return;
     }

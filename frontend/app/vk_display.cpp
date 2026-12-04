@@ -23,6 +23,7 @@ struct VkDisplay::Impl {
   bool rebuild = false;
   uint32_t min_images = 2;
   VkImageView cached_view = VK_NULL_HANDLE;
+  unsigned cached_w = 0, cached_h = 0;
   VkDescriptorSet cached_set = VK_NULL_HANDLE;
   uint32_t last_index = 0;
 
@@ -137,13 +138,20 @@ LibretroHost::VulkanSetup VkDisplay::setup() const {
   return s;
 }
 
-ImTextureID VkDisplay::texture_for(const retro_vulkan_image* image) {
+/* Le cœur recrée son image quand la résolution change ; la nouvelle vue peut
+   reprendre la valeur de l'ancienne, d'où la taille dans la clé du cache. */
+ImTextureID VkDisplay::texture_for(const retro_vulkan_image* image, unsigned width, unsigned height) {
   Impl& d = *impl_;
   if (!image) return ImTextureID{};
-  if (image->image_view != d.cached_view) {
-    if (d.cached_set) ImGui_ImplVulkan_RemoveTexture(d.cached_set);
+  if (image->image_view != d.cached_view || width != d.cached_w || height != d.cached_h) {
+    if (d.cached_set) {
+      vkDeviceWaitIdle(d.device);  // l'ancien jeu de descripteurs peut encore servir à une image en vol
+      ImGui_ImplVulkan_RemoveTexture(d.cached_set);
+    }
     d.cached_set = ImGui_ImplVulkan_AddTexture(d.sampler, image->image_view, image->image_layout);
     d.cached_view = image->image_view;
+    d.cached_w = width;
+    d.cached_h = height;
   }
   return reinterpret_cast<ImTextureID>(d.cached_set);
 }

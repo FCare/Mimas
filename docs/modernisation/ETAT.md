@@ -80,8 +80,11 @@ change n'est pas forcément une régression : comparer les planches.
 
 - **Interface autonome en Vulkan** : `kronos --vulkan` (ou `renderer=vulkan` dans
   `kronos.ini`) ouvre une fenêtre Vulkan (SDL3 + ImGui Vulkan, présentation MAILBOX ou
-  IMMEDIATE pour ne pas bloquer) et partage son périphérique avec le cœur. Le rendu OpenGL reste
-  le choix par défaut tant que le cœur Vulkan ne trace que la mire. `--gl` force OpenGL.
+  IMMEDIATE pour ne pas bloquer) et partage son périphérique avec le cœur. Depuis le jalon 5,
+  Vulkan est le rendu par défaut de l'interface (`renderer=opengl` dans `kronos.ini` ou `--gl`
+  pour revenir à OpenGL). La texture de l'image du cœur est reconstruite quand la taille de
+  l'image change (le cœur recrée alors son image et la nouvelle vue peut reprendre la valeur
+  de l'ancienne : écran noir avant cette correction).
 - Le cœur présente en Vulkan une image à la taille exacte de l'image Saturn (convention
   RetroArch : l'image est échantillonnée en entier).
 

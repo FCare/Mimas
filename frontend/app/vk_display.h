@@ -17,7 +17,7 @@ class VkDisplay {
   // Rend ImGui (et donc l'image du jeu, dessinée comme une texture ImGui) et présente.
   void render(ImDrawData* draw_data);
   // Texture ImGui pour l'image présentée par le cœur (vue Vulkan échantillonnable).
-  ImTextureID texture_for(const retro_vulkan_image* image);
+  ImTextureID texture_for(const retro_vulkan_image* image, unsigned width, unsigned height);
   // Instance et périphérique à donner à l'hôte libretro.
   LibretroHost::VulkanSetup setup() const;
   // Capture de la dernière image rendue dans la fenêtre (RVB, de haut en bas).
