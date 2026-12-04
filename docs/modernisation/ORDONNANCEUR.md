@@ -36,9 +36,13 @@ le cas le plus fidèle).
 
 ## À faire ensuite
 
-1. Trouver pourquoi la machine ne démarre pas à 1 cycle (`sh2ExecuteSync`/`cdiff`, délai de
-   13 cycles des interruptions, événements à la déciligne) : c'est le préalable à tout
-   critère d'exactitude pour l'ordonnanceur.
+1. Blocage à 1 cycle : expliqué par Francois (4 décembre 2026), des modules tournent à
+   demi-fréquence. Vérifié : `ScuExec` appelle `ScuDspExec(timing>>1)`, qui vaut 0 pour une
+   tranche de 1 cycle (le DSP du SCU n'avance plus) ; le DMA du SCU compte aussi en
+   demi-cycles (`consumedCycles = (target_cycles - cycles)/2`). À 2 et 3 cycles, Sega Rally
+   démarre et finit sur la même image qu'à 32. Pour l'ordonnanceur : ces modules doivent
+   garder le reste de la division d'une tranche à l'autre (ou avoir leur propre horloge),
+   sinon une tranche impaire perd un demi-cycle.
 2. Regarder les captures de Virtua Fighter 2 et Guardian Heroes à 8 et 128.
 3. Écrire la conception et la soumettre à Francois. Piste : prendre pour référence
    l'entrelacement instruction par instruction, et exiger de l'ordonnanceur (tranches
