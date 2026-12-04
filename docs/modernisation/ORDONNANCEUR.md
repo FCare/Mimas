@@ -174,10 +174,15 @@ Validation :
   et **une régression : Mass Destruction**, dont l'introduction ne s'affichait plus (écran
   noir).
 - Cause cernée : le dernier intervalle de la ligne fait 260 cycles en NTSC. Mass
-  Destruction fonctionne pour tout quantum de 32 à 240 cycles et casse à 256 et plus : un
-  compteur sur 8 bits quelque part (non trouvé). Le quantum est donc **plafonné à 128
-  cycles** (`SPAN_STEP_RUN`), ce qui ne coupe que cet intervalle. PROVISOIRE : trouver ce
-  compteur avant de lever le plafond.
+  Destruction fonctionne pour tout quantum de 32 à 240 cycles et casse à 256 et plus,
+  avec l'interpréteur comme avec le dynarec. Ce n'est pas un compteur d'un module : à 260
+  cycles, découper le seul SCU en deux, ou le seul maître, ou le seul esclave, ne répare
+  rien. C'est l'alternance qui compte : le quantum est le délai de réponse d'un SH-2 à
+  l'autre, et ce jeu ne tolère pas 256 cycles (sans doute une attente bornée du maître
+  sur l'esclave ; non désassemblé). Le quantum est donc **plafonné à 128 cycles**
+  (`SPAN_STEP_RUN`), ce qui ne coupe que cet intervalle et laisse une marge de deux.
+  Pour aller au-delà il faudrait rendre la main à l'autre SH-2 sur les accès qui servent
+  de signal (capture d'entrée du FRT, sémaphores) : c'est la variante D.2.
 - Avec le plafond : Mass Destruction affiche son introduction, banc matériel identique à
   la référence, huit jeux de référence relancés (empreintes dans la campagne
   `ref_128`, planche non regardée pour VF2 et 3D Baseball, seules différentes).

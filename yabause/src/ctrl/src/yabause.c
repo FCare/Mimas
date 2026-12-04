@@ -233,9 +233,10 @@ void resetSyncVideo(void) {
 #define MIN_STEP_RUN (32)
 /* Quantum par défaut : l'intervalle entier jusqu'au prochain événement de la ligne, plafonné
    à 128 cycles. Le seul intervalle plus long est le dernier de la ligne en NTSC (260
-   cycles). PROVISOIRE : à partir de 256 cycles d'un coup, l'introduction de Mass Destruction
-   ne s'affiche plus (elle s'affiche de 32 à 240) : un compteur sur 8 bits quelque part, à
-   trouver avant de lever le plafond. */
+   cycles). Le quantum est aussi le délai de réponse d'un SH-2 à l'autre : l'introduction de
+   Mass Destruction ne s'affiche plus quand il atteint 256 cycles (elle s'affiche de 32 à
+   240), et ni le SCU ni un seul des deux SH-2 découpé plus fin n'y change rien : c'est
+   l'alternance elle-même qui compte. 128 laisse une marge de deux. */
 #define SPAN_STEP_RUN (128)
 
 #define DECILINE_STEP     (18)
