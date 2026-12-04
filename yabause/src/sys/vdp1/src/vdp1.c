@@ -45,6 +45,10 @@
 
 u8 * Vdp1Ram;
 int vdp1Ram_update_start;
+/* Rendu Vulkan : écritures VRAM envoyées au fil VDP1 (vulkan/vk_vdp1_fil.c), VRAM à
+   recopier après un chargement d'état. */
+void (*g_vdp1_ram_hook)(int size, u32 addr, u32 val) = NULL;
+void (*g_vdp1_resync_hook)(void) = NULL;
 int vdp1Ram_update_end;
 int VDP1_MASK = 0xFFFF;
 
@@ -182,6 +186,7 @@ void FASTCALL Vdp1RamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
    if (vdp1Ram_update_start > addr) vdp1Ram_update_start = addr;
    if (vdp1Ram_update_end < addr+1) vdp1Ram_update_end = addr + 1;
    T1WriteByte(mem, addr, val);
+   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(1, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -200,6 +205,7 @@ void FASTCALL Vdp1RamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) 
    if (vdp1Ram_update_start > addr) vdp1Ram_update_start = addr;
    if (vdp1Ram_update_end < addr+2) vdp1Ram_update_end = addr + 2;
    T1WriteWord(mem, addr, val);
+   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(2, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -218,6 +224,7 @@ void FASTCALL Vdp1RamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) 
    if (vdp1Ram_update_start > addr) vdp1Ram_update_start = addr;
    if (vdp1Ram_update_end < addr+4) vdp1Ram_update_end = addr + 4;
    T1WriteLong(mem, addr, val);
+   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(4, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1808,6 +1815,7 @@ int Vdp1LoadState(const void * stream, UNUSED int version, int size)
 
    // Read VDP1 ram
    MemStateRead((void *)Vdp1Ram, 0x80000, 1, stream);
+   if (g_vdp1_resync_hook) g_vdp1_resync_hook();
    vdp1Ram_update_start = 0x0;
    vdp1Ram_update_end = 0x80000;
 #ifdef IMPROVED_SAVESTATES

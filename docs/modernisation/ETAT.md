@@ -417,6 +417,26 @@ change n'est pas forcément une régression : comparer les planches.
     Sega Rally). Variables du suivi propres au fil (`_Thread_local`). determinisme.sh :
     huit jeux stables et identiques à la référence (6000 images).
 
+- **VDP1 : le tracé dans son fil** (rendu Vulkan, demande de Francois : VDP1 et VDP2 chacun
+  dans son fil avec une messagerie ; `vulkan/vk_vdp1_fil.c`). Le fil des SH-2 garde tout ce
+  que voit l'émulation (lecture de la liste de commandes, cycles VDP1 par ligne, EDSR, COPR,
+  découpage, interruption de fin de tracé). Il envoie au fil VDP1, par une file sans verrou :
+  les écritures dans la VRAM du VDP1 (crochet `g_vdp1_ram_hook`, copie propre au fil), chaque
+  commande à tracer avec les registres VDP1 et SPCTL du moment, début et fin de tracé. Dans
+  vdp1_compute_vk.c et vk_vdp1.c, `Vdp1Regs`, `Vdp1Ram`, `Vdp2Regs` et la zone de VRAM à
+  envoyer renvoient à l'état du fil (`vk_vdp1_fil.h`). Tout ce qui touche au framebuffer
+  VDP1 ou au lot de commandes GPU depuis le fil principal (lecture/écriture du framebuffer
+  par le CPU, effacement, échange, composition, calculs RBG) attend d'abord le fil VDP1
+  (`vk_vdp1_sync`). Le fil n'est réveillé que s'il dort. `KRONOS_VDP1_FIL=0` : tracé dans le
+  fil principal.
+  - Vérifié : determinisme.sh (huit jeux stables, identiques à la référence) ; 36 jeux
+    identiques avec et sans fil VDP1.
+  - VF2 3000 images : VDP1 dans le fil des SH-2 0,67 s → 0,06 s ; attentes du fil principal
+    0,02 s (12 000 synchronisations). Gain réel faible (le tracé ne coûtait que ~1,2 µs par
+    commande), noyé dans le bruit de mesure de la machine partagée.
+  - À intégrer plus tard : écarts VDP1 trouvés par le banc matériel (branche banc-materiel,
+    tests/materiel/ECARTS.md).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

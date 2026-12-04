@@ -23,6 +23,7 @@
 #include "vdp1.h"
 #include "ygl.h"
 #include "yui.h"
+#include "vk_vdp1_fil.h"  /* état du fil VDP1 */
 
 extern Ygl* _Ygl;
 extern const char** vdp1_program_source(int progId);
@@ -441,7 +442,7 @@ int vdp1_backend_init(int w, int h) {
   vk1_flush(1);
   vdp1Ram_update_start = 0x0;
   vdp1Ram_update_end = 0x80000;
-  Vdp1External.updateVdp1Ram = 1;
+  vk1_ram_dirty = 1;
   return 0;
 }
 
@@ -452,7 +453,7 @@ void vdp1_prepare_program(int progId) {
 /* Mémoire VDP1 modifiée depuis le dernier transfert : recopiée à sa place, dans
    l'ordre des commandes (les tracés déjà enregistrés gardent l'ancienne). */
 void vdp1_upload_ram(void) {
-  if (!V.ready || Vdp1External.updateVdp1Ram == 0) return;
+  if (!V.ready || vk1_ram_dirty == 0) return;
   if (vdp1Ram_update_end > vdp1Ram_update_start) {
     VkDeviceSize size = (VkDeviceSize)(vdp1Ram_update_end - vdp1Ram_update_start);
     void* p;
@@ -465,7 +466,7 @@ void vdp1_upload_ram(void) {
   }
   vdp1Ram_update_start = 0x80000;
   vdp1Ram_update_end = 0x0;
-  Vdp1External.updateVdp1Ram = 0;
+  vk1_ram_dirty = 0;
 }
 
 static void bind_and_push(VkCommandBuffer cmd, int progId, int lay, VkDescriptorSet set, uint32_t ndyn,
