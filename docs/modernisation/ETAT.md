@@ -37,9 +37,25 @@ Les empreintes finales de référence sont dans le journal de la première exéc
 Les jeux restent en démonstration : la pression de Start ne fait pas sortir de l'écran titre
 (la manette n'est sans doute pas déclarée au cœur : `retro_set_controller_port_device` À FAIRE).
 
+- **Hôte libretro commun** `frontend/host/libretro_host.{h,cpp}` : chargement du cœur, services,
+  tampon d'image OpenGL hors écran, manettes, son, options. Il déclare la manette numérique sur
+  les ports 1 et 2 (`retro_set_controller_port_device`) : sans cela le cœur ignorait les
+  boutons. Start fait maintenant sortir des écrans titre.
+- **Interface autonome** `frontend/app` (exécutable `kronos`) : SDL3 et Dear ImGui téléchargés
+  et compilés par CMake. Menus Fichier (ouvrir, récents), Émulation (pause, réinitialiser,
+  arrêter), Affichage (plein écran, échelle entière, images par seconde), Réglages (BIOS,
+  cœur), glisser-déposer d'un disque, clavier et manettes, son par flux SDL. Réglages dans
+  `~/.config/kronos/kronos.ini` ; le BIOS est lié (pas copié) dans `~/.config/kronos/system`.
+  Vérifié sur Sega Rally (capture après 1500 images).
+  - Pas de synchronisation verticale : sur ce bureau, une fenêtre non visible bloquait
+    l'échange d'images plusieurs secondes. Le rythme vient de l'horloge (`SDL_DelayPrecise`).
+  - Repli sur X11 quand la session Wayland n'annonce aucun écran à SDL.
+  - `kronos --capture N fichier.ppm <disque>` : capture la fenêtre après N images et quitte.
+
 ## En cours
 
-Étape 2 : interface autonome SDL3 + Dear ImGui sur le cœur libretro.
+Étape 3 : supprimer les anciennes interfaces (Qt, port Linux, etc.) et le code qui ne sert
+qu'à elles.
 
 ## Notes
 

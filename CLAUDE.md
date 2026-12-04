@@ -41,4 +41,7 @@ cmake -S frontend -B frontend/build -G Ninja && cmake --build frontend/build
 frontend/build/kronos-run --core yabause/src/libretro/kronos_libretro.so --bios <bios> --disc <image> \
   --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900
 frontend/test/reference.sh /tmp/reference 6000   # huit jeux, planche et empreintes
+
+# Interface autonome
+frontend/build/kronos [--bios <bios>] [<disque>]
 ```

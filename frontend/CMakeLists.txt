@@ -1,4 +1,4 @@
-# Frontaux libretro de Kronos : outil de test sans fenêtre (et plus tard l'interface autonome).
+# Frontaux libretro de Kronos : outil de test sans fenêtre et interface autonome.
 cmake_minimum_required(VERSION 3.20)
 project(kronos_frontend LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
@@ -6,9 +6,40 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(LIBRETRO_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../yabause/src/libretro/libretro-common/include)
 
-find_library(EGL_LIB EGL REQUIRED)
+option(KRONOS_BUILD_APP "Construire l'interface autonome (télécharge SDL3 et Dear ImGui)" ON)
 
-add_executable(kronos-run test/kronos_run.cpp)
-target_include_directories(kronos-run PRIVATE ${LIBRETRO_INCLUDE})
-target_link_libraries(kronos-run PRIVATE ${EGL_LIB} ${CMAKE_DL_LIBS})
-target_compile_options(kronos-run PRIVATE -Wall -Wextra)
+add_library(libretro_host STATIC host/libretro_host.cpp)
+target_include_directories(libretro_host PUBLIC ${LIBRETRO_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(libretro_host PUBLIC ${CMAKE_DL_LIBS})
+target_compile_options(libretro_host PRIVATE -Wall -Wextra)
+
+find_library(EGL_LIB EGL)
+if(EGL_LIB)
+  add_executable(kronos-run test/kronos_run.cpp)
+  target_link_libraries(kronos-run PRIVATE libretro_host ${EGL_LIB})
+  target_compile_options(kronos-run PRIVATE -Wall -Wextra)
+endif()
+
+if(KRONOS_BUILD_APP)
+  include(FetchContent)
+  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+  set(SDL_STATIC ON CACHE BOOL "" FORCE)
+  set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+  set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+  set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.2.28 GIT_SHALLOW TRUE)
+  FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.92.5 GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(SDL3 imgui)
+
+  add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
+  target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+  target_link_libraries(imgui PUBLIC SDL3::SDL3-static)
+
+  add_executable(kronos app/main.cpp app/settings.cpp)
+  find_package(OpenGL REQUIRED)
+  target_link_libraries(kronos PRIVATE libretro_host imgui OpenGL::GL)
+  target_compile_options(kronos PRIVATE -Wall -Wextra)
+endif()
