@@ -35,4 +35,10 @@ en anglais et on suit son style.
 # Cœur libretro (Linux)
 make -C yabause/src/libretro generate-files      # une fois : génère le 68000 Musashi
 make -C yabause/src/libretro -j16                 # produit kronos_libretro.so
+
+# Frontal de test et non-régression
+cmake -S frontend -B frontend/build -G Ninja && cmake --build frontend/build
+frontend/build/kronos-run --core yabause/src/libretro/kronos_libretro.so --bios <bios> --disc <image> \
+  --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900
+frontend/test/reference.sh /tmp/reference 6000   # huit jeux, planche et empreintes
 ```
