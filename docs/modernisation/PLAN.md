@@ -1,0 +1,40 @@
+# Plan de modernisation de Kronos
+
+Décidé par Francois le 4 décembre 2026 : améliorer Kronos plutôt que réécrire un émulateur.
+Le prototype saturnVulkan a été arrêté parce qu'il retombait dans les mêmes problèmes
+(chronologie approximative, courses maître/esclave réglées par des délais).
+
+## Objectifs
+
+1. **Vulkan** : remplacer le rendu OpenGL par Vulkan.
+2. **Gestion des cycles** : revoir la chronologie (SH-2, bus, périphériques) pour qu'elle soit
+   exacte et déterministe au lieu d'être réglée par des délais.
+3. **Rendu par ligne** : composer l'image ligne après ligne, à l'instant où le matériel le fait,
+   au lieu de rendre l'image entière en fin de trame.
+4. **Interface** : supprimer les interfaces existantes (Qt, port Linux, etc.). Le cœur est
+   exposé uniquement par libretro, utilisé par RetroArch et par une nouvelle interface autonome
+   moderne et légère.
+
+## Décisions
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Interface d'émulation | libretro, seule | une seule API à maintenir ; RetroArch gratuit |
+| Interface autonome | petit frontal libretro : SDL3 + Dear ImGui, charge `kronos_libretro.so` | léger, multiplateforme (Linux, Android), Vulkan natif |
+| Vulkan dans libretro | `RETRO_HW_CONTEXT_VULKAN` | même chemin pour RetroArch et l'interface autonome |
+| Tests | frontal sans fenêtre (EGL puis Vulkan) qui lance N images, capture, empreinte | mesurer chaque étape sur les mêmes jeux |
+| Chronologie | ordonnanceur à horizons (repris du prototype saturnVulkan) | déterminisme, parallélisme |
+| Rendu | file de commandes par ligne ; rendu logiciel de référence puis Vulkan | comparaison pixel à pixel |
+
+Les choix d'outils (SDL3, Dear ImGui) sont les miens par défaut : Francois peut les changer.
+
+## Étapes
+
+1. **Socle** : la branche compile ; cœur libretro construit sous Linux ; frontal de test sans
+   fenêtre ; tableau de référence des jeux (captures).
+2. **Interface autonome** (SDL3 + ImGui) sur le cœur libretro, encore en OpenGL.
+3. **Suppression des anciennes interfaces** une fois l'interface autonome utilisable.
+4. **Chronologie** : instrumentation, puis ordonnanceur à horizons, SH-2 et bus au cycle.
+5. **Rendu par ligne** : file de commandes par ligne, rendu logiciel de référence.
+6. **Vulkan** : backend Vulkan alimenté par la même file, comparé au logiciel ; contexte
+   Vulkan libretro dans RetroArch et dans l'interface autonome.
