@@ -247,6 +247,12 @@ Fighter 2 et Daytona USA (3000 images). Tours sautés : Sega Rally 181 millions,
 Heroes 190 millions. Temps SH-2+SCU du dynarec : Sega Rally 9,0 s → 7,9 s ; Guardian Heroes
 7,3 s → 5,4 s.
 
+Validation d'ensemble des raccourcis (dynarec contre interpréteur, 3000 images, traces
+identiques) : seize jeux, dont NiGHTS, Burning Rangers, Virtual Hydlide, Alone in the Dark,
+3D Baseball, Mass Destruction, Panzer Dragoon II Zwei, Doom, Quake, Sonic R, Thunder Force V
+et Grandia. Banc `tests/sh2` et banc ARM64 sous qemu (compilateur du NDK) à l'empreinte de
+référence.
+
 À FAIRE : boucles qui recopient FRC en mémoire à chaque tour (esclave d'Astal : elles
 écrivent), boucles fermées par BT/S ou BF/S.
 
