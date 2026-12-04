@@ -40,9 +40,11 @@ aux écritures de registres au lieu d'être réévalué à chaque passage.
 
 - Granularité : des bandes (changements de registres), pas de préparation ligne par ligne
   systématique.
-- VRAM **et CRAM** modifiées en cours d'image : oui, une bande déjà préparée est refaite
-  pour ce qu'elle lit. Des jeux programment le VDP2 puis font varier la VRAM ou la CRAM
-  pendant l'affichage.
+- VRAM **et CRAM** modifiées en cours d'image : à prendre en compte (des jeux programment le
+  VDP2 puis font varier la VRAM ou la CRAM pendant l'affichage). Mise en œuvre retenue
+  (précisée à Francois) : le VDP2 lit la mémoire au moment de chaque ligne, donc une écriture
+  qui touche ce qu'un plan lit **coupe la bande à cette ligne** ; les lignes passées gardent
+  l'ancien contenu. Plus juste que la préparation actuelle (mémoire de fin d'image).
 
 ## Ordre de réalisation
 
@@ -50,8 +52,8 @@ aux écritures de registres au lieu d'être réévalué à chaque passage.
    remplace la copie figée. Vérification : images identiques à la référence.
 2. Bandes : découpage par plan d'après les registres qui le concernent ; préparation de
    chaque bande dès sa fin ; quadrilatères limités aux lignes de la bande.
-3. Suivi des pages de VRAM et des entrées de CRAM lues par chaque bande ; une écriture
-   ultérieure dans l'image marque la bande à refaire.
+3. Suivi des pages de VRAM et des entrées de CRAM lues par chaque plan ; une écriture qui
+   les touche coupe la bande du plan à la ligne de l'écriture.
 4. Table registre → plans et état dérivé recalculé seulement pour les plans touchés.
 
 ## Points tranchés (questions posées)
