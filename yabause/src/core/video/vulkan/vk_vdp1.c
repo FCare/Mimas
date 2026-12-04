@@ -163,8 +163,20 @@ static Vk1Batch* begin(void) {
   return b;
 }
 
+/* Mesure (KRONOS_VK_TRACE) : soumissions et attentes du GPU par le fil principal. */
+static unsigned long long g_flushes, g_waits, g_reads, g_wait_ns;
+#include <time.h>
+static unsigned long long now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
+void vk1_report(void) {
+  if (getenv("KRONOS_VK_TRACE"))
+    YuiMsg("[vdp1] %llu soumissions, %llu attentes (%llu relectures), %.2f s d'attente\n", g_flushes, g_waits, g_reads, g_wait_ns / 1e9);
+}
+
 void vk1_flush(int wait) {
   if (!V.ready) return;
+  g_flushes++;
+  if (wait) g_waits++;
+  unsigned long long t0 = wait ? now_ns() : 0;
   Vk1Batch* b = &V.batch[V.cur];
   if (b->recording) {
     vkEndCommandBuffer(b->cmd);
@@ -179,6 +191,7 @@ void vk1_flush(int wait) {
         vkWaitForFences(g_vk.device, 1, &V.batch[i].fence, VK_TRUE, UINT64_MAX);
         V.batch[i].submitted = 0;
       }
+    g_wait_ns += now_ns() - t0;
   }
 }
 
@@ -291,6 +304,7 @@ static void destroy_images(void) {
 
 void vk1_deinit(void) {
   if (!V.ready) return;
+  vk1_report();
   vk1_flush(1);
   vkDeviceWaitIdle(g_vk.device);
   VkDevice d = g_vk.device;
@@ -566,6 +580,7 @@ void vdp1_write(void) {
 /* Relecture par le processeur : le tracé en attente part et on l'attend. */
 u32* vdp1_read(int frame) {
   frame &= 1;
+  g_reads++;
   if (!V.ready || !pipeline(READ)) return &V.read_buf[frame][0];
   Vk1RWPush pc;
   pc.upscale[0] = pc.upscale[1] = 1.0f / _Ygl->vdp1ratio;

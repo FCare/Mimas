@@ -259,6 +259,15 @@ change n'est pas forcément une régression : comparer les planches.
   pré-décodées à chaque écriture en RAM (`notify`) 6-7 %, attente du fil son 5 %, préparation
   des plans VDP2 quelques %.
 
+- **Performances, mesures (VF2, 3000 images).** Invalidation du cache d'instructions
+  pré-décodées (`notify`) : 568 millions d'appels, 35 144 entrées réellement effacées ; un
+  filtre par bit d'instruction ne change rien au temps (3 × 3000 images sur un cœur, à 2 %
+  près) : annulé, ce n'est pas un goulet malgré ce que suggérait l'échantillonneur.
+  Attentes du GPU par le fil principal dues au VDP1 (`KRONOS_VK_TRACE=1`) : VF2 43 attentes
+  (16 relectures) pour 0,03 s, Sega Rally et Daytona 10 à 11 attentes, 0,00 s. Le fil
+  principal ne bloque donc pas sur le GPU : il calcule (SH-2 interprétés, SCU, préparation
+  des plans), à part le rendez-vous avec le fil son (~5 %).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
