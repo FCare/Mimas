@@ -497,7 +497,6 @@ typedef struct SH2_struct_s
     // Compte les accès mémoire à effet de bord possible : toute écriture, toute lecture hors
     // RAM haute, RAM basse et BIOS. Sert à l'avance rapide des boucles d'attente (sh2int.c).
     u32 memEffects;
-    u32 frtPolls;   // lectures de FTCSR (octet 0xFFFFFE11), comptées à part
 
     Dmac dma_ch0;
     Dmac dma_ch1;

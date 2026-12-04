@@ -859,10 +859,7 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
          {
             // Onchip modules
             addr &= 0x1FF;
-            // Lecture de FTCSR (attente de la capture d'entrée, boucle d'attente classique du
-            // SH-2 esclave) : comptée à part, elle ne fait qu'avancer le FRT (sh2int.c).
-            if (addr == 0x11) context->frtPolls++;
-            else context->memEffects++;
+            context->memEffects++;
             return OnchipReadByte(context, addr);
          }
          else if (addr >= 0xFFFF8000 && addr < 0xFFFFC000)
