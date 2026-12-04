@@ -1,24 +1,30 @@
 # Écarts de Kronos relevés par le banc matériel
 
-État au 4 décembre 2026 (nuit) : 437 vérifications, 340 conformes, 97 écarts. Les résultats
-sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ; pour une scène,
-`banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart.
+État au 4 décembre 2026 (fin de soirée), après reprise de `modernisation` (commits 0722fb179 et
+a1ee35c46 du fil VDP1/VDP2) : 437 vérifications, 435 conformes, 2 écarts, tous deux provisoires.
+Les résultats sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ;
+pour une scène, `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les
+points en écart.
 
-| Tranche | Vérifications | Écarts |
+## Écarts ouverts
+
+| Vérification | Source | Kronos |
 |---|---|---|
-| VDP1, tampon de tracé relu (`rom/vdp1.c`) | 86 | 11 |
-| VDP1, cas des tickets (demi-transparence cumulée, zone d'effacement, calculs sur palette, MSB ON et maillage, origine conservée, EDSR) | 14 | 2 |
-| Fenêtres : 54 combinaisons sur NBG0 seul | 54 | 19 |
-| Fenêtres : 54 combinaisons sur les sprites seuls | 54 | 13 |
-| Fenêtres : 54 combinaisons sur les cinq écrans à la fois | 54 | 42 |
-| Fenêtres : bornes et fenêtre par ligne | 20 | 4 |
-| Types de sprites 0 à 7 et registres de priorité | 32 | 0 |
-| Priorités, égalités, priorité 0, sprites RVB et palette, décalages, calcul de couleur | 13 | 0 |
-| Ombres (tickets 902, 614, 701) et décalage de couleur après calcul (ticket 690) | 8 | 2 |
-| Fenêtre de calcul de couleur (tickets 568, 1002) | 4 | 0 |
-| Calcul de couleur étendu (tickets 771, 812) | 4 | 0 |
-| Comportements relevés sur console dans les tickets 643 et 908 (provisoires) | 3 | 2 |
-| Réglages de fenêtres relevés dans les sauvegardes d'état des tickets | 91 | 2 |
+| T643 8000 MELE TYPE 3 (provisoire) | ticket 643, observé sur console, absent du manuel : en tampon RVB et palette mêlés, un point 8000 est transparent avec les types de sprites 2 à 7 | affiché noir |
+| T908 TYPE F TAMPON 16 BITS (provisoire) | ticket 908, observé sur console, absent du manuel : un type de sprite 8 bits sur un tampon de 16 bits ne regarde que les 8 bits bas | une colonne sur deux en noir |
+
+Ces deux attendus ne viennent pas du manuel : ils sont à mesurer sur MiSTer ou console avant
+de toucher à l'émulateur.
+
+## Corrigés par le fil VDP1/VDP2 (95 vérifications repassées conformes)
+
+Tout ce qui suit dans ce fichier est l'historique des écarts relevés par le banc avant ces
+corrections : damier du maillage, ombre sur un fond sans bit 15, arrêt de ligne au second code
+de fin, code de fin RVB avec ECD = 1, découpe système en (0, 0), polygone débordant du coin du
+tampon, point unique effacé quand EWLR = EWRR = 0, ombre sur l'écran de fond, fenêtres d'un
+point ou d'une ligne, fenêtre par ligne avec l'extérieur actif, logique ET des fenêtres (sans
+fenêtre utilisée et avec la fenêtre de sprites). Les colonnes « Kronos » des tableaux
+ci-dessous décrivent l'état d'avant.
 
 ## Corrigé dans cette branche
 
