@@ -152,6 +152,36 @@ deux SH-2 dans `KRONOS_SH2_TRACE` ; `KRONOS_DUMP_HWRAM=<fichier>` (+ `KRONOS_DUM
 `KRONOS_WATCH=<adresse>` (+ `KRONOS_WATCH_FROM=<image>`), à utiliser avec
 `KRONOS_SH2=interp`.
 
+## Étape D.1 : quantum jusqu'au prochain événement (4 décembre 2026)
+
+Décision de Francois : « l'ordonnancement peut changer si c'est plus efficace ; aujourd'hui
+la découpe à 32 ne l'est pas ». Fait : `sh2RunSpan` fait avancer le maître, puis l'esclave,
+puis le SCU de tout l'intervalle jusqu'au prochain événement de la ligne (12 à 155 cycles
+en NTSC, 260 en PAL, d'après la table `cycles`). `KRONOS_STEP=32` redonne l'ancien quantum.
+
+Validation :
+
+- banc matériel (`tests/materiel/lancer.sh --vulkan`) : 313 vérifications, résultats
+  identiques à la référence enregistrée ;
+- huit jeux de référence, 6000 images : mêmes écrans aux six captures qu'avec le quantum
+  de 32 (planches comparées à l'œil) ; quatre images finales identiques au point près,
+  quatre décalées dans le temps (combat de démonstration de VF2, NiGHTS, Guardian Heroes,
+  3D Baseball) ;
+- Astal (avec cache) : même image finale ;
+- À FAIRE : 36 jeux de test (campagne lancée), `determinisme.sh`.
+
+Temps SH-2+SCU, 3000 images, dynarec :
+
+| Jeu | quantum 32 | jusqu'à l'événement |
+|---|---|---|
+| Virtua Fighter 2 | 6,2 s | 4,7 s |
+| Sega Rally | 10,4 s | 8,0 s |
+| Burning Rangers | 9,5 s | 8,3 s |
+| Daytona USA | 6,5 s | 5,0 s |
+
+Les empreintes de référence (`empreintes-reference.txt`) changent pour les jeux décalés :
+à réenregistrer à la fusion.
+
 ## À faire ensuite
 
 0. Attendre l'avis de Francois sur la conception (référence à 1 cycle ? D.1, D.2 ou D.3 ?),
