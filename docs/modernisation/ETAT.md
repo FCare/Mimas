@@ -302,6 +302,43 @@ change n'est pas forcément une régression : comparer les planches.
   - Vérifié : huit jeux stables et identiques à la référence sur 6000 images ; VF2 3000
     images même empreinte ; coût de la copie 0,22 s → 0,03 s sur 3000 images.
 
+- **Vitesse des SH-2** (plan `SH2_VITESSE.md`, branche `sh2-vitesse`, demande de Francois).
+  Comportement émulé inchangé à chaque étape.
+  - Étape 0, mesures : `KRONOS_TIMING=1` donne en plus le temps processeur du fil
+    principal, le nombre de tranches, l'attente active du fil son et les compteurs de
+    l'invalidation ; `KRONOS_TIMING=2` le temps processeur par famille (ralentit). Le fil
+    principal calcule : il n'attend presque pas (VF2 : 17,8 s de processeur pour 19,7 s).
+  - Étape 1, invalidation du code décodé à la page (`sh2int.c`, `codePages`, `cacheSet`) :
+    un compte par page de 4 Ko, par processeur et par zone, des entrées de `cacheCode` qui
+    ne valent pas `decode`. `-DSH2_CODE_PAGE_CHECK` recompte les pages.
+  - Étape 2, fin de tranche (`SH2Exec`, `ScuExec`) : `FRTExec` donne le nombre de cycles
+    avant son prochain événement (`frtWake`) et n'est rappelé qu'à ce moment ; WDT à l'arrêt
+    et DMA sans canal actif ne sont plus appelés ; `SH2TimersCatchUp` ramène les compteurs
+    à la fin de la dernière tranche avant tout accès aux registres internes, en fin d'image
+    et à la sauvegarde d'état. La tranche reste à 32 cycles.
+  - Étape 3, accès directs (`memory.c`, `DirectRead*`, `DirectWrite*`, `ABUS_ACCESS`).
+  - Étape 4, interpréteur par blocs : quatre essais exacts, aucun gain net, rien n'est
+    gardé dans le code (détail et mesures dans `SH2_VITESSE.md`, code dans l'historique).
+  - Étape 5, fil son : après l'attente active, le fil son s'endort sur un futex s'il n'a
+    rien reçu depuis 2 ms ; le fil principal ne dort pas (`scsp.c`, `hz_wait_until`).
+    `KRONOS_SCSP_SPIN=1` : jamais de sommeil. Un sommeil sans délai ralentissait trois fois
+    une machine surchargée (deux réveils du noyau par ligne). `kronos-run --pace` : 60
+    images par seconde, pour mesurer le processeur au rythme réel.
+  - Mesures (3000 images, Vulkan, machine calme), temps « SH-2 + SCU » avant → après :
+    VF2 10,8 s → 7,6 s ; Sega Rally 14,0 s → 10,9 s ; Burning Rangers 13,9 s → 10,8 s.
+    Au rythme réel (VF2, 1500 images) : 33,7 s → 17,8 s de temps utilisateur.
+  - Vérifié : empreintes identiques sur VF2, Sega Rally et Burning Rangers (3000 images) à
+    chaque étape ; 8 jeux de référence identiques sur 6000 images après l'étape 1 ; banc
+    `tests/sh2` à l'empreinte enregistrée sur l'état final ; huit jeux en parallèle, mêmes
+    empreintes avec et sans sommeil du fil son. À REFAIRE sur l'état final (campagne lancée
+    le 4 décembre, résultat non relevé) : 8 jeux sur 6000 images, 36 jeux avant/après,
+    `determinisme.sh`.
+  - PROVISOIRE : avec 16 processus en boucle sur la machine, VF2 reste 25 % plus lent
+    qu'en attente active pure (réveils du fil son) ; sans effet à 8 jeux en parallèle.
+    Le sommeil n'existe que sous Linux et Android (ailleurs : cession en boucle).
+  - À FAIRE si on veut aller plus loin : ne pas exécuter un SH-2 qui attend (avec
+    l'ordonnanceur à horizons), chemin mémoire ; voir la fin de `SH2_VITESSE.md`.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
