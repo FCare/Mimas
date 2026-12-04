@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include "yabause.h"
+#include "renderer.h"
 #include "vdp1.h"
 #include "debug.h"
 #include "scu.h"

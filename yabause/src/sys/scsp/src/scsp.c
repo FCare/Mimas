@@ -97,6 +97,7 @@
 #include "m68kcore.h"
 #include "scu.h"
 #include "yabause.h"
+#include "yui.h"
 #include "scsp.h"
 #include "scspdsp.h"
 #include "threads.h"
@@ -213,6 +214,7 @@ static void hz_log_push(SndLog* l, u8 reg, u8 size, u32 addr, u32 val) {
 }
 
 /* côté SH-2 : fil principal, sauf pendant l'application de ses propres écritures */
+void ScspHorizonIdle(void);
 static int hz_sh2_side(void) { return g_scsp_horizon && !tls_sound_thread && !tls_applying; }
 /* Écriture des SH-2 dans l'état du son. Un journal trop long (rafale de DMA vers un
    registre, vue dans VF2 : des millions d'écritures en une ligne) est appliqué tout de

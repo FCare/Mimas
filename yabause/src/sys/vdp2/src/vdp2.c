@@ -26,6 +26,7 @@
 */
 
 #include <stdlib.h>
+#include "renderer.h"
 #include "vdp2.h"
 #include "debug.h"
 #include "peripheral.h"
