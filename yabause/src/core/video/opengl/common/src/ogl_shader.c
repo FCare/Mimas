@@ -1829,12 +1829,12 @@ static const char fblit_head[] =
   "uniform sampler2D u_Src;     \n"
   "out vec4 fragColor; \n";
 
-static const char fblit_img[] =
+const char fblit_img[] =
   "void main()   \n"
   "{   \n"
 "	fragColor = Filter( u_Src, vTexCoord ); \n";
 
-static const char fblit_img_end[] =
+const char fblit_img_end[] =
   "} \n";
 
 static const char fblitnear_img[] =
@@ -1850,7 +1850,7 @@ static const char fblitnear_interlace_img[] =
   "     return texelFetch( textureSampler, coord, 0);\n"
   "} \n";
 
-  static const char fboadaptative_img[] =
+  const char fboadaptative_img[] =
     "vec4 Filter( sampler2D textureSampler, vec2 TexCoord ) \n"
     "{ \n"
     "    ivec2 coord = ivec2(vec2(textureSize(textureSampler,0))*TexCoord);\n"
@@ -1866,7 +1866,7 @@ static const char fblitnear_interlace_img[] =
     "     return cur; \n"
     "} \n";
 
-    static const char fboadaptative_debug_img[] =
+    const char fboadaptative_debug_img[] =
       "vec4 Filter( sampler2D textureSampler, vec2 TexCoord ) \n"
       "{ \n"
       "    ivec2 coord = ivec2(vec2(textureSize(textureSampler,0))*TexCoord);\n"
@@ -1882,7 +1882,7 @@ static const char fblitnear_interlace_img[] =
       "     return cur; \n"
       "} \n";
 
-    static const char fbobob_img[] =
+    const char fbobob_img[] =
       "vec4 Filter( sampler2D textureSampler, vec2 TexCoord ) \n"
       "{ \n"
       "    ivec2 coord = ivec2(vec2(textureSize(textureSampler,0))*TexCoord);\n"

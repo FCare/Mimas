@@ -56,6 +56,8 @@ extern int getVDP2ProgIndex(Vdp2* varVdp2Regs, int nb_screen);
 extern void getVDP2DrawCode(int index, const char* out[18], const char* start[7], const char* draw, const char* end,
                             const char* final);
 extern const char Yglprg_vdp2_drawfb_gl_cram_f[];
+/* ogl_shader.c : filtres de sortie (YglBlitFramebuffer) */
+extern const char fblit_img[], fblit_img_end[], fboadaptative_img[], fboadaptative_debug_img[], fbobob_img[];
 extern int WinS[enBGMAX + 1];       /* vidcs.c (renommés vk_*) */
 extern int WinS_mode[enBGMAX + 1];
 
@@ -100,6 +102,7 @@ enum {
 typedef struct {
   VkCommandBuffer cmd;
   VkDescriptorSet comp_set;  /* composition : plans et uniformes de cette image */
+  VkDescriptorSet blit_set;  /* filtre de sortie : lit la composition */
   VkDescriptorSet rbg_set[2]; /* tracé des plans RBG : leur image calculée */
   KvkBuffer upload;    /* données par ligne puis atlas */
   KvkBuffer vertices;  /* positions puis coordonnées de texture des plans */
@@ -149,6 +152,13 @@ static struct {
   /* composition */
   KvkImage out;
   int out_fresh;
+  /* sortie filtrée (désentrelacement), même taille que la composition */
+  KvkImage final;
+  VkFramebuffer final_fb;
+  VkRenderPass final_pass;
+  VkDescriptorSetLayout blit_set_layout;
+  VkPipelineLayout blit_layout;
+  VkPipeline blit_pipe[AA_SCANLINE + 1];
   VkRenderPass out_pass;
   VkFramebuffer out_fb;
   unsigned out_w, out_h;
@@ -313,6 +323,36 @@ static const char kComposeHeader[] =
     "}\n";
 #define KVK_COMPOSE_SAMPLERS 18
 
+/* Filtre de sortie : même texte qu'OpenGL (ogl_shader.c). OpenGL range l'image de
+   bas en haut ; les deux macros font lire au filtre la même ligne qu'en OpenGL
+   (la coordonnée de texture reçue est celle d'OpenGL, voir kBlitVert). */
+static const char kBlitHeader[] =
+    "#version 450\n"
+    "layout(location = 0) in vec2 vTexCoord;\n"
+    "layout(location = 0) out vec4 fragColor;\n"
+    "layout(set = 0, binding = 0) uniform sampler2D u_Src;\n"
+    "layout(push_constant) uniform BlitPush { float fWidth; float fHeight; vec2 lineNumber; float decim; int field; int scale; };\n"
+    "#define texelFetch(s, c, l) texelFetch(s, ivec2((c).x, textureSize(s, 0).y - 1 - (c).y), l)\n"
+    "#define texture(s, t) texture(s, vec2((t).x, 1.0 - (t).y))\n";
+
+static const char* kBlitVert =
+    "#version 450\n"
+    "layout(location = 0) out vec2 vTexCoord;\n"
+    "const vec2 pos[4] = vec2[](vec2(1.0, -1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));\n"
+    "const vec2 tex[4] = vec2[](vec2(1.0, 0.0), vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));\n"
+    "void main() {\n"
+    "  gl_Position = vec4(pos[gl_VertexIndex], 0.0, 1.0);\n"
+    "  vTexCoord = vec2(tex[gl_VertexIndex].x, 1.0 - tex[gl_VertexIndex].y);  /* coordonnée d'OpenGL */\n"
+    "}\n";
+
+typedef struct {
+  float fWidth, fHeight;
+  float lineNumber[2];
+  float decim;
+  int field;
+  int scale;
+} KvkBlitPush;
+
 static VkShaderModule compile_compose(int index) {
   const char* start[7] = {kComposeHeader, kComposeHeader, kComposeHeader, kComposeHeader,
                           kComposeHeader, kComposeHeader, kComposeHeader};
@@ -437,6 +477,30 @@ static VkPipeline compose_pipeline(int index) {
   return p;
 }
 
+static VkPipeline blit_pipeline(int aamode) {
+  if (R.blit_pipe[aamode]) return R.blit_pipe[aamode];
+  const char* filter = NULL;
+  switch (aamode) {
+    case AA_ADAPTATIVE_FILTER: filter = fboadaptative_img; break;
+    case AA_ADAPTATIVE_DEBUG_FILTER: filter = fboadaptative_debug_img; break;
+    case AA_BOB_FILTER: filter = fbobob_img; break;
+    default: return VK_NULL_HANDLE;  /* À FAIRE : bilinéaire, bicubique, lignes (hors options libretro) */
+  }
+  size_t len = strlen(kBlitHeader) + strlen(filter) + strlen(fblit_img) + strlen(fblit_img_end) + 1;
+  char* src = (char*)malloc(len);
+  snprintf(src, len, "%s%s%s%s", kBlitHeader, filter, fblit_img, fblit_img_end);
+  VkShaderModule vs = kvk_compile_glsl(kBlitVert, VK_SHADER_STAGE_VERTEX_BIT, "sortie (sommets)");
+  VkShaderModule fs = kvk_compile_glsl(src, VK_SHADER_STAGE_FRAGMENT_BIT, "sortie");
+  free(src);
+  if (vs && fs) {
+    KvkGraphicsDesc d = {vs, fs, NULL, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, R.blit_layout, R.final_pass};
+    R.blit_pipe[aamode] = make_graphics(&d);
+  }
+  if (vs) vkDestroyShaderModule(g_vk.device, vs, NULL);
+  if (fs) vkDestroyShaderModule(g_vk.device, fs, NULL);
+  return R.blit_pipe[aamode];
+}
+
 /* ------------------------------------------------------------------------- */
 /* Création                                                                   */
 /* ------------------------------------------------------------------------- */
@@ -507,6 +571,13 @@ static int ensure_targets(unsigned lw, unsigned lh, unsigned ow, unsigned oh) {
     return 0;
   R.out_fb = make_fb(R.out_pass, &R.out);
   R.out_fresh = 1;
+  if (R.final_fb) vkDestroyFramebuffer(g_vk.device, R.final_fb, NULL);
+  R.final_fb = VK_NULL_HANDLE;
+  kvk_image_destroy(&R.final);
+  if (!kvk_image_create(&R.final, ow, oh, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+    return 0;
+  R.final_fb = make_fb(R.final_pass, &R.final);
   /* Écran de fond : une colonne d'une ligne par ligne de sortie (voir upload_frame). */
   kvk_image_destroy(&R.back);
   if (!data_image(&R.back, 1, oh, VK_FORMAT_R8G8B8A8_UNORM)) return 0;
@@ -569,6 +640,7 @@ static int vk_render_init(void) {
     return 0;
 
   R.layer_pass = make_pass(VK_ATTACHMENT_LOAD_OP_CLEAR);
+  R.final_pass = make_pass(VK_ATTACHMENT_LOAD_OP_DONT_CARE);
   R.out_pass = make_pass(VK_ATTACHMENT_LOAD_OP_LOAD);
 
   /* Plans */
@@ -589,6 +661,22 @@ static int vk_render_init(void) {
   pli.pPushConstantRanges = &pr;
   vkCreatePipelineLayout(g_vk.device, &pli, NULL, &R.layer_layout);
 
+  /* Filtre de sortie : une image lue, constantes poussées */
+  {
+    VkDescriptorSetLayoutBinding bb = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo bli = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    bli.bindingCount = 1;
+    bli.pBindings = &bb;
+    vkCreateDescriptorSetLayout(g_vk.device, &bli, NULL, &R.blit_set_layout);
+    VkPushConstantRange bpr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(KvkBlitPush)};
+    VkPipelineLayoutCreateInfo bpl = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    bpl.setLayoutCount = 1;
+    bpl.pSetLayouts = &R.blit_set_layout;
+    bpl.pushConstantRangeCount = 1;
+    bpl.pPushConstantRanges = &bpr;
+    vkCreatePipelineLayout(g_vk.device, &bpl, NULL, &R.blit_layout);
+  }
+
   /* Composition */
   VkDescriptorSetLayoutBinding cb[1 + KVK_COMPOSE_SAMPLERS];
   VkDescriptorSetLayoutBinding ub = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
@@ -607,10 +695,10 @@ static int vk_render_init(void) {
   /* Composition : un jeu de descripteurs par image en vol, car les plans liés
      (s_texture0..5) et le tampon d'uniformes changent à chaque image. */
   VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                 3 * (1 + 2 * KVK_MAX_FRAMES) + KVK_COMPOSE_SAMPLERS * KVK_MAX_FRAMES},
+                                 3 * (1 + 2 * KVK_MAX_FRAMES) + (KVK_COMPOSE_SAMPLERS + 1) * KVK_MAX_FRAMES},
                                 {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, KVK_MAX_FRAMES}};
   VkDescriptorPoolCreateInfo dpi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-  dpi.maxSets = 1 + 3 * KVK_MAX_FRAMES;
+  dpi.maxSets = 1 + 4 * KVK_MAX_FRAMES;
   dpi.poolSizeCount = 2;
   dpi.pPoolSizes = ps;
   vkCreateDescriptorPool(g_vk.device, &dpi, NULL, &R.pool);
@@ -627,6 +715,8 @@ static int vk_render_init(void) {
       write_image_desc(R.frame[f].rbg_set[k], 1, R.cram.view);
       write_image_desc(R.frame[f].rbg_set[k], 2, R.cmap.view);
     }
+  dai.pSetLayouts = &R.blit_set_layout;
+  for (unsigned f = 0; f < R.nframes; ++f) vkAllocateDescriptorSets(g_vk.device, &dai, &R.frame[f].blit_set);
   dai.pSetLayouts = &R.comp_set_layout;
   for (unsigned f = 0; f < R.nframes; ++f) {
     VkDescriptorSet set;
@@ -694,6 +784,13 @@ static void vk_render_deinit(void) {
     kvk_image_destroy(&R.layer[i]);
   }
   if (R.out_fb) vkDestroyFramebuffer(d, R.out_fb, NULL);
+  if (R.final_fb) vkDestroyFramebuffer(d, R.final_fb, NULL);
+  kvk_image_destroy(&R.final);
+  for (int i = 0; i <= AA_SCANLINE; ++i)
+    if (R.blit_pipe[i]) vkDestroyPipeline(d, R.blit_pipe[i], NULL);
+  vkDestroyPipelineLayout(d, R.blit_layout, NULL);
+  vkDestroyDescriptorSetLayout(d, R.blit_set_layout, NULL);
+  vkDestroyRenderPass(d, R.final_pass, NULL);
   KvkImage* imgs[] = {&R.out, &R.atlas, &R.cram, &R.cmap, &R.reg, &R.win[0], &R.win[1], &R.perline, &R.lncl, &R.back, &R.dummy};
   for (unsigned i = 0; i < sizeof(imgs) / sizeof(imgs[0]); ++i) kvk_image_destroy(imgs[i]);
   for (unsigned f = 0; f < R.nframes; ++f) {
@@ -1340,12 +1437,46 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   }
+  /* Filtre de sortie (YglBlitFramebuffer) : seulement en entrelacé, comme OpenGL. */
+  KvkImage* shown = &R.out;
+  int aamode = _Ygl->aamode;
+  if (_Ygl->interlace == NORMAL_INTERLACE && aamode >= AA_ADAPTATIVE_FILTER && aamode < AA_SCANLINE) aamode = AA_NONE;
+  VkPipeline blit = aamode != AA_NONE ? blit_pipeline(aamode) : VK_NULL_HANDLE;
+  if (blit) {
+    write_image_desc(fr->blit_set, 0, R.out.view);
+    KvkBlitPush bp;
+    bp.fWidth = (float)ow;
+    bp.fHeight = (float)oh;
+    bp.lineNumber[0] = (float)oh;
+    bp.lineNumber[1] = (float)oh;
+    int decim = (int)((oh + oh) / oh);
+    if (decim < 2) decim = 2;
+    bp.decim = (float)decim;
+    bp.field = (Vdp2Regs->TVSTAT >> 1) & 0x1;
+    bp.scale = (int)_Ygl->vdp1ratio;
+    VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    rbi.renderPass = R.final_pass;
+    rbi.framebuffer = R.final_fb;
+    rbi.renderArea.extent.width = ow;
+    rbi.renderArea.extent.height = oh;
+    vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+    VkViewport vp = {0.0f, 0.0f, (float)ow, (float)oh, 0.0f, 1.0f};
+    VkRect2D sc = {{0, 0}, {ow, oh}};
+    vkCmdSetViewport(cmd, 0, 1, &vp);
+    vkCmdSetScissor(cmd, 0, 1, &sc);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blit);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, R.blit_layout, 0, 1, &fr->blit_set, 0, NULL);
+    vkCmdPushConstants(cmd, R.blit_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(bp), &bp);
+    vkCmdDraw(cmd, 4, 1, 0, 0);
+    vkCmdEndRenderPass(cmd);
+    shown = &R.final;
+  }
   vkEndCommandBuffer(cmd);
 
   struct retro_vulkan_image img;
-  img.image_view = R.out.view;
+  img.image_view = shown->view;
   img.image_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-  img.create_info = R.out.view_info;
+  img.create_info = shown->view_info;
   g_vk.iface->set_image(g_vk.iface->handle, &img, 0, NULL, VK_QUEUE_FAMILY_IGNORED);
   g_vk.iface->set_command_buffers(g_vk.iface->handle, 1, &cmd);
   YuiSwapBuffers();

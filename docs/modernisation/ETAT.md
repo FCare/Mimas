@@ -169,6 +169,16 @@ change n'est pas forcément une régression : comparer les planches.
     exécution à l'autre sur ce jeu).
   - `KRONOS_VK_TRACE=1` écrit les recréations de cibles et de tampons VDP1.
 
+- **Vulkan, jalon 7 : filtres de sortie.** Les filtres de désentrelacement de
+  `YglBlitFramebuffer` (option libretro « Deinterlace Filter » : adaptatif, bob) passent en
+  Vulkan avec le même texte GLSL (`ogl_shader.c`, rendu visible) ; deux macros font lire la
+  même ligne qu'OpenGL malgré l'origine en haut de Vulkan. Comme en OpenGL, le filtre ne
+  s'applique qu'en mode entrelacé.
+  - Vérifié : VF2 (704x448 entrelacé), filtres adaptatif et bob, même empreinte qu'OpenGL ;
+    options maillage amélioré et bandes améliorées sur Sega Rally, même empreinte qu'OpenGL.
+  - À FAIRE : filtres bilinéaire, bicubique, lignes de balayage et agrandisseurs (hq4x...),
+    inaccessibles depuis les options libretro actuelles.
+
 ## En cours
 
-Étape 4 : filtres de sortie (YglBlitFramebuffer) en Vulkan, réglages (maillage, bandes) à essayer, puis retrait d'OpenGL.
+Étape 4 : le rendu Vulkan couvre tout ce que les options libretro exposent. Reste à décider du retrait d'OpenGL (étape 4 du plan), puis étape 5 (chronologie).
