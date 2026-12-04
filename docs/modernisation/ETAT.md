@@ -64,12 +64,4 @@ change n'est pas forcément une régression : comparer les planches.
 
 ## En cours
 
-Étape 4 : gestion des cycles. D'abord comprendre et instrumenter la chronologie actuelle de
-Kronos (boucle de `yabause.c`, SH-2, SCU, VDP1, SCSP), puis la remplacer progressivement.
-
-## Notes
-
-- Port Linux (GLFW) cassé dans la branche : correctif mis de côté dans
-  `/home/francois/workspace/kronos-deps/patches/` (inutile si on supprime ce port, étape 3).
-- Port Qt : demande Qt5, absent de la machine (Qt6 présent).
-- Pas de sudo : dépendances téléchargées dans `/home/francois/workspace/kronos-deps`.
+Étape 4 : Vulkan. D'abord le recensement de l'usage d'OpenGL dans le cœur.

@@ -31,11 +31,15 @@ Les choix d'outils (SDL3, Dear ImGui) sont les miens par défaut : Francois peut
 
 ## Étapes
 
+Ordre revu le 4 décembre 2026 à la demande de Francois : Vulkan avant les cycles.
+
 1. **Socle** : la branche compile ; cœur libretro construit sous Linux ; frontal de test sans
-   fenêtre ; tableau de référence des jeux (captures).
-2. **Interface autonome** (SDL3 + ImGui) sur le cœur libretro, encore en OpenGL.
-3. **Suppression des anciennes interfaces** une fois l'interface autonome utilisable.
-4. **Chronologie** : instrumentation, puis ordonnanceur à horizons, SH-2 et bus au cycle.
-5. **Rendu par ligne** : file de commandes par ligne, rendu logiciel de référence.
-6. **Vulkan** : backend Vulkan alimenté par la même file, comparé au logiciel ; contexte
-   Vulkan libretro dans RetroArch et dans l'interface autonome.
+   fenêtre ; tableau de référence des jeux. Fait.
+2. **Interface autonome** (SDL3 + ImGui) sur le cœur libretro, encore en OpenGL. Fait.
+3. **Suppression des anciennes interfaces** et build CMake unique. Fait.
+4. **Vulkan** : portage fidèle du rendu actuel (vidcs : VDP1 et VDP2 en compute) vers Vulkan,
+   contexte `RETRO_HW_CONTEXT_VULKAN` ; l'interface autonome et l'outil de test passent en
+   Vulkan. Le tableau de référence compare ancien et nouveau rendu image par image.
+5. **Chronologie** : instrumentation, puis ordonnanceur à horizons, SH-2 et bus au cycle.
+6. **Rendu par ligne** : file de commandes par ligne alimentant le backend Vulkan et un rendu
+   logiciel de référence.
