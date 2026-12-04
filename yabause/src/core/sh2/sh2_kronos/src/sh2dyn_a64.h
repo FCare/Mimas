@@ -213,6 +213,32 @@ static void be_ram_load(int size) {
   else EI(0x38606800u | (A_S0 << 16) | (A_S1 << 5));
 }
 
+/* Direct write to the high work RAM: address in T1, value in T2. */
+static int be_ram_wcheck(int size, patch_t p[5]) {
+  int n = 3;
+  be_ram_check(p);
+  if (size > 1) {
+    a64_movi(A_S1, (u32)size - 1); a64_rrr(A_AND, A_S0, 1, A_S1);
+    EI(0x35000000u | A_S0); p[n++] = E - 4;                        /* cbnz w9 */
+  }
+  EI(0x53000000u | (12 << 16) | (19 << 10) | (1 << 5) | A_S0);     /* ubfx w9, w1, #12, #8 */
+  EI(0x8B000000u | (A_S0 << 16) | (23 << 5) | A_S1);               /* add x10, x23, x9 */
+  EI(0x39400000u | ((u32)offsetof(SH2DynMemFast, hwCode) << 10) | (A_S1 << 5) | A_S1);  /* ldrb w10, [x10, #hwCode] */
+  EI(0x35000000u | A_S1); p[n++] = E - 4;                          /* cbnz w10 */
+  return n;
+}
+static void be_ram_store(int size) {
+  a64_movi(A_S1, 0xFFFFFu);
+  a64_rrr(A_AND, A_S0, 1, A_S1);
+  if (size == 1) { a64_movi(A_S1, 1); a64_rrr(A_EOR, A_S0, A_S0, A_S1); }
+  EI(0xF9400000u | (1 << 10) | (23 << 5) | A_S1);                  /* ldr x10, [x23, #8] */
+  if (size == 4) {
+    EI(0x13800000u | (2 << 16) | (16 << 10) | (2 << 5) | 11);      /* ror w11, w2, #16 */
+    EI(0xB8206800u | (A_S0 << 16) | (A_S1 << 5) | 11);             /* str w11, [x10, x9] */
+  } else if (size == 2) EI(0x78206800u | (A_S0 << 16) | (A_S1 << 5) | 2);
+  else EI(0x38206800u | (A_S0 << 16) | (A_S1 << 5) | 2);
+}
+
 /* Exit stubs. */
 static void be_stub_resume(u32 pc, u32 idx, int dni, u8 *blockTail) {
   if (dni) be_st8i(OFF_DNI, 1);

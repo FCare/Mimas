@@ -167,6 +167,26 @@ static void be_ram_load(int size) {
   else { EB(0x0F); EB(0xB6); EB(0x00); }
 }
 
+/* Direct write to the high work RAM: address in T1, value in T2. */
+static int be_ram_wcheck(int size, patch_t p[5]) {
+  int n = 3;
+  be_ram_check(p);
+  if (size > 1) { EB(0xF7); EB(0xC6); ED((u32)size - 1); EB(0x0F); EB(0x85); ED(0); p[n++] = E - 4; }  /* test esi, size - 1 */
+  EB(0x89); EB(0xF0); EB(0xC1); EB(0xE8); EB(12); EB(0x0F); EB(0xB6); EB(0xC0);  /* mov eax, esi ; shr eax, 12 ; movzx eax, al */
+  EB(0x41); EB(0x80); EB(0x7C); EB(0x07); EB((int)offsetof(SH2DynMemFast, hwCode)); EB(0);  /* cmp byte [r15 + rax + hwCode], 0 */
+  EB(0x0F); EB(0x85); ED(0); p[n++] = E - 4;
+  return n;
+}
+static void be_ram_store(int size) {
+  EB(0x89); EB(0xF0);                                  /* mov eax, esi */
+  EB(0x25); ED(0xFFFFFu);
+  if (size == 1) { EB(0x83); EB(0xF0); EB(1); }        /* xor eax, 1 */
+  EB(0x49); EB(0x03); EB(0x47); EB(8);                 /* add rax, [r15 + 8] */
+  if (size == 4) { EB(0x89); EB(0xD1); EB(0xC1); EB(0xC1); EB(16); EB(0x89); EB(0x08); }  /* mov ecx, edx ; rol ecx, 16 ; mov [rax], ecx */
+  else if (size == 2) { EB(0x66); EB(0x89); EB(0x10); }
+  else { EB(0x88); EB(0x10); }
+}
+
 /* Exit stubs. */
 static void x64_dyn_sti(int off, u32 imm) { EB(0x41); EB(0xC7); EB(0x45); EB(off); ED(imm); }
 static void x64_dyn_st_rax(int off) { EB(0x49); EB(0x89); EB(0x45); EB(off); }

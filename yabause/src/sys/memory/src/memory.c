@@ -320,7 +320,8 @@ static u32 lastHWRamBankCol = 0;
 /* Lecture directe de la RAM haute par le code du dynarec (sh2dyn.c). SH2DynMem.hwKey vaut
    (adresse >> 10) pour la rangée de RAM haute du dernier accès, tant que les gestionnaires
    de la zone 0x060 sont ceux d'origine (pas de cache émulé ni de point d'arrêt mémoire) :
-   une lecture à une adresse de même clé ne change rien d'autre que la valeur lue. */
+   un accès à une adresse de même clé ne fait que lire ou écrire la valeur (pour une
+   écriture, il faut en plus que la page ne contienne pas de code décodé : SH2DynMem.hwCode). */
 static int hwDirect = 0;
 #define HW_BANK_SET(rowBank) do { lastHWRamBankCol = (rowBank); SH2DynMem.hwKey = hwDirect ? (0x18000u | (u32)(rowBank)) : 0xFFFFFFFFu; } while (0)
 void SH2DynMemRefresh(void);
@@ -602,13 +603,18 @@ static void FASTCALL BupRamMemoryWriteLong(SH2_struct *context, UNUSED u8* memor
 static u8 FASTCALL HighWramMemoryReadByte(SH2_struct *context, u8* mem, u32 addr);
 static u16 FASTCALL HighWramMemoryReadWord(SH2_struct *context, u8* mem, u32 addr);
 static u32 FASTCALL HighWramMemoryReadLong(SH2_struct *context, u8* mem, u32 addr);
+static void FASTCALL HighWramMemoryWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val);
+static void FASTCALL HighWramMemoryWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val);
+static void FASTCALL HighWramMemoryWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val);
 void SH2DynMemRefresh(void)
 {
    int i;
    hwDirect = 1;
    for (i = 0x600; i < 0x610; i++)
       if ((CacheReadByteList[i] != HighWramMemoryReadByte) || (CacheReadWordList[i] != HighWramMemoryReadWord) ||
-          (CacheReadLongList[i] != HighWramMemoryReadLong) || (MemoryBuffer[i] != &HighWram)) hwDirect = 0;
+          (CacheReadLongList[i] != HighWramMemoryReadLong) || (CacheWriteByteList[i] != HighWramMemoryWriteByte) ||
+          (CacheWriteWordList[i] != HighWramMemoryWriteWord) || (CacheWriteLongList[i] != HighWramMemoryWriteLong) ||
+          (MemoryBuffer[i] != &HighWram)) hwDirect = 0;
    SH2DynMem.hwBase = HighWram;
    SH2DynMem.hwKey = (hwDirect && (HighWram != NULL)) ? (0x18000u | lastHWRamBankCol) : 0xFFFFFFFFu;
 }

@@ -59,10 +59,11 @@ void SH2KronosDelaySlotExec(SH2_struct *sh, u32 addr, u32 op);
 /* From sh2dyn.c. Called by sh2int.c when an entry covered by a compiled block changes. */
 void SH2DynCacheWrite(int cpu, int zone, u32 idx, opcode_func old, opcode_func nw);
 
-/* Read by the generated code: direct reads of the high work RAM (kept by memory.c, see
-   HW_BANK_SET there). hwKey = address >> 10 of the row a direct read is allowed in,
-   0xFFFFFFFF when none. */
-typedef struct { u32 hwKey; u32 pad; u8 *hwBase; } SH2DynMemFast;
+/* Read by the generated code: direct accesses to the high work RAM. hwKey (kept by memory.c,
+   see HW_BANK_SET there) = address >> 10 of the row a direct access is allowed in,
+   0xFFFFFFFF when none. hwCode[page of 4 KB] (kept by sh2int.c) != 0 when a processor has
+   decoded code in the page: a write there must go through the memory function. */
+typedef struct { u32 hwKey; u32 pad; u8 *hwBase; u8 hwCode[256]; } SH2DynMemFast;
 extern SH2DynMemFast SH2DynMem;
 void SH2DynMemRefresh(void);
 

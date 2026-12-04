@@ -53,7 +53,7 @@ int (*SH2DynPeekHook)(u32 addr, u16 *op) = NULL;
 int SH2DynThreshold = 4;
 int SH2DynForce = 0;
 SH2DynStats SH2DynStat;
-SH2DynMemFast SH2DynMem = { 0xFFFFFFFFu, 0, NULL };
+SH2DynMemFast SH2DynMem = { 0xFFFFFFFFu, 0, NULL, { 0 } };
 
 #if SH2DYN_AVAILABLE
 
@@ -274,6 +274,7 @@ static void FASTCALL pWL(SH2_struct *c, u32 a, u32 v) { PROF_T0(); SH2MappedMemo
 #define SH2MappedMemoryWriteLong pWL
 #endif
 static void rdCall(int size);
+static void wrCall(int size);
 /* address in T1 -> value in T0 (not extended) */
 static void rd(int size) {
   /* high work RAM, same row as the last access, bus state unchanged: the memory function
@@ -291,6 +292,18 @@ static void rdCall(int size) {
 }
 /* address in T1, value in T2 */
 static void wr(int size) {
+  /* high work RAM, same row as the last access, bus state unchanged, aligned, no decoded
+     code in the page: the memory function would do nothing but write; otherwise call it */
+  patch_t p[5], done;
+  int i;
+  const int np = be_ram_wcheck(size, p);
+  be_ram_store(size);
+  done = be_jmp();
+  for (i = 0; i < np; i++) be_bind(p[i], E);
+  wrCall(size);
+  be_bind(done, E);
+}
+static void wrCall(int size) {
   if (size == 1) be_zext8(T2, T2); else if (size == 2) be_zext16(T2, T2);
   callC(size == 1 ? (void *)SH2MappedMemoryWriteByte : size == 2 ? (void *)SH2MappedMemoryWriteWord : (void *)SH2MappedMemoryWriteLong);
 }

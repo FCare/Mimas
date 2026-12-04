@@ -235,6 +235,9 @@ u16 *sh2dynPageUse[2][9];
 static u16 codePages[2][9][0x200000 >> CODE_PAGE_SHIFT];
 
 static INLINE void cacheSet(int cpu, int cid, u32 idx, opcode_func f);
+/* For the dynarec: pages of the high work RAM (zone 6) where one of the processors has
+   decoded code. Its generated code writes to the other pages without calling notify. */
+#define CODE_PAGE_HW(cid, page) do { if ((cid) == 6) SH2DynMem.hwCode[page] = (u8)((codePages[0][6][page] | codePages[1][6][page]) != 0); } while (0)
 
 opcode_func BUPEntries[10] = {
   BiosBUPSelectPartition,
@@ -258,9 +261,9 @@ static u16 FASTCALL FetchInvalid(SH2_struct *context, UNUSED u32 addr)
 static INLINE void cacheSet(int cpu, int cid, u32 idx, opcode_func f) {
   opcode_func *p = &cacheCode[cpu][cid][idx];
   if (*p == decode) {
-    if (f != decode) codePages[cpu][cid][idx >> CODE_PAGE_SHIFT]++;
+    if (f != decode) { codePages[cpu][cid][idx >> CODE_PAGE_SHIFT]++; CODE_PAGE_HW(cid, idx >> CODE_PAGE_SHIFT); }
   } else if (f == decode) {
-    codePages[cpu][cid][idx >> CODE_PAGE_SHIFT]--;
+    codePages[cpu][cid][idx >> CODE_PAGE_SHIFT]--; CODE_PAGE_HW(cid, idx >> CODE_PAGE_SHIFT);
   }
   if (*p != f) {
     const opcode_func old = *p;
@@ -404,6 +407,7 @@ int SH2KronosInterpreterInit(void)
    // Comptes par page : aucune entrée décodée, sauf la zone non décodée (toutes ses entrées
    // valent SH2undecoded, qu'une écriture remplace par decode comme avant)
    memset(codePages, 0, sizeof(codePages));
+   memset(SH2DynMem.hwCode, 0, sizeof(SH2DynMem.hwCode));
    for (j = 0; j < (cacheSize[8] >> CODE_PAGE_SHIFT); j++) {
        codePages[0][8][j] = CODE_PAGE_ENTRIES;
        codePages[1][8][j] = CODE_PAGE_ENTRIES;
@@ -1028,6 +1032,7 @@ static void notify(u32 start, u32 length) {
         const opcode_func old = *p;
         *p = decode;
         codePages[cpu][cid][page]--;
+        CODE_PAGE_HW(cid, page);
         tm_notify_reset++;
         if ((sh2dynPageUse[cpu][cid] != NULL) && (sh2dynPageUse[cpu][cid][idx >> SH2DYN_PAGE_SHIFT] != 0))
           SH2DynCacheWrite(cpu, cid, idx, old, decode);
