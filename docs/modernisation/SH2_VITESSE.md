@@ -164,3 +164,12 @@ empreintes. Ils restent dans l'historique de la branche (commits `fae7360dd`, `e
   l'écriture, lecture directe du créneau de retard), sans changer le comportement.
 - **Recompilation dynamique** (étape 6, non validée) : c'est la seule voie vers un facteur
   1,5 à 2 sur l'interprétation.
+
+### Étape 6 : recompilation dynamique (4 décembre 2026, branche `sh2-dynarec`)
+
+Faite à la demande de Francois, voir `SH2_DYNAREC.md`. Le recompilateur est une couche
+au-dessus de l'interpréteur (mêmes fonctions mémoire, même fin de tranche au cycle près) ;
+il donne les mêmes traces image par image sur les huit jeux de référence et retire 20 à
+30 % du temps SH-2+SCU sur x86-64. Le facteur 1,5 à 2 espéré sur l'interprétation n'est
+pas atteint sur le temps total : le coût fixe par tranche de 32 cycles et les accès
+mémoire pèsent maintenant plus que les instructions.

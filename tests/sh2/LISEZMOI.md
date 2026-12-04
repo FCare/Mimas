@@ -141,6 +141,22 @@ Corrigés le 4 décembre 2026 dans `sh2_opcodes.c`, à la demande de Francois :
   bus ni états d'attente ; les cycles des exceptions pour instruction illégale ne sont pas
   comparés (le manuel ne les donne pas).
 
+## Le recompilateur dynamique
+
+`lancer.sh` passe aussi le recompilateur dynamique (`sh2dyn.c`, voir
+`docs/modernisation/SH2_DYNAREC.md`) quand la copie des sources en a un, dans deux modes :
+
+- tout compiler à la première visite (`BANC_SH2=dynarec`) : le banc décode d'avance les
+  instructions du programme de test pour que chaque test passe par le code natif ; ce mode
+  n'existe que pour le banc ;
+- compiler à la deuxième visite ce que l'interpréteur a décodé (`BANC_SH2=dynarec
+  BANC_DYN_SEUIL=2`) : le régime de l'émulateur, avec écritures dans le code et blocs tués.
+
+Les deux doivent donner l'empreinte de l'interpréteur. `arm64.sh` fait la même comparaison
+pour ARM64, sous qemu dans un conteneur Docker. La mémoire du banc est plate : la lecture
+directe de la RAM haute par le code natif n'y est jamais prise (elle est vérifiée par les
+traces de jeux, `frontend/test/sh2-dynarec.sh`).
+
 ## Fichiers
 
 | Fichier | Rôle |
@@ -152,4 +168,5 @@ Corrigés le 4 décembre 2026 dans `sh2_opcodes.c`, à la demande de Francois :
 | `sst_sh4.c` | filet facultatif : modèle contre SingleStepTests/sh4 |
 | `verif_decodage.c` | décodage du modèle contre le tableau des codes du manuel |
 | `construire.sh`, `lancer.sh` | construction et lancement |
+| `arm64.sh`, `arm64/Dockerfile` | le banc compilé pour ARM64 et lancé sous qemu |
 | `reference/` | empreinte et liste des écarts enregistrées |

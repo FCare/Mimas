@@ -37,6 +37,8 @@ u32 lastHWRamBankCol = 0, lastLWRamBankCol = 0;
 /* Le dynarec lit le code des zones compilables directement en mémoire : ici, par le banc. */
 u8 *HighWram = NULL, *LowWram = NULL, *BiosRom = NULL;
 static int glue_peek(u32 addr, u16 *op) { *op = tm_fetch(addr); return 1; }
+/* Pas de RAM de la Saturn ici : la lecture directe du code natif n'est jamais prise. */
+void SH2DynMemRefresh(void) { }
 #endif
 
 static int fetch_probe; /* compte les lectures pendant le repérage des zones de code */

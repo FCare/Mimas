@@ -420,3 +420,22 @@ change n'est pas forcément une régression : comparer les planches.
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
+
+- **Recompilateur dynamique SH-2** (branche `sh2-dynarec`, non fusionnée ; demande de
+  Francois du 4 décembre 2026 ; détail dans `SH2_DYNAREC.md`, skill `dynarec-sh2`).
+  - Couche au-dessus de l'interpréteur : ne compile que ce que l'interpréteur a décodé,
+    suspend ou tue ses blocs dès qu'une entrée de `cacheCode` change (`cacheSet`), appelle
+    les mêmes fonctions mémoire, teste la fin de tranche après chaque instruction, relit le
+    créneau de retard. Émetteurs x86-64 et ARM64 (`sh2dyn.c`, `sh2dyn_x64.h`,
+    `sh2dyn_a64.h`). Activé par `KRONOS_SH2=dynarec` ; l'interpréteur reste le défaut.
+  - Vérifié : banc `tests/sh2` à l'empreinte de référence pour le dynarec dans ses deux
+    modes (x86-64 ; ARM64 sous qemu) ; huit jeux de référence identiques à l'interpréteur
+    à chacune des 6000 images (`KRONOS_SH2_TRACE`, `frontend/test/sh2-dynarec.sh`).
+  - Mesuré (x86-64, 3000 images, SH-2+SCU) : Virtua Fighter 2 7,9 s → 5,4 s ; Sega Rally
+    10,8 s → 8,2 s ; Burning Rangers 10,4 s → 8,5 s. À refaire machine calme.
+  - PROVISOIRE : ARM64 jamais lancé sur un téléphone (qemu seulement), vitesse ARM64 non
+    mesurée ; lecture directe de la RAM haute couverte par les traces de jeux, pas par le
+    banc. Le build Android `jni/` ne compile pas aujourd'hui (rendu OpenGL, `VERSION`),
+    sans rapport avec le dynarec.
+  - À FAIRE : décision de Francois sur la fusion et sur le cœur par défaut ; option
+    libretro ; écritures directes en RAM, sauts calculés sans répartiteur.

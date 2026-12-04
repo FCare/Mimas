@@ -862,8 +862,9 @@ FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles) {
 }
 static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
   Dyn *d = dyn[context->isslave];
+  if (arena == NULL) { SH2KronosInterpreterExec(context, cycles); return; } /* no executable memory */
   context->target_cycles = context->cycles + cycles;
-  SH2HandleInterrupts(context);
+  if (context->intPriority != 0) SH2HandleInterrupts(context); /* it does nothing otherwise */
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
     const u32 pc = context->regs.PC;
     u8 *entry = NULL;
@@ -928,7 +929,12 @@ int SH2KronosDynarecInit(void) {
   if (SH2DynThreshold > 255) SH2DynThreshold = 255;
   if (arena == NULL) {
     arena = mmap(NULL, ARENA_SIZE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (arena == MAP_FAILED) { arena = NULL; return -1; }
+    if (arena == MAP_FAILED) {
+      /* the system refuses writable and executable memory: the core runs as the interpreter */
+      arena = NULL;
+      fprintf(stderr, "SH2 dynarec: pas de mémoire exécutable, interpréteur utilisé\n");
+      return 0;
+    }
     pool = malloc(POOL_SIZE);
     E = arena;
     be_gen_trampolines();
@@ -944,6 +950,7 @@ int SH2KronosDynarecInit(void) {
     }
     if (getenv("KRONOS_SH2DYN_STATS") != NULL && !statsAtExit) { statsAtExit = 1; atexit(printStats); }
   }
+  SH2DynMemRefresh();
   flushAll();
   dyn[0]->fromNative = dyn[1]->fromNative = 0;
   dyn[0]->seqPC = dyn[1]->seqPC = 1;

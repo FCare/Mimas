@@ -10,7 +10,8 @@ en anglais et on suit son style.
    `docs/modernisation/ETAT.md` (où on en est, ce qui est provisoire).
 2. Compiler et lancer le test de non-régression (voir « Commandes ») avant de toucher au code.
 3. Le skill `.claude/skills/reprendre-kronos` décrit ces gestes ; `.claude/skills/vitesse-sh2`
-   ceux du travail sur les SH-2 (mesurer, vérifier), avec `docs/modernisation/SH2_INTERPRETEUR.md`.
+   ceux du travail sur les SH-2 (mesurer, vérifier), avec `docs/modernisation/SH2_INTERPRETEUR.md` ;
+   `.claude/skills/dynarec-sh2` ceux du recompilateur dynamique SH-2 (`docs/modernisation/SH2_DYNAREC.md`).
 
 ## Règles
 
@@ -45,7 +46,9 @@ build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so -
   --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900   # test sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
 build/frontend/kronos-run --vulkan ...                 # même test avec le rendu Vulkan (comparer aux images OpenGL)
-tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (40 s) : à relancer après tout changement de l'interpréteur
+tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (1 min 30) : interpréteur et dynarec, à relancer après tout changement de l'un ou de l'autre
+frontend/test/sh2-dynarec.sh "<jeu>" [images]        # dynarec SH-2 (KRONOS_SH2=dynarec) contre l'interpréteur : traces par image et temps
+tests/sh2/arm64.sh                                    # le banc sur ARM64, sous qemu dans Docker
 
 # Build libretro historique (RetroArch, buildbot), à garder synchronisé avec yabause/src/libretro/CMakeLists.txt
 make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
