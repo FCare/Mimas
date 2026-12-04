@@ -119,4 +119,36 @@
 #define vdp1_dispatch_cmd vk_vdp1_dispatch_cmd
 #define vdp1_backend_reset vk_vdp1_backend_reset
 #define vdp1_reset_current_program vk_vdp1_reset_current_program
+/* rbg_compute.cpp, seconde compilation (rbg_compute_vk.cpp) ; la classe aussi, pour ses méthodes en ligne */
+#define a_prg_rbg_0_2w_bitmap vk_a_prg_rbg_0_2w_bitmap
+#define a_prg_rbg_0_2w_p1_4bpp vk_a_prg_rbg_0_2w_p1_4bpp
+#define a_prg_rbg_0_2w_p1_8bpp vk_a_prg_rbg_0_2w_p1_8bpp
+#define a_prg_rbg_0_2w_p2_4bpp vk_a_prg_rbg_0_2w_p2_4bpp
+#define a_prg_rbg_0_2w_p2_8bpp vk_a_prg_rbg_0_2w_p2_8bpp
+#define a_prg_rbg1_1_2w_p1_4bpp vk_a_prg_rbg1_1_2w_p1_4bpp
+#define a_prg_rbg1_1_2w_p1_8bpp vk_a_prg_rbg1_1_2w_p1_8bpp
+#define a_prg_rbg1_1_2w_p2_4bpp vk_a_prg_rbg1_1_2w_p2_4bpp
+#define a_prg_rbg1_1_2w_p2_8bpp vk_a_prg_rbg1_1_2w_p2_8bpp
+#define a_prg_rbg_1_2w_bitmap vk_a_prg_rbg_1_2w_bitmap
+#define a_prg_rbg_1_2w_p1_4bpp vk_a_prg_rbg_1_2w_p1_4bpp
+#define a_prg_rbg_1_2w_p1_8bpp vk_a_prg_rbg_1_2w_p1_8bpp
+#define a_prg_rbg_1_2w_p2_4bpp vk_a_prg_rbg_1_2w_p2_4bpp
+#define a_prg_rbg_1_2w_p2_8bpp vk_a_prg_rbg_1_2w_p2_8bpp
+#define a_prg_rbg_2_2w_bitmap vk_a_prg_rbg_2_2w_bitmap
+#define a_prg_rbg_2_2w_p1_4bpp vk_a_prg_rbg_2_2w_p1_4bpp
+#define a_prg_rbg_2_2w_p1_8bpp vk_a_prg_rbg_2_2w_p1_8bpp
+#define a_prg_rbg_2_2w_p2_4bpp vk_a_prg_rbg_2_2w_p2_4bpp
+#define a_prg_rbg_2_2w_p2_8bpp vk_a_prg_rbg_2_2w_p2_8bpp
+#define a_prg_rbg_3_2w_bitmap vk_a_prg_rbg_3_2w_bitmap
+#define a_prg_rbg_3_2w_p1_4bpp vk_a_prg_rbg_3_2w_p1_4bpp
+#define a_prg_rbg_3_2w_p1_8bpp vk_a_prg_rbg_3_2w_p1_8bpp
+#define a_prg_rbg_3_2w_p2_4bpp vk_a_prg_rbg_3_2w_p2_4bpp
+#define a_prg_rbg_3_2w_p2_8bpp vk_a_prg_rbg_3_2w_p2_8bpp
+#define prg_generate_rbg vk_prg_generate_rbg
+#define RBGGenerator_getLnclTexture vk_RBGGenerator_getLnclTexture
+#define RBGGenerator_getTexture vk_RBGGenerator_getTexture
+#define RBGGenerator_resize vk_RBGGenerator_resize
+#define RBGGenerator_update vk_RBGGenerator_update
+#define RBGGenerator vk_RBGGenerator
+#define RBGUniform vk_RBGUniform
 #endif

@@ -319,6 +319,7 @@ static int vk1_init_once(void) {
   VkPhysicalDeviceProperties props;
   vkGetPhysicalDeviceProperties(g_vk.gpu, &props);
   V.align = props.limits.minStorageBufferOffsetAlignment;
+  if (props.limits.minUniformBufferOffsetAlignment > V.align) V.align = props.limits.minUniformBufferOffsetAlignment;
   if (V.align < 16) V.align = 16;
   if (!vk1_buffer(&V.ram, 0x80000, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ||
@@ -609,3 +610,10 @@ void vdp1_backend_reset(void) {
     }
   V.prog = -1;
 }
+
+/* --- Partage avec le générateur RBG --- */
+VkCommandBuffer vk1_cmd(void) { return begin()->cmd; }
+VkDeviceSize vk1_ring_alloc(VkDeviceSize size, void** ptr) { return ring_alloc(size, ptr); }
+VkBuffer vk1_ring_buffer(void) { return V.ring.buffer; }
+VkDeviceSize vk1_ring_size(void) { return V.ring.size; }
+void vk1_barrier(VkCommandBuffer cmd) { barrier(cmd); }

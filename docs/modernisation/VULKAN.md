@@ -108,6 +108,8 @@ Points 1 et 2 faits ; point 3 commencé :
 | `vulkan/vidvk.c` | fonctions de `renderer.c` purement processeur (recopie de la CRAM) |
 | `vulkan/vdp1_compute_vk.c` | seconde compilation de `vdp1_compute.c` (logique VDP1 commune) |
 | `vulkan/vk_vdp1.c` | parties Vulkan du VDP1 : programmes compute, lots de commandes, anneau de transfert, relecture |
+| `vulkan/rbg_compute_vk.cpp` | seconde compilation de `rbg_compute.cpp` (choix des programmes RBG communs) |
+| `vulkan/vk_rbg.c` | parties Vulkan du générateur RBG |
 | `opengl/compute_shader/include/vdp1_shader_uniforms.h` | uniformes des shaders VDP1 par rendu (constantes poussées en Vulkan) |
 
 Correspondance avec OpenGL pour le tracé d'un plan : l'atlas est lu par `texelFetch` aux mêmes

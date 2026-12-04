@@ -140,6 +140,21 @@ change n'est pas forcément une régression : comparer les planches.
     soumette la composition passerait devant elle (sans effet tant que la composition lit le
     tampon d'affichage et le VDP1 le tampon de tracé).
 
+- **Vulkan, jalon 5 : plans de rotation (RBG).** `rbg_compute.cpp` est compilé deux fois
+  (`vulkan/rbg_compute_vk.cpp`, classe renommée `vk_RBGGenerator`) ; ses appels OpenGL sont
+  isolés (`#ifdef KRONOS_VK_BUILD`), la partie Vulkan est `vulkan/vk_rbg.c` : mêmes programmes
+  compute, créés au premier usage, données de chaque calcul dans l'anneau du VDP1 (décalages
+  dynamiques), VRAM en mémoire de la carte. La partie commune appelle le générateur par
+  `g_ygl_backend.rbg_update`. Les plans RBG sont tracés avec les mêmes quadrilatères en lisant
+  l'image calculée ; les coefficients de couleur de ligne des RBG passent à la composition.
+  - Vérifié : fond du menu de Sega Rally, sol de Virtua Fighter 2, NiGHTS. Hors images de
+    transition, les seuls écarts avec OpenGL sont des décalages de moins d'un point dans le
+    sol de VF2 et le fond de Sega Rally (arrondis flottants du calcul RBG, compilateur GLSL
+    d'OpenGL contre SPIR-V) et 1/255 sur certaines images de fondu. OpenGL lui-même varie
+    d'une exécution à l'autre sur ces images de transition (voir non-déterminisme).
+  - PROVISOIRE : les programmes RBG gardent leurs numéros après une remise à zéro du contexte
+    Vulkan (sources conservées, pipelines recréés) ; non essayé.
+
 ## En cours
 
-Étape 4 : RBG compute (`rbg_compute.cpp`) en Vulkan, puis agrandissement interne et filtres de sortie.
+Étape 4 : agrandissement interne et filtres de sortie en Vulkan, réglages (maillage, bandes) à essayer, puis bascule par défaut sur Vulkan et retrait d'OpenGL.

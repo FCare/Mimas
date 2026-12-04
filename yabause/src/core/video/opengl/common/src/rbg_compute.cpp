@@ -23,6 +23,10 @@ extern "C"{
 #include "yui.h"
 #include "vidshared.h"
 #include <math.h>
+#ifdef KRONOS_VK_BUILD
+/* Rendu Vulkan : parties propres au rendu dans vulkan/vk_rbg.c (noms vk_*). */
+#include "vk_rbg.h"
+#endif
 }
 
 #define YGLDEBUG
@@ -1139,6 +1143,7 @@ class RBGGenerator{
 
 	int local_size_x = 8;
 	int local_size_y = 8;
+	GLuint current_prg_ = 0;  /* programme choisi (rendu Vulkan) */
 
 protected:
   RBGGenerator() {
@@ -1162,6 +1167,11 @@ public:
 
   void resize(int width, int height) {
 	if (tex_width_ == width && tex_height_ == height) return;
+#ifdef KRONOS_VK_BUILD
+	tex_width_ = width;
+	tex_height_ = height;
+	vkrbg_resize(width, height);
+#else
 
 	DEBUGWIP("resize %d, %d\n",width,height);
 
@@ -1242,8 +1252,15 @@ public:
 
 	YGLDEBUG("resize tex_surface_=%d, tex_surface_1=%d\n",tex_surface_,tex_surface_1);
 
+#endif
   }
 
+#ifdef KRONOS_VK_BUILD
+  GLuint createProgram(int count, const GLchar** prg_strs) {
+	  return (GLuint)vkrbg_create_program(count, (const char**)prg_strs);
+  }
+  void useProgram(GLuint prg) { current_prg_ = prg; }
+#else
   GLuint createProgram(int count, const GLchar** prg_strs) {
 	  GLuint result = glCreateShader(GL_COMPUTE_SHADER);
 	  glShaderSource(result, count, prg_strs, NULL);
@@ -1291,6 +1308,9 @@ public:
 	  return program;
   }
 
+  void useProgram(GLuint prg) { glUseProgram(prg); }
+#endif
+
   //-----------------------------------------------
   void init( int width, int height ) {
 
@@ -1298,6 +1318,10 @@ public:
     snprintf(prg_generate_rbg,length,prg_generate_rbg_base,local_size_x,local_size_y);
 
 	resize(width,height);
+#ifdef KRONOS_VK_BUILD
+	if (prg_rbg_0_2w_p1_4bpp_ != 0) return; // always inisialized!
+	vkrbg_init(struct_size_, sizeof(RBGUniform));
+#else
 	if (ssbo_vram_ != 0) return; // always inisialized!
 
 DEBUGWIP("Init\n");
@@ -1314,6 +1338,7 @@ DEBUGWIP("Init\n");
   glBindBuffer(GL_UNIFORM_BUFFER, scene_uniform);
   glBufferData(GL_UNIFORM_BUFFER, sizeof(RBGUniform), &uniform, GL_DYNAMIC_DRAW);
   glBindBuffer(GL_UNIFORM_BUFFER, 0);
+#endif
 
 	// glGenBuffers(1, &ssbo_window_);
 	// glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_window_);
@@ -1349,6 +1374,9 @@ DEBUGWIP("Init\n");
 	prg_rbg_3_2w_p2_8bpp_ = createProgram(sizeof(a_prg_rbg_3_2w_p2_8bpp) / sizeof(char*), (const GLchar**)a_prg_rbg_3_2w_p2_8bpp);
   }
 
+#ifdef KRONOS_VK_BUILD
+  bool ErrorHandle(const char* name) { (void)name; return true; }
+#else
   bool ErrorHandle(const char* name)
   {
     GLenum   error_code = glGetError();
@@ -1371,6 +1399,7 @@ DEBUGWIP("Init\n");
     } while (error_code != GL_NO_ERROR);
     return  false;
   }
+#endif
 
   template<typename T>
   T Add(T a, T b) {
@@ -1401,12 +1430,12 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_4bpp,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_4bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_4bpp_);
 						break;
 					}
 					case 1: { // SF3S1( Initial )
 						//Powerslave
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_8bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_8bpp_);
 						break;
 					}
 					case 2: {
@@ -1416,7 +1445,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_palette,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_16bpp_p_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_16bpp_p_);
 						break;
 					}
 					case 3: { // NHL 97 Title, GRANDIA Title
@@ -1426,7 +1455,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_16bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_16bpp_);
 						break;
 					}
 					case 4: {
@@ -1436,7 +1465,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_32bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_32bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_32bpp_);
 						break;
 					}
 					}
@@ -1445,11 +1474,11 @@ DEBUGWIP("Init\n");
 					if (rbg->ctrl.info.patterndatasize == 1) {
 						switch (rbg->ctrl.info.colornumber) {
 							case 0: { // Dead or Alive, Radiant Silver Gun, Diehard
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_4bpp_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_4bpp_);
 								break;
 							}
 							case 1: { // Sakatuku 2 ( Initial Setting ), Virtua Fighter 2, Virtual-on
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_8bpp_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_8bpp_);
 								break;
 							}
 							case 2: {
@@ -1459,7 +1488,7 @@ DEBUGWIP("Init\n");
 										prg_rbg_getcolor_16bpp_palette,
 										prg_generate_rbg_end);
 								}
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_16bpp_p_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_16bpp_p_);
 								break;
 							}
 							case 3: {
@@ -1469,7 +1498,7 @@ DEBUGWIP("Init\n");
 										prg_rbg_getcolor_16bpp_rbg,
 										prg_generate_rbg_end);
 								}
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_16bpp_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_16bpp_);
 								break;
 							}
 							case 4: {
@@ -1479,7 +1508,7 @@ DEBUGWIP("Init\n");
 										prg_rbg_getcolor_32bpp_rbg,
 										prg_generate_rbg_end);
 								}
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_32bpp_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_32bpp_);
 								break;
 							}
 						}
@@ -1487,12 +1516,12 @@ DEBUGWIP("Init\n");
 					else {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_4bpp_);
 							break;
 						}
 						case 1: { // NHL97(In Game), BIOS
 							//ICI
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_8bpp_);
 							break;
 						}
 						case 2: {
@@ -1502,7 +1531,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -1512,7 +1541,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_16bpp_);
 							break;
 						}
 						case 4: {
@@ -1522,7 +1551,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_32bpp_);
 							break;
 						}
 						}
@@ -1539,11 +1568,11 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_4bpp,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_4bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_4bpp_);
 						break;
 					}
 					case 1: {
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_8bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_8bpp_);
 						break;
 					}
 					case 2: {
@@ -1553,7 +1582,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_palette,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_16bpp_p_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_16bpp_p_);
 						break;
 					}
 					case 3: {
@@ -1563,7 +1592,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_16bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_16bpp_);
 						break;
 					}
 					case 4: {
@@ -1573,7 +1602,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_32bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_32bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_32bpp_);
 						break;
 					}
 					}
@@ -1582,11 +1611,11 @@ DEBUGWIP("Init\n");
 					if (rbg->ctrl.info.patterndatasize == 1) {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p1_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p1_4bpp_);
 							break;
 						}
 						case 1: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p1_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p1_8bpp_);
 							break;
 						}
 						case 2: {
@@ -1596,7 +1625,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p1_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p1_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -1606,7 +1635,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p1_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p1_16bpp_);
 							break;
 						}
 						case 4: {
@@ -1616,7 +1645,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p1_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p1_32bpp_);
 							break;
 						}
 						}
@@ -1624,11 +1653,11 @@ DEBUGWIP("Init\n");
 					else {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_4bpp_);
 							break;
 						}
 						case 1: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_8bpp_);
 							break;
 						}
 						case 2: {
@@ -1638,7 +1667,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -1648,7 +1677,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_16bpp_);
 							break;
 						}
 						case 4: {
@@ -1658,7 +1687,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_32bpp_);
 							break;
 						}
 						}
@@ -1675,12 +1704,12 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_4bpp,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_bitmap_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_bitmap_4bpp_);
 							break;
 						}
 						case 1: {
 							//Mass destruction, //Nissan GTR
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_bitmap_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_bitmap_8bpp_);
 							break;
 						}
 						case 2: {
@@ -1690,7 +1719,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_bitmap_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_bitmap_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -1700,7 +1729,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_bitmap_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_bitmap_16bpp_);
 							break;
 						}
 						case 4: {
@@ -1710,7 +1739,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_bitmap_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_bitmap_32bpp_);
 							break;
 						}
 						}
@@ -1720,11 +1749,11 @@ DEBUGWIP("Init\n");
 					if (rbg->ctrl.info.patterndatasize == 1) {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: { // BlukSlash, J League Go Go Goal
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p1_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p1_4bpp_);
 							break;
 						}
 						case 1: { // Panzer Dragoon Zwei, Toshiden(Title) ToDo: Sky bug
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p1_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p1_8bpp_);
 							break;
 						}
 						case 2: {
@@ -1734,7 +1763,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p1_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p1_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -1744,7 +1773,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p1_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p1_16bpp_);
 							break;
 						}
 						case 4: {
@@ -1754,7 +1783,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p1_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p1_32bpp_);
 							break;
 						}
 						}
@@ -1762,11 +1791,11 @@ DEBUGWIP("Init\n");
 					else {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p2_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p2_4bpp_);
 							break;
 						}
 						case 1: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p2_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p2_8bpp_);
 							break;
 						}
 						case 2: {
@@ -1776,7 +1805,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p2_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p2_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -1786,7 +1815,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p2_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p2_16bpp_);
 							break;
 						}
 						case 4: {
@@ -1796,7 +1825,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_2_2w_p2_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_2_2w_p2_32bpp_);
 							break;
 						}
 						}
@@ -1813,11 +1842,11 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_4bpp,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_bitmap_4bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_bitmap_4bpp_);
 						break;
 					}
 					case 1: {
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_bitmap_8bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_bitmap_8bpp_);
 						break;
 					}
 					case 2: {
@@ -1827,7 +1856,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_palette,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_bitmap_16bpp_p_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_bitmap_16bpp_p_);
 						break;
 					}
 					case 3: {
@@ -1837,7 +1866,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_bitmap_16bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_bitmap_16bpp_);
 						break;
 					}
 					case 4: {
@@ -1847,7 +1876,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_32bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_bitmap_32bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_bitmap_32bpp_);
 						break;
 					}
 					}
@@ -1857,11 +1886,11 @@ DEBUGWIP("Init\n");
 					if (rbg->ctrl.info.patterndatasize == 1) {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p1_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p1_4bpp_);
 							break;
 						}
 						case 1: { // Final Fight Revenge, Grandia main
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p1_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p1_8bpp_);
 							break;
 						}
 						case 2: {
@@ -1871,7 +1900,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p1_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p1_16bpp_p_);
 							break;
 						}
 						case 3: { // Power Drift
@@ -1881,7 +1910,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p1_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p1_16bpp_);
 							break;
 						}
 						case 4: {
@@ -1891,7 +1920,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p1_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p1_32bpp_);
 							break;
 						}
 						}
@@ -1899,12 +1928,12 @@ DEBUGWIP("Init\n");
 					else {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p2_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p2_4bpp_);
 							break;
 						}
 						case 1: {
 							//Issue with high velocity
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p2_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p2_8bpp_);
 							break;
 						}
 						case 2: {
@@ -1914,7 +1943,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p2_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p2_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -1924,7 +1953,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p2_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p2_16bpp_);
 							break;
 						}
 						case 4: {
@@ -1934,7 +1963,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_3_2w_p2_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_3_2w_p2_32bpp_);
 							break;
 						}
 						}
@@ -1957,12 +1986,12 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_4bpp,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_4bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_4bpp_);
 						break;
 					}
 					case 1: { // SF3S1( Initial )
 						//Powerslave
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_8bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_8bpp_);
 						break;
 					}
 					case 2: {
@@ -1972,7 +2001,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_palette,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_16bpp_p_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_16bpp_p_);
 						break;
 					}
 					case 3: { // NHL 97 Title, GRANDIA Title
@@ -1982,7 +2011,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_16bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_16bpp_);
 						break;
 					}
 					case 4: {
@@ -1992,7 +2021,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_32bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_bitmap_32bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_bitmap_32bpp_);
 						break;
 					}
 					}
@@ -2001,11 +2030,11 @@ DEBUGWIP("Init\n");
 					if (rbg->ctrl.info.patterndatasize == 1) {
 						switch (rbg->ctrl.info.colornumber) {
 							case 0: { // Dead or Alive, Radiant Silver Gun, Diehard
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_4bpp_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_4bpp_);
 								break;
 							}
 							case 1: { // Sakatuku 2 ( Initial Setting ), Virtua Fighter 2, Virtual-on
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_8bpp_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_8bpp_);
 								break;
 							}
 							case 2: {
@@ -2015,7 +2044,7 @@ DEBUGWIP("Init\n");
 										prg_rbg_getcolor_16bpp_palette,
 										prg_generate_rbg_end);
 								}
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_16bpp_p_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_16bpp_p_);
 								break;
 							}
 							case 3: {
@@ -2025,7 +2054,7 @@ DEBUGWIP("Init\n");
 										prg_rbg_getcolor_16bpp_rbg,
 										prg_generate_rbg_end);
 								}
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_16bpp_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_16bpp_);
 								break;
 							}
 							case 4: {
@@ -2035,7 +2064,7 @@ DEBUGWIP("Init\n");
 										prg_rbg_getcolor_32bpp_rbg,
 										prg_generate_rbg_end);
 								}
-								DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p1_32bpp_);
+								DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p1_32bpp_);
 								break;
 							}
 						}
@@ -2043,12 +2072,12 @@ DEBUGWIP("Init\n");
 					else {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_4bpp_);
 							break;
 						}
 						case 1: { // NHL97(In Game), BIOS
 							//ICI
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_8bpp_);
 							break;
 						}
 						case 2: {
@@ -2058,7 +2087,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -2068,7 +2097,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_16bpp_);
 							break;
 						}
 						case 4: {
@@ -2078,7 +2107,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_0_2w_p2_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_0_2w_p2_32bpp_);
 							break;
 						}
 						}
@@ -2095,11 +2124,11 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_4bpp,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_4bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_4bpp_);
 						break;
 					}
 					case 1: {
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_8bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_8bpp_);
 						break;
 					}
 					case 2: {
@@ -2109,7 +2138,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_palette,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_16bpp_p_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_16bpp_p_);
 						break;
 					}
 					case 3: {
@@ -2119,7 +2148,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_16bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_16bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_16bpp_);
 						break;
 					}
 					case 4: {
@@ -2129,7 +2158,7 @@ DEBUGWIP("Init\n");
 								prg_rbg_getcolor_32bpp_rbg,
 								prg_generate_rbg_end);
 						}
-						DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_bitmap_32bpp_);
+						DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_bitmap_32bpp_);
 						break;
 					}
 					}
@@ -2138,11 +2167,11 @@ DEBUGWIP("Init\n");
 					if (rbg->ctrl.info.patterndatasize == 1) {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg1_1_2w_p1_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg1_1_2w_p1_4bpp_);
 							break;
 						}
 						case 1: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg1_1_2w_p1_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg1_1_2w_p1_8bpp_);
 							break;
 						}
 						case 2: {
@@ -2152,7 +2181,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p1_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p1_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -2162,7 +2191,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p1_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p1_16bpp_);
 							break;
 						}
 						case 4: {
@@ -2172,7 +2201,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p1_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p1_32bpp_);
 							break;
 						}
 						}
@@ -2180,11 +2209,11 @@ DEBUGWIP("Init\n");
 					else {
 						switch (rbg->ctrl.info.colornumber) {
 						case 0: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_4bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_4bpp_);
 							break;
 						}
 						case 1: {
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_8bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_8bpp_);
 							break;
 						}
 						case 2: {
@@ -2194,7 +2223,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_palette,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_16bpp_p_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_16bpp_p_);
 							break;
 						}
 						case 3: {
@@ -2204,7 +2233,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_16bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_16bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_16bpp_);
 							break;
 						}
 						case 4: {
@@ -2214,7 +2243,7 @@ DEBUGWIP("Init\n");
 									prg_rbg_getcolor_32bpp_rbg,
 									prg_generate_rbg_end);
 							}
-							DEBUGWIP("prog %d\n", __LINE__);glUseProgram(prg_rbg_1_2w_p2_32bpp_);
+							DEBUGWIP("prog %d\n", __LINE__);useProgram(prg_rbg_1_2w_p2_32bpp_);
 							break;
 						}
 						}
@@ -2233,7 +2262,9 @@ DEBUGWIP("Init\n");
 
 		u8 VRAMNeedAnUpdate = Vdp2RamIsUpdated();
 
+#ifndef KRONOS_VK_BUILD
     error = glGetError();
+#endif
 
     if (rbg->ctrl.info.idScreen == RBG0) updateRBG0(rbg, varVdp2Regs);
     else updateRBG1(rbg, varVdp2Regs);
@@ -2301,6 +2332,10 @@ DEBUGWIP("Init\n");
 				break;
 			}
 
+#ifdef KRONOS_VK_BUILD
+  		vkrbg_upload_vram(&Vdp2Ram[0], 0x80000<<(Vdp2Regs->VRSIZE>>15));
+		}
+#else
   		glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_vram_);
   		//glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, 0x80000, (void*)Vdp2Ram);
   		if(mapped_vram == nullptr) mapped_vram = glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, 0x100000, GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
@@ -2311,7 +2346,9 @@ DEBUGWIP("Init\n");
 		}
   glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, ssbo_vram_);
   ErrorHandle("glBindBufferBase");
+#endif
 
+#ifndef KRONOS_VK_BUILD
        if (rbg->ctrl.info.specialcolormode == 3 || rbg->paraA.k_mem_type != 0 || rbg->paraB.k_mem_type != 0 || (_Ygl->linecolorcoef_tex[0]!=0) || (_Ygl->linecolorcoef_tex[1]!=0)) {
                if (ssbo_cram_ == 0) {
                        glGenBuffers(1, &ssbo_cram_);
@@ -2354,6 +2391,7 @@ DEBUGWIP("Init\n");
 	}
        ErrorHandle("glBufferSubData");
        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, ssbo_paraA_);
+#endif
        uniform.vres_scale = (float)_Ygl->heightRatio;
 			 if (_Ygl->interlace == DOUBLE_INTERLACE) uniform.vres_scale *= 2.0;
        uniform.hres_scale = (float)_Ygl->widthRatio;
@@ -2382,6 +2420,16 @@ DEBUGWIP("Init\n");
 	 uniform.lncl_table_addr = Vdp2RamReadWord(NULL, Vdp2Ram, (varVdp2Regs->LCTA.all & 0x7FFFF)<<1);
 	 uniform.cram_mode = Vdp2Internal.ColorMode;
 
+#ifdef KRONOS_VK_BUILD
+       {
+         const int need_cram = (rbg->ctrl.info.specialcolormode == 3 || rbg->paraA.k_mem_type != 0 || rbg->paraB.k_mem_type != 0 || (_Ygl->linecolorcoef_tex[0]!=0) || (_Ygl->linecolorcoef_tex[1]!=0));
+         const vdp2rotationparameter_struct* first = (rbg->ctrl.info.idScreen == RBG0) ? &rbg->paraA : &rbg->paraB;
+         const vdp2rotationparameter_struct* second = (rbg->ctrl.info.idScreen == RBG0) ? &rbg->paraB : &rbg->paraA;
+         vkrbg_dispatch((int)current_prg_, rbg->rbg_type == 0x04 ? 1 : 0, need_cram ? (const void*)Vdp2ColorRam : NULL,
+                        (const void*)rbg->ctrl.info.RotWin, (const void*)&rbg->alpha[0], first, second,
+                        sizeof(vdp2rotationparameter_struct), &uniform, work_groups_x, work_groups_y);
+       }
+#else
   glBindBuffer(GL_UNIFORM_BUFFER, scene_uniform);
        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(RBGUniform), (void*)&uniform);
        ErrorHandle("glBufferSubData");
@@ -2408,9 +2456,15 @@ DEBUGWIP("Init\n");
 	glBindImageTexture(7, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
 
   glBindBuffer(GL_UNIFORM_BUFFER, 0);
+#endif
   }
 
   //-----------------------------------------------
+#ifdef KRONOS_VK_BUILD
+  GLuint getTexture( int id ) { return (GLuint)id; }
+  GLuint getLnclTexture( int id ) { return (GLuint)id; }
+  void onFinish() {}
+#else
   GLuint getTexture( int id ) {
     glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		if (id == 1) {
@@ -2435,7 +2489,7 @@ DEBUGWIP("Init\n");
       glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0 );
     }
   }
-
+#endif
 };
 
 RBGGenerator * RBGGenerator::instance_ = nullptr;

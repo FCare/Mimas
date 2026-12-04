@@ -888,6 +888,7 @@ int YglInit(int width, int height, unsigned int depth) {
   // Crochets de la partie commune (core/video/common/ygl_quads.c).
   g_ygl_backend.tm_realloc = gl_YglTMRealloc;
   g_ygl_backend.program_change = YglProgramChange;
+  g_ygl_backend.rbg_update = RBGGenerator_update;
   unsigned int i,j;
   int maj, min;
   void * dataPointer=NULL;
