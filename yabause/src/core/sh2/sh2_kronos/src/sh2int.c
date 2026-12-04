@@ -548,10 +548,11 @@ static INLINE void SH2UBCInterrupt(SH2_struct *context, u32 flag)
 
    Mesuré sur VF2, Sega Rally et Burning Rangers : 60 à 65 % des instructions exécutées
    sont des boucles de deux ou trois instructions où un SH-2 attend l'autre (il relit une
-   case mémoire et reboucle) ou décompte (dt ; bf). Dans une tranche, rien d'autre que ce
-   SH-2 ne tourne : l'autre processeur, le SCU et les interruptions passent entre les
-   tranches. On peut donc sauter des tours de boucle sans rien changer au résultat, pourvu
-   que la tranche finisse sur la même instruction, au même cycle.
+   case mémoire ou le drapeau de capture d'entrée du FRT et reboucle) ou décompte
+   (dt ; bf). Dans une tranche, rien d'autre que ce SH-2 ne tourne : l'autre processeur,
+   le SCU et les interruptions passent entre les tranches. On peut donc sauter des tours
+   de boucle sans rien changer au résultat, pourvu que la tranche finisse sur la même
+   instruction, au même cycle.
 
    1. Décompte « dt Rn ; bf sur lui-même » : k tours font Rn -= k, T = 0, cycles += 4k.
       k est borné pour que chaque tour sauté ait été exécuté en entier par la boucle
@@ -559,29 +560,38 @@ static INLINE void SH2UBCInterrupt(SH2_struct *context, u32 flag)
    2. Boucle quelconque revenue deux fois de suite au même point (deux débuts de bloc
       consécutifs à la même adresse, dans cet appel) avec le même état : registres, état
       interne (loopState) et aucun effet de bord entre les deux (memEffects compte toute
-      écriture mémoire et toute lecture hors RAM et BIOS). Le tour est alors un point fixe
-      de coût C cycles : on saute k tours tels que cycles + k*C reste sous la cible, et la
-      boucle normale exécute la fin. Si un crochet d'interruption est posé dans le corps
-      de la boucle (entrée sans code noté), on ne saute pas : il se déplace d'instruction
-      en instruction selon les cycles.
+      écriture mémoire, toute lecture hors RAM et BIOS, toute réévaluation des
+      interruptions). Le tour est alors un point fixe de coût C cycles : on saute k tours
+      tels que cycles + k*C reste sous la cible, et la boucle normale exécute la fin. Si
+      un crochet d'interruption est posé dans le corps de la boucle (entrée sans code
+      noté), on ne saute pas : il se déplace d'instruction en instruction selon les cycles.
+      Lecture de FTCSR dans le tour (frtPolls) : elle ne fait qu'avancer le FRT, ce qui
+      est additif tant qu'aucun événement du FRT n'est dû (frtWake, voir SH2Exec) ; k est
+      alors borné pour que la dernière lecture sautée tombe avant cet événement, et le
+      FRT rattrape à la lecture suivante. La base de temps du FRT (FRC, reste, frtcycles,
+      frtWake) n'entre donc pas dans la comparaison d'état.
    La première visite sert de référence et la seconde de preuve : chaque tranche exécute
-   donc au moins un tour complet, ce qui relit la mémoire modifiée entre deux tranches.
+   au moins un tour complet, ce qui relit la mémoire modifiée entre deux tranches. Une
+   boucle qui échoue plusieurs tranches de suite (boucle de travail) n'est réessayée
+   qu'une tranche sur huit.
    -DSH2_LOOP_CHECK : rien n'est sauté ; l'état prédit est comparé à l'état obtenu en
-   exécutant les tours un à un. */
+   exécutant les tours un à un. KRONOS_SH2_BOUCLES=0 : pas d'avance rapide. */
 extern u32 lastHWRamBankCol, lastLWRamBankCol;
+#ifndef NOINLINE
+#define NOINLINE __attribute__((noinline))
+#endif
 
 typedef struct {
   sh2regs_struct regs;
   u32 memEffects;
   u32 rowH, rowL;
-  u32 target_cycles, interruptReturnAddress, itTriggerCycles, frtcycles, wdtcycles, timersEnd, frtWake, blockingMask, isDelayed, divcycles;
+  u32 target_cycles, interruptReturnAddress, itTriggerCycles, wdtcycles, timersEnd, blockingMask, isDelayed, divcycles;
   u16 instruction;
   s16 branchDepth;
-  u8 isAccessingCPUBUS, isAccessingVram, isBlocked, intVector, intPriority, isSleeping, doNotInterrupt, cacheOn, wdtStale;
+  u8 isAccessingCPUBUS, isAccessingVram, isBlocked, intVector, intPriority, isSleeping, doNotInterrupt, cacheOn, wdtStale, FTCSRM;
 } loopState;
 
-static INLINE void loopStateGet(const SH2_struct *context, loopState *st) {
-  memset(st, 0, sizeof(*st));  // bourrage compris, pour comparer par memcmp
+static INLINE void loopCapture(const SH2_struct *context, loopState *st) {
   st->regs = context->regs;
   st->memEffects = context->memEffects;
   st->rowH = lastHWRamBankCol;
@@ -589,10 +599,8 @@ static INLINE void loopStateGet(const SH2_struct *context, loopState *st) {
   st->target_cycles = context->target_cycles;
   st->interruptReturnAddress = context->interruptReturnAddress;
   st->itTriggerCycles = context->itTriggerCycles;
-  st->frtcycles = context->frtcycles;
   st->wdtcycles = context->wdtcycles;
   st->timersEnd = context->timersEnd;
-  st->frtWake = context->frtWake;
   st->blockingMask = context->blockingMask;
   st->isDelayed = context->isDelayed;
   st->divcycles = context->divcycles;
@@ -607,24 +615,49 @@ static INLINE void loopStateGet(const SH2_struct *context, loopState *st) {
   st->doNotInterrupt = context->doNotInterrupt;
   st->cacheOn = context->cacheOn;
   st->wdtStale = context->wdtStale;
+  st->FTCSRM = context->onchip.FTCSRM;
 }
 
-static struct { u32 head, last; } loopHint[2] = { { 1, 0 }, { 1, 0 } };   // 1 : aucun (un PC est pair)
+static INLINE int loopSame(const SH2_struct *context, const loopState *st) {
+  return (st->memEffects == context->memEffects)
+      && (memcmp(&st->regs, &context->regs, sizeof(st->regs)) == 0)
+      && (st->rowH == lastHWRamBankCol) && (st->rowL == lastLWRamBankCol)
+      && (st->target_cycles == context->target_cycles)
+      && (st->interruptReturnAddress == context->interruptReturnAddress)
+      && (st->itTriggerCycles == context->itTriggerCycles)
+      && (st->wdtcycles == context->wdtcycles) && (st->timersEnd == context->timersEnd)
+      && (st->blockingMask == context->blockingMask) && (st->isDelayed == context->isDelayed)
+      && (st->divcycles == context->divcycles)
+      && (st->instruction == context->instruction) && (st->branchDepth == context->branchDepth)
+      && (st->isAccessingCPUBUS == context->isAccessingCPUBUS) && (st->isAccessingVram == context->isAccessingVram)
+      && (st->isBlocked == context->isBlocked) && (st->intVector == context->intVector)
+      && (st->intPriority == context->intPriority) && (st->isSleeping == context->isSleeping)
+      && (st->doNotInterrupt == context->doNotInterrupt) && (st->cacheOn == context->cacheOn)
+      && (st->wdtStale == context->wdtStale) && (st->FTCSRM == context->onchip.FTCSRM);
+}
+
+// Indices gardés d'une tranche à l'autre, par processeur : début et dernière instruction du
+// dernier bloc, échecs de suite et tranches à passer sans essai. Ce ne sont que des indices.
+static struct { u32 head, last; u8 miss, wait; } loopHint[2] = { { 1, 0, 0, 0 }, { 1, 0, 0, 0 } };   // head 1 : aucun (un PC est pair)
 #define LOOP_BODY_MAX 16   /* instructions au plus dans le corps d'une boucle sautée */
-#define LOOP_TRIES 2       /* comparaisons d'état au plus par appel (par tranche) */
+#define LOOP_MISS_MAX 4    /* échecs de suite avant d'espacer les essais */
+#define LOOP_MISS_WAIT 7   /* tranches passées sans essai ensuite */
 
 #ifdef SH2_LOOP_CHECK
-static struct { int active; u32 head; u32 left; u32 cycles; loopState st; } loopChk[2];
+static struct { int active; u32 head; u32 left; u32 cycles; loopState st; u32 frc, leftover, frtcycles; u8 ftcsr; } loopChk[2];
 static unsigned long long loopChkDone;
 static void loopCheckVisit(SH2_struct *context, u32 pc) {
   int c = context->isslave;
   if (!loopChk[c].active) return;
   if (pc != loopChk[c].head) { YuiMsg("[verif] boucle à 0x%08X quittée avant les tours prédits (PC 0x%08X, reste %u)\n", loopChk[c].head, pc, loopChk[c].left); abort(); }
   if (--loopChk[c].left == 0) {
-    loopState now;
-    loopStateGet(context, &now);
-    if ((memcmp(&now, &loopChk[c].st, sizeof(now)) != 0) || (context->cycles != loopChk[c].cycles)) {
-      YuiMsg("[verif] boucle à 0x%08X : état prédit différent (cycles %u, prédits %u)\n", pc, context->cycles, loopChk[c].cycles);
+    // le FRT avancé jusqu'ici à partir de l'état d'avant doit donner l'état obtenu
+    const u32 d = context->frtcycles - loopChk[c].frtcycles + loopChk[c].leftover;
+    const u32 frc = loopChk[c].frc + (d >> context->frc.shift);
+    const u32 left = d & ((1u << context->frc.shift) - 1);
+    if (!loopSame(context, &loopChk[c].st) || (context->cycles != loopChk[c].cycles)
+        || (frc != (u32)context->onchip.FRC.all) || (left != context->frc.leftover) || (loopChk[c].ftcsr != context->onchip.FTCSR)) {
+      YuiMsg("[verif] boucle à 0x%08X : état prédit différent (cycles %u, prédits %u ; FRC %u, prédit %u)\n", pc, context->cycles, loopChk[c].cycles, (u32)context->onchip.FRC.all, frc);
       abort();
     }
     loopChk[c].active = 0;
@@ -646,8 +679,110 @@ static void loopCheckSliceEnd(SH2_struct *context) {
 static void loopCheckExpect(SH2_struct *context, u32 pc, u32 k, const loopState *st, u32 cycles) {
   int c = context->isslave;
   loopChk[c].active = 1; loopChk[c].head = pc; loopChk[c].left = k; loopChk[c].st = *st; loopChk[c].cycles = cycles;
+  loopChk[c].frc = context->onchip.FRC.all; loopChk[c].leftover = context->frc.leftover; loopChk[c].frtcycles = context->frtcycles;
+  loopChk[c].ftcsr = context->onchip.FTCSR;
 }
 #endif
+
+typedef struct {
+  loopState ref;   // état à la visite de référence
+  u32 cycles;      // cycles à la visite de référence
+  u32 polls;       // lectures de FTCSR à la visite de référence
+  int tries;       // captures d'état encore permises dans cet appel
+  int tried, done; // un essai de point fixe a eu lieu ; une boucle d'attente a été reconnue
+} loopCtl;
+
+#define LOOP_OFF 0     /* plus rien à tenter pour cette boucle dans cet appel */
+#define LOOP_CHECK 1   /* boucle à examiner à son prochain retour */
+#define LOOP_ARMED 2   /* lc->ref contient l'état de la visite précédente, prise dans cet appel */
+#define LOOP_END 3     /* la tranche est finie (retour de loopRepeat seulement) */
+
+/* Retour au début `pc` d'un bloc qui vient de s'exécuter jusqu'à `last` sans autre
+   branchement pris : un tour de boucle. Tente l'avance rapide (voir plus haut) et rend le
+   nouvel état de la recherche. Hors de la boucle d'exécution pour ne pas l'alourdir. */
+static NOINLINE int loopRepeat(SH2_struct *context, loopCtl *lc, u32 pc, u32 last, int mode)
+{
+  const int cpu = context->isslave;
+  const u32 id = cacheId[(pc >> 20) & 0xFFF];
+  const u32 idx = (pc >> 1) & cacheMask[id];
+  const u16 *q = opPages[cpu][id][idx >> CODE_PAGE_SHIFT];
+  if (q == NULL) return LOOP_OFF;   // rien de décodé noté ici : crochets ou première exécution
+  q += idx & (CODE_PAGE_ENTRIES - 1);
+
+  if (((q[0] & 0xF0FF) == 0x4010) && (last == pc + 2) && (q[1] == 0x8BFD)) {
+    // 1. dt Rn ; bf sur le dt
+    const u32 n = (q[0] >> 8) & 0xF;
+    const u32 c = context->cycles;
+    const u32 t = context->target_cycles;
+    if ((c < t) && (t - c >= 2)) {
+      u32 k = ((t - c - 2) >> 2) + 1;                               // tours dont le bf est exécuté avant la cible
+      if (k > context->regs.R[n] - 1) k = context->regs.R[n] - 1;   // Rn ne doit pas atteindre zéro
+      if (k > 0) {
+        tm_loop_dt++;
+        tm_loop_dt_iter += k;
+#ifdef SH2_LOOP_CHECK
+        if (!loopChk[cpu].active) {
+          loopState st;
+          loopCapture(context, &st);
+          st.regs.R[n] -= k;
+          st.regs.SR.part.T = 0;
+          st.doNotInterrupt = 0;
+          loopCheckExpect(context, pc, k, &st, c + 4 * k);
+        }
+        return LOOP_CHECK;
+#else
+        context->regs.R[n] -= k;
+        context->regs.SR.part.T = 0;
+        context->cycles = c + 4 * k;
+        context->doNotInterrupt = 0;
+        if (!(context->cycles < t)) return LOOP_END;   // la boucle d'origine s'arrêtait après ce bf
+#endif
+      }
+    }
+    return LOOP_OFF;   // il reste moins d'un tour dans la tranche
+  }
+
+  // 2. point fixe
+  if ((mode == LOOP_ARMED) && loopSame(context, &lc->ref)) {
+    const u32 c = context->cycles;
+    const u32 t = context->target_cycles;
+    const u32 cost = c - lc->cycles;
+    const u32 body = ((last - pc) >> 1) + 1;   // instructions du corps
+    int plain = (last >= pc) && (body <= LOOP_BODY_MAX);
+    for (u32 i = 0; plain && (i < body); i++) if (q[i] == 0) plain = 0;   // crochet ou entrée non décodée
+    lc->tried = 1;
+    lc->done = 1;   // boucle d'attente reconnue, même si la tranche est trop avancée pour sauter
+    if (plain && (cost > 0) && (c < t)) {
+      u32 k = (t - 1 - c) / cost;   // tours entiers qui laissent cycles < cible
+      if (context->frtPolls != lc->polls) {
+        // Le tour lit FTCSR : la dernière lecture sautée (au plus tard à c + k*cost) doit
+        // tomber avant le prochain événement du FRT.
+        const u32 since = c - context->frtcycles;   // cycles depuis la dernière avance du FRT
+        if ((context->frtWake == 0) || (since >= context->frtWake)) k = 0;
+        else if (k > (context->frtWake - since - 1) / cost) k = (context->frtWake - since - 1) / cost;
+      }
+      if (k > 0) {
+        tm_loop_fix++;
+        tm_loop_fix_iter += k;
+#ifdef SH2_LOOP_CHECK
+        if (!loopChk[cpu].active) loopCheckExpect(context, pc, k, &lc->ref, c + k * cost);
+#else
+        context->cycles = c + k * cost;
+#endif
+      }
+    }
+    return LOOP_OFF;   // la fin de la tranche s'exécute normalement
+  }
+  if (lc->tries > 0) {
+    lc->tries--;
+    lc->tried = 1;
+    loopCapture(context, &lc->ref);
+    lc->cycles = context->cycles;
+    lc->polls = context->frtPolls;
+    return LOOP_ARMED;
+  }
+  return LOOP_OFF;
+}
 
 FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
 {
@@ -657,18 +792,39 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
   if (loopChk[context->isslave].active) { YuiMsg("[verif] tranche finie avant les tours prédits de la boucle à 0x%08X\n", loopChk[context->isslave].head); abort(); }
 #endif
   if ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
-    opcode_func ** const tabs = cacheCode[context->isslave];
-    u16 *(* const ops)[0x200000 >> CODE_PAGE_SHIFT] = opPages[context->isslave];
-    // Début et dernière instruction du bloc précédent. À l'entrée, ceux de la tranche
-    // précédente : ce n'est qu'un indice pour reconnaître la boucle dès le premier retour,
-    // la preuve (deux visites au même état) se fait toujours dans cet appel.
-    u32 loopHead = loopHint[context->isslave].head;
-    u32 loopLast = loopHint[context->isslave].last;
-    u32 loopCycles = 0;     // cycles à la visite de référence
-    int loopArmed = 0;      // loopRef contient l'état de la visite précédente du même point, dans cet appel
-    int loopTries = loopSkipEnabled ? LOOP_TRIES : 0;
-    int firstBlock = 1;
-    loopState loopRef;
+    const int cpu = context->isslave;
+    opcode_func ** const tabs = cacheCode[cpu];
+    // Recherche des boucles d'attente : début et dernière instruction du bloc précédent.
+    // À l'entrée, ceux de la tranche précédente : ce n'est qu'un indice pour reconnaître
+    // la boucle dès le premier retour, la preuve (deux visites au même état) se fait
+    // toujours dans cet appel.
+    u32 loopHead = loopHint[cpu].head;
+    u32 loopLast = loopHint[cpu].last;
+    int loopMode = loopSkipEnabled ? LOOP_CHECK : LOOP_OFF;
+    loopCtl lc;
+    u32 pc;
+    opcode_func *p;
+    lc.tries = 2;
+    lc.tried = lc.done = 0;
+    if (loopHint[cpu].wait > 0) {   // boucle de travail connue : pas d'essai dans cette tranche
+      loopHint[cpu].wait--;
+      lc.tries = 0;
+      loopMode = LOOP_OFF;          // vaut pour la boucle de l'indice ; une autre boucle repart de LOOP_CHECK
+    }
+    // Premier bloc : il reprend en général au milieu d'un tour, l'indice est gardé.
+    pc = context->regs.PC;
+    {
+      const u32 id = cacheId[(pc >> 20) & 0xFFF];
+      p = &tabs[id][(pc >> 1) & cacheMask[id]];
+    }
+#ifdef SH2_LOOP_CHECK
+    loopCheckVisit(context, pc);
+#endif
+    if ((pc == loopHead) && (loopMode != LOOP_OFF)) {
+      loopMode = loopRepeat(context, &lc, pc, loopLast, LOOP_CHECK);
+      if (loopMode == LOOP_END) goto slice_done;
+    }
+    goto run_block;
     for (;;) {
       // Début d'un bloc : on cherche une fois l'entrée du PC courant dans la table du code
       // décodé, puis on avance d'entrée en entrée tant que le PC suit (pas de branchement
@@ -676,82 +832,25 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
       // leurs masques sont des multiples de 4 Ko). Mêmes entrées lues au même moment que
       // la recherche à chaque instruction, et même test de fin de tranche après chacune :
       // la tranche s'arrête au même cycle.
-      u32 pc = context->regs.PC;
-      const u32 id = cacheId[(pc >> 20) & 0xFFF];
-      const u32 idx = (pc >> 1) & cacheMask[id];
-      opcode_func *p = &tabs[id][idx];
-      const u16 *q = ops[id][idx >> CODE_PAGE_SHIFT];
-      q = (q != NULL) ? (q + (idx & (CODE_PAGE_ENTRIES - 1))) : opNone;
+      pc = context->regs.PC;
+      {
+        const u32 id = cacheId[(pc >> 20) & 0xFFF];
+        p = &tabs[id][(pc >> 1) & cacheMask[id]];
+      }
 #ifdef SH2_LOOP_CHECK
       loopCheckVisit(context, pc);
 #endif
       if (pc == loopHead) {
-        // Retour au même point : un tour de boucle vient de s'exécuter, de loopHead à
-        // loopLast, sans autre branchement pris.
-        if (((q[0] & 0xF0FF) == 0x4010) && (loopLast == pc + 2) && (q[1] == 0x8BFD) && loopSkipEnabled) {
-          // 1. dt Rn ; bf sur le dt
-          const u32 n = (q[0] >> 8) & 0xF;
-          const u32 c = context->cycles;
-          const u32 t = context->target_cycles;
-          if ((c < t) && (t - c >= 2)) {
-            u32 k = ((t - c - 2) >> 2) + 1;                               // tours dont le bf est exécuté avant la cible
-            if (k > context->regs.R[n] - 1) k = context->regs.R[n] - 1;   // Rn ne doit pas atteindre zéro
-            if (k > 0) {
-              tm_loop_dt++;
-              tm_loop_dt_iter += k;
-#ifdef SH2_LOOP_CHECK
-              if (!loopChk[context->isslave].active) {
-                loopState st;
-                loopStateGet(context, &st);
-                st.regs.R[n] -= k;
-                st.regs.SR.part.T = 0;
-                st.doNotInterrupt = 0;
-                loopCheckExpect(context, pc, k, &st, c + 4 * k);
-              }
-#else
-              context->regs.R[n] -= k;
-              context->regs.SR.part.T = 0;
-              context->cycles = c + 4 * k;
-              context->doNotInterrupt = 0;
-              if (!(context->cycles < t)) goto slice_end;   // la boucle d'origine s'arrêtait après ce bf
-#endif
-            }
-          }
-        } else if (loopTries > 0) {
-          // 2. point fixe
-          loopState now;
-          loopTries--;
-          loopStateGet(context, &now);
-          if (loopArmed && (memcmp(&now, &loopRef, sizeof(now)) == 0)) {
-            const u32 c = context->cycles;
-            const u32 t = context->target_cycles;
-            const u32 cost = c - loopCycles;
-            const u32 body = ((loopLast - pc) >> 1) + 1;   // instructions du corps
-            int plain = (loopLast >= pc) && (body <= LOOP_BODY_MAX);
-            for (u32 i = 0; plain && (i < body); i++) if (q[i] == 0) plain = 0;   // crochet ou entrée non décodée
-            if (plain && (cost > 0) && (c < t)) {
-              const u32 k = (t - 1 - c) / cost;   // tours entiers qui laissent cycles < cible
-              if (k > 0) {
-                tm_loop_fix++;
-                tm_loop_fix_iter += k;
-#ifdef SH2_LOOP_CHECK
-                if (!loopChk[context->isslave].active) loopCheckExpect(context, pc, k, &now, c + k * cost);
-#else
-                context->cycles = c + k * cost;
-#endif
-              }
-            }
-            loopTries = 0;   // la fin de la tranche s'exécute normalement
-          }
-          loopRef = now;
-          loopCycles = context->cycles;
-          loopArmed = 1;
+        // retour au début du bloc précédent : un tour de boucle vient de s'exécuter
+        if (loopMode != LOOP_OFF) {
+          loopMode = loopRepeat(context, &lc, pc, loopLast, loopMode);
+          if (loopMode == LOOP_END) goto slice_done;
         }
-      } else if (!firstBlock) {   // le premier bloc reprend au milieu d'un tour : on garde l'indice
+      } else {
         loopHead = pc;
-        loopArmed = 0;
+        loopMode = loopSkipEnabled ? LOOP_CHECK : LOOP_OFF;
       }
-      firstBlock = 0;
+run_block:
       for (;;) {
         context->doNotInterrupt = 0;
         //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
@@ -761,9 +860,7 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
 #ifdef SH2_LOOP_CHECK
           loopCheckSliceEnd(context);
 #endif
-          loopHint[context->isslave].head = loopHead;
-          loopHint[context->isslave].last = loopLast;
-          goto slice_end;
+          goto slice_done;
         }
         pc += 2;
         p++;
@@ -771,8 +868,17 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
       }
       loopLast = pc - 2;
     }
+slice_done:
+    loopHint[cpu].head = loopHead;
+    loopHint[cpu].last = loopLast;
+    if (lc.done) {
+      loopHint[cpu].miss = 0;
+    } else if (lc.tried) {
+      // essai sans boucle d'attente reconnue : boucle de travail, on espace les essais
+      if (loopHint[cpu].miss < LOOP_MISS_MAX) loopHint[cpu].miss++;
+      else loopHint[cpu].wait = LOOP_MISS_WAIT;
+    }
   }
-slice_end:
   context->target_cycles = 0;
 }
 
