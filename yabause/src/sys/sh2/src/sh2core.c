@@ -373,6 +373,9 @@ CACHE_LOG("%s reset\n", (context==SSH2)?"SSH2":"MSH2" );
    context->divcycles = 0;
    context->frtcycles = 0;
    context->wdtcycles = 0;
+   context->timersEnd = 0;
+   context->frtWake = 0;
+   context->wdtStale = 0;
 
    context->frc.leftover = 0;
    context->frc.shift = 3;
@@ -415,13 +418,59 @@ void FASTCALL SH2TestExec(SH2_struct *context, u32 cycles)
    SH2Core->TestExec(context, cycles);
 }
 
+/* Fin de tranche : le FRT, le WDT et le DMA ne sont appelés que s'ils ont quelque chose à
+   faire. Le résultat est le même qu'en les appelant à chaque tranche :
+   - FRTExec est additif tant qu'aucun événement (comparaison A ou B, débordement) n'a
+     lieu ; frtWake donne le nombre de cycles avant le prochain, calculé par FRTExec ;
+   - WDTExec à l'arrêt ne fait que recopier les cycles dans wdtcycles : on le note
+     (wdtStale) et SH2TimersCatchUp le refait au besoin ;
+   - DMAProc ne fait rien sans canal actif.
+   Tout accès aux registres internes commence par SH2TimersCatchUp, qui ramène les deux
+   compteurs à l'état qu'ils auraient eu à la fin de la dernière tranche. */
+static INLINE int WDTIsStopped(SH2_struct *context) {
+   return (!context->wdt.isenable) || (context->onchip.WTCSR & 0x80) || (context->onchip.RSTCSR & 0x80);
+}
+
+void SH2TimersCatchUp(SH2_struct *context)
+{
+   if ((s32)(context->timersEnd - context->frtcycles) > 0) {
+      // FRTExec tel qu'il aurait tourné à la fin de la dernière tranche
+      const u32 now = context->cycles;
+      context->cycles = context->timersEnd;
+      FRTExec(context);
+      context->cycles = now;
+   }
+   if (context->wdtStale) {
+      context->wdtcycles = context->timersEnd;
+      context->wdtStale = 0;
+   }
+}
+
+/* Avant la remise à zéro des cycles en début d'image (yabause.c) : les compteurs
+   rattrapent la dernière tranche de l'image. */
+void SH2TimersFrameEnd(SH2_struct *context)
+{
+   SH2TimersCatchUp(context);
+   context->timersEnd = 0;
+}
+
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
 {
    int sh2start = context->cycles;
    context->SH2InterruptibleExec(context, cycles);
-   FRTExec(context);
-   WDTExec(context);
-   DMAProc(context, context->cycles-sh2start);
+   if ((context->cycles - context->frtcycles) >= context->frtWake) FRTExec(context);
+   if (WDTIsStopped(context)) {
+      context->wdtStale = 1;
+   } else {
+      if (context->wdtStale) {
+         context->wdtcycles = context->timersEnd;
+         context->wdtStale = 0;
+      }
+      WDTExec(context);
+   }
+   context->timersEnd = context->cycles;
+   if (!(context->onchip.DMAOR & 0x6) && (((context->onchip.CHCR0 & 0x3)==0x01) || ((context->onchip.CHCR1 & 0x3)==0x01)))
+      DMAProc(context, context->cycles-sh2start);
 }
 
 void FASTCALL SH2OnFrame(SH2_struct *context) {
@@ -716,6 +765,7 @@ void OnchipReset(SH2_struct *context) {
 //////////////////////////////////////////////////////////////////////////////
 
 u8 FASTCALL OnchipReadByte(SH2_struct *context, u32 addr) {
+  SH2TimersCatchUp(context);
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -839,6 +889,7 @@ u8 FASTCALL OnchipReadByte(SH2_struct *context, u32 addr) {
 //////////////////////////////////////////////////////////////////////////////
 
 u16 FASTCALL OnchipReadWord(SH2_struct *context, u32 addr) {
+  SH2TimersCatchUp(context);
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -905,6 +956,7 @@ u16 FASTCALL OnchipReadWord(SH2_struct *context, u32 addr) {
 //////////////////////////////////////////////////////////////////////////////
 
 u32 FASTCALL OnchipReadLong(SH2_struct *context, u32 addr) {
+  SH2TimersCatchUp(context);
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -1003,6 +1055,8 @@ u32 FASTCALL OnchipReadLong(SH2_struct *context, u32 addr) {
 //////////////////////////////////////////////////////////////////////////////
 
 void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
+  SH2TimersCatchUp(context);
+  context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -1190,6 +1244,8 @@ void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
 //////////////////////////////////////////////////////////////////////////////
 
 void FASTCALL OnchipWriteWord(SH2_struct *context, u32 addr, u16 val) {
+  SH2TimersCatchUp(context);
+  context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -1334,6 +1390,8 @@ void FASTCALL OnchipWriteWord(SH2_struct *context, u32 addr, u16 val) {
 //////////////////////////////////////////////////////////////////////////////
 
 void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
+  SH2TimersCatchUp(context);
+  context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -2045,6 +2103,18 @@ void FRTExec(SH2_struct *context)
 
    // Write new FRC value
    context->onchip.FRC.all = frctemp;
+
+   // Prochain événement possible : comparaison A ou B (si le drapeau est encore à zéro et
+   // que le compteur est en dessous), sinon débordement. D'ici là, FRTExec est additif et
+   // SH2Exec peut le sauter.
+   if (context->frc.leftover > mask) {
+      context->frtWake = 0;  // reste hors norme (remise à zéro sur comparaison A) : pas de saut
+   } else {
+      u32 target = 0x10000;
+      if (((context->onchip.FTCSR & 0x8)==0) && (frctemp < context->onchip.OCRA) && (context->onchip.OCRA < target)) target = context->onchip.OCRA;
+      if (((context->onchip.FTCSR & 0x4)==0) && (frctemp < context->onchip.OCRB) && (context->onchip.OCRB < target)) target = context->onchip.OCRB;
+      context->frtWake = ((target - frctemp) << context->frc.shift) - context->frc.leftover;
+   }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2417,6 +2487,8 @@ int SH2SaveState(SH2_struct *context, void ** stream)
 {
    int offset;
    sh2regs_struct regs;
+
+   SH2TimersCatchUp(context);
 
    // Write header
    if (context->isslave == 0)

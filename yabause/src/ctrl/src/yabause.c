@@ -884,6 +884,8 @@ int YabauseEmulate(void) {
 
    DoMovie();
 
+   SH2TimersFrameEnd(MSH2);
+   SH2TimersFrameEnd(SSH2);
    MSH2->cycles = 0;
    MSH2->divcycles = 0;
    MSH2->frtcycles = 0;
