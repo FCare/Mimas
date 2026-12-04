@@ -216,6 +216,19 @@ change n'est pas forcément une régression : comparer les planches.
     version mismatch ») : OpenGL ne démarre plus et Vulkan tombe sur llvmpipe. Les essais
     ci-dessus ont tourné sur llvmpipe ; à refaire sur la carte après redémarrage.
 
+- **Déterminisme sur la carte (après redémarrage).** En Vulkan, les huit jeux sont stables
+  sur 6000 images (deux exécutions, huit jeux à la fois) ; les empreintes de référence
+  (`empreintes-reference.txt`) viennent de cette exécution (RTX 2060). En OpenGL, NiGHTS et VF2
+  changent d'empreinte : les images intermédiaires sont identiques, seules diffèrent des images
+  de transition et la dernière, parfois non présentée. Cause : `YglCheckFBSwitch` ne présente
+  l'image que si la barrière du GPU est déjà passée, donc selon la vitesse de la carte. Ce
+  n'est pas l'émulation. On ne corrige pas (OpenGL sera retiré) ; les tests de déterminisme se
+  font en Vulkan (`RENDU=vulkan`).
+- **Coût du SCSP synchrone.** VF2, 1500 images, une seule exécution : OpenGL 13,2 s (synchrone)
+  contre 10,5 s (fil SCSP) ; Vulkan 13,5 s contre 14,1 s. Le cœur tourne sur environ un cœur
+  du processeur dans tous les cas : les deux SH-2, le SCU et désormais le 68000 et le SCSP
+  partagent le fil principal.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
