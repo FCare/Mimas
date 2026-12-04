@@ -229,6 +229,36 @@ change n'est pas forcément une régression : comparer les planches.
   du processeur dans tous les cas : les deux SH-2, le SCU et désormais le 68000 et le SCSP
   partagent le fil principal.
 
+- **Étape 5 : fil son par horizons (mode par défaut).** Le 68000 et le SCSP retrouvent leur
+  fil, mais avancent une ligne derrière les SH-2 avec un rendez-vous à chaque fin de ligne
+  (`ScspHorizonLine`, `scsp.c`) ; Francois a validé la latence d'une à deux lignes.
+  - Échanges par messages datés : écritures des SH-2 (mémoire son, registres SCSP) appliquées
+    par le fil son au début de sa ligne ; écritures du côté son reportées dans la copie de la
+    mémoire son vue par les SH-2 (`SoundRamSh2`), celles des SH-2, plus tardives, réappliquées
+    par-dessus ; interruptions du son vers le SCU remises au rendez-vous.
+  - Le fil son à l'arrêt (`ScspHorizonIdle`) pour : lectures des registres SCSP par les SH-2,
+    reset, marche et arrêt du 68000, sauvegardes, son du CD, coupure du son. La sortie audio
+    vers le frontal se fait dans le fil principal en fin d'image (règle libretro).
+  - Journal des SH-2 borné à 65 536 écritures, appliqué tout de suite au-delà : VF2 écrit des
+    millions de fois le registre 0x408 en une ligne (rafale de DMA) ; sans borne, un
+    kronos-run est monté à 58 Go et le noyau a tué la session. `reference.sh` plafonne
+    désormais chaque exécution à 6 Go de mémoire virtuelle.
+  - Rendez-vous par attente active sur compteurs atomiques (un réveil par sémaphore coûtait
+    autant qu'une ligne émulée). Le fil son attend en boucle la plupart du temps (le 68000
+    et le SCSP ne prennent que ~6 % de son cœur). PROVISOIRE : le faire dormir après une
+    courte attente si le cœur gaspillé gêne (Android).
+  - Mesures, VF2, 1500 images, Vulkan : 11,0 s contre 13,3 s en mode synchrone.
+    Déterminisme : huit jeux stables sur 6000 images ; sept ont la même empreinte qu'en mode
+    synchrone ; VF2 voit le combat entre les deux joueurs de l'ordinateur tourner autrement
+    à partir de l'image 3000 (même minuteur, l'IA réagit au rythme). Nouvelle référence.
+  - Modes : `KRONOS_SCSP_SYNC=1` (tout dans la boucle principale), `KRONOS_SCSP_THREAD=1`
+    (ancien fil, non déterministe).
+- **Profil du fil principal** (`frontend/test/profil/profil.sh`, échantillonneur sans
+  privilèges, `perf` étant interdit) sur VF2 : 26 % décompression du ZIP au chargement (piste
+  entière en mémoire, ~1,1 Go), SH-2 interprétés ~15 %, invalidation du cache d'instructions
+  pré-décodées à chaque écriture en RAM (`notify`) 6-7 %, attente du fil son 5 %, préparation
+  des plans VDP2 quelques %.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

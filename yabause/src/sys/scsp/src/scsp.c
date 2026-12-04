@@ -152,6 +152,80 @@ YabSem * g_cpu_ready = NULL;
 /* Instrumentation (étape 5) : accès des SH-2 au son, pour dimensionner un fil
    68000/SCSP déterministe. KRONOS_COUNT_SOUND=1 les écrit à l'arrêt. */
 struct { u64 reg_r, reg_w, ram_r, ram_w; } g_sh2_sound_access;
+
+/* Fil son par horizons (étape 5, voir docs/modernisation/ETAT.md).
+   Le 68000 et le SCSP avancent dans leur fil une ligne derrière les SH-2 ; au bout de
+   chaque ligne, rendez-vous et échange de messages datés par la ligne :
+   - les écritures des SH-2 (mémoire son, registres SCSP) de la ligne L sont appliquées
+     par le fil son au début de sa ligne L ;
+   - les écritures du côté son (68000, DMA du SCSP) de la ligne L-1 sont reportées dans
+     la copie de la mémoire son vue par les SH-2 (SoundRamSh2) ; les écritures des SH-2
+     de la ligne L, plus tardives, sont réappliquées par-dessus ;
+   - les interruptions du son vers le SCU levées pendant L-1 sont remises au rendez-vous.
+   Les lectures de registres par les SH-2 et les opérations qui touchent l'état du son
+   (reset, marche et arrêt du 68000, sauvegardes, son du CD) attendent que le fil son
+   soit à l'arrêt au rendez-vous (ScspHorizonIdle). Le résultat ne dépend que de ces
+   dates, pas de la vitesse des fils. */
+int g_scsp_horizon = 0;
+static __thread int tls_sound_thread = 0;  /* 1 dans le fil son */
+static __thread int tls_applying = 0;      /* 1 pendant l'application des écritures des SH-2 */
+typedef struct { u8 reg; u8 size; u32 addr; u32 val; } SndOp;
+typedef struct { SndOp* v; size_t n, cap; } SndLog;
+static SndLog hz_sh2_log;      /* écritures des SH-2 pendant la ligne en cours */
+static SndLog hz_job_log;      /* celles de la ligne confiée au fil son */
+static SndLog hz_snd_log;      /* écritures du côté son pendant sa ligne */
+static u8* SoundRamSh2 = NULL; /* mémoire son vue par les SH-2 */
+static int hz_sh2_mem4b = 0;   /* scsp.mem4b vu par les SH-2, recopié au rendez-vous */
+static int hz_pending_irq = 0; /* interruptions du son vers le SCU, levées dans le fil son */
+static int hz_busy = 0;        /* une ligne est confiée au fil son */
+static int hz_copy_dirty = 0;  /* la copie des SH-2 doit être reprise en entier */
+static u64 hz_job_cycles = 0;
+static u64 hz_job_frame_add = 0;
+static int hz_job_frame_end = 0;
+static u64 hz_frame_add = 0;   /* budget de l'image à transmettre avec la prochaine ligne */
+/* Rendez-vous par compteurs atomiques et attente active : un réveil par sémaphore coûte
+   à peu près une ligne émulée, il y en a 15 000 par seconde. */
+static volatile int hz_job_seq = 0, hz_done_seq = 0;
+static void hz_wait_until(volatile int* v, int target) {
+  unsigned spins = 0;
+  while (__atomic_load_n(v, __ATOMIC_ACQUIRE) != target) {
+    if (++spins < 4000) {
+#if defined(__x86_64__) || defined(__i386__)
+      __builtin_ia32_pause();
+#endif
+    } else {
+      YabThreadYield();
+    }
+  }
+}
+static int hz_defer_output = 0; /* la sortie audio se fait dans le fil principal */
+
+static void hz_log_push(SndLog* l, u8 reg, u8 size, u32 addr, u32 val) {
+  if (l->n == l->cap) {
+    l->cap = l->cap ? l->cap * 2 : 4096;
+    l->v = (SndOp*)realloc(l->v, l->cap * sizeof(SndOp));
+  }
+  SndOp* o = &l->v[l->n++];
+  o->reg = reg;
+  o->size = size;
+  o->addr = addr;
+  o->val = val;
+}
+
+/* côté SH-2 : fil principal, sauf pendant l'application de ses propres écritures */
+static int hz_sh2_side(void) { return g_scsp_horizon && !tls_sound_thread && !tls_applying; }
+/* Écriture des SH-2 dans l'état du son. Un journal trop long (rafale de DMA vers un
+   registre, vue dans VF2 : des millions d'écritures en une ligne) est appliqué tout de
+   suite, le fil son à l'arrêt : la mémoire reste bornée et le moment ne dépend que du
+   nombre d'écritures, donc reste déterministe. */
+static void hz_sh2_write(u8 reg, u8 size, u32 addr, u32 val) {
+  hz_log_push(&hz_sh2_log, reg, size, addr, val);
+  if (hz_sh2_log.n >= 65536) ScspHorizonIdle();
+}
+static int hz_snd_logging(void) { return g_scsp_horizon && tls_sound_thread && !tls_applying; }
+void ScspHorizonIdle(void);
+static void hz_join(void);
+static void* ScspHorizonThread(void* p);
 YabMutex * g_scsp_set_cyc_mtx = NULL;
 YabMutex * g_scsp_set_cond_mtx = NULL;
 YabCond * g_scsp_set_cyc_cond = NULL;
@@ -4089,6 +4163,7 @@ void FASTCALL
 scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 {
   if (context) g_sh2_sound_access.reg_w++;
+  if (hz_sh2_side()) { hz_sh2_write(1, 1, a, d); return; }
   a &= 0xFFF;
 
   if (a < 0x400)
@@ -4194,6 +4269,7 @@ void FASTCALL
 scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 {
   if (context) g_sh2_sound_access.reg_w++;
+  if (hz_sh2_side()) { hz_sh2_write(1, 2, a, d); return; }
   if (a & 1)
     {
       SCSPLOG ("ERROR: scsp w_w misaligned : %.8X\n", a);
@@ -4274,6 +4350,7 @@ void FASTCALL
 scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 {
   if (context) g_sh2_sound_access.reg_w++;
+  if (hz_sh2_side()) { hz_sh2_write(1, 4, a, d); return; }
   if (a & 3)
     {
       SCSPLOG ("ERROR: scsp w_d misaligned : %.8X\n", a);
@@ -4322,6 +4399,7 @@ u8 FASTCALL
 scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
 {
   if (context) g_sh2_sound_access.reg_r++;
+  if (hz_sh2_side()) ScspHorizonIdle();  /* état du SCSP lu au rendez-vous */
   a &= 0xFFF;
 
   if (a < 0x400)
@@ -4360,6 +4438,7 @@ u16 FASTCALL
 scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
 {
   if (context) g_sh2_sound_access.reg_r++;
+  if (hz_sh2_side()) ScspHorizonIdle();  /* état du SCSP lu au rendez-vous */
   if (a & 1)
     {
       SCSPLOG ("ERROR: scsp r_w misaligned : %.8X\n", a);
@@ -4447,6 +4526,7 @@ u32 FASTCALL
 scsp_r_d (SH2_struct *context, UNUSED u8* m, u32 a)
 {
   if (context) g_sh2_sound_access.reg_r++;
+  if (hz_sh2_side()) ScspHorizonIdle();  /* état du SCSP lu au rendez-vous */
   if (a & 3)
     {
       SCSPLOG ("ERROR: scsp r_d misaligned : %.8X\n", a);
@@ -4671,9 +4751,18 @@ scsp_init (u8 *scsp_ram, void (*sint_hand)(u32), void (*mint_hand)(void))
   /* Par défaut le 68000 et le SCSP avancent dans la boucle principale, entrelacés
      avec les SH-2 (ScspSyncRun) : l'émulation est alors déterministe. L'ancien fil
      d'exécution reste disponible pour comparaison (KRONOS_SCSP_THREAD=1). */
+  /* Mode horizons par défaut (fil son parallèle et déterministe) ; KRONOS_SCSP_SYNC=1 :
+     tout dans la boucle principale ; KRONOS_SCSP_THREAD=1 : ancien fil non déterministe. */
   g_scsp_sync = (getenv("KRONOS_SCSP_THREAD") == NULL);
+  g_scsp_horizon = g_scsp_sync && (getenv("KRONOS_SCSP_SYNC") == NULL);
   thread_running = true;
   if (!g_scsp_sync) YabThreadStart(YAB_THREAD_SCSP, ScspAsynMainCpu, NULL);
+  if (g_scsp_horizon) {
+    if (SoundRamSh2 == NULL) SoundRamSh2 = (u8*)calloc(1, 0x80000);
+    hz_copy_dirty = 1;
+    hz_defer_output = 1;
+    YabThreadStart(YAB_THREAD_SCSP, ScspHorizonThread, NULL);
+  }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -4799,6 +4888,7 @@ static void
 scu_interrupt_handler (void)
 {
   // send interrupt to scu
+  if (g_scsp_horizon && tls_sound_thread) { hz_pending_irq++; return; }  /* remise au rendez-vous */
   ScuSendSoundRequest ();
 }
 
@@ -4808,6 +4898,11 @@ u8 FASTCALL
 SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 {
   if (context) g_sh2_sound_access.ram_r++;
+  if (hz_sh2_side()) {
+    addr &= 0x7FFFF;
+    if (hz_sh2_mem4b == 0) addr &= 0x1FFFF;
+    return T2ReadByte(SoundRamSh2, addr);
+  }
   addr &= 0x7FFFF;
   u8 val = 0;
 
@@ -4825,6 +4920,13 @@ void FASTCALL
 SoundRamWriteByte (SH2_struct *context, u8* mem, u32 addr, u8 val)
 {
   if (context) g_sh2_sound_access.ram_w++;
+  if (hz_sh2_side()) {
+    addr &= 0x7FFFF;
+    if (hz_sh2_mem4b == 0) addr &= 0x1FFFF;
+    T2WriteByte(SoundRamSh2, addr, val);
+    hz_sh2_write(0, 1, addr, val);
+    return;
+  }
   addr &= 0x7FFFF;
 
   // If mem4b is set, mirror ram every 256k
@@ -4833,6 +4935,7 @@ SoundRamWriteByte (SH2_struct *context, u8* mem, u32 addr, u8 val)
 
   T2WriteByte (mem, addr, val);
   M68K->WriteNotify (addr, 1);
+  if (hz_snd_logging()) hz_log_push(&hz_snd_log, 0, 1, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -4845,7 +4948,7 @@ void SyncSh2And68k(SH2_struct *context){
     // 28437500 / 4410 / 128 = 50
     SH2Core->AddCycle(context, 50);
 
-    if (mem_access_counter++ >= 128) {
+    if (!g_scsp_horizon && mem_access_counter++ >= 128) {
       YabThreadYield();
       mem_access_counter = 0;
     }
@@ -4856,6 +4959,13 @@ u16 FASTCALL
 SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 {
   if (context) g_sh2_sound_access.ram_r++;
+  if (hz_sh2_side()) {
+    addr &= 0xFFFFF;
+    if (hz_sh2_mem4b == 0) addr &= 0x1FFFF;
+    else if (addr > 0x7FFFF) return 0xFFFF;
+    if (context != NULL) SyncSh2And68k(context);
+    return T2ReadWord(SoundRamSh2, addr);
+  }
   addr &= 0xFFFFF;
   u16 val = 0;
 
@@ -4879,6 +4989,14 @@ void FASTCALL
 SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 {
   if (context) g_sh2_sound_access.ram_w++;
+  if (hz_sh2_side()) {
+    addr &= 0xFFFFF;
+    if (hz_sh2_mem4b == 0) addr &= 0x1FFFF;
+    else if (addr > 0x7FFFF) return;
+    T2WriteWord(SoundRamSh2, addr, val);
+    hz_sh2_write(0, 2, addr, val);
+    return;
+  }
   addr &= 0xFFFFF;
 
   // If mem4b is set, mirror ram every 256k
@@ -4890,6 +5008,7 @@ SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
   //SCSPLOG("SoundRamWriteWord %08X:%04X", addr, val);
   T2WriteWord (mem, addr, val);
   M68K->WriteNotify (addr, 2);
+  if (hz_snd_logging()) hz_log_push(&hz_snd_log, 0, 2, addr, val);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -4898,6 +5017,13 @@ u32 FASTCALL
 SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 {
   if (context) g_sh2_sound_access.ram_r++;
+  if (hz_sh2_side()) {
+    addr &= 0xFFFFF;
+    if (context != NULL) SyncSh2And68k(context);
+    if (hz_sh2_mem4b == 0) addr &= 0x1FFFF;
+    else if (addr > 0x7FFFF) return 0xFFFFFFFF;
+    return T2ReadLong(SoundRamSh2, addr);
+  }
   addr &= 0xFFFFF;
   u32 val;
   u32 pre_cycle = m68kcycle;
@@ -4926,6 +5052,14 @@ void FASTCALL
 SoundRamWriteLong (SH2_struct *context, u8* mem, u32 addr, u32 val)
 {
   if (context) g_sh2_sound_access.ram_w++;
+  if (hz_sh2_side()) {
+    addr &= 0xFFFFF;
+    if (hz_sh2_mem4b == 0) addr &= 0x1FFFF;
+    else if (addr > 0x7FFFF) return;
+    T2WriteLong(SoundRamSh2, addr, val);
+    hz_sh2_write(0, 4, addr, val);
+    return;
+  }
   addr &= 0xFFFFF;
   //u32 pre_cycle = m68kcycle;
 
@@ -4938,6 +5072,7 @@ SoundRamWriteLong (SH2_struct *context, u8* mem, u32 addr, u32 val)
   //SCSPLOG("SoundRamWriteLong %08X:%08X", addr, val);
   T2WriteLong (mem, addr, val);
   M68K->WriteNotify (addr, 4);
+  if (hz_snd_logging()) hz_log_push(&hz_snd_log, 0, 4, addr, val);
 
 }
 
@@ -5062,6 +5197,12 @@ ScspDeInit (void)
     YuiMsg("[son] accès des SH-2 sur %u images : registres SCSP %llu lectures, %llu écritures ; mémoire son %llu lectures, %llu écritures\n",
            (unsigned)yabsys.frame_count, (unsigned long long)g_sh2_sound_access.reg_r, (unsigned long long)g_sh2_sound_access.reg_w,
            (unsigned long long)g_sh2_sound_access.ram_r, (unsigned long long)g_sh2_sound_access.ram_w);
+  if (g_scsp_horizon) {
+    hz_join();
+    thread_running = false;
+    __atomic_store_n(&hz_job_seq, hz_job_seq + 1, __ATOMIC_RELEASE);
+    YabThreadWait(YAB_THREAD_SCSP);
+  }
   thread_running = false;
   if (!g_scsp_sync) {
     YabThreadCondSignal(g_scsp_set_cyc_cond);
@@ -5095,6 +5236,7 @@ ScspDeInit (void)
 void
 M68KStart (void)
 {
+  if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   if (IsM68KRunning == 0) {
     M68K->Reset ();
     //ScspReset();
@@ -5108,6 +5250,7 @@ M68KStart (void)
 void
 M68KStop (void)
 {
+  if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   if (IsM68KRunning == 1) {
     M68K->Reset();
     //ScspReset();
@@ -5128,6 +5271,7 @@ void ScspHalt(void) {
 void
 ScspReset (void)
 {
+  if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   scsp_reset();
   ScspUnLockThread();
 }
@@ -5137,6 +5281,7 @@ ScspReset (void)
 int
 ScspChangeVideoFormat (int type)
 {
+  if (hz_sh2_side()) ScspHorizonIdle();
   fps = type ? 50.0 : 60.0;
   scspsoundlen = 44100 / (type ? 50 : 60);
   scsplines = type ? 313 : 263;
@@ -5288,6 +5433,7 @@ ScspConvert32uto16s (s32 *srcL, s32 *srcR, s16 *dst, u32 len)
 void
 ScspReceiveCDDA (const u8 *sector)
 {
+  if (hz_sh2_side()) ScspHorizonIdle();  /* tampon CDDA et rythme du CD : état du fil son */
    // If buffer is half empty or less, boost timing for a bit until we've buffered a few sectors
    if (cdda_out_left < (sizeof(cddabuf.data) / 2))
    {
@@ -5401,6 +5547,38 @@ void* ScspAsynMainCpu( void * p ){
   return NULL;
 }
 
+/* Sortie audio vers le frontal (fin de ScspExecAsync) : en mode horizons, faite par
+   le fil principal, le seul autorisé à appeler le frontal libretro. */
+void ScspOutputAudio(void)
+{
+  u32 audiosize;
+  while (scspsoundoutleft > 0 &&
+     (audiosize = SNDCore->GetAudioSpace()) > 0)
+  {
+     s32 outstart = (s32)scspsoundgenpos - (s32)scspsoundoutleft;
+
+     if (outstart < 0)
+        outstart += scspsoundbufsize;
+     if (audiosize > scspsoundoutleft)
+        audiosize = scspsoundoutleft;
+     if (audiosize > scspsoundbufsize - outstart)
+        audiosize = scspsoundbufsize - outstart;
+
+    if (scsp_mute_flags == 0) {
+     SNDCore->UpdateAudio(&scspchannel[0].data32[outstart],
+        &scspchannel[1].data32[outstart], audiosize);
+    }
+     scspsoundoutleft -= audiosize;
+
+#if 0
+     ScspConvert32uto16s(&scspchannel[0].data32[outstart],
+        &scspchannel[1].data32[outstart],
+        (s16 *)stereodata16, audiosize);
+     DRV_AviSoundUpdate(stereodata16, audiosize);
+#endif
+}
+}
+
 /* Mode synchrone : même travail que ScspAsynMainCpu (par échantillon : 256 cycles
    du 68000 puis le SCSP ; fin d'image après framecnt cycles), mais exécuté par la
    boucle principale entre deux tranches des SH-2. */
@@ -5435,8 +5613,125 @@ u64 ScspSyncRun(u64 max_cycles)
   return done;
 }
 
+/* --- Fil son par horizons --- */
+
+static void hz_apply_sh2_ops(const SndLog* l) {
+  /* écritures des SH-2 dans l'état du son (fil son au début de sa ligne, ou fil principal
+     quand le fil son est à l'arrêt) */
+  tls_applying = 1;
+  for (size_t i = 0; i < l->n; ++i) {
+    const SndOp* o = &l->v[i];
+    if (o->reg) {
+      if (o->size == 1) scsp_w_b(NULL, NULL, o->addr, (u8)o->val);
+      else if (o->size == 2) scsp_w_w(NULL, NULL, o->addr, (u16)o->val);
+      else scsp_w_d(NULL, NULL, o->addr, o->val);
+    } else {
+      if (o->size == 1) T2WriteByte(SoundRam, o->addr, (u8)o->val);
+      else if (o->size == 2) T2WriteWord(SoundRam, o->addr, (u16)o->val);
+      else T2WriteLong(SoundRam, o->addr, o->val);
+      M68K->WriteNotify(o->addr, o->size);
+    }
+  }
+  tls_applying = 0;
+}
+
+static void hz_apply_ram_to_sh2(const SndLog* l) {
+  for (size_t i = 0; i < l->n; ++i) {
+    const SndOp* o = &l->v[i];
+    if (o->reg) continue;
+    if (o->size == 1) T2WriteByte(SoundRamSh2, o->addr, (u8)o->val);
+    else if (o->size == 2) T2WriteWord(SoundRamSh2, o->addr, (u16)o->val);
+    else T2WriteLong(SoundRamSh2, o->addr, o->val);
+  }
+}
+
+static void* ScspHorizonThread(void* p) {
+  (void)p;
+  tls_sound_thread = 1;
+  int seq = 0;
+  for (;;) {
+    hz_wait_until(&hz_job_seq, ++seq);
+    if (!thread_running) break;
+    hz_apply_sh2_ops(&hz_job_log);
+    hz_job_log.n = 0;
+    if (hz_job_frame_add) {
+      sync_budget += hz_job_frame_add;
+      sync_frame_done = 0;
+    }
+    ScspSyncRun(hz_job_frame_end ? (u64)-1 : hz_job_cycles);
+    __atomic_store_n(&hz_done_seq, seq, __ATOMIC_RELEASE);
+  }
+  return NULL;
+}
+
+/* Attend que le fil son ait fini sa ligne et remet ce qu'il a produit : écritures dans
+   la mémoire son (copie des SH-2), interruptions vers le SCU. Les écritures des SH-2 de
+   la ligne en cours, plus tardives, sont réappliquées par-dessus. */
+static void hz_join(void) {
+  if (!hz_busy) return;
+  hz_wait_until(&hz_done_seq, hz_job_seq);
+  hz_busy = 0;
+  if (hz_copy_dirty) {
+    memcpy(SoundRamSh2, SoundRam, 0x80000);
+    hz_copy_dirty = 0;
+  } else {
+    hz_apply_ram_to_sh2(&hz_snd_log);
+  }
+  hz_snd_log.n = 0;
+  hz_apply_ram_to_sh2(&hz_sh2_log);
+  hz_sh2_mem4b = scsp.mem4b;
+  while (hz_pending_irq > 0) {
+    hz_pending_irq--;
+    ScuSendSoundRequest();
+  }
+}
+
+/* Le fil son à l'arrêt, à la fin de sa ligne : on peut lire ou modifier l'état du son.
+   Les écritures des SH-2 en attente sont appliquées tout de suite (rien ne se passe dans
+   le fil son entre ce moment et le début de sa ligne suivante). */
+void ScspHorizonIdle(void) {
+  if (!g_scsp_horizon) return;
+  hz_join();
+  hz_apply_sh2_ops(&hz_sh2_log);
+  hz_sh2_log.n = 0;
+  if (hz_copy_dirty) {
+    memcpy(SoundRamSh2, SoundRam, 0x80000);
+    hz_copy_dirty = 0;
+  }
+}
+
+/* Rendez-vous de fin de ligne (fil principal) : confie au fil son la ligne qui vient
+   d'être émulée par les SH-2. frame_end : dernière ligne de l'image. */
+void ScspHorizonLine(u64 cycles, int frame_end) {
+  hz_join();
+  if (hz_copy_dirty) {  /* état du son modifié pendant la ligne (reset...) */
+    memcpy(SoundRamSh2, SoundRam, 0x80000);
+    hz_copy_dirty = 0;
+    hz_apply_ram_to_sh2(&hz_sh2_log);
+  }
+  SndLog t = hz_job_log;  /* vide */
+  hz_job_log = hz_sh2_log;
+  hz_sh2_log = t;
+  hz_sh2_log.n = 0;
+  hz_job_cycles = cycles;
+  hz_job_frame_end = frame_end;
+  hz_job_frame_add = hz_frame_add;
+  hz_frame_add = 0;
+  hz_busy = 1;
+  __atomic_store_n(&hz_job_seq, hz_job_seq + 1, __ATOMIC_RELEASE);
+  if (frame_end) {
+    /* fin d'image : le son de l'image part vers le frontal depuis ce fil */
+    hz_join();
+    ScspOutputAudio();
+  }
+}
+
 void ScspAddCycles(u64 cycles)
 {
+    if (g_scsp_horizon) {
+      hz_frame_add += cycles;
+      return;
+    }
     if (g_scsp_sync) {
       sync_budget += cycles;
       sync_frame_done = 0;
@@ -5481,6 +5776,7 @@ void ScspExecAsync() {
      scspsoundoutleft += scspsoundlen;
   }
 
+  if (hz_defer_output) return;  /* sortie faite par le fil principal (ScspOutputAudio) */
   while (scspsoundoutleft > 0 &&
      (audiosize = SNDCore->GetAudioSpace()) > 0)
   {
@@ -5582,6 +5878,7 @@ M68KSetRegisters (m68kregs_struct *regs)
 void
 ScspMuteAudio (int flags)
 {
+  if (hz_sh2_side()) ScspHorizonIdle();
   scsp_mute_flags |= flags;
   if (SNDCore && scsp_mute_flags) {
     SNDCore->MuteAudio ();
@@ -5593,6 +5890,7 @@ ScspMuteAudio (int flags)
 void
 ScspUnMuteAudio (int flags)
 {
+  if (hz_sh2_side()) ScspHorizonIdle();
   scsp_mute_flags &= ~flags;
   if (SNDCore && (scsp_mute_flags == 0)) {
     SNDCore->UnMuteAudio ();
@@ -5716,6 +6014,7 @@ M68KClearCodeBreakpoints ()
 
 int SoundSaveState(void ** stream)
 {
+  if (hz_sh2_side()) ScspHorizonIdle();
   int i;
 #ifndef IMPROVED_SAVESTATES
   u32 temp;
@@ -6031,6 +6330,7 @@ int SoundSaveState(void ** stream)
 
 int SoundLoadState (const void * stream, int version, int size)
 {
+  if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   int i, i2;
   u32 temp;
   u8 nextphase;

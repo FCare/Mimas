@@ -951,7 +951,17 @@ int YabauseEmulate(void) {
       PROFILE_STOP("SCU");
     }
 
-    if (g_scsp_sync) {
+    if (g_scsp_horizon) {
+      /* fin de ligne : rendez-vous avec le fil son, qui émule cette ligne pendant que les
+         SH-2 font la suivante */
+      if (yabsys.DecilineCount == DECILINE_STEP - 1) {
+        scsp_slice += DECILINE_STEP;
+        const u64 target = scsp_frame_cycles * scsp_slice / scsp_slices;
+        const int last = (yabsys.LineCount + 1 >= yabsys.MaxLineCount);
+        ScspHorizonLine(target - scsp_done, last);
+        scsp_done = target;
+      }
+    } else if (g_scsp_sync) {
       /* 68000 et SCSP : leur part de l'image, au prorata des tranches écoulées */
       const u64 target = scsp_frame_cycles * (++scsp_slice) / scsp_slices;
       if (target > scsp_done) scsp_done += ScspSyncRun(target - scsp_done);
@@ -972,7 +982,7 @@ int YabauseEmulate(void) {
       PROFILE_STOP("Total Emulation");
    }
 
-   if (g_scsp_sync) ScspSyncRun((u64)-1);  /* fin de l'image du SCSP */
+   if (g_scsp_sync && !g_scsp_horizon) ScspSyncRun((u64)-1);  /* fin de l'image du SCSP */
    syncVideoMode();
    FPSDisplay();
 

@@ -27,6 +27,9 @@ GAMES=(
   "3D Baseball (USA)"
 )
 mkdir -p "$OUT"
+# Garde-fou : chaque exécution est plafonnée (une fuite ne doit pas faire tuer la session
+# par le noyau, qui a déjà vu un kronos-run monter à 58 Go).
+ulimit -v 6000000
 cmake --build build >/dev/null
 i=0
 for g in "${GAMES[@]}"; do

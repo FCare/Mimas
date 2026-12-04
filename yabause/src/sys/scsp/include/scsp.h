@@ -103,6 +103,9 @@ void ScspAddCycles(u64 cycles);
 /* Mode synchrone (par défaut) : avance le 68000 et le SCSP d'au plus max_cycles
    cycles du 68000 dans le budget de l'image ; renvoie les cycles exécutés. */
 extern int g_scsp_sync;
+extern int g_scsp_horizon;
+/* Mode horizons : rendez-vous de fin de ligne (cycles du 68000 pour la ligne). */
+void ScspHorizonLine(u64 cycles, int frame_end);
 u64 ScspSyncRun(u64 max_cycles);
 void ScspConvert32uto16s(s32 *srcL, s32 *srcR, s16 *dst, u32 len);
 void ScspReceiveCDDA(const u8 *sector);
