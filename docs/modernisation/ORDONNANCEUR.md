@@ -45,7 +45,63 @@ le cas le plus fidèle).
    Heroes identique. Avec ce report, la machine démarre à 1 cycle. PROVISOIRE : à valider
    sur les jeux de référence et le banc matériel avant toute fusion.
 
+## Captures selon la taille de tranche
+
+Virtua Fighter 2 et Guardian Heroes, 3000 images, tranches de 32, 8, 128 et 1000 cycles :
+même scène dans les quatre cas (combat de démonstration de VF2, dialogue d'introduction de
+Guardian Heroes). Les empreintes diffèrent parce que le déroulement se décale (le combat de
+démonstration de VF2 n'est pas le même au coup près). Aucun des quatre jeux essayés ne casse.
+
+## Conception proposée (à valider par Francois)
+
+Constat : entre deux événements datés (interruptions H et V, minuteries, fin de DMA,
+rendez-vous son, SMPC, CD), la seule chose qui oblige à découper est l'échange entre les
+deux SH-2 par la mémoire partagée et les captures FRT. On découpe 16 000 fois par image
+pour quelques dizaines d'événements.
+
+**Référence.** Aujourd'hui « exact » veut dire « comme avec des tranches de 32 cycles »,
+ce qui est un réglage. Avec le demi-cycle du DSP reporté, la machine tourne à 1 cycle :
+l'entrelacement instruction par instruction devient une référence possible, la plus proche
+du matériel que cette structure permette. Elle est trois à quatre fois plus lente : elle ne
+sert qu'à comparer.
+
+**Étapes**, chacune vérifiable seule :
+
+A. *Ligne de temps* (neutre). Remplacer la table des 18 décilignes par une liste
+   d'événements datés en cycles dans la ligne, aux mêmes instants qu'aujourd'hui. Les SH-2
+   avancent jusqu'au prochain événement, par quantum Q. Critère : traces identiques à
+   avant.
+B. *Modules à horizon* (neutre à Q fixé). SCU (DMA, DSP, minuteries), FRT, WDT, SMPC, CD
+   donnent la date de leur prochain effet et ne sont plus appelés à chaque tranche ; les
+   modules à demi-fréquence gardent leur reste. Déjà en partie fait par `sh2-vitesse`.
+C. *Un SH-2 seul court jusqu'à l'horizon* : esclave arrêté, ou l'un des deux prouvé en
+   attente (boucle revenue au même état, sans écriture ; il n'est réveillé que par une
+   interruption, une capture FRT ou une écriture de l'autre dans les pages qu'il lit).
+   Exact par rapport à l'entrelacement à Q. C'est là qu'est le gain sûr.
+D. *Les deux SH-2 actifs en même temps* : c'est la décision de fond, trois possibilités :
+   1. garder un quantum fixe (32 aujourd'hui, ou plus fin puisque c'est maintenant
+      possible) : simple, mais reste un réglage ;
+   2. rendez-vous sur les accès partagés : un SH-2 prend de l'avance tant qu'il ne touche
+      que des pages que l'autre n'utilise pas. Rapide, mais la première fois qu'une page
+      devient partagée, l'écart avec la référence est déjà commis : pas exact ;
+   3. spéculation avec retour arrière : le maître avance d'une fenêtre en journalisant ses
+      écritures, l'esclave refait la fenêtre ; s'ils se croisent sur une page, on défait
+      le maître et on rejoue la fenêtre en entrelacement fin. Exact par rapport à la
+      référence, mais gros travail (journal, fenêtre coupée avant tout accès à un
+      périphérique).
+
+Recommandation : A, B, C d'abord (neutres ou exacts, gain mesurable), en gardant Q = 32 ;
+puis décider de D sur mesures. Le prototype saturnVulkan avait conclu la même chose : les
+deux SH-2 restent un îlot entrelacé en série, la spéculation seulement si elle se justifie.
+
 ## À faire ensuite
+
+0. Attendre l'avis de Francois sur la conception (référence à 1 cycle ? D.1, D.2 ou D.3 ?),
+   et commencer A.
+
+Notes plus anciennes :
+
+
 
 1. Blocage à 1 cycle : expliqué par Francois (4 décembre 2026), des modules tournent à
    demi-fréquence. Vérifié : `ScuExec` appelle `ScuDspExec(timing>>1)`, qui vaut 0 pour une
