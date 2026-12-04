@@ -20,7 +20,8 @@
 // transparence W0, W1 et de sprites (8), écran de fond d'une couleur, bitmaps de NBG0 et NBG1
 // (4.10), CRAM modes 0, 1 et 2 (chapitre 10), décalages d'adresse CRAM, calcul de couleur
 // par rapport ou par addition, rapport pris dessus ou dessous, calcul étendu, fenêtre de
-// calcul (chapitre 12), décalage de couleur (13), ombres normale et MSB (14).
+// calcul (chapitre 12), fonctions spéciales de priorité (11.2) et de calcul de couleur (12.3),
+// décalage de couleur (13), ombres normale et MSB (14).
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,7 +74,7 @@ static int transparent_par_fenetre(unsigned r, int x, int y, int bit_sw) {
 }
 
 // ---- plans NBG en cellules (chapitre 4) ------------------------------------------------
-struct point { int visible; unsigned couleur; int priorite; int rvb; int cc; unsigned rapport; int ecran; int ombre_msb; };
+struct point { int visible; unsigned couleur; int priorite; int rvb; int cc; unsigned rapport; int ecran; int ombre_msb; unsigned point; };
 // rvb : couleur directe sur 24 bits, sinon indice de CRAM ; cc : calcul de couleur demandé pour ce point ;
 // ecran : 0 à 3 NBG, 5 fond, 6 sprites (bits de CCCTL, CLOFEN, SDCTL)
 
@@ -85,22 +86,43 @@ static void point_de(struct point *p, unsigned couleurs, unsigned adr, unsigned 
   unsigned v;
   p->visible = 1;
   p->rvb = 0;
+  p->point = 0x100;                     // 0x100 : format RVB, pas de code de point
   switch (couleurs) {
-    case 0: v = vram8(adr + (i >> 1)); v = (i & 1) ? v & 15 : v >> 4; if (!v && !tpon) p->visible = 0; p->couleur = (palette << 4) | v; break;
-    case 1: v = vram8(adr + i); if (!v && !tpon) p->visible = 0; p->couleur = ((palette >> 4) << 8) | v; break;
-    case 2: v = vram16(adr + i * 2) & 0x7FF; if (!v && !tpon) p->visible = 0; p->couleur = v; break;
+    case 0: v = vram8(adr + (i >> 1)); v = (i & 1) ? v & 15 : v >> 4; if (!v && !tpon) p->visible = 0; p->couleur = (palette << 4) | v; p->point = v & 15; break;
+    case 1: v = vram8(adr + i); if (!v && !tpon) p->visible = 0; p->couleur = ((palette >> 4) << 8) | v; p->point = v & 15; break;
+    case 2: v = vram16(adr + i * 2) & 0x7FF; if (!v && !tpon) p->visible = 0; p->couleur = v; p->point = v & 15; break;
     case 3: v = vram16(adr + i * 2); if (!(v & 0x8000) && !tpon) p->visible = 0; p->couleur = rvb15(v); p->rvb = 1; break;
     default: v = vram32(adr + i * 4); if (!(v & 0x80000000) && !tpon) p->visible = 0; p->couleur = v & 0xFFFFFF; p->rvb = 1; break;
   }
 }
 
+// Fonctions spéciales (11.2, 12.3). spr et scc : bits du nom de motif (ou de BMPNA pour un bitmap).
+// Mode 0 : par écran ; 1 : par motif ; 2 : par point, pour les points dont les 4 bits bas
+// correspondent au code de fonction spéciale choisi par SFSEL (10.3) ; 3 (calcul de couleur
+// seulement) : bit de poids fort de la couleur en CRAM.
+static void speciales(struct point *p, int n, unsigned spr, unsigned scc) {
+  unsigned code = (reg(0x26) >> (((reg(0x24) >> n) & 1) ? 8 : 0)) & 0xFF;
+  unsigned accord = p->point < 16 && ((code >> (p->point >> 1)) & 1);
+  unsigned mp = (reg(0xEA) >> (n * 2)) & 3, mc = (reg(0xEE) >> (n * 2)) & 3;
+  if (mp == 3) hors_modele("mode de priorité spéciale interdit");
+  if ((mp == 2 || mc == 2) && p->point >= 16) hors_modele("fonction spéciale par point sur un plan RVB");
+  if (mp == 1) p->priorite = (p->priorite & 6) | (int)spr;
+  if (mp == 2) p->priorite = (p->priorite & 6) | (int)(spr && accord);
+  if (mc == 1) p->cc = p->cc && scc;
+  if (mc == 2) p->cc = p->cc && scc && accord;
+  if (mc == 3) {
+    if (p->rvb || ((reg(0x0E) >> 12) & 3) == 2) hors_modele("calcul de couleur par le bit de poids fort hors palette 15 bits");
+    p->cc = p->cc && ((e[O_CRAM + (p->couleur & 0x7FF) * 2] >> 7) & 1);
+  }
+}
+
 static struct point nbg(int n, int x, int y) {
   static const unsigned a_pncn[4] = {0x30, 0x32, 0x34, 0x36};
-  struct point p = {0, 0, 0, 0, 0, 0, 0, 0};
+  struct point p = {0, 0, 0, 0, 0, 0, 0, 0, 0};
   unsigned chctla = reg(0x28), chctlb = reg(0x2A), bgon = reg(0x20);
   unsigned bitmap = 0, bmsz = 0;
   unsigned grand, couleurs, pncn = reg(a_pncn[n]), plsz = (reg(0x3A) >> (n * 2)) & 3;
-  unsigned X, Y, largeur, hauteur, plan, carte, mpof, unite, adr, mot, mot2 = 0, car, palette, hf, vf, cx, cy, cellule, taille_page;
+  unsigned X, Y, largeur, hauteur, plan, carte, mpof, unite, adr, mot, mot2 = 0, car, palette, hf, vf, cx, cy, cellule, taille_page, spr, scc;
   if (!(bgon & (1u << n))) return p;
   switch (n) {
     case 0: grand = chctla & 1; couleurs = (chctla >> 4) & 7; bitmap = (chctla >> 1) & 1; bmsz = (chctla >> 2) & 3; break;
@@ -163,6 +185,7 @@ static struct point nbg(int n, int x, int y) {
     X %= bl; Y %= bh;
     point_de(&p, couleurs, base, Y * bl + X, pal << 4, bgon & (0x100u << n));
     if (p.visible && !p.rvb) p.couleur += ((reg(0xE4) >> (n * 4)) & 7) << 8;
+    if (p.visible) speciales(&p, n, (reg(0x2C) >> (n * 8 + 5)) & 1, (reg(0x2C) >> (n * 8 + 4)) & 1);
     p.visible = p.visible && p.priorite != 0;
     return p;
   }
@@ -202,10 +225,14 @@ static struct point nbg(int n, int x, int y) {
       car = grand ? (((scn & 0x1C) << 10) | ((mot & 0x3FF) << 2) | (scn & 3)) : ((scn << 10) | (mot & 0x3FF));
     }
     palette = couleurs ? ((mot >> 12) & 7) << 4 : (splt << 4) | (mot >> 12);
+    spr = (pncn >> 9) & 1;                     // bits complémentaires de PNCN, communs à tout le plan
+    scc = (pncn >> 8) & 1;
   } else {
     mot2 = vram16(adr + 2);
     vf = (mot >> 15) & 1;
     hf = (mot >> 14) & 1;
+    spr = (mot >> 13) & 1;
+    scc = (mot >> 12) & 1;
     palette = mot & 0x7F;
     car = mot2 & 0x7FFF;
   }
@@ -220,6 +247,7 @@ static struct point nbg(int n, int x, int y) {
   point_de(&p, couleurs, adr, cellule * 64 + Y * 8 + X, palette, bgon & (0x100u << n));
   if (!p.visible) return p;
   if (!p.rvb) p.couleur += ((reg(0xE4) >> (n * 4)) & 7) << 8;   // CRAOFA
+  speciales(&p, n, spr, scc);
   p.visible = p.priorite != 0;                      // priorité 0 : non affiché (11.1)
   return p;
 }
@@ -229,7 +257,7 @@ static struct point nbg(int n, int x, int y) {
 static struct point sprite(int x, int y, int *bit_sw, int *ombre) {
   static const struct { int pr_bits, pr_dec, cc_bits, cc_dec, dc_bits; } t[8] = {
     {2, 14, 3, 11, 11}, {3, 13, 2, 11, 11}, {1, 14, 3, 11, 11}, {2, 13, 2, 11, 11}, {2, 13, 3, 10, 10}, {3, 12, 1, 11, 11}, {3, 12, 2, 10, 10}, {3, 12, 3, 9, 9}};
-  struct point p = {0, 0, 0, 0, 0, 0, 6, 0};
+  struct point p = {0, 0, 0, 0, 0, 0, 6, 0, 0};
   unsigned spctl = reg(0xE0), type = spctl & 15, v = tampon(x, y), pr, cc, dc, msb = 0, n;
   *bit_sw = 0;
   *ombre = 0;
@@ -287,10 +315,10 @@ int main(int argc, char **argv) {
   if (reg(0x20) & 0x0030) hors_modele("RBG0 ou RBG1");
   if (reg(0x22) & 0x10) hors_modele("mosaïque sur RBG0");
   if (reg(0xE8)) hors_modele("écran de ligne");
-  if (reg(0xEA)) hors_modele("priorité spéciale");
+  if (reg(0xEA) & 0x0300) hors_modele("priorité spéciale sur RBG0");
   if (reg(0xEC) & 0x8000) hors_modele("gradation");
   if (reg(0xEC) & 0x0030) hors_modele("calcul de couleur sur RBG0 ou sur l'écran de ligne");
-  if (reg(0xEE)) hors_modele("calcul de couleur spécial");
+  if (reg(0xEE) & 0x0300) hors_modele("calcul de couleur spécial sur RBG0");
   if (reg(0xD4) & 0x00FF) hors_modele("fenêtre sur RBG0");
   if (reg(0xD6) & 0x00FF) hors_modele("fenêtre de paramètres de rotation");
   if (reg(0x110) & 0x10) hors_modele("décalage de couleur sur RBG0");
@@ -298,7 +326,7 @@ int main(int argc, char **argv) {
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++) {
       int sw, ombre, nb = 0, i, j;
-      struct point pile[6], s = sprite(x, y, &sw, &ombre), fond = {1, 0, 0, 1, 0, 0, 5, 0};
+      struct point pile[6], s = sprite(x, y, &sw, &ombre), fond = {1, 0, 0, 1, 0, 0, 5, 0, 0};
       unsigned c, ccctl = reg(0xEC);
       // écrans visibles en ce point, fenêtres de transparence appliquées, rangés par priorité ;
       // à priorité égale : sprite, puis NBG0 à NBG3 (table 11.1)

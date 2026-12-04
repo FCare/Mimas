@@ -51,10 +51,10 @@ static void barres(const u16 *v, int y0, int y1) {
   n = 1;
   for (k = -1; k < 8; k++) {
     volatile u16 *q = c + n * 16;
-    if (k >= 0 && !v[k]) continue;
+    if (k >= 0 && (!v || !v[k])) continue;
     for (i = 0; i < 16; i++) q[i] = 0;
     q[0] = 4; q[2] = 0x00C0;
-    q[3] = k < 0 ? 0 : v[k];
+    q[3] = k < 0 ? 0 : v[k];   /* v non nul ici */
     q[6] = (u16)(k < 0 ? 0 : k * 40); q[7] = (u16)(k < 0 ? 0 : y0);
     q[8] = (u16)(k < 0 ? 319 : k * 40 + 39); q[9] = q[7];
     q[10] = q[8]; q[11] = (u16)(k < 0 ? 223 : y1);
@@ -93,7 +93,7 @@ static void remplit_plan(u32 adr, int mots, int grand, int couleurs, int pages) 
     u32 h = hasard();
     if (mots == 2) {
       u32 palette = couleurs ? ((h >> 8) & 3) << 4 : (h >> 8) & 0x3F;
-      REG16(VRAM2 + adr + i * 4) = (u16)(((h & 3) << 14) | palette);
+      REG16(VRAM2 + adr + i * 4) = (u16)(((h & 3) << 14) | (((h >> 28) & 3) << 12) | palette);   // retournements, priorité et calcul spéciaux
       REG16(VRAM2 + adr + i * 4 + 2) = (u16)(0x1000 + ((h >> 16) % 0xFF0));
     } else if (mots == 0) {
       REG16(VRAM2 + adr + i * 2) = (u16)((((h >> 8) & (couleurs ? 3 : 15)) << 12) | ((h & 3) << 10) | ((h >> 16) & (grand ? 0x3F8 : 0x3FF)));
@@ -422,6 +422,57 @@ void tests_plans(void) {
     for (i = 0x100; i < 0x110; i += 2) v2w(i, 0);
     v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
     vide_sprites();
+  }
+
+  // ---- fonctions spéciales (10.3, 11.2, 12.3) : priorité et calcul de couleur par motif et par point.
+  // Trois plans en noms de motif sur deux mots, dont les bits de priorité et de calcul spéciaux
+  // sont tirés au hasard motif par motif ; NBG0 et NBG1 partent de la même priorité.
+  {
+    static const struct { const char *nom; u16 sfprmd, sfccmd, sfsel, sfcode, ccctl; } f[] = {
+      {"S PRIORITE PAR MOTIF", 0x0015, 0, 0, 0, 0}, {"S PRIORITE PAR POINT A", 0x002A, 0, 0, 0xA55A, 0},
+      {"S PRIORITE PAR POINT B", 0x002A, 0, 7, 0xA55A, 0}, {"S PRIORITE MODES MELES", 0x0019, 0, 2, 0x0FF0, 0},
+      {"S PRIORITE CODE NUL", 0x002A, 0, 0, 0x0000, 0}, {"S PRIORITE CODE PLEIN", 0x002A, 0, 0, 0x00FF, 0},
+      {"S CALCUL PAR MOTIF", 0, 0x0015, 0, 0, 0x0007}, {"S CALCUL PAR POINT", 0, 0x002A, 5, 0x3CC3, 0x0007},
+      {"S CALCUL PAR BIT DE CRAM", 0, 0x003F, 0, 0, 0x0007}, {"S CALCUL MODES MELES", 0, 0x0039, 0, 0x8181, 0x0007},
+      {"S PRIORITE ET CALCUL", 0x0026, 0x0019, 3, 0x5A5A, 0x0007},
+    };
+    unsigned k;
+    barres(0, 0, 0);                                             // pas de sprite
+    for (k = 0; k < sizeof f / sizeof f[0]; k++) {
+      v2w(0x20, 0);
+      mode_cram = -1;                                            // CRAM refaite : le bit 15 des couleurs sert au mode 3
+      v2w(0x0E, 0x0300);
+      for (i = 0; i < 0x400; i++) REG16(CRAM + i * 2) = (u16)hasard();
+      mode_cram = -1;
+      remplit_plan(PLAN_A, 2, 0, 0, 1);
+      remplit_plan(PLAN_B, 2, 0, 0, 1);
+      v2w(0x18, 0x012F); v2w(0x1A, 0xFFFF);
+      v2w(0x14, 0x456F); v2w(0x16, 0xFFFF);
+      v2w(0x28, 0); v2w(0x2A, 0);
+      v2w(0x30, 0); v2w(0x32, 0); v2w(0x34, 0);                  // noms de motif sur deux mots
+      v2w(0x3A, 0); v2w(0x3C, 0);
+      v2w(0x40, (u16)((PLAN_A / 0x4000) * 0x0101)); v2w(0x42, (u16)((PLAN_A / 0x4000) * 0x0101));
+      v2w(0x44, (u16)((PLAN_B / 0x4000) * 0x0101)); v2w(0x46, (u16)((PLAN_B / 0x4000) * 0x0101));
+      v2w(0x48, (u16)((PLAN_A / 0x4000) * 0x0101)); v2w(0x4A, (u16)((PLAN_A / 0x4000) * 0x0101));
+      v2w(0x70, (u16)(hasard() & 0x7FF)); v2w(0x72, 0); v2w(0x74, (u16)(hasard() & 0x7FF)); v2w(0x76, 0);
+      v2w(0x80, (u16)(hasard() & 0x7FF)); v2w(0x82, 0); v2w(0x84, (u16)(hasard() & 0x7FF)); v2w(0x86, 0);
+      v2w(0x90, (u16)(hasard() & 0x7FF)); v2w(0x92, (u16)(hasard() & 0x7FF));
+      v2w(0xF8, 0x0404); v2w(0xFA, 0x0004);                      // même priorité de départ pour les trois
+      v2w(0x108, 0x140A); v2w(0x10A, 0x001E);
+      v2w(0x24, f[k].sfsel); v2w(0x26, f[k].sfcode);
+      v2w(0xEA, f[k].sfprmd); v2w(0xEE, f[k].sfccmd);
+      v2w(0xEC, f[k].ccctl);
+      v2w(0x20, 0x0007);
+      for (i = 0; f[k].nom[i]; i++) nom[i] = f[k].nom[i];
+      nom[i] = 0;
+      sc_tolerance(f[k].ccctl ? 1 : 0);
+      sc_modele(nom, "VDP2 11.2 12.3");
+      scene++;
+    }
+    v2w(0x20, 0);
+    v2w(0xEA, 0); v2w(0xEE, 0); v2w(0xEC, 0); v2w(0x24, 0); v2w(0x26, 0);
+    v2w(0x108, 0); v2w(0x10A, 0);
+    v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
   }
 
   // ---- bitmaps (4.10) : NBG0 jusqu'à 16 M de couleurs, NBG1 jusqu'à 32 768 ; les quatre tailles.

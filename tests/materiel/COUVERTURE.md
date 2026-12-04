@@ -142,7 +142,7 @@ refus est la liste de ce qui reste.
 | V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | fait (76 scènes) ; 60 écarts, tous expliqués dans ECARTS.md |
 | V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | fait (33 scènes, 15 écarts expliqués) |
 | V2-5 | Calcul de couleur dans le modèle (rapport, addition, par le dessus ou le dessous, étendu, fenêtre de calcul), décalage de couleur, ombres, croisés avec trois plans à contenu et des sprites | fait (26 scènes, 4 écarts) ; restent gradation, écran de ligne, fond par ligne |
-| V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale | à faire |
+| V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale, calcul par le bit de CRAM | fait en cellules (11 scènes, 7 écarts de quelques cellules) ; reste en bitmap (bits de BMPNA) |
 | V2-7 | Sprites : types 8 à F, RVB et palette mêlés dans le modèle, conditions de calcul de couleur | à faire |
 | V2-8 | RBG0 et RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres, 16 plans | à faire |
 | V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | à faire (kronos-run doit capturer ces tailles) |
