@@ -31,6 +31,7 @@
 #include <ctype.h>
 
 #include "memory.h"
+#include "sh2dyn.h"
 #include "cs0.h"
 #include "cs1.h"
 #include "cs2.h"
@@ -316,11 +317,19 @@ static void FASTCALL UnhandledMemoryWriteLong(SH2_struct *context, UNUSED u8* me
 
 static u32 lastHWRamBankCol = 0;
 
+/* Lecture directe de la RAM haute par le code du dynarec (sh2dyn.c). SH2DynMem.hwKey vaut
+   (adresse >> 10) pour la rangée de RAM haute du dernier accès, tant que les gestionnaires
+   de la zone 0x060 sont ceux d'origine (pas de cache émulé ni de point d'arrêt mémoire) :
+   une lecture à une adresse de même clé ne change rien d'autre que la valeur lue. */
+static int hwDirect = 0;
+#define HW_BANK_SET(rowBank) do { lastHWRamBankCol = (rowBank); SH2DynMem.hwKey = hwDirect ? (0x18000u | (u32)(rowBank)) : 0xFFFFFFFFu; } while (0)
+void SH2DynMemRefresh(void);
+
 static u8 FASTCALL HighWramMemoryReadByte(SH2_struct *context, u8* mem, u32 addr)
 {
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
-   lastHWRamBankCol = rowBank;
+   HW_BANK_SET(rowBank);
    if ((context) && (!context->cacheOn)) context->cycles += 2;
   }
   return T2ReadByte(mem, addr & 0xFFFFF);
@@ -332,7 +341,7 @@ static u16 FASTCALL HighWramMemoryReadWord(SH2_struct *context, u8* mem, u32 add
 {
     int rowBank = ((addr>>10)&0x3FF);
     if (rowBank != lastHWRamBankCol) {
-     lastHWRamBankCol = rowBank;
+     HW_BANK_SET(rowBank);
      if ((context) && (!context->cacheOn)) context->cycles += 2;
     }
    return T2ReadWord(mem, addr & 0xFFFFF);
@@ -344,7 +353,7 @@ static u32 FASTCALL HighWramMemoryReadLong(SH2_struct *context, u8* mem, u32 add
 {
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
-   lastHWRamBankCol = rowBank;
+   HW_BANK_SET(rowBank);
    if ((context) && (!context->cacheOn)) context->cycles += 2;
   }
    return T2ReadLong(mem, addr & 0xFFFFF);
@@ -356,7 +365,7 @@ static void FASTCALL HighWramMemoryWriteByte(SH2_struct *context, u8* mem, u32 a
 {
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
-   lastHWRamBankCol = rowBank;
+   HW_BANK_SET(rowBank);
    if (context) context->cycles += 2;
   }
    T2WriteByte(mem, addr & 0xFFFFF, val);
@@ -368,7 +377,7 @@ static void FASTCALL HighWramMemoryWriteWord(SH2_struct *context, u8* mem, u32 a
 {
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
-   lastHWRamBankCol = rowBank;
+   HW_BANK_SET(rowBank);
    if (context) context->cycles += 2;
   }
    T2WriteWord(mem, addr & 0xFFFFF, val);
@@ -380,7 +389,7 @@ static void FASTCALL HighWramMemoryWriteLong(SH2_struct *context, u8* mem, u32 a
 {
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
-   lastHWRamBankCol = rowBank;
+   HW_BANK_SET(rowBank);
    if (context) context->cycles += 2;
   }
    T2WriteLong(mem, addr & 0xFFFFF, val);
@@ -590,6 +599,20 @@ static void FASTCALL BupRamMemoryWriteLong(SH2_struct *context, UNUSED u8* memor
 
 //////////////////////////////////////////////////////////////////////////////
 
+static u8 FASTCALL HighWramMemoryReadByte(SH2_struct *context, u8* mem, u32 addr);
+static u16 FASTCALL HighWramMemoryReadWord(SH2_struct *context, u8* mem, u32 addr);
+static u32 FASTCALL HighWramMemoryReadLong(SH2_struct *context, u8* mem, u32 addr);
+void SH2DynMemRefresh(void)
+{
+   int i;
+   hwDirect = 1;
+   for (i = 0x600; i < 0x610; i++)
+      if ((CacheReadByteList[i] != HighWramMemoryReadByte) || (CacheReadWordList[i] != HighWramMemoryReadWord) ||
+          (CacheReadLongList[i] != HighWramMemoryReadLong) || (MemoryBuffer[i] != &HighWram)) hwDirect = 0;
+   SH2DynMem.hwBase = HighWram;
+   SH2DynMem.hwKey = (hwDirect && (HighWram != NULL)) ? (0x18000u | lastHWRamBankCol) : 0xFFFFFFFFu;
+}
+
 static void FillMemoryArea(unsigned short start, unsigned short end,
                            readbytefunc r8func, readwordfunc r16func,
                            readlongfunc r32func, writebytefunc w8func,
@@ -614,6 +637,7 @@ static void FillMemoryArea(unsigned short start, unsigned short end,
       CacheWriteWordList[i] = w16func;
       CacheWriteLongList[i] = w32func;
    }
+   SH2DynMemRefresh();
 }
 
 //////////////////////////////////////////////////////////////////////////////

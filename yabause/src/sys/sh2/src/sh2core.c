@@ -1786,6 +1786,7 @@ void InvalidateCache(SH2_struct *ctx) {
   ctx->cycles += 1;
 }
 
+extern void SH2DynMemRefresh(void);
 void enableCache(SH2_struct *context) {
 #ifdef USE_CACHE
   int i;
@@ -1814,6 +1815,7 @@ void enableCache(SH2_struct *context) {
        CacheWriteLongList[i] = CacheWriteLong;
     }
   }
+  SH2DynMemRefresh();
 #else
   return;
 #endif
@@ -1846,6 +1848,7 @@ void disableCache(SH2_struct *context) {
     }
     InvalidateCache(context);
   }
+  SH2DynMemRefresh();
 #else
   return;
 #endif
@@ -3058,7 +3061,7 @@ int SH2AddMemoryBreakpoint(SH2_struct *context, u32 addr, u32 flags) {
 
       context->bp.nummemorybreakpoints++;
 
-      return 0;
+      { SH2DynMemRefresh(); return 0; }
    }
 
    return -1;
@@ -3131,7 +3134,7 @@ int SH2DelMemoryBreakpoint(SH2_struct *context, u32 addr) {
             context->bp.memorybreakpoint[i].addr = 0xFFFFFFFF;
             SH2SortMemoryBreakpoints(context);
             context->bp.nummemorybreakpoints--;
-            return 0;
+            { SH2DynMemRefresh(); return 0; }
          }
       }
    }

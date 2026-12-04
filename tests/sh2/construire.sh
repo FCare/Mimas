@@ -66,7 +66,7 @@ fi
 # contient des instructions sans effet (fautes d'impression laissées telles quelles).
 "$CC" "${OPT[@]}" -Wall -Wextra -Wno-unused-value -fno-strict-aliasing -c "$ici/sh2ref.c" -o "$sortie/sh2ref.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -c "$ici/banc.c" -o "$sortie/banc.o"
-"$CC" -o "$sortie/banc" "$sortie/banc.o" "$sortie/sh2ref.o" "$sortie/kronos_glue.o" "$sortie/sh2int.o" "$sortie/sh2_opcodes.o" "${objs_dyn[@]}"
-"$CC" "${OPT[@]}" -Wall -Wextra -o "$sortie/sst_sh4" "$ici/sst_sh4.c" "$sortie/sh2ref.o"
-"$CC" "${OPT[@]}" -Wall -Wextra -o "$sortie/verif_decodage" "$ici/verif_decodage.c" "$sortie/sh2ref.o"
+"$CC" ${LDFLAGS:-} -o "$sortie/banc" "$sortie/banc.o" "$sortie/sh2ref.o" "$sortie/kronos_glue.o" "$sortie/sh2int.o" "$sortie/sh2_opcodes.o" "${objs_dyn[@]}"
+"$CC" ${LDFLAGS:-} "${OPT[@]}" -Wall -Wextra -o "$sortie/sst_sh4" "$ici/sst_sh4.c" "$sortie/sh2ref.o"
+"$CC" ${LDFLAGS:-} "${OPT[@]}" -Wall -Wextra -o "$sortie/verif_decodage" "$ici/verif_decodage.c" "$sortie/sh2ref.o"
 echo "construit dans $sortie"

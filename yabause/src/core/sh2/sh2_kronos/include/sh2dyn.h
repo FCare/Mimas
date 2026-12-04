@@ -59,6 +59,13 @@ void SH2KronosDelaySlotExec(SH2_struct *sh, u32 addr, u32 op);
 /* From sh2dyn.c. Called by sh2int.c when an entry covered by a compiled block changes. */
 void SH2DynCacheWrite(int cpu, int zone, u32 idx, opcode_func old, opcode_func nw);
 
+/* Read by the generated code: direct reads of the high work RAM (kept by memory.c, see
+   HW_BANK_SET there). hwKey = address >> 10 of the row a direct read is allowed in,
+   0xFFFFFFFF when none. */
+typedef struct { u32 hwKey; u32 pad; u8 *hwBase; } SH2DynMemFast;
+extern SH2DynMemFast SH2DynMem;
+void SH2DynMemRefresh(void);
+
 /* Test bench only. Reads an instruction code without side effect; NULL = Saturn memory. */
 extern int (*SH2DynPeekHook)(u32 addr, u16 *op);
 /* Number of visits of a block head before it is compiled. 0 with SH2DynForce: compile at

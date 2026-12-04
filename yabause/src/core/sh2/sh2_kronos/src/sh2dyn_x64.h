@@ -20,7 +20,8 @@
 /* SH-2 dynarec: x86-64 code emitter (System V ABI). Included by sh2dyn.c only.
 
    Registers: rbx = SH2_struct, r13 = Dyn (per processor dynarec state), r12d = cycles,
-   r14d = SR (stored back to the context before every call into C and at the exit).
+   r14d = SR (stored back to the context before every call into C and at the exit),
+   r15 = &SH2DynMem.
    Temporaries: T0 = eax (function result), T1 = esi (2nd argument), T2 = edx (3rd argument),
    T3 = ecx. A call destroys the four temporaries. */
 
@@ -145,6 +146,27 @@ static patch_t be_header(u32 *word) {
   EB(0x0F); EB(0x85); ED(0); return E - 4;
 }
 
+/* Direct read of the high work RAM: address in T1. be_ram_check leaves by one of three
+   jumps when the read must go through the memory function; be_ram_load reads into T0. */
+static void be_ram_check(patch_t p[3]) {
+  EB(0x89); EB(0xF0); EB(0xC1); EB(0xE8); EB(10);      /* mov eax, esi ; shr eax, 10 */
+  EB(0x41); EB(0x3B); EB(0x07);                        /* cmp eax, [r15] (hwKey) */
+  EB(0x0F); EB(0x85); ED(0); p[0] = E - 4;
+  EB(0x80); x64_ctx(7, OFF_ABUS); EB(1);               /* cmp byte [isAccessingCPUBUS], 1 */
+  EB(0x0F); EB(0x85); ED(0); p[1] = E - 4;
+  EB(0x80); x64_ctx(7, OFF_CACHEON); EB(0);            /* cmp byte [cacheOn], 0 */
+  EB(0x0F); EB(0x85); ED(0); p[2] = E - 4;
+}
+static void be_ram_load(int size) {
+  EB(0x89); EB(0xF0);                                  /* mov eax, esi */
+  EB(0x25); ED(size == 4 ? 0xFFFFCu : size == 2 ? 0xFFFFEu : 0xFFFFFu);
+  if (size == 1) { EB(0x83); EB(0xF0); EB(1); }        /* xor eax, 1 (bytes are swapped in a word) */
+  EB(0x49); EB(0x03); EB(0x47); EB(8);                 /* add rax, [r15 + 8] (hwBase) */
+  if (size == 4) { EB(0x8B); EB(0x00); EB(0xC1); EB(0xC0); EB(16); }  /* mov eax, [rax] ; rol eax, 16 */
+  else if (size == 2) { EB(0x0F); EB(0xB7); EB(0x00); }
+  else { EB(0x0F); EB(0xB6); EB(0x00); }
+}
+
 /* Exit stubs. */
 static void x64_dyn_sti(int off, u32 imm) { EB(0x41); EB(0xC7); EB(0x45); EB(off); ED(imm); }
 static void x64_dyn_st_rax(int off) { EB(0x49); EB(0x89); EB(0x45); EB(off); }
@@ -182,6 +204,7 @@ static void be_gen_trampolines(void) {
   EB(0x49); EB(0x89); EB(0xF5);                     /* mov r13, rsi */
   be_cyc_load();
   be_sr_load();
+  EB(0x49); EB(0xBF); EQW((u64)(uintptr_t)&SH2DynMem); /* mov r15, &SH2DynMem */
   EB(0xFF); EB(0xE2);                               /* jmp rdx */
   dynExit = E;
   be_cyc_store();

@@ -53,6 +53,7 @@ int (*SH2DynPeekHook)(u32 addr, u16 *op) = NULL;
 int SH2DynThreshold = 4;
 int SH2DynForce = 0;
 SH2DynStats SH2DynStat;
+SH2DynMemFast SH2DynMem = { 0xFFFFFFFFu, 0, NULL };
 
 #if SH2DYN_AVAILABLE
 
@@ -114,6 +115,8 @@ typedef struct {
 #define OFF_INSTR ((u32)offsetof(SH2_struct, instruction))
 #define OFF_IRA ((u32)offsetof(SH2_struct, interruptReturnAddress))
 #define OFF_BD ((u32)offsetof(SH2_struct, branchDepth))
+#define OFF_ABUS ((u32)offsetof(SH2_struct, isAccessingCPUBUS))
+#define OFF_CACHEON ((u32)offsetof(SH2_struct, cacheOn))
 
 static Dyn *dyn[2];
 static u8 *arena, *arenaStart; /* arenaStart: after the trampolines */
@@ -270,8 +273,20 @@ static void FASTCALL pWL(SH2_struct *c, u32 a, u32 v) { PROF_T0(); SH2MappedMemo
 #define SH2MappedMemoryWriteWord pWW
 #define SH2MappedMemoryWriteLong pWL
 #endif
+static void rdCall(int size);
 /* address in T1 -> value in T0 (not extended) */
 static void rd(int size) {
+  /* high work RAM, same row as the last access, bus state unchanged: the memory function
+     would do nothing but read; otherwise call it */
+  patch_t p[3], done;
+  be_ram_check(p);
+  be_ram_load(size);
+  done = be_jmp();
+  be_bind(p[0], E); be_bind(p[1], E); be_bind(p[2], E);
+  rdCall(size);
+  be_bind(done, E);
+}
+static void rdCall(int size) {
   callC(size == 1 ? (void *)SH2MappedMemoryReadByte : size == 2 ? (void *)SH2MappedMemoryReadWord : (void *)SH2MappedMemoryReadLong);
 }
 /* address in T1, value in T2 */
