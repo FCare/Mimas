@@ -12,6 +12,13 @@ export KRONOS_RTC="${KRONOS_RTC:-915148800}"
 RENDU_OPT="--vulkan"; [ "${RENDU:-vulkan}" = "opengl" ] && RENDU_OPT=""
 mkdir -p "$OUT"
 ulimit -v 6000000   # garde-fou mémoire par exécution
+# Une seule campagne lourde à la fois sur la machine (plusieurs copies de travail) : on
+# attend la précédente. KRONOS_SANS_VERROU=1 pour s'en passer.
+if [ -z "${KRONOS_SANS_VERROU:-}" ]; then
+  mkdir -p "$HOME/.cache"
+  exec 9>"$HOME/.cache/kronos-campagne.lock"
+  flock 9
+fi
 # Binaires figés dans $OUT/bin (KRONOS_BIN=<dossier> : les prendre là, sans compiler).
 mkdir -p "$OUT/bin"
 if [ -n "${KRONOS_BIN:-}" ]; then

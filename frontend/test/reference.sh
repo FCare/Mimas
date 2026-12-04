@@ -28,6 +28,13 @@ mkdir -p "$OUT"
 # Garde-fou : chaque exécution est plafonnée (une fuite ne doit pas faire tuer la session
 # par le noyau, qui a déjà vu un kronos-run monter à 58 Go).
 ulimit -v 6000000
+# Une seule campagne lourde à la fois sur la machine (plusieurs copies de travail) : on
+# attend la précédente. KRONOS_SANS_VERROU=1 pour s'en passer.
+if [ -z "${KRONOS_SANS_VERROU:-}" ]; then
+  mkdir -p "$HOME/.cache"
+  exec 9>"$HOME/.cache/kronos-campagne.lock"
+  flock 9
+fi
 # Binaires figés dans $OUT/bin : on peut recompiler pendant que le test tourne.
 # KRONOS_BIN=<dossier> : prendre kronos-run et kronos_libretro.so de ce dossier, sans compiler.
 mkdir -p "$OUT/bin"
