@@ -71,6 +71,7 @@ void SH2IntcSetNmi(SH2_struct *sh)
 }
 
 void SH2EvaluateInterrupt(SH2_struct *sh) {
+  sh->memEffects++;  // état des interruptions réévalué : pas un tour de boucle neutre (sh2int.c)
   if (sh->intPriority != 0) return;
   sh->intVector = 0xFF;
 

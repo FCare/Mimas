@@ -314,7 +314,7 @@ static void FASTCALL UnhandledMemoryWriteLong(SH2_struct *context, UNUSED u8* me
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u32 lastHWRamBankCol = 0;
+u32 lastHWRamBankCol = 0;  // lu aussi par sh2int.c (état d'une boucle d'attente)
 
 static u8 FASTCALL HighWramMemoryReadByte(SH2_struct *context, u8* mem, u32 addr)
 {
@@ -388,7 +388,7 @@ static void FASTCALL HighWramMemoryWriteLong(SH2_struct *context, u8* mem, u32 a
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u32 lastLWRamBankCol = 0;
+u32 lastLWRamBankCol = 0;  // idem
 
 static u8 FASTCALL LowWramMemoryReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
 {
@@ -810,6 +810,7 @@ static INLINE type Direct##name(ftype f, SH2_struct *context, u8* mem, u32 addr)
   if (f == HighWramMemory##name) return HighWramMemory##name(context, mem, addr); \
   if (f == LowWramMemory##name) return LowWramMemory##name(context, mem, addr); \
   if (f == BiosRomMemory##name) return BiosRomMemory##name(context, mem, addr); \
+  context->memEffects++; /* lecture hors RAM et BIOS : effet de bord possible */ \
   return f(context, mem, addr); \
 }
 DIRECT_READ(ReadByte, u8, readbytefunc)
@@ -858,6 +859,7 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
          {
             // Onchip modules
             addr &= 0x1FF;
+            context->memEffects++;
             return OnchipReadByte(context, addr);
          }
          else if (addr >= 0xFFFF8000 && addr < 0xFFFFC000)
@@ -873,6 +875,7 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
       default:
       {
 LOG("Unhandled Byte R %x\n", addr);
+         context->memEffects++;
          return UnhandledMemoryReadByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
    }
@@ -914,6 +917,7 @@ u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
          {
             // Onchip modules
             addr &= 0x1FF;
+            context->memEffects++;
             return OnchipReadWord(context, addr);
          }
          else if (addr >= 0xFFFF8000 && addr < 0xFFFFC000)
@@ -929,6 +933,7 @@ u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
       default:
       {
 LOG("Unhandled Word R %x\n", addr);
+         context->memEffects++;
          return UnhandledMemoryReadWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
    }
@@ -963,6 +968,7 @@ u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
       case 0x3:
       {
          // Address Array
+         context->memEffects++;
          return AddressArrayReadLong(context, addr);
       }
       //case 0x4:
@@ -976,6 +982,7 @@ u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
          {
             // Onchip modules
             addr &= 0x1FF;
+            context->memEffects++;
             return OnchipReadLong(context, addr);
          }
          else if (addr >= 0xFFFF8000 && addr < 0xFFFFC000)
@@ -991,6 +998,7 @@ u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
       default:
       {
 LOG("Unhandled SH2 Long R %x %d\n", addr,(addr >> 29));
+         context->memEffects++;
          return UnhandledMemoryReadLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
    }
@@ -1008,6 +1016,7 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
 {
    int id = addr >> 29;
    if (context == NULL) id =1;
+   else context->memEffects++;  // écriture : effet de bord (boucles d'attente, sh2int.c)
    SH2WriteNotify(context, addr, 1);
    switch (id)
    {
@@ -1076,6 +1085,7 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
 {
    int id = addr >> 29;
    if (context == NULL) id =1;
+   else context->memEffects++;  // écriture : effet de bord (boucles d'attente, sh2int.c)
    SH2WriteNotify(context, addr, 2);
    switch (id)
    {
@@ -1146,6 +1156,7 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
 {
    int id = addr >> 29;
    if (context == NULL) id =1;
+   else context->memEffects++;  // écriture : effet de bord (boucles d'attente, sh2int.c)
    SH2WriteNotify(context, addr, 4);
    switch (id)
    {
