@@ -1,6 +1,6 @@
 # Plan de couverture du banc matériel
 
-État au 4 décembre 2026 (nuit). Méthodes : **V** valeur relue par le programme, **Z** zone du tampon
+État au 4 décembre 2026 (nuit). Méthodes : **M** scène capturée et comparée à l'image rendue par le modèle de référence de l'hôte (`modele/vdp2ref.c`) à partir de l'état livré par le programme, **V** valeur relue par le programme, **Z** zone du tampon
 d'image du VDP1 relue et comparée à un modèle, **S** scène capturée et comparée à une image
 calculée sur l'hôte, **T** mesure de temps (compteurs H/V du VDP2, FRT du SH-2).
 
@@ -59,7 +59,8 @@ contenu, avec le même procédé.
 | Sujet | Méthode | État |
 |---|---|---|
 | Registres en lecture : TVSTAT, HCNT, VCNT, verrouillage EXLTEN | V, T | à faire |
-| NBG0 à NBG3 en cellules : tailles de motif, 1 ou 2 mots, 16 à 16 M de couleurs, retournements, tailles de plan, cartes | S | à faire |
+| NBG0 à NBG3 en cellules : motifs 1×1 et 2×2, nom de motif sur 1 mot (avec ou sans retournement) ou 2 mots, 16 et 256 couleurs, tailles de plan 1×1, 2×1, 2×2, cartes, défilement entier et à ses bornes, point 0 transparent ou non | M | fait (144 scènes à contenu aléatoire) |
+| NBG en 2048, 32 768 et 16 M de couleurs | M | à faire |
 | Bitmaps (tailles, profondeurs), défilement, zoom et réduction (limites par nombre de couleurs) | S | à faire |
 | Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | S | à faire |
 | Défilement par ligne, par colonne, zoom par ligne, mosaïque | S | à faire |
@@ -121,15 +122,39 @@ contenu, avec le même procédé.
 |---|---|---|
 | Commandes d'état, lecture, filtres, tampons, système de fichiers ; HIRQ ; durées | V, T | à faire (le disque de test portera des secteurs connus) |
 
-## Ordre proposé
+## Feuille de route vers 100 %
 
-1. VDP1 tranche 1 et valeurs limites : fait.
-2. Scènes VDP2 avec sprites (fenêtres, types de sprites, priorités, décalages) : fait.
-3. Enchaînement VDP1 vers VDP2 dans le temps : FBCR, effacement, image tracée à N visible à
-   N + 1, EDSR/LOPR/COPR ; ombres ; fenêtre de calcul de couleur ; RBG0.
-3 bis. VDP2 : plans à contenu (cellules, bitmaps), défilement, zoom, cycles VRAM.
-4. SCU : interruptions, timers, DMA, puis DSP.
-5. SMPC, périphériques du SH7604, SCSP, CD-block.
+Objectif fixé par Francois le 4 décembre 2026 : couvrir toutes les fonctions documentées du
+VDP1 et du VDP2. Estimation de départ : la moitié du VDP1, moins d'un cinquième du VDP2.
+
+Le moyen : le modèle de référence de l'hôte. Chaque tranche l'étend à une fonction du manuel,
+puis des scènes à contenu aléatoire balaient les réglages de cette fonction. Tant qu'une
+fonction n'est pas dans le modèle, il refuse la scène en la nommant (code 2) : la liste de ses
+refus est la liste de ce qui reste.
+
+| Tranche | Contenu | État |
+|---|---|---|
+| V2-1 | NBG en cellules, 16 et 256 couleurs, tous formats de nom de motif, tailles de plan, cartes, défilement entier | fait |
+| V2-2 | NBG en 2048, 32 768 et 16 M de couleurs ; bitmaps (tailles, profondeurs) ; CRAM modes 1 et 2 ; décalages d'adresse CRAM | à faire |
+| V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | à faire |
+| V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | à faire |
+| V2-5 | Reprendre dans le modèle ce que `rom/scenes.c` calcule à la main : calcul de couleur (rapport, addition, étendu, gradation), ombres, décalage de couleur, écran de ligne, fond par ligne, fenêtre de calcul de couleur ; puis les croiser avec des plans à contenu | à faire |
+| V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale | à faire |
+| V2-7 | Sprites : types 8 à F, RVB et palette mêlés dans le modèle, conditions de calcul de couleur | à faire |
+| V2-8 | RBG0 et RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres, 16 plans | à faire |
+| V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | à faire (kronos-run doit capturer ces tailles) |
+| V2-10 | Cycles d'accès VRAM : plans éteints ou dégradés quand les accès manquent | à faire |
+| V2-11 | Registres lus : TVSTAT, HCNT, VCNT, verrouillage externe | à faire |
+| V2-12 | Temps : registres, VRAM et CRAM changés en cours d'image (interruptions de ligne) | à faire |
+| V1-1 | VDP1 en mode normal 16 bits, figures sur les axes | fait |
+| V1-2 | Modèle de tracé du VDP1 sur l'hôte : obliques, polygones et sprites déformés quelconques, agrandissement et réduction, HSS, Gouraud interpolé, pré-découpe. Le manuel donne le principe, pas toujours l'arrondi : mesures sur console à prévoir | à faire |
+| V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | à faire |
+| V1-4 | Modes manuels d'effacement et de changement, VBE, arrêt forcé, LOPR, COPR en cours de tracé | à faire |
+| V1-5 | Durées de tracé, interruption de fin, accès du processeur pendant le tracé | à faire |
+
+Les tranches V2-1 à V2-8 et V1-2 à V1-4 ne dépendent que du manuel et du banc. V2-9 demande
+une évolution de la capture, V2-12 et V1-5 une tranche « temps » (interruptions, compteurs).
+Les SCU, SMPC, SCSP et CD-block restent listés plus haut et viennent après.
 
 Chaque attendu « provisoire » et chaque point « non tranché » est à passer sur MiSTer ou sur
 console : le disque de test y démarre tel quel et affiche les écarts.

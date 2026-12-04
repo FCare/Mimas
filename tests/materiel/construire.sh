@@ -32,6 +32,9 @@ done
 "${SH_ELF}ld" -EB -Ttext 0x06002000 -e 0x06002000 "$sortie/ip.o" -o "$sortie/ip.elf" 2>/dev/null
 "${SH_ELF}objcopy" -O binary -j .text "$sortie/ip.elf" "$sortie/IP.BIN"
 
+# Modèle de référence du VDP2, pour l'hôte
+gcc -O2 -Wall -Wextra -o "$sortie/vdp2ref" "$ici/modele/vdp2ref.c"
+
 # Fichiers exigés par le format de disque Saturn (ST-040-R4)
 for f in ABS.TXT BIB.TXT CPY.TXT; do printf 'BANC MATERIEL KRONOS\r\n' > "$sortie/cd/$f"; done
 xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "BANC_MATERIEL" -volset "BANC_MATERIEL" \

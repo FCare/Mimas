@@ -260,6 +260,13 @@ int main(int argc, char** argv) {
               std::fwrite(att.data(), 1, att.size(), out);
               std::fclose(out);
             }
+            // Scène à modèle : état complet (registres écrits, CRAM, tampon de sprites, VRAM) en mémoire basse.
+            const std::vector<uint8_t> etat = host.read_work_ram(0, 0xC2000, true);
+            if (etat.size() == 0xC2000 && etat[0] == 'K' && etat[1] == 'B' && etat[2] == 'E' && etat[3] == '1')
+              if (std::FILE* out = std::fopen((banc + ".scene-" + std::to_string(banc_capture) + ".etat").c_str(), "wb")) {
+                std::fwrite(etat.data(), 1, etat.size(), out);
+                std::fclose(out);
+              }
             banc_capture = 0;
           }
           if (mot(tete, 1) == 1) {

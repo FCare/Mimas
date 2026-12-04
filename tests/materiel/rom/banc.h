@@ -71,5 +71,16 @@ void ecrit_dec(int col, int lig, int palette, u32 v);
 
 void tests_vdp1(void);
 void tests_scenes(void);
+void tests_plans(void);
+void sc_modele(const char *nom, const char *ref);   // scène dont l'image attendue vient du modèle de l'hôte
+
+// ---- État de scène pour le modèle de référence sur l'hôte (modele/vdp2ref.c) ------------
+// Rangé en mémoire de travail basse : "KBE1", +4 registres du VDP2 tels qu'écrits (0x120
+// octets), +0x200 CRAM, +0x2000 tampon de sprites présenté (512 x 256 mots), +0x42000 VRAM.
+#define BM_ETAT 0x00200000
+void v2w(unsigned registre, u16 valeur);   // écrit un registre du VDP2 et en garde la valeur
+u16 v2r(unsigned registre);                // dernière valeur écrite
+void bm_etat_tampon(void);                 // copie le tampon de tracé du VDP1 (à appeler avant de le présenter)
+void bm_etat_scene(int avec);              // avec = 1 : copie registres, CRAM et VRAM ; 0 : pas d'état pour cette scène
 
 #endif

@@ -1,7 +1,8 @@
 # Écarts de Kronos relevés par le banc matériel
 
 État au 4 décembre 2026 (fin de soirée), après reprise de `modernisation` (commits 0722fb179 et
-a1ee35c46 du fil VDP1/VDP2) : 437 vérifications, 435 conformes, 2 écarts, tous deux provisoires.
+a1ee35c46 du fil VDP1/VDP2) : 581 vérifications, 579 conformes, 2 écarts, tous deux provisoires.
+Les 144 scènes de plans à contenu (NBG en cellules, tous formats) sont conformes au point près.
 Les résultats sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ;
 pour une scène, `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les
 points en écart.

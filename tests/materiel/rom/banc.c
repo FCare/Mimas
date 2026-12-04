@@ -48,27 +48,27 @@ void attente_vblank(void) {
 
 static void init_affichage(void) {
   int i, c, l, x;
-  REG16(VDP2 + 0x00) = 0;                       // écran éteint pendant la mise en place
-  for (i = 0x0E; i < 0x120; i += 2) REG16(VDP2 + i) = 0;
-  REG16(VDP2 + 0x0E) = 0x0300;                  // RAMCTL : CRAM mode 0, VRAM A et B coupées en deux
-  REG16(VDP2 + 0x10) = 0x04FF;                  // CYCA0 : nom de motif NBG0, motif NBG0
-  REG16(VDP2 + 0x12) = 0xFFFF;
-  for (i = 0x14; i < 0x20; i += 2) REG16(VDP2 + i) = 0xFFFF;
-  REG16(VDP2 + 0x30) = 0x8000;                  // PNCN0 : nom de motif sur un mot
-  REG16(VDP2 + 0x40) = 0x0202;                  // plans A et B de NBG0 en VRAM 0x4000
-  REG16(VDP2 + 0x42) = 0x0202;
-  REG16(VDP2 + 0x78) = 1;                       // pas de zoom : incréments de coordonnées à 1,0
-  REG16(VDP2 + 0x7C) = 1;
-  REG16(VDP2 + 0x88) = 1;
-  REG16(VDP2 + 0x8C) = 1;
-  REG16(VDP2 + 0xAC) = 0x0003;                  // table de couleur de fond en fin de VRAM
-  REG16(VDP2 + 0xAE) = 0xFFFF;
-  REG16(VDP2 + 0xE0) = 0x0020;                  // SPCTL : sprites type 0, RVB et palette mêlés
-  REG16(VDP2 + 0xF0) = 0x0606;                  // priorité des sprites : 6
-  REG16(VDP2 + 0xF2) = 0x0606;
-  REG16(VDP2 + 0xF4) = 0x0606;
-  REG16(VDP2 + 0xF6) = 0x0606;
-  REG16(VDP2 + 0xF8) = 0x0007;                  // NBG0 devant
+  v2w(0x00, 0);                       // écran éteint pendant la mise en place
+  for (i = 0x0E; i < 0x120; i += 2) v2w(i, 0);
+  v2w(0x0E, 0x0300);                  // RAMCTL : CRAM mode 0, VRAM A et B coupées en deux
+  v2w(0x10, 0x04FF);                  // CYCA0 : nom de motif NBG0, motif NBG0
+  v2w(0x12, 0xFFFF);
+  for (i = 0x14; i < 0x20; i += 2) v2w(i, 0xFFFF);
+  v2w(0x30, 0x8000);                  // PNCN0 : nom de motif sur un mot
+  v2w(0x40, 0x0202);                  // plans A et B de NBG0 en VRAM 0x4000
+  v2w(0x42, 0x0202);
+  v2w(0x78, 1);                       // pas de zoom : incréments de coordonnées à 1,0
+  v2w(0x7C, 1);
+  v2w(0x88, 1);
+  v2w(0x8C, 1);
+  v2w(0xAC, 0x0003);                  // table de couleur de fond en fin de VRAM
+  v2w(0xAE, 0xFFFF);
+  v2w(0xE0, 0x0020);                  // SPCTL : sprites type 0, RVB et palette mêlés
+  v2w(0xF0, 0x0606);                  // priorité des sprites : 6
+  v2w(0xF2, 0x0606);
+  v2w(0xF4, 0x0606);
+  v2w(0xF6, 0x0606);
+  v2w(0xF8, 0x0007);                  // NBG0 devant
   for (i = 0; i < 0x8000; i += 2) REG16(VDP2_VRAM + i) = 0;
   REG16(VDP2_VRAM + 0x7FFFE) = 0x2000;          // fond bleu sombre
   for (c = 0; c < 64; c++)
@@ -83,8 +83,8 @@ static void init_affichage(void) {
   REG16(VDP2_CRAM + 0x22) = 0x03E0;             // palette 1 : vert
   REG16(VDP2_CRAM + 0x42) = 0x001F;             // palette 2 : rouge
   REG16(VDP2_CRAM + 0x62) = 0x03FF;             // palette 3 : jaune
-  REG16(VDP2 + 0x20) = 0x0001;                  // BGON : NBG0
-  REG16(VDP2 + 0x00) = 0x8000;                  // TVMD : affichage, 320x224
+  v2w(0x20, 0x0001);                  // BGON : NBG0
+  v2w(0x00, 0x8000);                  // TVMD : affichage, 320x224
 }
 
 void ecrit(int col, int lig, int palette, const char *t) {
@@ -183,6 +183,24 @@ struct bm_releve *bm_nouveau_releve(void) {
   return r;
 }
 
+static u16 ombre_vdp2[0x90];
+void v2w(unsigned r, u16 v) { ombre_vdp2[r >> 1] = v; REG16(VDP2 + r) = v; }
+u16 v2r(unsigned r) { return ombre_vdp2[r >> 1]; }
+
+void bm_etat_tampon(void) {
+  u32 i;
+  for (i = 0; i < 512 * 256 * 2; i += 4) REG32(BM_ETAT + 0x2000 + i) = REG32(0x25C80000 + i);
+}
+
+void bm_etat_scene(int avec) {
+  u32 i;
+  if (!avec) { REG32(BM_ETAT) = 0; return; }
+  for (i = 0; i < 0x120; i += 2) REG16(BM_ETAT + 4 + i) = ombre_vdp2[i >> 1];
+  for (i = 0; i < 0x1000; i += 4) REG32(BM_ETAT + 0x200 + i) = REG32(VDP2_CRAM + i);
+  for (i = 0; i < 0x80000; i += 4) REG32(BM_ETAT + 0x42000 + i) = REG32(VDP2_VRAM + i);
+  REG32(BM_ETAT) = 0x4B424531;                  // "KBE1"
+}
+
 void bm_scene(u32 numero) {
   int i;
   bloc[3] = numero;
@@ -205,6 +223,7 @@ void principal(void) {
   bm_init();
   tests_vdp1();
   tests_scenes();
+  tests_plans();
   bm_fin();
   for (;;) attente_vblank();
 }

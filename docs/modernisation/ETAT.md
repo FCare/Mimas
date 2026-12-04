@@ -507,8 +507,12 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   fenêtres tirés de 432 sauvegardes d'état (`outils/tickets_yss.py`). Référence documentaire :
   VDP1 et VDP2 corrigés (Kronos Team Fixes v1.0).
 - Les 338 tickets à pièces jointes sont classés dans `tests/materiel/TICKETS.md`.
-- Résultat après les corrections du fil VDP1/VDP2 (0722fb179, a1ee35c46) : 437 vérifications,
-  435 conformes, 2 écarts provisoires (tickets 643 et 908, comportements observés sur console et
+- Objectif fixé par Francois : couverture complète du VDP1 et du VDP2. Feuille de route par
+  tranches dans `tests/materiel/COUVERTURE.md` ; moyen : un modèle de référence du VDP2 sur
+  l'hôte (`tests/materiel/modele/vdp2ref.c`). Première tranche faite : 144 scènes de plans NBG
+  à contenu aléatoire.
+- Résultat après les corrections du fil VDP1/VDP2 (0722fb179, a1ee35c46) : 581 vérifications,
+  579 conformes, 2 écarts provisoires (tickets 643 et 908, comportements observés sur console et
   absents du manuel), identiques en OpenGL et en Vulkan. Historique dans `tests/materiel/ECARTS.md`.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).

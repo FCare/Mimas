@@ -10,7 +10,7 @@ Le SH-2 a son propre banc (`tests/sh2`), qui n'a pas besoin de l'émulateur enti
 ## Lancer
 
 ```bash
-tests/materiel/lancer.sh                 # construit le disque, le lance (1 min 30), compare à la référence
+tests/materiel/lancer.sh                 # construit le disque, le lance (1 min 50), compare à la référence
 tests/materiel/lancer.sh --vulkan        # même chose avec le rendu Vulkan
 tests/materiel/lancer.sh --enregistrer   # après une correction voulue de l'émulateur
 tests/materiel/lancer.sh <copie>         # sur une autre copie des sources (elle doit avoir kronos-run --banc)
@@ -61,6 +61,14 @@ Trois sortes de vérification :
    (`.scene-N.ecarts.ppm`). Le modèle reste ainsi dans le test, à côté de la référence au
    manuel ; l'hôte ne sait rien de la Saturn.
 
+4. **Scène à modèle** (plans à contenu, `rom/plans.c`) : le programme ne calcule plus l'image.
+   Il range en mémoire de travail basse l'état complet de la scène : les registres du VDP2
+   tels qu'il les a écrits, la CRAM et la VRAM relues, le tampon de sprites présenté.
+   `kronos-run` l'écrit (`.scene-N.etat`) et `modele/vdp2ref.c`, modèle de référence écrit
+   d'après le manuel, rend l'image attendue (`.scene-N.modele.ppm`). Le modèle refuse tout
+   réglage qu'il ne connaît pas plutôt que de rendre une image fausse. Le contenu des scènes
+   est tiré au hasard, pour qu'une erreur d'adressage ne passe pas inaperçue.
+
 ## Règles d'écriture d'un test
 
 - La doc de Sega fait foi, **dans sa version corrigée** pour le VDP1 et le VDP2 (« Kronos Team
@@ -91,6 +99,8 @@ Trois sortes de vérification :
 | `TICKETS.md` | suivi des tickets de FCare/Kronos : couverts, à écrire, hors de portée |
 | `rom/banc.h`, `rom/banc.c` | socle : affichage de texte, bloc de résultats, enchaînement des tranches |
 | `rom/vdp1.c` | tranche VDP1 : tampon de tracé relu, valeurs limites |
+| `rom/plans.c` | scènes à modèle : plans NBG à contenu aléatoire, tous formats |
+| `modele/vdp2ref.c` | modèle de référence du VDP2 sur l'hôte (rend l'image attendue à partir de l'état d'une scène) |
 | `rom/scenes.c` | scènes : fenêtres du VDP2, sprites du VDP1 dans le VDP2, priorités, décalages, calcul de couleur |
 | `rom/crt0.s`, `rom/lien.ld` | démarrage et édition de liens (chargement en 0x06004000) |
 | `ip/ip.s` | zone système du disque |

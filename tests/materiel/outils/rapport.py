@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lit le bloc de résultats du banc matériel (fichier .bin écrit par kronos-run --banc).
 
-  rapport.py <bloc.bin> [--tsv fichier] [--releves] [--scenes préfixe]
+  rapport.py <bloc.bin> [--tsv fichier] [--releves] [--scenes préfixe] [--modele vdp2ref]
 
 Affiche les vérifications par section, puis les écarts. --tsv écrit une ligne par
 vérification (section, nom, référence doc, statut, attendu, obtenu), pour la comparaison
@@ -56,7 +56,7 @@ def lire_ppm(chemin):
     return int(champs[1]), int(champs[2]), d[pos:]
 
 
-def comparer_scenes(prefixe):
+def comparer_scenes(prefixe, modele=None):
     """Rend une liste de dictionnaires, un par scène capturée."""
     import glob
     import os
@@ -76,6 +76,18 @@ def comparer_scenes(prefixe):
         for i in range(plages):
             longueur, couleur = struct.unpack(">HH", a[60 + i * 4: 64 + i * 4])
             attendu.extend([couleur] * longueur)
+        if plages == 0:
+            # scène à modèle : l'image attendue est rendue par le modèle de référence à partir de l'état livré
+            import subprocess
+            if not modele or not os.path.exists(base + ".etat"):
+                r["detail"] = "état de scène ou modèle absent"
+                continue
+            m = subprocess.run([modele, base + ".etat", base + ".modele.ppm"], capture_output=True, text=True)
+            if m.returncode != 0:
+                r["detail"] = m.stderr.strip() or "échec du modèle"
+                continue
+            _, _, pm = lire_ppm(base + ".modele.ppm")
+            attendu = [(pm[i] >> 3) | ((pm[i + 1] >> 3) << 5) | ((pm[i + 2] >> 3) << 10) for i in range(0, len(pm), 3)]
         l, h, points = lire_ppm(base + ".ppm")
         if l * h != len(attendu):
             r["detail"] = "capture %dx%d pour %d points attendus" % (l, h, len(attendu))
@@ -148,7 +160,8 @@ def main():
                       " chiffre hexadécimal de la valeur.\n%-34s%s" % (e["nom"], zx, zy, "attendu", "obtenu"))
                 for a, o in zip(grille(att, obt), grille(obt, att)):
                     print(a + "  " + o)
-    scenes = comparer_scenes(args[args.index("--scenes") + 1]) if "--scenes" in args else []
+    modele = args[args.index("--modele") + 1] if "--modele" in args else None
+    scenes = comparer_scenes(args[args.index("--scenes") + 1], modele) if "--scenes" in args else []
     if scenes:
         print("\n== scènes ==")
     for r in scenes:
