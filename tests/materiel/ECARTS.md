@@ -2,7 +2,8 @@
 
 État au 4 décembre 2026 (fin de soirée), après reprise de `modernisation` (commits 0722fb179 et
 a1ee35c46 du fil VDP1/VDP2) : 801 vérifications, 674 conformes, 127 écarts. OpenGL et Vulkan donnent
-les mêmes verdicts ; une seule scène (`Z N0 016C X0AB Y333 E`) diffère d'un point entre les deux rendus. Détail dans le rapport de `lancer.sh` ; pour une scène,
+les mêmes verdicts, mais sur 36 scènes de zoom et de zoom par ligne le nombre de points en
+écart n'est pas le même d'un rendu à l'autre (arrondi du GPU sur l'échantillonnage). Détail dans le rapport de `lancer.sh` ; pour une scène,
 `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart et
 `.scene-N.modele.ppm` l'image attendue.
 
