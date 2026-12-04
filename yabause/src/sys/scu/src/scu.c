@@ -1763,10 +1763,16 @@ static void ScuDspExec(u32 timing) {
 //////////////////////////////////////////////////////////////////////////////
 void ScuExec(u32 timing) {
 
-  ScuTestAllInterrupt();
-  ScuDmaProc(&ScuRegs->dma0, (int)timing - ScuRegs->dma0.consumedCycles);
-  ScuDmaProc(&ScuRegs->dma1, (int)timing - ScuRegs->dma1.consumedCycles);
-  ScuDmaProc(&ScuRegs->dma2, (int)timing - ScuRegs->dma2.consumedCycles);
+  if (needEvaluate != 0) ScuTestAllInterrupt();
+  // Un canal DMA sans transfert en cours et sans verrou de bus posé n'a rien à faire :
+  // ScuDmaProc ne changerait rien.
+  const u8 dmaLocks = accessCPUBus | accessVdp1Ram;
+  if ((ScuRegs->dma0.TransferNumber > 0) || (dmaLocks & (1 << ScuRegs->dma0.id)))
+    ScuDmaProc(&ScuRegs->dma0, (int)timing - ScuRegs->dma0.consumedCycles);
+  if ((ScuRegs->dma1.TransferNumber > 0) || ((accessCPUBus | accessVdp1Ram) & (1 << ScuRegs->dma1.id)))
+    ScuDmaProc(&ScuRegs->dma1, (int)timing - ScuRegs->dma1.consumedCycles);
+  if ((ScuRegs->dma2.TransferNumber > 0) || ((accessCPUBus | accessVdp1Ram) & (1 << ScuRegs->dma2.id)))
+    ScuDmaProc(&ScuRegs->dma2, (int)timing - ScuRegs->dma2.consumedCycles);
 
   ScuRegs->dma0.consumedCycles = 0;
   ScuRegs->dma1.consumedCycles = 0;

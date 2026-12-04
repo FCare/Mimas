@@ -41,7 +41,7 @@
 /* Rendu par bandes (Vulkan) : ligne d'écran la plus basse servie par la lecture VRAM en
    cours (vk_vdp2_snap.c, suivi des pages lues par plan). vk_trk_row_y : position (repère
    des quadrilatères) de la rangée 0 du motif décodé, < 0 si inconnue. */
-extern int vk_trk_line;
+extern _Thread_local int vk_trk_line;
 extern void vk_trk_mark_range(u32 addr, u32 size);
 extern void vk_trk_cram_index(u32 colorindex);
 static float vk_trk_row_y = -1.0f;

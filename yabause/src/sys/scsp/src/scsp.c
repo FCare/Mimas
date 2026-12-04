@@ -85,6 +85,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <stdarg.h>
 #include <math.h>
 #include <limits.h>
@@ -184,20 +185,75 @@ static u64 hz_job_cycles = 0;
 static u64 hz_job_frame_add = 0;
 static int hz_job_frame_end = 0;
 static u64 hz_frame_add = 0;   /* budget de l'image à transmettre avec la prochaine ligne */
-/* Rendez-vous par compteurs atomiques et attente active : un réveil par sémaphore coûte
-   à peu près une ligne émulée, il y en a 15 000 par seconde. */
+/* Rendez-vous par compteurs atomiques. L'attente tourne d'abord sur place : un réveil par
+   le noyau coûte à peu près une ligne émulée, et il y en a 15 000 par seconde ; tant que
+   l'émulation avance, l'autre fil répond bien avant la fin de cette attente active.
+   Le fil son, s'il n'a rien reçu depuis HZ_SLEEP_NS (l'émulation dort entre deux images,
+   pause), s'endort sur un futex au lieu de garder un cœur entier ; le fil principal le
+   réveille en lui confiant la ligne suivante. Le délai est long devant une ligne et court
+   devant une image : sur une machine surchargée, un sommeil à chaque ligne coûterait
+   deux réveils par ligne (mesuré : VF2 trois fois plus lent avec 16 processus en boucle).
+   Le fil principal, lui, n'attend le fil son que pendant qu'il travaille : il ne dort pas.
+   Hors Linux et Android, on cède le processeur en boucle comme avant.
+   KRONOS_SCSP_SPIN=1 : jamais de sommeil (comparaison). */
 static volatile int hz_job_seq = 0, hz_done_seq = 0;
-static void hz_wait_until(volatile int* v, int target) {
+static volatile int hz_job_sleeper = 0;  /* le fil son dort sur hz_job_seq */
+#if defined(__linux__)
+#include <unistd.h>
+#include <sys/syscall.h>
+#include <linux/futex.h>
+#define HZ_FUTEX 1
+static int hz_spin_only = -1;
+static void hz_futex_wait(volatile int* v, int seen) { syscall(SYS_futex, (int*)v, FUTEX_WAIT_PRIVATE, seen, NULL, NULL, 0); }
+static void hz_futex_wake(volatile int* v) { syscall(SYS_futex, (int*)v, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0); }
+static unsigned long long hz_now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
+#endif
+#define HZ_SPINS 4000          /* pauses du processeur avant de céder la main */
+#define HZ_SLEEP_NS 2000000ull /* attente sans réponse avant de dormir (fil son) : 2 ms */
+/* Attend que *v vaille target. sleeper : annonce de sommeil (NULL : ce fil ne dort jamais). */
+static void hz_wait_until(volatile int* v, volatile int* sleeper, int target) {
   unsigned spins = 0;
+#ifdef HZ_FUTEX
+  unsigned long long since = 0;
+#endif
   while (__atomic_load_n(v, __ATOMIC_ACQUIRE) != target) {
-    if (++spins < 4000) {
+    if (++spins < HZ_SPINS) {
 #if defined(__x86_64__) || defined(__i386__)
       __builtin_ia32_pause();
+#elif defined(__aarch64__)
+      __asm__ __volatile__("yield");
 #endif
     } else {
+#ifdef HZ_FUTEX
+      if ((sleeper != NULL) && ((spins & 31) == 0)) {
+        if (hz_spin_only < 0) hz_spin_only = getenv("KRONOS_SCSP_SPIN") != NULL;
+        if (!hz_spin_only) {
+          const unsigned long long now = hz_now_ns();
+          if (since == 0) since = now;
+          else if (now - since >= HZ_SLEEP_NS) {
+            /* On s'annonce, puis on revérifie : celui qui change le compteur l'écrit avant
+               de lire l'annonce, donc l'un des deux voit l'autre. Le noyau ne nous endort
+               que si le compteur vaut encore la valeur lue. */
+            __atomic_store_n(sleeper, 1, __ATOMIC_SEQ_CST);
+            const int seen = __atomic_load_n(v, __ATOMIC_SEQ_CST);
+            if (seen != target) hz_futex_wait(v, seen);
+            __atomic_store_n(sleeper, 0, __ATOMIC_SEQ_CST);
+            since = 0;
+            continue;
+          }
+        }
+      }
+#endif
       YabThreadYield();
     }
   }
+}
+/* Change un compteur de rendez-vous et réveille le fil qui dormait dessus. */
+static void hz_post(volatile int* v, volatile int* sleeper, int value) {
+  __atomic_store_n(v, value, __ATOMIC_SEQ_CST);
+#ifdef HZ_FUTEX
+  if ((sleeper != NULL) && __atomic_load_n(sleeper, __ATOMIC_SEQ_CST)) hz_futex_wake(v);
+#endif
 }
 static int hz_defer_output = 0; /* la sortie audio se fait dans le fil principal */
 
@@ -5203,7 +5259,7 @@ ScspDeInit (void)
   if (g_scsp_horizon) {
     hz_join();
     thread_running = false;
-    __atomic_store_n(&hz_job_seq, hz_job_seq + 1, __ATOMIC_RELEASE);
+    hz_post(&hz_job_seq, &hz_job_sleeper, hz_job_seq + 1);
     YabThreadWait(YAB_THREAD_SCSP);
   }
   thread_running = false;
@@ -5653,7 +5709,7 @@ static void* ScspHorizonThread(void* p) {
   tls_sound_thread = 1;
   int seq = 0;
   for (;;) {
-    hz_wait_until(&hz_job_seq, ++seq);
+    hz_wait_until(&hz_job_seq, &hz_job_sleeper, ++seq);
     if (!thread_running) break;
     hz_apply_sh2_ops(&hz_job_log);
     hz_job_log.n = 0;
@@ -5662,7 +5718,7 @@ static void* ScspHorizonThread(void* p) {
       sync_frame_done = 0;
     }
     ScspSyncRun(hz_job_frame_end ? (u64)-1 : hz_job_cycles);
-    __atomic_store_n(&hz_done_seq, seq, __ATOMIC_RELEASE);
+    hz_post(&hz_done_seq, NULL, seq);
   }
   return NULL;
 }
@@ -5670,9 +5726,19 @@ static void* ScspHorizonThread(void* p) {
 /* Attend que le fil son ait fini sa ligne et remet ce qu'il a produit : écritures dans
    la mémoire son (copie des SH-2), interruptions vers le SCU. Les écritures des SH-2 de
    la ligne en cours, plus tardives, sont réappliquées par-dessus. */
+unsigned long long g_tm_hz_join_ns = 0;  /* mesure (KRONOS_TIMING) : attente du fil son par le fil principal */
 static void hz_join(void) {
   if (!hz_busy) return;
-  hz_wait_until(&hz_done_seq, hz_job_seq);
+  static int tm = -1;
+  if (tm < 0) tm = getenv("KRONOS_TIMING") != NULL;
+  if (tm) {
+    struct timespec t0_, t1_;
+    clock_gettime(CLOCK_MONOTONIC, &t0_);
+    hz_wait_until(&hz_done_seq, NULL, hz_job_seq);
+    clock_gettime(CLOCK_MONOTONIC, &t1_);
+    g_tm_hz_join_ns += (unsigned long long)(t1_.tv_sec - t0_.tv_sec) * 1000000000ull + (t1_.tv_nsec - t0_.tv_nsec);
+  } else
+  hz_wait_until(&hz_done_seq, NULL, hz_job_seq);
   hz_busy = 0;
   if (hz_copy_dirty) {
     memcpy(SoundRamSh2, SoundRam, 0x80000);
@@ -5721,7 +5787,7 @@ void ScspHorizonLine(u64 cycles, int frame_end) {
   hz_job_frame_add = hz_frame_add;
   hz_frame_add = 0;
   hz_busy = 1;
-  __atomic_store_n(&hz_job_seq, hz_job_seq + 1, __ATOMIC_RELEASE);
+  hz_post(&hz_job_seq, &hz_job_sleeper, hz_job_seq + 1);
   if (frame_end) {
     /* fin d'image : le son de l'image part vers le frontal depuis ce fil */
     hz_join();

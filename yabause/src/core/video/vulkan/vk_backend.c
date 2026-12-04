@@ -22,6 +22,7 @@
 #include "vk_live_names.h"  /* état VDP2 vivant (composition, VDP1) */
 
 #include <math.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1446,7 +1447,12 @@ static void fill_uniforms(KvkBlitUniforms* u, int nb_modes, const int* modescree
   memcpy(u->rotVdp1, &m.m[0][0], sizeof(u->rotVdp1));
 }
 
+/* Mesure (KRONOS_TIMING) : 0 tracé VDP1 en attente, 1 attente de l'image GPU, 2 envoi des
+   données par ligne, 3 enregistrement des plans et de la composition. */
+unsigned long long g_tm_render_ns[4];
+static unsigned long long rnd_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
 void VIDCSRender(Vdp2* varVdp2Regs) {
+  unsigned long long rt0 = rnd_now(), rt1 = rt0, rt2 = rt0, rt3 = rt0;
   if (!R.ready || !g_vk.iface || YglTM_vdp2 == NULL) {
     clear_levels();
     return;
@@ -1466,7 +1472,9 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
 
   /* Le tracé VDP1 en attente part avant la composition, qui le lit. */
   vk1_flush(0);
+  rt1 = rnd_now();
   g_vk.iface->wait_sync_index(g_vk.iface->handle);
+  rt2 = rnd_now();
   KvkFrame* fr = &R.frame[g_vk.iface->get_sync_index(g_vk.iface->handle) % R.nframes];
   VkCommandBuffer cmd = fr->cmd;
   vkResetCommandBuffer(cmd, 0);
@@ -1504,6 +1512,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   int composed = 0;
   if ((varVdp2Regs->TVMD & 0x8000) != 0) {
     upload_frame(cmd, fr, varVdp2Regs, new_atlas);
+    rt3 = rnd_now();
 
     for (int k = 0; k < 2; ++k)
       write_image_desc_layout(fr->rbg_set[k], 0, vkrbg_view(k) ? vkrbg_view(k) : R.dummy.view,
@@ -1693,6 +1702,14 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   g_vk.iface->set_image(g_vk.iface->handle, &img, 0, NULL, VK_QUEUE_FAMILY_IGNORED);
   g_vk.iface->set_command_buffers(g_vk.iface->handle, 1, &cmd);
   YuiSwapBuffers();
+  {
+    const unsigned long long rt4 = rnd_now();
+    if (rt3 < rt2) rt3 = rt2;
+    g_tm_render_ns[0] += rt1 - rt0;
+    g_tm_render_ns[1] += rt2 - rt1;
+    g_tm_render_ns[2] += rt3 - rt2;
+    g_tm_render_ns[3] += rt4 - rt3;
+  }
 }
 
 /* ------------------------------------------------------------------------- */

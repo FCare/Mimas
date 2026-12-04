@@ -368,6 +368,54 @@ change n'est pas forcément une régression : comparer les planches.
   BRA sur place. MAC.W avec S = 1 : on suit le listing du manuel (bit 0 de MACH réservé au
   SH-1), décision de Francois. **À reporter** dans la branche `sh2-vitesse`, dont
   l'empreinte au banc doit redevenir celle de `tests/sh2/reference`.
+- **Vitesse des SH-2** (plan `SH2_VITESSE.md`, branche `sh2-vitesse`, demande de Francois).
+  Comportement émulé inchangé à chaque étape.
+  - Étape 0, mesures : `KRONOS_TIMING=1` donne en plus le temps processeur du fil
+    principal, le nombre de tranches, l'attente active du fil son et les compteurs de
+    l'invalidation ; `KRONOS_TIMING=2` le temps processeur par famille (ralentit). Le fil
+    principal calcule : il n'attend presque pas (VF2 : 17,8 s de processeur pour 19,7 s).
+  - Étape 1, invalidation du code décodé à la page (`sh2int.c`, `codePages`, `cacheSet`) :
+    un compte par page de 4 Ko, par processeur et par zone, des entrées de `cacheCode` qui
+    ne valent pas `decode`. `-DSH2_CODE_PAGE_CHECK` recompte les pages.
+  - Étape 2, fin de tranche (`SH2Exec`, `ScuExec`) : `FRTExec` donne le nombre de cycles
+    avant son prochain événement (`frtWake`) et n'est rappelé qu'à ce moment ; WDT à l'arrêt
+    et DMA sans canal actif ne sont plus appelés ; `SH2TimersCatchUp` ramène les compteurs
+    à la fin de la dernière tranche avant tout accès aux registres internes, en fin d'image
+    et à la sauvegarde d'état. La tranche reste à 32 cycles.
+  - Étape 3, accès directs (`memory.c`, `DirectRead*`, `DirectWrite*`, `ABUS_ACCESS`).
+  - Étape 4, interpréteur par blocs : quatre essais exacts, aucun gain net, rien n'est
+    gardé dans le code (détail et mesures dans `SH2_VITESSE.md`, code dans l'historique).
+  - Étape 5, fil son : après l'attente active, le fil son s'endort sur un futex s'il n'a
+    rien reçu depuis 2 ms ; le fil principal ne dort pas (`scsp.c`, `hz_wait_until`).
+    `KRONOS_SCSP_SPIN=1` : jamais de sommeil. Un sommeil sans délai ralentissait trois fois
+    une machine surchargée (deux réveils du noyau par ligne). `kronos-run --pace` : 60
+    images par seconde, pour mesurer le processeur au rythme réel.
+  - Mesures (3000 images, Vulkan, machine calme), temps « SH-2 + SCU » avant → après :
+    VF2 11,7 s → 8,3 s ; Sega Rally 14,8 s → 11,3 s ; Burning Rangers 13,7 s → 10,6 s
+    (minimum de trois passes alternées, `frontend/test/vitesse.sh`).
+    Au rythme réel (VF2, 1500 images) : 33,7 s → 17,8 s de temps utilisateur.
+  - Vérifié sur l'état final, avant la reprise des corrections du jeu d'instructions :
+    8 jeux de référence identiques sur 6000 images, 36 jeux de test identiques avant/après
+    (6000 images), `determinisme.sh` stable (3000 images), banc `tests/sh2` à l'empreinte
+    enregistrée. Empreintes identiques sur VF2, Sega Rally et Burning Rangers à chaque étape.
+  - PROVISOIRE : avec 16 processus en boucle sur la machine, VF2 reste 25 % plus lent
+    qu'en attente active pure (réveils du fil son) ; sans effet à 8 jeux en parallèle.
+    Le sommeil n'existe que sous Linux et Android (ailleurs : cession en boucle).
+  - À FAIRE si on veut aller plus loin : ne pas exécuter un SH-2 qui attend (avec
+    l'ordonnanceur à horizons), chemin mémoire ; voir la fin de `SH2_VITESSE.md`.
+
+- **Composition : attente du GPU et course dans le suivi des bandes** (4 décembre).
+  - KRONOS_TIMING détaille la composition (`g_tm_render_ns`) : tracé VDP1 en attente,
+    attente de l'image GPU (`wait_sync_index`), données par ligne, plans + composition.
+    L'attente de l'image d'il y a deux images dominait.
+  - Hôte (`frontend/host`) : trois images en vol au lieu de deux (`kVkFrames`) ; VF2 3000
+    images : attente GPU 1,22 s → 0,01 s, retro_run 25,3 s → 19,1 s (machine chargée), même
+    empreinte. RetroArch gère ses propres images en vol.
+  - Course corrigée : le suivi des lectures VRAM/CRAM des bandes (`vk_trk_*`) était aussi
+    alimenté par les zones vivantes de vidcs.c (VDP1) dans le fil principal ; les coupures
+    pouvaient dépendre de l'ordre des fils (non-déterminisme vu sous charge sur NiGHTS et
+    Sega Rally). Variables du suivi propres au fil (`_Thread_local`). determinisme.sh :
+    huit jeux stables et identiques à la référence (6000 images).
 
 ## En cours
 

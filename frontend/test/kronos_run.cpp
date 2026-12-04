@@ -14,7 +14,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "host/libretro_host.h"
@@ -93,7 +95,7 @@ bool make_vulkan(kronos::LibretroHost::VulkanSetup* out, bool quiet) {
 void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
-               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet]\n",
+               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet] [--pace]\n",
                argv0);
 }
 
@@ -103,6 +105,7 @@ int main(int argc, char** argv) {
   std::string core, bios, disc, shot;
   unsigned frames = 600, shot_every = 0, tap_start = 0;
   bool quiet = false, vulkan = false;
+  bool pace = false;  // --pace : 60 images par seconde (comme un frontal), pour mesurer le processeur consommé au rythme réel
   std::vector<std::pair<std::string, std::string>> options;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -116,6 +119,7 @@ int main(int argc, char** argv) {
     else if (a == "--tap-start") tap_start = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--quiet") quiet = true;
     else if (a == "--vulkan") vulkan = true;
+    else if (a == "--pace") pace = true;
     else if (a == "--option") {
       const std::string kv = next();
       const auto eq = kv.find('=');
@@ -164,7 +168,9 @@ int main(int argc, char** argv) {
     }
     std::vector<uint8_t> last;
     unsigned pending_shot = 0;  // capture en attente d'une image valide (le cœur saute parfois des images)
+    const auto pace_start = std::chrono::steady_clock::now();
     for (unsigned f = 1; f <= frames; ++f) {
+      if (pace) std::this_thread::sleep_until(pace_start + std::chrono::microseconds(16683ll * (f - 1)));
       // Start enfoncé pendant 4 images toutes les `tap_start` images.
       host.set_buttons(0, (tap_start && f >= tap_start && (f % tap_start) < 4) ? (1u << RETRO_DEVICE_ID_JOYPAD_START) : 0);
       host.run_frame();

@@ -490,6 +490,10 @@ typedef struct SH2_struct_s
    u32 itTriggerCycles;
     u32 frtcycles;
     u32 wdtcycles;
+    // Compteurs FRT et WDT avancés seulement quand un événement est dû (voir SH2Exec)
+    u32 timersEnd;  // cycles à la fin de la dernière tranche
+    u32 frtWake;    // cycles depuis frtcycles à partir desquels FRTExec doit vraiment tourner (0 : toujours)
+    u8 wdtStale;    // wdtcycles n'a pas suivi les dernières tranches (WDT à l'arrêt)
 
     Dmac dma_ch0;
     Dmac dma_ch1;
@@ -587,6 +591,8 @@ void SH2DeInit(void);
 void SH2Reset(SH2_struct *context);
 void SH2PowerOn(SH2_struct *context);
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles);
+void SH2TimersCatchUp(SH2_struct *context);
+void SH2TimersFrameEnd(SH2_struct *context);
 void FASTCALL SH2TestExec(SH2_struct *context, u32 cycles);
 void SH2NMI(SH2_struct *context);
 

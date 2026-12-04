@@ -9,7 +9,8 @@ en anglais et on suit son style.
 1. Lire `docs/modernisation/PLAN.md` (objectifs, décisions, étapes) puis
    `docs/modernisation/ETAT.md` (où on en est, ce qui est provisoire).
 2. Compiler et lancer le test de non-régression (voir « Commandes ») avant de toucher au code.
-3. Le skill `.claude/skills/reprendre-kronos` décrit ces gestes.
+3. Le skill `.claude/skills/reprendre-kronos` décrit ces gestes ; `.claude/skills/vitesse-sh2`
+   ceux du travail sur les SH-2 (mesurer, vérifier), avec `docs/modernisation/SH2_INTERPRETEUR.md`.
 
 ## Règles
 

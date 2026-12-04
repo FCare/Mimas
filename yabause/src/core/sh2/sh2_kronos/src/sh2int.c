@@ -222,18 +222,19 @@ opcode_func* cacheCode[2][9] = {
   }
 };
 
-// Every write to the decoded code table goes through cacheSet: the dynarec (sh2dyn.c) keeps
-// its compiled blocks consistent with the table (a block only runs while every entry it
-// covers still holds the handler it was compiled from).
+// Pages of the decoded code table covered by compiled blocks of the dynarec (sh2dyn.c).
 u16 *sh2dynPageUse[2][9];
-static INLINE void cacheSet(int cpu, int zone, u32 idx, opcode_func f) {
-  opcode_func old = cacheCode[cpu][zone][idx];
-  if (old == f) return;
-  cacheCode[cpu][zone][idx] = f;
-  if ((sh2dynPageUse[cpu][zone] != NULL) && (sh2dynPageUse[cpu][zone][idx >> SH2DYN_PAGE_SHIFT] != 0))
-    SH2DynCacheWrite(cpu, zone, idx, old, f);
-}
-void SH2KronosCacheSet(int cpu, int zone, u32 idx, opcode_func f) { cacheSet(cpu, zone, idx, f); }
+
+/* Pages de code décodé : pour chaque processeur et chaque zone, le nombre d'entrées de
+   cacheCode différentes de `decode` dans chaque page de CODE_PAGE_ENTRIES entrées (4 Ko
+   d'adresses). Une écriture dans une page dont le compte est nul n'a rien à invalider :
+   c'est le cas courant (données, piles, tampons). Toute écriture dans cacheCode passe par
+   cacheSet pour tenir ce compte. */
+#define CODE_PAGE_SHIFT 11
+#define CODE_PAGE_ENTRIES (1 << CODE_PAGE_SHIFT)
+static u16 codePages[2][9][0x200000 >> CODE_PAGE_SHIFT];
+
+static INLINE void cacheSet(int cpu, int cid, u32 idx, opcode_func f);
 
 opcode_func BUPEntries[10] = {
   BiosBUPSelectPartition,
@@ -253,6 +254,23 @@ static u16 FASTCALL FetchInvalid(SH2_struct *context, UNUSED u32 addr)
 {
    return 0xFFFF;
 }
+
+static INLINE void cacheSet(int cpu, int cid, u32 idx, opcode_func f) {
+  opcode_func *p = &cacheCode[cpu][cid][idx];
+  if (*p == decode) {
+    if (f != decode) codePages[cpu][cid][idx >> CODE_PAGE_SHIFT]++;
+  } else if (f == decode) {
+    codePages[cpu][cid][idx >> CODE_PAGE_SHIFT]--;
+  }
+  if (*p != f) {
+    const opcode_func old = *p;
+    *p = f;
+    // the dynarec keeps its compiled blocks consistent with the table
+    if ((sh2dynPageUse[cpu][cid] != NULL) && (sh2dynPageUse[cpu][cid][idx >> SH2DYN_PAGE_SHIFT] != 0))
+      SH2DynCacheWrite(cpu, cid, idx, old, f);
+  }
+}
+void SH2KronosCacheSet(int cpu, int zone, u32 idx, opcode_func f) { cacheSet(cpu, zone, idx, f); }
 
 static void BUPInstallHooks(SH2_struct *context) {
 
@@ -383,6 +401,13 @@ int SH2KronosInterpreterInit(void)
        cacheCode[0][8][j] = SH2undecoded;
        cacheCode[1][8][j] = SH2undecoded;
    }
+   // Comptes par page : aucune entrée décodée, sauf la zone non décodée (toutes ses entrées
+   // valent SH2undecoded, qu'une écriture remplace par decode comme avant)
+   memset(codePages, 0, sizeof(codePages));
+   for (j = 0; j < (cacheSize[8] >> CODE_PAGE_SHIFT); j++) {
+       codePages[0][8][j] = CODE_PAGE_ENTRIES;
+       codePages[1][8][j] = CODE_PAGE_ENTRIES;
+   }
 
    for (i = 0; i < 0x1000; i++)
    {
@@ -445,8 +470,8 @@ int SH2KronosInterpreterInit(void)
        cacheId[i] = 7;
      }
    }
-   cacheCode[0][0][0x7d600>>1] = BUPDetectInit;
-   cacheCode[1][0][0x7d600>>1] = BUPDetectInit;
+   cacheSet(0, 0, 0x7d600>>1, BUPDetectInit);
+   cacheSet(1, 0, 0x7d600>>1, BUPDetectInit);
    SH2ClearCodeBreakpoints(MSH2);
    SH2ClearCodeBreakpoints(SSH2);
    SH2ClearMemoryBreakpoints(MSH2);
@@ -950,38 +975,84 @@ static void insertInterruptReturnHandling(SH2_struct *context) {
   }
 }
 
-static void notify(SH2_struct *context, u32 start, u32 length) {
-  int i;
-  for (i=0; i<length; i+=2) {
-    int id = ((start + i) >> 20) & 0xFFF;
-    int addr = (start + i) >> 1;
-    if (cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] != outOfInt)
-      cacheSet(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]], decode);
-  }
+/* Mesure (KRONOS_TIMING) : appels à l'invalidation du code décodé, appels qui ont touché
+   une page contenant du code décodé, entrées effacées. */
+static unsigned long long tm_notify_calls, tm_notify_pages, tm_notify_reset;
+void SH2TimingReport(void) {
+  YuiMsg("[temps] invalidation du code décodé : %llu appels, %llu sur une page de code, %llu entrées effacées\n",
+         tm_notify_calls, tm_notify_pages, tm_notify_reset);
 }
 
+/* Remet à `decode` les entrées des adresses [start, start+length[ pour les deux
+   processeurs (sauf les retours d'interruption, outOfInt). Une page sans code décodé est
+   sautée d'un bloc. */
+#ifdef SH2_CODE_PAGE_CHECK
+/* Vérification (compiler avec -DSH2_CODE_PAGE_CHECK) : les comptes par page sont recomptés
+   de temps en temps et comparés. */
+static void checkCodePages(void) {
+  for (int cpu = 0; cpu < 2; cpu++)
+    for (int cid = 0; cid < 9; cid++)
+      for (int page = 0; page < (cacheSize[cid] >> CODE_PAGE_SHIFT) || (page == 0); page++) {
+        int n = 0;
+        for (int j = 0; j < CODE_PAGE_ENTRIES && ((page << CODE_PAGE_SHIFT) + j) < cacheSize[cid]; j++)
+          if (cacheCode[cpu][cid][(page << CODE_PAGE_SHIFT) + j] != decode) n++;
+        if (n != codePages[cpu][cid][page]) {
+          YuiMsg("[verif] page de code fausse : cpu %d zone %d page %d compte %d réel %d\n", cpu, cid, page, codePages[cpu][cid][page], n);
+          abort();
+        }
+      }
+}
+#endif
+
+static void notify(u32 start, u32 length) {
+  u32 i = 0;
+  int hit = 0;
+  tm_notify_calls++;
+#ifdef SH2_CODE_PAGE_CHECK
+  if ((tm_notify_calls & 0xFFFFFF) == 0) checkCodePages();
+#endif
+  while (i < length) {
+    const u32 a = start + i;
+    const int cid = cacheId[(a >> 20) & 0xFFF];
+    const u32 idx = (a >> 1) & cacheMask[cid];
+    const u32 page = idx >> CODE_PAGE_SHIFT;
+    if ((codePages[0][cid][page] | codePages[1][cid][page]) == 0) {
+      // rien de décodé dans cette page : on passe à la page suivante
+      i += (CODE_PAGE_ENTRIES - (idx & (CODE_PAGE_ENTRIES - 1))) << 1;
+      continue;
+    }
+    hit = 1;
+    for (int cpu = 0; cpu < 2; cpu++) {
+      opcode_func *p = &cacheCode[cpu][cid][idx];
+      if ((*p != outOfInt) && (*p != decode)) {
+        const opcode_func old = *p;
+        *p = decode;
+        codePages[cpu][cid][page]--;
+        tm_notify_reset++;
+        if ((sh2dynPageUse[cpu][cid] != NULL) && (sh2dynPageUse[cpu][cid][idx >> SH2DYN_PAGE_SHIFT] != 0))
+          SH2DynCacheWrite(cpu, cid, idx, old, decode);
+      }
+    }
+    i += 2;
+  }
+  tm_notify_pages += hit;
+}
+
+/* Une écriture en mémoire invalide le code décodé des deux processeurs. Les adresses avec
+   et sans cache (0x0 et 0x2 en tête) désignent les mêmes entrées : un seul passage.
+   `context` ne sert pas : l'appelant (SH2WriteNotify) n'appelle qu'une fois. */
 void SH2KronosWriteNotify(SH2_struct *context, u32 start, u32 length){
   int id = start>>29;
- if((id == 0x0) || (id == 0x1)) {
-   //in case of standard access
-   notify(context, start & 0x1FFFFFFF, length);
-   notify(context, (start & 0x1FFFFFFF)|0x20000000, length);
-   //If the other core does not have the cache on, then it needs to see the modification
-   if ((context->isslave != 0) && (MSH2->cacheOn == 0)) {
-     notify(MSH2, start & 0x1FFFFFFF, length);
-     notify(MSH2, (start & 0x1FFFFFFF)|0x20000000, length);
-   }
-   if ((context->isslave == 0) && (SSH2->cacheOn == 0)) {
-     notify(SSH2, start & 0x1FFFFFFF, length);
-     notify(SSH2, (start & 0x1FFFFFFF)|0x20000000, length);
-   }
-}
-else {
-  if (id == 0x6) {
-    //Data Array access
-    notify(context, start, length);
+  if((id == 0x0) || (id == 0x1)) {
+    //in case of standard access
+    notify(start & 0x1FFFFFFF, length);
   }
-}
+  else {
+    if (id == 0x6) {
+      //Data Array access
+      notify(start, length);
+    }
+  }
 //Need to add verification of cacheId in case non cacheable area is updated
 //Maybe need to fix accessing equivalent non cacheable area in any case
 }
