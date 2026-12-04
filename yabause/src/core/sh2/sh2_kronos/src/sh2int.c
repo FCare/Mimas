@@ -32,6 +32,7 @@
 #include "bios.h"
 #include "yabause.h"
 #include "sh2int_kronos.h"
+#include "sh2dyn.h"
 
 #include "cs2.h"
 
@@ -124,7 +125,7 @@ void SH2HandleInterrupts(SH2_struct *context)
   UNLOCK(context);
 }
 fetchfunc krfetchlist[0x1000];
-static u8 cacheId[0x1000];
+u8 cacheId[0x1000];
 //static opcode_func kropcodes[0x10000];
 
 //////////////////////////////////////////////////////////////////////////////
@@ -153,7 +154,7 @@ static u16 FASTCALL FetchVram(SH2_struct *context, u32 addr)
   return SH2MappedMemoryReadWord(context, addr);
 }
 
-static const int cacheMask[9] = {
+const int cacheMask[9] = {
   0x3FFFF, //Bios
   0x7FFFF, //LowWram
   0x1FFFFF, //CS0
@@ -165,7 +166,7 @@ static const int cacheMask[9] = {
   0x7FFFF //Undecoded
 };
 
-static const int cacheSize[9] = {
+const int cacheSize[9] = {
   0x40000, //Bios
   0x80000, //LowWram
   0x200000, //CS0
@@ -196,7 +197,7 @@ static opcode_func cache_slave_array[0x800];
 static opcode_func cache_master_undecoded[0x80000];
 static opcode_func cache_slave_undecoded[0x80000];
 
-static opcode_func* cacheCode[2][9] = {
+opcode_func* cacheCode[2][9] = {
   {
     cache_master_bios,
     cache_master_lowram,
@@ -220,6 +221,19 @@ static opcode_func* cacheCode[2][9] = {
     cache_slave_undecoded
   }
 };
+
+// Every write to the decoded code table goes through cacheSet: the dynarec (sh2dyn.c) keeps
+// its compiled blocks consistent with the table (a block only runs while every entry it
+// covers still holds the handler it was compiled from).
+u16 *sh2dynPageUse[2][9];
+static INLINE void cacheSet(int cpu, int zone, u32 idx, opcode_func f) {
+  opcode_func old = cacheCode[cpu][zone][idx];
+  if (old == f) return;
+  cacheCode[cpu][zone][idx] = f;
+  if ((sh2dynPageUse[cpu][zone] != NULL) && (sh2dynPageUse[cpu][zone][idx >> SH2DYN_PAGE_SHIFT] != 0))
+    SH2DynCacheWrite(cpu, zone, idx, old, f);
+}
+void SH2KronosCacheSet(int cpu, int zone, u32 idx, opcode_func f) { cacheSet(cpu, zone, idx, f); }
 
 opcode_func BUPEntries[10] = {
   BiosBUPSelectPartition,
@@ -249,13 +263,13 @@ static void BUPInstallHooks(SH2_struct *context) {
     u32 vector = DMAMappedMemoryReadLong(addr);
     LOG_BUP("BUPInstallHooks replace vector @0x%x pointed @0x%x\n", vector, addr);
     int id = (vector >> 20) & 0xFFF;
-    cacheCode[context->isslave][cacheId[id]][(vector>>1) & cacheMask[cacheId[id]]] = BUPEntries[i];
+    cacheSet(context->isslave, cacheId[id], (vector>>1) & cacheMask[cacheId[id]], BUPEntries[i]);
   }
 
   //Free the hook
   int id = (context->regs.PC >> 20) & 0xFFF;
   u16 opcode = krfetchlist[id](context, context->regs.PC);
-  cacheCode[context->isslave][cacheId[id]][(context->regs.PC >> 1) & cacheMask[cacheId[id]]] = opcodeTable[opcode];
+  cacheSet(context->isslave, cacheId[id], (context->regs.PC >> 1) & cacheMask[cacheId[id]], opcodeTable[opcode]);
 
   //And finally execute the code
   context->instruction = opcode;
@@ -278,7 +292,7 @@ static void BUPDetectInit(SH2_struct *context)
    //Wait for the function to return to setup all the hooks
    int id = (context->regs.PR >> 20) & 0xFFF;
    int addr = context->regs.PR >> 1;
-   cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = BUPInstallHooks;
+   cacheSet(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]], BUPInstallHooks);
 
    //And finally execute the code
    context->instruction = krfetchlist[id](context, context->regs.PC);
@@ -297,7 +311,7 @@ void decode(SH2_struct *context) {
 
 // if (cacheId[id] == 6) YabErrorMsg("Decode intstructions from Data array\n");
 if (cacheId[id] == 7) YabErrorMsg("Decode intstructions from unxpected area @0x%x\n", context->regs.PC);
-  cacheCode[context->isslave][cacheId[id]][(context->regs.PC >> 1) & cacheMask[cacheId[id]]] = opcodeTable[opcode];
+  cacheSet(context->isslave, cacheId[id], (context->regs.PC >> 1) & cacheMask[cacheId[id]], opcodeTable[opcode]);
   context->instruction = opcode;
   if (SH2Core->id == SH2CORE_KRONOS_DEBUG_INTERPRETER) {
     SH2HandleBackTrace(context);
@@ -311,13 +325,13 @@ static void executeLastPC(SH2_struct *context) {
   int id = (context->regs.PC >> 20) & 0xFFF;
   u16 opcode = krfetchlist[id](context, context->regs.PC);
   u32 oldPC = context->regs.PC;
-  cacheCode[context->isslave][cacheId[id]][(context->regs.PC >> 1) & cacheMask[cacheId[id]]] = opcodeTable[opcode];
+  cacheSet(context->isslave, cacheId[id], (context->regs.PC >> 1) & cacheMask[cacheId[id]], opcodeTable[opcode]);
   if (context->regs.PC != oldPC) {
     //There was an interrupt to execute
     //Update the command to execute
     id = (context->regs.PC >> 20) & 0xFFF;
     opcode = krfetchlist[id](context, context->regs.PC);
-    cacheCode[context->isslave][cacheId[id]][(context->regs.PC >> 1) & cacheMask[cacheId[id]]] = opcodeTable[opcode];
+    cacheSet(context->isslave, cacheId[id], (context->regs.PC >> 1) & cacheMask[cacheId[id]], opcodeTable[opcode]);
   }
   context->instruction = opcode;
   if (SH2Core->id == SH2CORE_KRONOS_DEBUG_INTERPRETER) {
@@ -339,12 +353,21 @@ static void outOfInt(SH2_struct *context) {
   executeLastPC(context);
 }
 
+// A hook is a table entry that is neither "not decoded yet" nor an instruction handler.
+int SH2KronosIsHook(opcode_func f)
+{
+  int i;
+  if ((f == decodeInt) || (f == outOfInt) || (f == BUPDetectInit) || (f == BUPInstallHooks)) return 1;
+  for (i = 0; i < 10; i++) if (f == BUPEntries[i]) return 1;
+  return 0;
+}
+
 int SH2KronosInterpreterInit(void)
 {
 
    int i,j;
    SH2SetExecSet(0);
-   if (SH2Core->id == SH2CORE_KRONOS_INTERPRETER) {
+   if ((SH2Core->id == SH2CORE_KRONOS_INTERPRETER) || (SH2Core->id == SH2CORE_KRONOS_DYNAREC)) {
      //Optimize while(1) loop
      opcodeTable[0xAFFE] = SH2InfiniteLoop;
   }
@@ -606,7 +629,7 @@ FASTCALL void SH2KronosDebugInterpreterExecSave(SH2_struct *context, u32 cycles,
       // Execute it
       if (shallExecute != 0) {
         context->instruction = krfetchlist[id](context, context->regs.PC);
-        cacheCode[context->isslave][cacheId[id]][(context->regs.PC >> 1) & cacheMask[cacheId[id]]] = opcodeTable[context->instruction];
+        cacheSet(context->isslave, cacheId[id], (context->regs.PC >> 1) & cacheMask[cacheId[id]], opcodeTable[context->instruction]);
         if(context->isBlocked == 0) {
           SH2HandleBackTrace(context);
           SH2HandleStepOverOut(context);
@@ -722,7 +745,7 @@ FASTCALL void SH2KronosDebugInterpreterExec(SH2_struct *context, u32 cycles)
         SH2HandleBackTrace(context);
         SH2HandleStepOverOut(context);
         SH2HandleTrackInfLoop(context);
-        cacheCode[context->isslave][cacheId[id]][(context->regs.PC >> 1) & cacheMask[cacheId[id]]] = opcodeTable[context->instruction];
+        cacheSet(context->isslave, cacheId[id], (context->regs.PC >> 1) & cacheMask[cacheId[id]], opcodeTable[context->instruction]);
         opcodeTable[context->instruction](context);
         if (context->bp.inbreakpoint) {
           return;
@@ -881,12 +904,12 @@ void SH2KronosUpdateInterruptReturnHandling(SH2_struct *context) {
   //Clear previous hook
   int addr = context->interruptReturnAddress>>1;
   int id = (addr >> 19) & 0xFFF;
-  cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = decode;
+  cacheSet(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]], decode);
   //update hook reference to new PC
   context->interruptReturnAddress = context->regs.PC;
   addr = (context->regs.PC)>>1;
   id = (addr >> 19) & 0xFFF;
-  cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = outOfInt;
+  cacheSet(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]], outOfInt);
 }
 void SH2KronosUpdateInterruptDebugReturnHandling(SH2_struct *context) {
   // while (context->branchDepth < 0) {
@@ -914,7 +937,7 @@ static void SH2KronosNotifyInterrupt(SH2_struct *context) {
 
     int id = (addr >> 19) & 0xFFF;
   context->itTriggerCycles = context->cycles + INTERRUPT_HANDLING_DELAY;
-    cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = decodeInt;
+    cacheSet(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]], decodeInt);
   }
 }
 
@@ -923,7 +946,7 @@ static void insertInterruptReturnHandling(SH2_struct *context) {
     int addr = (context->regs.PC)>>1;
     int id = (addr >> 19) & 0xFFF;
     context->interruptReturnAddress = context->regs.PC;
-    cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = outOfInt;
+    cacheSet(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]], outOfInt);
   }
 }
 
@@ -933,7 +956,7 @@ static void notify(SH2_struct *context, u32 start, u32 length) {
     int id = ((start + i) >> 20) & 0xFFF;
     int addr = (start + i) >> 1;
     if (cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] != outOfInt)
-      cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = decode;
+      cacheSet(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]], decode);
   }
 }
 
@@ -972,6 +995,51 @@ SH2Interface_struct SH2KronosInterpreter = {
    SH2KronosInterpreterDeInit,
    SH2KronosInterpreterReset,
    SH2KronosInterpreterExec,
+   SH2KronosInterpreterExecSave,
+   SH2KronosInterpreterTestExec,
+
+   SH2KronosInterpreterGetRegisters,
+   SH2KronosInterpreterGetGPR,
+   SH2KronosInterpreterGetSR,
+   SH2KronosInterpreterGetGBR,
+   SH2KronosInterpreterGetVBR,
+   SH2KronosInterpreterGetMACH,
+   SH2KronosInterpreterGetMACL,
+   SH2KronosInterpreterGetPR,
+   SH2KronosInterpreterGetPC,
+
+   SH2KronosInterpreterSetRegisters,
+   SH2KronosInterpreterSetGPR,
+   SH2KronosInterpreterSetSR,
+   SH2KronosInterpreterSetGBR,
+   SH2KronosInterpreterSetVBR,
+   SH2KronosInterpreterSetMACH,
+   SH2KronosInterpreterSetMACL,
+   SH2KronosInterpreterSetPR,
+   SH2KronosInterpreterSetPC,
+   SH2KronosIOnFrame,
+
+   SH2KronosNotifyInterrupt,
+
+   SH2KronosWriteNotify,
+   SH2KronosInterpreterAddCycles,
+   SH2KronosUpdateInterruptReturnHandling
+};
+
+//////////////////////////////////////////////////////////////////////////////
+// Same core with compiled blocks (sh2dyn.c); everything but Init, DeInit and Exec is the interpreter.
+extern int SH2KronosDynarecInit(void);
+extern void SH2KronosDynarecDeInit(void);
+extern FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles);
+
+SH2Interface_struct SH2KronosDynarec = {
+   SH2CORE_KRONOS_DYNAREC,
+   "SH2 Dynarec",
+
+   SH2KronosDynarecInit,
+   SH2KronosDynarecDeInit,
+   SH2KronosInterpreterReset,
+   SH2KronosDynarecExec,
    SH2KronosInterpreterExecSave,
    SH2KronosInterpreterTestExec,
 

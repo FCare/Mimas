@@ -852,6 +852,37 @@ void SyncCPUtoSCSP();
 u64 g_m68K_dec_cycle = 0;
 
 
+/* KRONOS_SH2_TRACE=<fichier> : une ligne par image avec un condensé de l'état des deux SH-2
+   (registres, cycles) et de la RAM de travail. Deux exécutions qui se comportent de la même
+   façon donnent le même fichier : c'est le critère pour comparer l'interpréteur et le
+   recompilateur dynamique. */
+static FILE *sh2_trace_file;
+static int sh2_trace_on = -1;
+static u64 sh2_trace_mix(u64 h, const void *data, size_t len) {
+  const u8 *p = (const u8 *)data;
+  size_t i;
+  for (i = 0; i + 8 <= len; i += 8) { u64 v; memcpy(&v, p + i, 8); h = (h ^ v) * 0x100000001B3ull; h ^= h >> 29; }
+  for (; i < len; i++) h = (h ^ p[i]) * 0x100000001B3ull;
+  return h;
+}
+static void sh2_trace_frame(void) {
+  static unsigned long frame;
+  u64 hreg = 0xCBF29CE484222325ull, hram;
+  if (sh2_trace_on < 0) {
+    const char *f = getenv("KRONOS_SH2_TRACE");
+    sh2_trace_on = (f != NULL) && ((sh2_trace_file = fopen(f, "w")) != NULL);
+  }
+  if (!sh2_trace_on) return;
+  hreg = sh2_trace_mix(hreg, &MSH2->regs, sizeof(MSH2->regs));
+  hreg = sh2_trace_mix(hreg, &MSH2->cycles, sizeof(MSH2->cycles));
+  hreg = sh2_trace_mix(hreg, &SSH2->regs, sizeof(SSH2->regs));
+  hreg = sh2_trace_mix(hreg, &SSH2->cycles, sizeof(SSH2->cycles));
+  hram = sh2_trace_mix(hreg, HighWram, 0x100000);
+  hram = sh2_trace_mix(hram, LowWram, 0x100000);
+  fprintf(sh2_trace_file, "%lu %016llx %016llx\n", frame++, (unsigned long long)hreg, (unsigned long long)hram);
+  fflush(sh2_trace_file);
+}
+
 int YabauseEmulate(void) {
    int ret = 0;
    yabsys.frame_count++;
@@ -1043,6 +1074,7 @@ int YabauseEmulate(void) {
 #endif
 #endif
 
+   sh2_trace_frame();
    return ret;
 }
 

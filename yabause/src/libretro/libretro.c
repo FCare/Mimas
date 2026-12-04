@@ -38,6 +38,7 @@
 #include "renderer.h"
 #include "ygl.h"
 #include "sh2int_kronos.h"
+#include "sh2dyn.h"
 #include "libretro_core_options.h"
 
 yabauseinit_struct yinit;
@@ -650,6 +651,7 @@ M68K_struct *M68KCoreList[] = {
 SH2Interface_struct *SH2CoreList[] = {
     &SH2KronosInterpreter,
     &SH2KronosDebugInterpreter,
+    &SH2KronosDynarec,
     NULL
 };
 
@@ -1679,6 +1681,8 @@ bool retro_load_game_common()
 #endif
    yinit.percoretype             = PERCORE_LIBRETRO;
    yinit.sh2coretype             = 8;
+   /* KRONOS_SH2=dynarec : recompilateur dynamique (sh2dyn.c), même comportement que l'interpréteur */
+   if (getenv("KRONOS_SH2") && !strcmp(getenv("KRONOS_SH2"), "dynarec")) yinit.sh2coretype = SH2CORE_KRONOS_DYNAREC;
    yinit.sndcoretype             = SNDCORE_LIBRETRO;
    yinit.m68kcoretype            = M68KCORE_MUSASHI;
    yinit.regionid                = REGION_AUTODETECT;

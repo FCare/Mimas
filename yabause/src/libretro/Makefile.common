@@ -117,6 +117,7 @@ SOURCES_C := \
 	$(SOURCE_DIR)/ctrl/src/stv.c \
 	$(SOURCE_DIR)/core/m68k/m68kcore.c \
 	$(SOURCE_DIR)/core/sh2/sh2_kronos/src/sh2int.c \
+	$(SOURCE_DIR)/core/sh2/sh2_kronos/src/sh2dyn.c \
 	$(SOURCE_DIR)/core/sh2/sh2_kronos/src/sh2_opcodes.c \
 	$(SOURCE_DIR)/core/video/opengl/core/src/vidogl.c \
 	$(SOURCE_DIR)/core/video/opengl/core/src/yglcache.c \

@@ -52,6 +52,7 @@ set(SOURCES
   ${SRC}/ctrl/src/stv.c
   ${SRC}/core/m68k/m68kcore.c
   ${SRC}/core/sh2/sh2_kronos/src/sh2int.c
+  ${SRC}/core/sh2/sh2_kronos/src/sh2dyn.c
   ${SRC}/core/sh2/sh2_kronos/src/sh2_opcodes.c
   ${SRC}/core/video/opengl/core/src/vidogl.c
   ${SRC}/core/video/opengl/core/src/yglcache.c
