@@ -5,4 +5,5 @@
 #pragma pop_macro("Vdp2Regs")
 #pragma pop_macro("Vdp2Lines")
 #pragma pop_macro("cell_scroll_data")
+#pragma pop_macro("Vdp2External")
 #endif

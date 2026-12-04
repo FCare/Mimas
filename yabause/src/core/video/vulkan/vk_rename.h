@@ -161,4 +161,5 @@
 #define cell_scroll_data vk_cell_scroll_dataSnap
 #define Vdp2Ram_Updated vk_Vdp2Ram_UpdatedSnap
 #define Vdp2RamIsUpdated vk_Vdp2RamIsUpdatedSnap
+#define Vdp2External vk_Vdp2ExternalSnap
 #endif

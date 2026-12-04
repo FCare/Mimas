@@ -278,7 +278,7 @@ change n'est pas forcément une régression : comparer les planches.
 - **VDP2 : préparation des plans dans son fil** (rendu Vulkan ; demande de Francois de sortir
   le VDP2 du fil des SH-2). `VIDCSVdp2DrawScreens` part à VBlankIN dans son fil
   (`vulkan/vk_vdp2_snap.c`) sur une copie figée de la VRAM, de la CRAM, des registres par
-  ligne et de la table de défilement des cellules : dans la seconde compilation de vidcs.c,
+  ligne, de la table de défilement des cellules et de `Vdp2External` (cycles d'accès VRAM) : dans la seconde compilation de vidcs.c,
   `vk_rename.h` renvoie ces noms vers la copie ; les zones qui lisent l'état vivant (tracé
   VDP1, composition) annulent le renvoi (`vk_live_begin.h` / `vk_live_end.h`, et
   `vk_live_names.h` pour vk_backend.c, vk_vdp1.c, vdp1_compute_vk.c). Les calculs RBG

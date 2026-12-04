@@ -29,6 +29,7 @@ Vdp2 vk_Vdp2LinesSnap[270];
 struct CellScrollData vk_cell_scroll_dataSnap[270];
 u8 vk_Vdp2Ram_UpdatedSnap = 0;
 u16 vk_snap_vdp1_tvmr = 0;
+Vdp2External_struct vk_Vdp2ExternalSnap;  /* cycles d'accès VRAM, interrupteurs d'affichage */
 
 u8 vk_Vdp2RamIsUpdatedSnap(void) { return vk_Vdp2Ram_UpdatedSnap; }
 
@@ -44,6 +45,7 @@ void vk_vdp2_snapshot(void) {
   vk_Vdp2Ram_UpdatedSnap = Vdp2Ram_Updated;
   Vdp2Ram_Updated = 0;  /* les écritures qui suivent seront vues à la préparation suivante */
   vk_snap_vdp1_tvmr = Vdp1Regs->TVMR;
+  memcpy(&vk_Vdp2ExternalSnap, &Vdp2External, sizeof(Vdp2External));
 }
 
 #include <time.h>
