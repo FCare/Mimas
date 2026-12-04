@@ -168,7 +168,20 @@ Validation :
   quatre décalées dans le temps (combat de démonstration de VF2, NiGHTS, Guardian Heroes,
   3D Baseball) ;
 - Astal (avec cache) : même image finale ;
-- À FAIRE : 36 jeux de test (campagne lancée), `determinisme.sh`.
+- 36 jeux de test, 4000 images, quantum sans plafond contre quantum de 32 : 28 images
+  finales identiques, 6 seulement décalées dans le temps (Thunder Force V, Konami Antiques,
+  Chaos Control, Batsugun, Mortal Kombat II, Sonic R, Golden Axe The Duel : même scène),
+  et **une régression : Mass Destruction**, dont l'introduction ne s'affichait plus (écran
+  noir).
+- Cause cernée : le dernier intervalle de la ligne fait 260 cycles en NTSC. Mass
+  Destruction fonctionne pour tout quantum de 32 à 240 cycles et casse à 256 et plus : un
+  compteur sur 8 bits quelque part (non trouvé). Le quantum est donc **plafonné à 128
+  cycles** (`SPAN_STEP_RUN`), ce qui ne coupe que cet intervalle. PROVISOIRE : trouver ce
+  compteur avant de lever le plafond.
+- Avec le plafond : Mass Destruction affiche son introduction, banc matériel identique à
+  la référence, huit jeux de référence relancés (empreintes dans la campagne
+  `ref_128`, planche non regardée pour VF2 et 3D Baseball, seules différentes).
+- À FAIRE : 36 jeux avec le plafond, `determinisme.sh`.
 
 Temps SH-2+SCU, 3000 images, dynarec :
 

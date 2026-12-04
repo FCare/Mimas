@@ -231,7 +231,12 @@ void resetSyncVideo(void) {
 // CLKTYPE_28MHZ
 // (39375000.0 / 11.0) * 8.0 * 1.0 / (60/1.001) / 263 = 477750cycles/263 lines = 1817 cycles/lines => 35ns/cycle
 #define MIN_STEP_RUN (32)
-#define SPAN_STEP_RUN (1 << 20)  /* plus long que tout intervalle entre deux événements */
+/* Quantum par défaut : l'intervalle entier jusqu'au prochain événement de la ligne, plafonné
+   à 128 cycles. Le seul intervalle plus long est le dernier de la ligne en NTSC (260
+   cycles). PROVISOIRE : à partir de 256 cycles d'un coup, l'introduction de Mass Destruction
+   ne s'affiche plus (elle s'affiche de 32 à 240) : un compteur sur 8 bits quelque part, à
+   trouver avant de lever le plafond. */
+#define SPAN_STEP_RUN (128)
 
 #define DECILINE_STEP     (18)
 #define HBLANKOUT_STEP    (1)
@@ -970,8 +975,8 @@ static void sched_slice(SH2_struct *sh, int req) {
    l'événement courant de la ligne au suivant. C'est ici, et seulement ici, que se décide
    l'entrelacement (aujourd'hui : maître, esclave, SCU par quantum de MIN_STEP_RUN cycles). */
 static void sh2RunSpan(int nb_cycles) {
-    /* Quantum d'entrelacement : par défaut, tout l'intervalle jusqu'au prochain événement de
-       la ligne (décision de Francois, 4 décembre 2026 : le découpage fixe à 32 cycles
+    /* Quantum d'entrelacement : par défaut, l'intervalle jusqu'au prochain événement de la
+       ligne, 128 cycles au plus (décision de Francois, 4 décembre 2026 : le découpage fixe à 32 cycles
        coûtait 15 à 27 % du temps des SH-2 sans rien garantir). KRONOS_STEP=n : quantum fixe
        de n cycles (32 = l'ancien comportement), pour comparer. */
     static int step_run = 0;
