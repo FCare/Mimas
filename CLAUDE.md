@@ -32,16 +32,26 @@ en anglais et on suit son style.
 ## Commandes
 
 ```bash
-# Cœur libretro (Linux)
-make -C yabause/src/libretro generate-files      # une fois : génère le 68000 Musashi
-make -C yabause/src/libretro -j16                 # produit kronos_libretro.so
+cmake -S . -B build -G Ninja && cmake --build build   # cœur libretro + frontaux
+# résultats : build/yabause/src/libretro/kronos_libretro.so, build/frontend/kronos, build/frontend/kronos-run
 
-# Frontal de test et non-régression
-cmake -S frontend -B frontend/build -G Ninja && cmake --build frontend/build
-frontend/build/kronos-run --core yabause/src/libretro/kronos_libretro.so --bios <bios> --disc <image> \
-  --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900
-frontend/test/reference.sh /tmp/reference 6000   # huit jeux, planche et empreintes
+build/frontend/kronos [--bios <bios>] [<disque>]       # interface autonome
+build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so --bios <bios> --disc <image> \
+  --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900   # test sans fenêtre
+frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
 
-# Interface autonome
-frontend/build/kronos [--bios <bios>] [<disque>]
+# Build libretro historique (RetroArch, buildbot), à garder synchronisé avec yabause/src/libretro/CMakeLists.txt
+make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
 ```
+
+## Plan du code
+
+| Dossier | Contenu |
+|---|---|
+| `yabause/src/sys` | matériel émulé : SH-2, SCU, SCSP, SMPC, VDP1, VDP2, mémoire, BIOS |
+| `yabause/src/core` | cœurs interchangeables (SH-2 Kronos, 68000 Musashi, rendu OpenGL compute, CD libretro) |
+| `yabause/src/ctrl` | boucle de la machine (`yabause.c`), ST-V, fils d'exécution |
+| `yabause/src/libretro` | interface libretro (`libretro.c`), build CMake et Makefile |
+| `frontend/host` | hôte libretro commun |
+| `frontend/app` | interface autonome (SDL3 + Dear ImGui) |
+| `frontend/test` | `kronos-run` et le script de non-régression |

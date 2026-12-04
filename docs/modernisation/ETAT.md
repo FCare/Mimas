@@ -19,24 +19,6 @@ Dernière mise à jour : 4 décembre 2026.
 - **Tableau de référence** `frontend/test/reference.sh <sortie> [images]` : huit jeux en
   parallèle (environ 2 minutes pour 6000 images), planche et empreintes.
 
-## Tableau de référence (Kronos d'origine, 6000 images, Start toutes les 300 images)
-
-| Jeu | Résultat |
-|---|---|
-| NiGHTS into Dreams | logo Sonic Team, introduction, écran titre, démonstration |
-| Daytona USA | démonstration de course en 3D, classement |
-| Guardian Heroes | introduction animée |
-| Virtua Fighter 2 | présentation des combattants, combat de démonstration |
-| Sega Rally | démonstration de course en 3D, classement |
-| Virtual Hydlide | introduction, écran titre |
-| Alone in the Dark | logo, titre, scène en 3D |
-| 3D Baseball | introduction, scène de jeu, écran titre |
-
-Les empreintes finales de référence sont dans le journal de la première exécution
-(`empreintes.txt` produit par le script) ; elles servent à repérer un changement, pas à le juger.
-Les jeux restent en démonstration : la pression de Start ne fait pas sortir de l'écran titre
-(la manette n'est sans doute pas déclarée au cœur : `retro_set_controller_port_device` À FAIRE).
-
 - **Hôte libretro commun** `frontend/host/libretro_host.{h,cpp}` : chargement du cœur, services,
   tampon d'image OpenGL hors écran, manettes, son, options. Il déclare la manette numérique sur
   les ports 1 et 2 (`retro_set_controller_port_device`) : sans cela le cœur ignorait les
@@ -52,10 +34,38 @@ Les jeux restent en démonstration : la pression de Start ne fait pas sortir de 
   - Repli sur X11 quand la session Wayland n'annonce aucun écran à SDL.
   - `kronos --capture N fichier.ppm <disque>` : capture la fenêtre après N images et quitte.
 
+- **Build unique** : `CMakeLists.txt` à la racine, qui construit le cœur
+  (`yabause/src/libretro/CMakeLists.txt`, mêmes sources et options que le Makefile libretro) et
+  les frontaux. Le cœur construit par CMake donne la même empreinte que celui du Makefile.
+  Le Makefile et `jni/` restent pour RetroArch et le buildbot libretro : une source ajoutée
+  d'un côté doit l'être de l'autre.
+- **Supprimé (étape 3)** : ports Qt et Linux, traductions Qt (`l10n`), README des anciens ports,
+  ancien build CMake (`yabause/CMakeLists.txt`, `src/CMakeLists.txt`, `CMake/`, `CMakeTests/`,
+  `config.h.in`), pilotes son et manette propres aux ports (SDL, OpenAL, DirectX, Mac, WAV,
+  joystick Linux), SH-2 « simple » qui n'était plus compilé, intégrations continues GitHub,
+  Travis et AppVeyor (elles construisaient les ports Qt).
+
+## Tableau de référence (6000 images, Start toutes les 300 images)
+
+Planche de l'étape 3 : `/home/francois/workspace/kronos-deps/captures/reference-etape3.png`
+(hors dépôt). Empreintes : `docs/modernisation/empreintes-reference.txt`. Une empreinte qui
+change n'est pas forcément une régression : comparer les planches.
+
+| Jeu | Résultat |
+|---|---|
+| NiGHTS into Dreams | menu de sauvegarde, niveau Spring Valley, démonstration en jeu |
+| Daytona USA | titre, menu de sélection de mode |
+| Guardian Heroes | logo puis **écran noir** : à examiner (sans pression de Start, l'introduction défilait) |
+| Virtua Fighter 2 | titre, combats de démonstration |
+| Sega Rally | menus, départ de course, course |
+| Virtual Hydlide | écran titre, menu principal |
+| Alone in the Dark | titre, menu de début de partie |
+| 3D Baseball | titre, chargement, match |
+
 ## En cours
 
-Étape 3 : supprimer les anciennes interfaces (Qt, port Linux, etc.) et le code qui ne sert
-qu'à elles.
+Étape 4 : gestion des cycles. D'abord comprendre et instrumenter la chronologie actuelle de
+Kronos (boucle de `yabause.c`, SH-2, SCU, VDP1, SCSP), puis la remplacer progressivement.
 
 ## Notes
 

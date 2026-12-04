@@ -37,7 +37,7 @@ void (*bind_framebuffer)(GLenum, GLuint) = nullptr;
 std::string find_core(const kronos::Settings& s) {
   if (!s.core_path.empty() && fs::exists(s.core_path)) return s.core_path;
   const fs::path exe_dir = SDL_GetBasePath() ? fs::path(SDL_GetBasePath()) : fs::current_path();
-  for (const fs::path& p : {exe_dir / "kronos_libretro.so", exe_dir / "../../yabause/src/libretro/kronos_libretro.so"})
+  for (const fs::path& p : {exe_dir / "kronos_libretro.so", exe_dir / "../yabause/src/libretro/kronos_libretro.so"})
     if (fs::exists(p)) return fs::canonical(p).string();
   return {};
 }

@@ -3,10 +3,11 @@
 # une capture toutes les 1000 images, et écrit une planche et les empreintes finales.
 # usage : frontend/test/reference.sh <dossier de sortie> [images, défaut 6000]
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 OUT="${1:?dossier de sortie}"
 FRAMES="${2:-6000}"
-CORE=../yabause/src/libretro/kronos_libretro.so
+CORE=build/yabause/src/libretro/kronos_libretro.so
+RUN=build/frontend/kronos-run
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
 BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
 GAMES=(
@@ -24,7 +25,7 @@ cmake --build build >/dev/null
 i=0
 for g in "${GAMES[@]}"; do
   i=$((i + 1))
-  ( ./build/kronos-run --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
+  ( "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
       --frames "$FRAMES" --tap-start 300 --screenshot "$OUT/j$i" --screenshot-every 1000 > "$OUT/j$i.log" 2>&1 || true
     echo "$g" >> "$OUT/j$i.log" ) &
 done

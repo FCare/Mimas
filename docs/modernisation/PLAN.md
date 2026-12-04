@@ -23,6 +23,7 @@ Le prototype saturnVulkan a été arrêté parce qu'il retombait dans les mêmes
 | Interface autonome | petit frontal libretro : SDL3 + Dear ImGui, charge `kronos_libretro.so` | léger, multiplateforme (Linux, Android), Vulkan natif |
 | Vulkan dans libretro | `RETRO_HW_CONTEXT_VULKAN` | même chemin pour RetroArch et l'interface autonome |
 | Tests | frontal sans fenêtre (EGL puis Vulkan) qui lance N images, capture, empreinte | mesurer chaque étape sur les mêmes jeux |
+| Build | CMake unique (cœur + frontaux) ; Makefile libretro gardé pour RetroArch | une commande pour tout ; compatibilité buildbot |
 | Chronologie | ordonnanceur à horizons (repris du prototype saturnVulkan) | déterminisme, parallélisme |
 | Rendu | file de commandes par ligne ; rendu logiciel de référence puis Vulkan | comparaison pixel à pixel |
 
