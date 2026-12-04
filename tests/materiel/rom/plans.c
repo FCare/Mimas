@@ -373,17 +373,36 @@ void tests_plans(void) {
       {"C DECALAGE SPRITES SEULS", 0x0047, 0x2000, 0, 0x0040, 0, 0, 0},
       {"C OMBRE NORMALE PARTOUT", 0, 0, 0, 0, 0x003F, 1, 0}, {"C OMBRE NORMALE NBG0", 0, 0, 0, 0, 0x0001, 1, 0},
       {"C OMBRE NORMALE FOND", 0, 0, 0, 0, 0x0020, 1, 0}, {"C OMBRE NORMALE ET CALCUL", 0x0007, 0, 0, 0, 0x003F, 1, 1},
-      {"C OMBRE MSB", 0, 0x0003, 0, 0, 0x013F, 2, 1}, {"C OMBRE MSB SANS TPSDSL", 0, 0x0003, 0, 0, 0x003F, 2, 0},
+      {"C OMBRE MSB", 0, 0x0003, 0, 0, 0x013F, 2, 1}, {"C OMBRE MSB SANS TPSDSL", 0, 0x0003, 0, 0, 0x003F, 2, 1},
+      // sprites RVB et palette mêlés (9.1, SPCLMD) : les points RVB prennent les registres 0
+      {"C MELES", 0, 0x0020, 0, 0, 0, 3, 0}, {"C MELES ET CALCUL", 0x0047, 0x2020, 0, 0, 0, 3, 0},
+      {"C MELES CALCUL PRIO = 6", 0x0040, 0x1620, 0, 0x0040, 0, 3, 0},
+      // types 8 à F (9.1) : octet bas du tampon, avec calcul de couleur et ombre normale
+      {"C TYPE 8", 0x0047, 0x2008, 0, 0, 0x003F, 4, 1}, {"C TYPE 9", 0x0047, 0x2009, 0, 0, 0x003F, 4, 1},
+      {"C TYPE A", 0x0047, 0x200A, 0, 0, 0x003F, 4, 1}, {"C TYPE B", 0x0047, 0x200B, 0, 0, 0x003F, 4, 1},
+      {"C TYPE C", 0x0047, 0x200C, 0, 0, 0x003F, 4, 1}, {"C TYPE D", 0x0047, 0x200D, 0, 0, 0x003F, 4, 1},
+      {"C TYPE E", 0x0047, 0x200E, 0, 0, 0x003F, 4, 1}, {"C TYPE F", 0x0047, 0x200F, 0, 0, 0x003F, 4, 1},
+      // point de couleur 0 dont les bits de priorité ou de rapport ne sont pas nuls : le manuel ne tranche pas
+      {"C COULEUR 0 TYPE 0", 0, 0x0000, 0, 0, 0, 5, 1}, {"C COULEUR 0 TYPE 5", 0, 0x0005, 0, 0, 0, 5, 1},
+      // condition « bit de poids fort de la couleur » (9.2, bulletin SOA-7) ; la CRAM reçoit des bits 15
+      {"C SPRITES BIT DE CRAM", 0x0040, 0x3000, 0, 0, 0, 0, 1}, {"C MELES BIT DE CRAM", 0x0040, 0x3020, 0, 0, 0, 3, 1},
     };
     static const u16 barres_cc[8] = {0x0200, 0x4A01, 0x9202, 0xDA03, 0x2204, 0x6A05, 0xB206, 0xFA07};   // priorité k & 3, rapport k
     static const u16 barres_on[8] = {0x07FE, 0x47FE, 0x87FE, 0xC7FE, 0x0210, 0x4211, 0x8212, 0xC213};   // ombre normale, puis sprites
+    static const u16 barres_me[8] = {0x8C63, 0xFFFF, 0x0200, 0x4A01, 0xB5AD, 0x1202, 0x801F, 0x5A03};   // RVB et palette alternés
+    static const u16 barres_8b[8] = {0x0011, 0x0055, 0x0091, 0x00D5, 0x007E, 0x00FE, 0x003E, 0x1200};   // octet bas : priorité, rapport, ombres ; octet haut seul
+    static const u16 barres_c0[8] = {0x4000, 0x0800, 0x8000, 0xC000, 0x2000, 0x1000, 0x4001, 0x7000};   // couleur 0 avec d'autres bits
     static const u16 barres_om[8] = {0x8000, 0xA000, 0xC000, 0xE000, 0x8210, 0xA211, 0x4212, 0x6213};   // type 3 : ombres MSB, sprites marqués ou non
     unsigned k;
     int dernier = -1;
     for (k = 0; k < sizeof c / sizeof c[0]; k++) {
       v2w(0x20, 0);
-      if (c[k].tampon != dernier) { barres(c[k].tampon == 0 ? barres_cc : c[k].tampon == 1 ? barres_on : barres_om, 40, 183); dernier = c[k].tampon; }
+      if (c[k].tampon != dernier) { barres(c[k].tampon == 0 ? barres_cc : c[k].tampon == 1 ? barres_on : c[k].tampon == 2 ? barres_om : c[k].tampon == 3 ? barres_me : c[k].tampon == 4 ? barres_8b : barres_c0, 40, 183); dernier = c[k].tampon; }
       pose_cram(0);
+      if ((c[k].spctl & 0x3000) == 0x3000) {                     // bits 15 au hasard dans la palette
+        for (i = 0; i < 0x400; i++) REG16(CRAM + i * 2) = (u16)hasard();
+        mode_cram = -1;
+      }
       remplit_plan(PLAN_A, 0, 0, 0, 1);
       remplit_plan(PLAN_B, 0, 0, 0, 1);
       v2w(0x18, 0x012F); v2w(0x1A, 0xFFFF);                      // noms de motif de NBG0, NBG1, NBG2 en B0

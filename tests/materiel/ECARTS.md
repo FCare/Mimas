@@ -155,3 +155,18 @@ Le classement des 338 tickets à pièces jointes est dans `TICKETS.md` : 46 couv
 règle est identifiée et le test à écrire (écran de ligne en calcul étendu 622 ; priorité
 spéciale avec défilement par ligne 696 ; bordure 1135...), 55 qui dépendent du temps, 73 qui
 demandent des plans à contenu, 137 hors de portée d'un test matériel.
+
+## Sprites : types 8 à F, sprites mêlés, condition par le bit de la palette (tranche V2-7)
+
+15 scènes ajoutées (896 vérifications, 714 conformes).
+
+- Sprites RVB et palette mêlés (SPCLMD) : conforme, trois scènes.
+- Types 8 à F lus sur l'octet bas d'un tampon de 16 bits : conforme, huit scènes, provisoires
+  (le manuel ne décrit ces types qu'avec un tampon de 8 bits ; attendu tiré du cœur MiSTer).
+- Condition « bit de poids fort de la couleur » (SPCCCS = 3) : le bulletin SOA-7 dit que le rapport
+  vient alors du registre 0 ; Kronos et le cœur MiSTer gardent le rapport choisi par les bits du point.
+  Avec cette seule différence retirée du modèle, Kronos est exact. Deux scènes, provisoires.
+- Point de couleur 0 dont d'autres bits sont à 1 : le manuel ne tranche pas. Selon MiSTer il est
+  affiché (couleur 0 de la palette), sauf si seul le bit 15 est à 1. Kronos affiche 8000h en type 0
+  (MiSTer : transparent) et rend transparent un point « bit 15 + priorité, couleur 0 » en type 3
+  (MiSTer : affiché, assombri). Scènes « C COULEUR 0 » et « C OMBRE MSB », provisoires.

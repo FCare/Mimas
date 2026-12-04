@@ -386,34 +386,64 @@ static struct point rbg0(int x, int y, int sw) {
 // ---- sprites (chapitre 9) --------------------------------------------------------------
 // *ombre : 0 rien, sinon 1 + numéro du registre de priorité d'un point d'ombre (normale ou MSB transparente)
 static struct point sprite(int x, int y, int *bit_sw, int *ombre) {
-  static const struct { int pr_bits, pr_dec, cc_bits, cc_dec, dc_bits; } t[8] = {
-    {2, 14, 3, 11, 11}, {3, 13, 2, 11, 11}, {1, 14, 3, 11, 11}, {2, 13, 2, 11, 11}, {2, 13, 3, 10, 10}, {3, 12, 1, 11, 11}, {3, 12, 2, 10, 10}, {3, 12, 3, 9, 9}};
+  // 9.1 : types 0 à 7 sur 16 bits, types 8 à F sur 8 bits (bits de priorité, de rapport, de couleur)
+  static const struct { int pr_bits, pr_dec, cc_bits, cc_dec, dc_bits; } t[16] = {
+    {2, 14, 3, 11, 11}, {3, 13, 2, 11, 11}, {1, 14, 3, 11, 11}, {2, 13, 2, 11, 11}, {2, 13, 3, 10, 10}, {3, 12, 1, 11, 11}, {3, 12, 2, 10, 10}, {3, 12, 3, 9, 9},
+    {1, 7, 0, 0, 7}, {1, 7, 1, 6, 6}, {2, 6, 0, 0, 6}, {0, 0, 2, 6, 6}, {1, 7, 0, 0, 8}, {1, 7, 1, 6, 8}, {2, 6, 0, 0, 8}, {0, 0, 2, 6, 8}};
   struct point p = {0, 0, 0, 0, 0, 0, 6, 0, 0};
-  unsigned spctl = reg(0xE0), type = spctl & 15, v = tampon(x, y), pr, cc, dc, msb = 0, n;
+  unsigned spctl = reg(0xE0), type = spctl & 15, v = tampon(x, y), pr, cc, dc, msb = 0, n, cond = (spctl >> 12) & 3;
+  unsigned a_msb = type >= 2 && type < 8;                              // types dont le bit 15 sert à l'ombre ou à la fenêtre
   *bit_sw = 0;
   *ombre = 0;
-  if (type > 7) hors_modele("type de sprite 8 bits");
-  if (spctl & 0x20) hors_modele("sprites RVB et palette mêlés");
-  if (type >= 2) { msb = (v >> 15) & 1; v &= 0x7FFF; }
-  if ((spctl & 0x10) && type >= 2) { *bit_sw = (int)msb; msb = 0; }   // bit 15 = fenêtre de sprites, plus d'ombre MSB (8.1)
+  if (type > 7) {
+    // Le tampon du VDP1 reste ici sur 16 bits : seul l'octet bas est lu (selon le cœur MiSTer, le manuel
+    // ne décrit ces types qu'avec un tampon de 8 bits).
+    if (spctl & 0x20) hors_modele("sprites RVB et palette mêlés avec un type 8 bits");
+    v &= 0xFF;
+  }
+  n = (spctl >> 8) & 7;
+  if (spctl & 0x20) {
+    // 9.1, SPCLMD = 1 : bit 15 à 1 = point RVB, sans bits de priorité, de rapport ni d'ombre (registres 0) ;
+    // bit 15 à 0 = point en palette, traité comme si ce bit valait 0
+    if (v & 0x8000) {
+      p.rvb = 1;
+      p.couleur = rvb15(v);
+      p.priorite = reg(0xF0) & 7;
+      p.visible = p.priorite != 0;
+      // bulletin SOA-7 : avec la condition « bit de poids fort », tous les points RVB sont calculés
+      p.cc = cond == 0 ? (unsigned)p.priorite <= n : cond == 1 ? (unsigned)p.priorite == n : cond == 2 ? (unsigned)p.priorite >= n : 1;
+      p.cc = p.cc && ((reg(0xEC) >> 6) & 1);
+      p.rapport = reg(0x100) & 31;
+      if (v == 0x8000 && (spctl & 0x10) && a_msb) p.visible = 0;       // selon le cœur MiSTer : transparent seulement avec la fenêtre de sprites
+      return p;
+    }
+  } else if (a_msb) { msb = (v >> 15) & 1; v &= 0x7FFF; }
+  if ((spctl & 0x10) && a_msb) { *bit_sw = (int)msb; msb = 0; }       // bit 15 = fenêtre de sprites, plus d'ombre MSB (8.1)
   pr = (v >> t[type].pr_dec) & ((1u << t[type].pr_bits) - 1);         // bits absents : poids forts à 0 (9.2)
   cc = (v >> t[type].cc_dec) & ((1u << t[type].cc_bits) - 1);
   dc = v & ((1u << t[type].dc_bits) - 1);
   p.priorite = (reg(0xF0 + (pr >> 1) * 2) >> ((pr & 1) * 8)) & 7;
   // 14 : ombre normale = couleur toute à 1 sauf le bit 0 ; ombre MSB transparente = bit 15 seul
   if (dc == ((1u << t[type].dc_bits) - 2)) { *ombre = 1 + (int)pr; return p; }
-  if (msb && !v) { if (reg(0xE2) & 0x100) *ombre = 1 + (int)pr; return p; }
-  if (!dc) return p;
+  // Point transparent : tous les bits à 0, sans compter le bit 15 (types 0 à 7) ou l'octet haut (types 8 à F).
+  // Le manuel ne dit pas ce que devient un point de couleur 0 dont les bits de priorité ou de rapport
+  // ne sont pas nuls : selon le cœur MiSTer il est affiché, avec la couleur 0 de la palette.
+  if (!(v & 0x7FFF)) { if (msb && (reg(0xE2) & 0x100)) *ombre = 1 + (int)pr; return p; }
   p.ombre_msb = (int)msb;                                              // ombre MSB sur le sprite lui-même
   p.couleur = dc + (((reg(0xE6) >> 4) & 7) << 8);
   p.visible = p.priorite != 0;
   // 9.2 : calcul de couleur des sprites selon SPCCEN et la condition SPCCCS / SPCCN
-  n = (spctl >> 8) & 7;
-  switch ((spctl >> 12) & 3) {
+  switch (cond) {
     case 0: p.cc = (unsigned)p.priorite <= n; break;
     case 1: p.cc = (unsigned)p.priorite == n; break;
     case 2: p.cc = (unsigned)p.priorite >= n; break;
-    default: hors_modele("condition de calcul de couleur des sprites par le bit 15");
+    default: {
+      // bulletin SOA-7 : le bit de poids fort de la couleur de la palette décide, et le rapport est celui du registre 0
+      unsigned mode = (reg(0x0E) >> 12) & 3;
+      if (mode == 2) hors_modele("condition de calcul de couleur des sprites par le bit de poids fort en CRAM 24 bits");
+      p.cc = (e[O_CRAM + (p.couleur & (mode == 1 ? 0x7FF : 0x3FF)) * 2] >> 7) & 1;
+      cc = 0;
+    }
   }
   p.cc = p.cc && ((reg(0xEC) >> 6) & 1);
   p.rapport = (reg(0x100 + (cc >> 1) * 2) >> ((cc & 1) * 8)) & 31;
