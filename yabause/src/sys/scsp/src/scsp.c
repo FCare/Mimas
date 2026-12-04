@@ -149,6 +149,9 @@ u32 m68kcycle = 0;
 
 YabSem * g_scsp_ready = NULL;
 YabSem * g_cpu_ready = NULL;
+/* Instrumentation (étape 5) : accès des SH-2 au son, pour dimensionner un fil
+   68000/SCSP déterministe. KRONOS_COUNT_SOUND=1 les écrit à l'arrêt. */
+struct { u64 reg_r, reg_w, ram_r, ram_w; } g_sh2_sound_access;
 YabMutex * g_scsp_set_cyc_mtx = NULL;
 YabMutex * g_scsp_set_cond_mtx = NULL;
 YabCond * g_scsp_set_cyc_cond = NULL;
@@ -4085,6 +4088,7 @@ scsp_midi_out_read (void)
 void FASTCALL
 scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 {
+  if (context) g_sh2_sound_access.reg_w++;
   a &= 0xFFF;
 
   if (a < 0x400)
@@ -4189,6 +4193,7 @@ scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 void FASTCALL
 scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 {
+  if (context) g_sh2_sound_access.reg_w++;
   if (a & 1)
     {
       SCSPLOG ("ERROR: scsp w_w misaligned : %.8X\n", a);
@@ -4268,6 +4273,7 @@ scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 void FASTCALL
 scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 {
+  if (context) g_sh2_sound_access.reg_w++;
   if (a & 3)
     {
       SCSPLOG ("ERROR: scsp w_d misaligned : %.8X\n", a);
@@ -4315,6 +4321,7 @@ scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 u8 FASTCALL
 scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  if (context) g_sh2_sound_access.reg_r++;
   a &= 0xFFF;
 
   if (a < 0x400)
@@ -4352,6 +4359,7 @@ scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
 u16 FASTCALL
 scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  if (context) g_sh2_sound_access.reg_r++;
   if (a & 1)
     {
       SCSPLOG ("ERROR: scsp r_w misaligned : %.8X\n", a);
@@ -4438,6 +4446,7 @@ scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
 u32 FASTCALL
 scsp_r_d (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  if (context) g_sh2_sound_access.reg_r++;
   if (a & 3)
     {
       SCSPLOG ("ERROR: scsp r_d misaligned : %.8X\n", a);
@@ -4798,6 +4807,7 @@ scu_interrupt_handler (void)
 u8 FASTCALL
 SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 {
+  if (context) g_sh2_sound_access.ram_r++;
   addr &= 0x7FFFF;
   u8 val = 0;
 
@@ -4814,6 +4824,7 @@ SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteByte (SH2_struct *context, u8* mem, u32 addr, u8 val)
 {
+  if (context) g_sh2_sound_access.ram_w++;
   addr &= 0x7FFFF;
 
   // If mem4b is set, mirror ram every 256k
@@ -4844,6 +4855,7 @@ void SyncSh2And68k(SH2_struct *context){
 u16 FASTCALL
 SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 {
+  if (context) g_sh2_sound_access.ram_r++;
   addr &= 0xFFFFF;
   u16 val = 0;
 
@@ -4866,6 +4878,7 @@ SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 {
+  if (context) g_sh2_sound_access.ram_w++;
   addr &= 0xFFFFF;
 
   // If mem4b is set, mirror ram every 256k
@@ -4884,6 +4897,7 @@ SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 u32 FASTCALL
 SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 {
+  if (context) g_sh2_sound_access.ram_r++;
   addr &= 0xFFFFF;
   u32 val;
   u32 pre_cycle = m68kcycle;
@@ -4911,6 +4925,7 @@ SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteLong (SH2_struct *context, u8* mem, u32 addr, u32 val)
 {
+  if (context) g_sh2_sound_access.ram_w++;
   addr &= 0xFFFFF;
   //u32 pre_cycle = m68kcycle;
 
@@ -5043,6 +5058,10 @@ ScspDeInit (void)
 {
   ScspUnMuteAudio(1);
   scsp_mute_flags = 0;
+  if (getenv("KRONOS_COUNT_SOUND"))
+    YuiMsg("[son] accès des SH-2 sur %u images : registres SCSP %llu lectures, %llu écritures ; mémoire son %llu lectures, %llu écritures\n",
+           (unsigned)yabsys.frame_count, (unsigned long long)g_sh2_sound_access.reg_r, (unsigned long long)g_sh2_sound_access.reg_w,
+           (unsigned long long)g_sh2_sound_access.ram_r, (unsigned long long)g_sh2_sound_access.ram_w);
   thread_running = false;
   if (!g_scsp_sync) {
     YabThreadCondSignal(g_scsp_set_cyc_cond);
