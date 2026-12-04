@@ -441,14 +441,6 @@ int main(int argc, char **argv) {
           c = melange(pile[0].couleur, pile[1].couleur, 31 - r, r + 1);
         }
       }
-      // 14 : ombre. Un point d'ombre de sprite, s'il est au moins aussi prioritaire que l'image du
-      // dessus, divise par deux la luminosité de celle-ci si son écran accepte l'ombre (SDCTL) ;
-      // un sprite marqué par le bit 15 est lui-même assombri.
-      if (ombre) {
-        int po = (reg(0xF0 + ((ombre - 1) >> 1) * 2) >> (((ombre - 1) & 1) * 8)) & 7;
-        if (po && po >= pile[0].priorite && ((reg(0xE2) >> pile[0].ecran) & 1)) c = (c >> 1) & 0x7F7F7F;
-      }
-      if (pile[0].ecran == 6 && pile[0].ombre_msb) c = (c >> 1) & 0x7F7F7F;
       // 13 : décalage de couleur de l'écran du dessus, appliqué au résultat
       if ((reg(0x110) >> pile[0].ecran) & 1) {
         unsigned b = ((reg(0x112) >> pile[0].ecran) & 1) ? 0x11A : 0x114, k, r = 0;
@@ -460,6 +452,16 @@ int main(int argc, char **argv) {
         }
         c = r;
       }
+      // 14 : ombre, appliquée en dernier, après le décalage de couleur (le manuel ne donne pas l'ordre :
+      // c'est celui du cœur MiSTer). Un point d'ombre de sprite, s'il est au moins aussi prioritaire que l'image du
+      // dessus, divise par deux la luminosité de celle-ci si son écran accepte l'ombre (SDCTL) ;
+      // un sprite marqué par le bit 15 est lui-même assombri.
+      if (ombre) {
+        int po = (reg(0xF0 + ((ombre - 1) >> 1) * 2) >> (((ombre - 1) & 1) * 8)) & 7;
+        // sur le fond, l'ombre joue quelle que soit sa priorité
+        if ((pile[0].ecran == 5 || po >= pile[0].priorite) && ((reg(0xE2) >> pile[0].ecran) & 1)) c = (c >> 1) & 0x7F7F7F;
+      }
+      if (pile[0].ecran == 6 && pile[0].ombre_msb) c = (c >> 1) & 0x7F7F7F;
       image[(y * L + x) * 3] = (uint8_t)c;
       image[(y * L + x) * 3 + 1] = (uint8_t)(c >> 8);
       image[(y * L + x) * 3 + 2] = (uint8_t)(c >> 16);

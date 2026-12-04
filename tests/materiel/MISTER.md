@@ -1,0 +1,37 @@
+# Ce que dit le cœur MiSTer sur les points en écart
+
+Francois n'ayant pas de MiSTer sous la main le 5 décembre 2026, les écarts du banc ont été
+confrontés au code du cœur Saturn de MiSTer : `MiSTer-devel/Saturn_MiSTer`, commit 964714a du
+4 novembre 2026, fichiers `rtl/Saturn/VDP2/VDP2.sv` et `VDP2_pkg.sv` (copie locale dans
+`~/workspace/saturnVulkan-refs/Saturn_MiSTer`).
+
+Ce n'est pas une mesure sur console. Le cœur est une réécriture du matériel, validée sur de
+nombreux jeux et tests, donc une indication forte ; il peut se tromper lui aussi. Le manuel
+reste la source de vérité quand il se prononce. Les numéros de ligne sont ceux de ce commit.
+
+| Point | Manuel | Cœur MiSTer | Qui a raison |
+|---|---|---|---|
+| Zoom et réduction de NBG0 et NBG1 | 5.2 : incrément × compteur + défilement, fraction jetée | `VDP2.sv` 1661-1681 : la coordonnée part de 0 à chaque ligne et avance de l'incrément à chaque point, ajoutée au défilement ; aucun demi-point | le manuel et le modèle ; Kronos échantillonne à tort au centre du point |
+| Défilement Y par ligne | 5.3, note de la figure 5.5 (ma lecture était provisoire) | 1715-1716 : la valeur de la table s'ajoute au défilement et l'avance verticale repart de 0, puis progresse de l'incrément vertical entre deux lectures | le modèle ; les scènes ne sont plus à tenir pour provisoires, et Kronos est conforme |
+| Mosaïque verticale | 4.11 : couleur du coin haut gauche du pavé | 1690-1692 et 1731-1736 : la ligne est mémorisée quand le compteur de pavé vaut 0, donc la première | le manuel et le modèle ; Kronos prend à tort la dernière ligne |
+| Mosaïque sur NBG1 à NBG3 | 4.11 : chaque écran | 3063-3067 : les quatre NBG et RBG0 | le manuel ; Kronos ne les affiche pas |
+| Rapport de calcul pris sur la deuxième image quand c'est le fond | 12.1, CCRLB | 3298-3300 et 3482 : le fond porte BKCCRT et il sert en mode « par la deuxième image » | le manuel et le modèle ; Kronos ne l'applique pas |
+| Ombre : condition de priorité | 14 (phrase ambiguë pour l'ombre MSB) | 3276-3282 : pour chaque écran, ombre si l'écran l'accepte (SDCTL) et si la priorité du sprite d'ombre est supérieure ou égale à celle de l'écran ; même règle pour l'ombre normale et l'ombre MSB ; sur le fond, pas de condition de priorité | le modèle (corrigé pour le fond) ; Kronos assombrit à tort un plan plus prioritaire que l'ombre MSB |
+| Ombre : ordre des opérations | non dit | 3529-3531 : calcul de couleur, puis décalage de couleur, puis ombre | modèle aligné sur cet ordre (il faisait l'ombre avant le décalage) |
+| Plans en 2048 couleurs | 4.3, table 4.10 : 11 bits bas du point de 16 bits | `VDP2_pkg.sv` 2328 : `DC = DCC[10:0]` | le manuel et le modèle ; Kronos affiche du noir |
+| Couleurs de 15 bits vers 24 bits | non dit | `Color555To888` : cinq bits suivis de trois zéros | modèle conforme |
+| Arrondi du calcul de couleur | non dit | `ColorCalcRatio` : sur 8 bits par composante, (dessus × (31 − r) + dessous × (r + 1)) / 32, tronqué | modèle conforme ; la tolérance d'un cran des scènes pourrait être ramenée à zéro |
+| Bits de priorité des types de sprites | 9.2 (corrigé) : bits absents lus à 0 | `SpriteData` : type 0, `PR = {0, D15, D14}` | le manuel, le modèle et Kronos |
+| Point 8000 en tampon RVB et palette mêlés (ticket 643) | non dit | `SpriteData` : noir, sauf type 2 à 7 avec la fenêtre de sprites en service, où il est transparent | mon premier attendu (transparent dès le type 2) était faux ; corrigé, Kronos est conforme |
+| Type de sprite 8 bits sur un tampon de 16 bits (ticket 908) | non dit | `SpriteData` : seuls les 8 bits bas servent, pour la couleur comme pour la transparence | l'attendu du banc ; Kronos affiche une colonne sur deux en noir |
+| RBG0 : précision des calculs | non dite | `RotCoord_t` : 16 bits entiers et 16 de fraction ; `MultRC` garde les bits 47 à 16 du produit | permettrait d'étendre le modèle aux angles quelconques, « selon MiSTer » ; le décalage d'un point de Kronos passé le milieu de l'écran n'a aucun équivalent dans ce code |
+| Fenêtres aux coordonnées hors écran (ticket 1330) | non dit | 2184-2187 : un début >= 360H (864) vaut « depuis le bord gauche » ; une fin >= 360H, ou égale à 2ECH, annule la fenêtre sur la ligne ; règles voisines en vertical autour de 1FEH | à reprendre en scènes « selon MiSTer » pour le ticket 1330 |
+| Défilement vertical par colonne : quelle entrée pour la première colonne | 5.3 : « à partir de la cellule de gauche » | la table est lue un cycle de cellule avant le premier nom de motif (532) et la valeur est prise à chaque fin de cellule (1682-1684) ; savoir si la première cellule lue est la première visible demande de suivre tout le pipeline | **non tranché** par lecture ; il faudrait simuler le cœur |
+
+## Ce que ça change dans le banc
+
+- Modèle : ombre appliquée après le décalage de couleur ; ombre sur le fond sans condition de
+  priorité.
+- Ticket 643 : attendus refaits d'après MiSTer (trois scènes provisoires, conformes).
+- Aucun autre attendu ne change : sur le zoom, la mosaïque, les 2048 couleurs, le rapport du
+  fond et l'ombre MSB, le cœur MiSTer va dans le sens du manuel et du modèle, contre Kronos.

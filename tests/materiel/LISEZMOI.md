@@ -80,6 +80,8 @@ Trois sortes de vérification :
   une page : à consulter avant d'écrire un attendu sur une page marquée KTF.
   Chaque vérification porte la section du manuel (`bm_ref`). Aucun émulateur n'est une source
   de vérité.
+- Le cœur Saturn de MiSTer sert d'arbitre de second rang quand le manuel se tait ou est
+  ambigu : un attendu qui vient de lui reste marqué provisoire et le dit (`MISTER.md`).
 - Les tickets de FCare/Kronos sont une source de cas, pas de vérité : une règle tirée d'un
   ticket est vérifiée dans le manuel, et la vérification porte le numéro du ticket.
 - Ne vérifier que ce que le manuel fixe sans ambiguïté. Quand il ne décrit pas un détail
@@ -96,6 +98,7 @@ Trois sortes de vérification :
 |---|---|
 | `COUVERTURE.md` | plan de couverture : ce qui est testé, ce qui reste, par quelle méthode |
 | `ECARTS.md` | écarts de Kronos relevés par le banc |
+| `MISTER.md` | ce que le code du cœur MiSTer dit sur chaque point en écart |
 | `TICKETS.md` | suivi des tickets de FCare/Kronos : couverts, à écrire, hors de portée |
 | `rom/banc.h`, `rom/banc.c` | socle : affichage de texte, bloc de résultats, enchaînement des tranches |
 | `rom/vdp1.c` | tranche VDP1 : tampon de tracé relu, valeurs limites |

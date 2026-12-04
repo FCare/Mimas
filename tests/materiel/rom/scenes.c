@@ -750,16 +750,20 @@ static void observations_tickets(void) {
   int t, x, y;
   scene_registres();
   v2w(0x20, 0x0001);
-  // #643 (Fire Pro Gaiden), #667, puis Mystaria : en tampon RVB et palette mêlés, un point
-  // 8000 (noir RVB) est transparent avec les types de sprites 2 à 7 et noir avec les types 0 et 1.
+  // #643 (Fire Pro Gaiden), #667, puis Mystaria : en tampon RVB et palette mêlés, que devient un
+  // point 8000 (noir RVB) ? Le manuel ne le dit pas. Le cœur MiSTer le rend noir, sauf avec
+  // un type de sprite 2 à 7 ET la fenêtre de sprites en service, où il est transparent
+  // (réglage que le manuel déconseille). Attendus provisoires, d'après MiSTer.
   sp_debut();
   sp_rect(0, 0x8000, 0, 0, 159, H - 1);
   sp_presente();
-  for (t = 1; t <= 3; t += 2) {
-    sc_debut(t == 1 ? "T643 8000 MELE TYPE 1" : "T643 8000 MELE TYPE 3", "TICKET 643");
-    v2w(0xE0, (u16)(0x0020 | t));
+  for (t = 0; t < 3; t++) {
+    static const struct { const char *nom; u16 spctl; int noir; } m[3] = {
+      {"T643 8000 MELE TYPE 1", 0x0021, 1}, {"T643 8000 MELE TYPE 3", 0x0023, 1}, {"T643 8000 MELE TYPE 3 SW", 0x0033, 0}};
+    sc_debut(m[t].nom, "TICKET 643");
+    v2w(0xE0, m[t].spctl);
     for (y = 0; y < H; y++)
-      for (x = 0; x < L; x++) sc_point(x < 160 && t == 1 ? 0 : c_plan[0]);
+      for (x = 0; x < L; x++) sc_point(x < 160 && m[t].noir ? 0 : c_plan[0]);
     sc->provisoire = 1;
     sc_capture();
   }
