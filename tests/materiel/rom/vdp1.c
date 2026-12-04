@@ -871,6 +871,85 @@ static void limites(void) {
   trace_verifie("DECOUPE UTIL UN POINT EXT");
 }
 
+// Cas tirés des tickets de FCare/Kronos (le numéro est dans le nom de la vérification).
+// Attend le début de l'affichage de l'image suivante (fin du retour de trame) : les
+// changements de tampon sont alors faits, et on est loin du suivant.
+static void image_suivante(void) {
+  attente_vblank();
+  while (REG16(0x25F80004) & 8) {}
+}
+
+static void tickets(void) {
+  const u16 F = RVB(0, 31, 10), T = RVB(31, 1, 20), C = RVB(9, 9, 9), E = 0x8010;
+  int x, y;
+  bm_section("VDP1 TICKETS KRONOS");
+
+  // #691 (Powerslave) : deux polygones demi-transparents de suite sur les mêmes points se
+  // cumulent. Le manuel ne dit pas ce que vaut le bit 15 après le premier ; je le suppose à 1
+  // (celui de la couleur écrite), sans quoi le second remplacerait au lieu de mélanger.
+  bm_ref("VDP1 6 COLOR");
+  debut(F);
+  rectangle(ECD | SPD | 3, T, 4, 3, 20, 12);
+  rectangle(ECD | SPD | 3, T, 4, 3, 20, 12);
+  att_rect(4, 3, 20, 12, moyenne(T, moyenne(T, F)));
+  masque = 0x7FFF;
+  bm_provisoire();
+  trace_verifie("T691 DEMI TRANSP CUMULEE");
+
+  // #1327, #1351, #1363 : l'effacement ne touche que la zone donnée par EWLR et EWRR (4.4).
+  // Mode 1 cycle : ce qui est tracé à l'image N est effacé pendant son affichage à l'image
+  // N + 1, et redevient lisible à l'image N + 2.
+  bm_ref("VDP1 4.4");
+  attente_vblank();
+  FBCR = 0;
+  attente_vblank();
+  attente_vblank();
+  EWDR = E;
+  clip_x = 511; clip_y = 255;
+
+  EWLR = 0; EWRR = (44 << 9) | 223;             // de (0, 0) à (351, 223)
+  image_suivante();
+  debut(C);
+  trace();
+  image_suivante(); image_suivante();
+  att_rect(0, 0, ZL - 1, ZH - 1, E);
+  verifie("EFFACEMENT DANS LA ZONE");
+
+  zx = 400;                                      // au-delà de X3 = 351
+  image_suivante();
+  debut(C);
+  trace();
+  image_suivante(); image_suivante();
+  verifie("T1327 HORS ZONE NON EFFACE");
+  zx = 16;
+
+  EWLR = (3 << 9) | 20; EWRR = (5 << 9) | 30;    // de (24, 20) à (39, 30)
+  image_suivante();
+  debut(C);
+  trace();
+  image_suivante(); image_suivante();
+  for (y = 20; y <= 30; y++)
+    for (x = 24; x <= 39; x++) att_point(x - zx, y - zy, E);
+  verifie("T1351 ZONE PARTIELLE");
+
+  // X1 >= X3 : l'effacement se réduit à un point en (X1, Y1) en mode normal (4.4)
+  EWLR = 0; EWRR = 0;
+  image_suivante();
+  debut(C);
+  rectangle(ECD | SPD, C, -zx, -zy, -zx, -zy);       // un point de la même couleur en (0, 0) de l'écran
+  trace();
+  image_suivante(); image_suivante();
+  verifie("T1363 EWLR EWRR A 0");
+  bm_verifie("T1363 POINT 0 0 EFFACE", E, REG16(TAMPON));
+
+  EWDR = 0; EWLR = 0; EWRR = (40 << 9) | 223;
+  clip_x = 319; clip_y = 223;
+  attente_vblank();
+  FBCR = 3;                                      // retour au mode manuel
+  attente_vblank();
+  attente_vblank();
+}
+
 void tests_vdp1(void) {
   // Mise en place : TV normale, mode manuel avec un changement de tampon (4.2), puis le
   // tampon de tracé ne bouge plus.
@@ -892,6 +971,7 @@ void tests_vdp1(void) {
   sprites();
   enchainement();
   limites();
+  tickets();
 
   bm_section("VDP1 FIN DE TRACE");
   bm_ref("VDP1 4.6");

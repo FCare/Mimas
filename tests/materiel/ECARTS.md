@@ -1,18 +1,21 @@
 # Écarts de Kronos relevés par le banc matériel
 
-État au 4 décembre 2026 (soir) : 313 vérifications, 224 conformes, 89 écarts. Les résultats
+État au 4 décembre 2026 (nuit) : 418 vérifications, 323 conformes, 95 écarts. Les résultats
 sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ; pour une scène,
 `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart.
 
 | Tranche | Vérifications | Écarts |
 |---|---|---|
 | VDP1, tampon de tracé relu (`rom/vdp1.c`) | 86 | 11 |
+| VDP1, cas des tickets (demi-transparence cumulée, zone d'effacement) | 6 | 2 |
 | Fenêtres : 54 combinaisons sur NBG0 seul | 54 | 19 |
 | Fenêtres : 54 combinaisons sur les sprites seuls | 54 | 13 |
 | Fenêtres : 54 combinaisons sur les cinq écrans à la fois | 54 | 42 |
 | Fenêtres : bornes et fenêtre par ligne | 20 | 4 |
 | Types de sprites 0 à 7 et registres de priorité | 32 | 0 |
 | Priorités, égalités, priorité 0, sprites RVB et palette, décalages, calcul de couleur | 13 | 0 |
+| Ombres (tickets 902, 614, 701) et décalage de couleur après calcul (ticket 690) | 8 | 2 |
+| Réglages de fenêtres relevés dans les sauvegardes d'état des tickets | 91 | 2 |
 
 ## Corrigé dans cette branche
 
@@ -71,3 +74,35 @@ lui a donné raison, et les attendus ont été corrigés :
 
 C'est la raison d'être de la mention « provisoire » et de la confirmation sur matériel : un
 écart peut venir de l'attendu.
+
+## Cas tirés des tickets de FCare/Kronos
+
+Les 1306 tickets GitHub ont été lus ; 338 portent des pièces jointes (493 archives), dont 432
+sauvegardes d'état lisibles venant de 303 tickets. Deux usages :
+
+1. **Les explications** : quand un ticket énonce une règle du matériel (souvent avec la page du
+   manuel), elle devient une vérification qui porte son numéro.
+2. **Les sauvegardes d'état** : `outils/tickets_yss.py` en tire les registres de fenêtres du
+   VDP2 (positions, tables par ligne, réglage de chaque écran). Les 91 réglages distincts en
+   résolution normale sont rejoués tels quels (`rom/tickets.h`, scènes `Txxxx FENETRES nn`).
+
+| Ticket | Règle vérifiée | Résultat dans Kronos aujourd'hui |
+|---|---|---|
+| 691 (Powerslave) | deux polygones demi-transparents de suite se cumulent | conforme (provisoire : bit 15 après le premier) |
+| 1327 (démo ReyeMe) | l'effacement ne touche pas ce qui est hors de la zone EWLR/EWRR | **écart** : 60 points de la zone témoin en x = 400 sont effacés |
+| 1351 (Decathlete) | zone d'effacement partielle | conforme |
+| 1363 (Fighters Megamix) | EWLR = EWRR = 0 : l'effacement se réduit à un point en (0, 0) | le reste du tampon est bien gardé ; **écart** : le point (0, 0) n'est pas effacé |
+| 902 (Decathlete, Oasis, FIFA 97) | ombre normale : l'écran dessous à demi-luminosité | conforme sur NBG0 |
+| 614 (Need for Speed) | ombre MSB transparente et ombre MSB sur un sprite | conforme |
+| 701 (démo Ponut64, ouvert) | ombre projetée sur l'écran de fond (BKSDEN) | **écart** : le fond n'est pas assombri, ombre normale comme ombre MSB |
+| 690 (Valhollian) | le décalage de couleur s'applique après le calcul de couleur, avec le décalage de l'écran du dessus | conforme |
+| 986 (Batsugun), 665 (Doom), 678 (Decathlete), 764, 861, 1294, 720 | combinaisons et bords des fenêtres | couverts par les 162 scènes de combinaisons et par les réglages relevés : conformes en OU |
+| 955 (Powerslave) | réglage relevé : W0 de (0, 0) à (0, 0), extérieur actif | **écart** : même défaut que « W0 UN POINT EN 0 0 » |
+| 835 (Shining Force 3) | réglage relevé, provisoire (coordonnée hors écran) | **écart** de 8 points en colonne 0 |
+| 1126 | sprite agrandi ou déformé à la taille de sa texture : aucune déformation | conforme (`AGRANDI ECHELLE 1`, `DEFORME ECHELLE 1`, le ticket appuie ces deux attendus provisoires) |
+| 477 | lignes et polylignes | conforme (lignes sur les axes, à 45°, polyligne) |
+
+Pas encore repris, faute de plans à contenu ou de modèle : calcul de couleur étendu (812, 771,
+622), priorité spéciale avec défilement par ligne (696), Gouraud sur des points en palette
+(474, 557), fenêtre par ligne dont les coordonnées sortent de l'écran (1330 : le manuel ne dit
+rien, à mesurer sur console), bordure (1135), rémanence en double entrelacement.

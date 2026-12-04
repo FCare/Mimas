@@ -1,10 +1,14 @@
 # Plan de couverture du banc matériel
 
-État au 4 décembre 2026 (soir). Méthodes : **V** valeur relue par le programme, **Z** zone du tampon
+État au 4 décembre 2026 (nuit). Méthodes : **V** valeur relue par le programme, **Z** zone du tampon
 d'image du VDP1 relue et comparée à un modèle, **S** scène capturée et comparée à une image
 calculée sur l'hôte, **T** mesure de temps (compteurs H/V du VDP2, FRT du SH-2).
 
-Sources : manuels Sega dans `~/workspace/saturnVulkan-refs/sega-docs` (ST-013-R3 VDP1 et son
+Sources : VDP1 et VDP2 dans leur version corrigée (Kronos Team Fixes v1.0, dossier `corrigee`) ;
+les passages dont dépendent les attendus actuels ont été comparés page par page à la
+traduction d'origine : aucun ne change sur le fond, et deux corrections confirment le banc
+(p. 80 du VDP1 : MSB ON ne change que le bit 15 ; p. 204 du VDP2 : les bits de priorité absents
+d'un type de sprite sont lus à 0). Autres manuels Sega dans `~/workspace/saturnVulkan-refs/sega-docs` (ST-013-R3 VDP1 et son
 supplément, ST-058-R2 VDP2, ST-097-R5 SCU, ST-210 précautions SCU, ST-077-R2 SCSP, ST-169-R1
 SMPC, ST-038-R1 interface CD, bulletins techniques 15, 22, 25, 33, 36, 37, 39, SOA-6, SOA-7).
 
@@ -35,7 +39,8 @@ Copies locales : `~/workspace/saturnVulkan-refs/bancs`.
 | Gouraud interpolé (quatre couleurs différentes) | Z | à faire : le manuel donne le principe, pas l'arrondi ; relevé sur console d'abord |
 | Agrandissement et réduction avec texture non unie, HSS, obliques quelconques, déformés quelconques | Z | à faire, même réserve |
 | Les 16 points de zoom, codes interdits | Z | à faire |
-| Effacement et changement de tampon : FBCR (1 cycle, manuel effacer, changer, effacer et changer), VBE, EWDR/EWLR/EWRR | Z | à faire (tranche 2) |
+| Zone d'effacement en mode 1 cycle : dans la zone, hors zone, zone partielle, EWLR = EWRR = 0 (tickets 1327, 1351, 1363) ; demi-transparence cumulée (ticket 691) | Z | fait |
+| Changement de tampon : modes manuels (effacer, changer, effacer et changer), VBE, image tracée à N visible à N + 1 | Z | à faire |
 | EDSR.BEF, LOPR, COPR en cours de tracé, PTMR = 2, arrêt forcé (ENDR) | V, T | à faire (tranche 2) |
 | Temps de tracé, dépassement d'une image, interruption de fin de tracé | T | à faire |
 | Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | à faire |
@@ -63,11 +68,14 @@ contenu, avec le même procédé.
 | Fenêtres sur RBG0, fenêtre de calcul de couleur, fenêtre de paramètres de rotation, W1 par ligne, modes haute résolution et entrelacés | S | à faire |
 | Types de sprites 0 à 7 : bits de priorité vers les registres PRISA à PRISD | S | fait (32 scènes) |
 | Priorités : égalités (sprite, NBG0, NBG1, NBG2, NBG3), priorité 0, priorité 7 ; sprites RVB et palette mêlés ; décalage CRAM des sprites | S | fait (9 scènes) |
-| Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, ombre normale et ombre MSB, sprites sur RBG0 | S | à faire |
+| Ombre normale, ombre MSB transparente et sur sprite, ombre sur le fond (tickets 902, 614, 701) | S | fait (7 scènes) |
+| Réglages de fenêtres relevés dans les sauvegardes d'état des tickets de Kronos (91 jeux et situations) | S | fait |
+| Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | S | à faire |
 | Calcul de couleur des sprites par rapport (bits CC, condition SPCCCS) | S | fait (2 scènes, tolérance d'un cran : le manuel ne donne pas l'arrondi) |
 | Calcul de couleur : addition, étendu, par plan, par point, autres conditions ; écran de ligne, fond, ombres | S | à faire |
 | Décalage de couleur A sur les sprites, valeurs moyennes et extrêmes (+255, -256) | S | fait (2 scènes) |
-| Décalage de couleur B et sur les plans, CRAM modes 1 et 2, décalages d'adresse CRAM des plans | S | à faire |
+| Décalage de couleur appliqué après le calcul de couleur, A et B selon l'écran du dessus (ticket 690) | S | fait |
+| Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | S | à faire |
 | Résolutions (320, 352, 640, 704 ; 224, 240, 256 ; entrelacé), bords | S | à faire |
 | Changements de registres, de VRAM et de CRAM en cours d'image | S | à faire (c'est le terrain du rendu par bandes) |
 

@@ -45,7 +45,7 @@ build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so -
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
 build/frontend/kronos-run --vulkan ...                 # même test avec le rendu Vulkan (comparer aux images OpenGL)
 tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (40 s) : à relancer après tout changement de l'interpréteur
-tests/materiel/lancer.sh [--vulkan] [copie]           # banc matériel (50 s) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
+tests/materiel/lancer.sh [--vulkan] [copie]           # banc matériel (1 min 30) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
 
 # Build libretro historique (RetroArch, buildbot), à garder synchronisé avec yabause/src/libretro/CMakeLists.txt
 make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
