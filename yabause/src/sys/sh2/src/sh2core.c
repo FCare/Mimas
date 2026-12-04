@@ -648,8 +648,8 @@ void SH2SetRegisters(SH2_struct *context, sh2regs_struct * r)
 
 void SH2WriteNotify(SH2_struct *context, u32 start, u32 length) {
    if (SH2Core->WriteNotify) {
-     SH2Core->WriteNotify(MSH2, start, length);
-     SH2Core->WriteNotify(SSH2, start, length);
+     // un seul appel : le cœur invalide le code décodé des deux processeurs
+     SH2Core->WriteNotify(context, start, length);
    }
 }
 
