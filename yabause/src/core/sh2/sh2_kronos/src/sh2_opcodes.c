@@ -38,11 +38,55 @@ extern void SH2ExecCb(SH2_struct *context);
 
 //////////////////////////////////////////////////////////////////////////////
 
+// Illegal instruction exceptions (SH7604 Hardware Manual, 4.5.3, 4.5.4 and table 4.11):
+// SR then PC are pushed, PC is loaded from the vector table, not a delayed branch.
+// - general illegal instruction: vector 4, stacked PC = start address of the undefined code;
+// - illegal slot instruction: vector 6, stacked PC = jump address of the delayed branch.
+static void SH2illegalException(SH2_struct * sh, int vectnum, u32 stackedPC)
+{
+   YabSetError(YAB_ERR_SH2INVALIDOPCODE, sh);
+
+   // Save regs.SR on stack
+   sh->regs.R[15]-=4;
+   SH2MappedMemoryWriteLong(sh, sh->regs.R[15],sh->regs.SR.all);
+
+   // Save regs.PC on stack
+   sh->regs.R[15]-=4;
+   SH2MappedMemoryWriteLong(sh, sh->regs.R[15],stackedPC);
+
+   // Jump to Exception service routine
+   sh->regs.PC = SH2MappedMemoryReadLong(sh, sh->regs.VBR+(vectnum<<2));
+   sh->cycles++;
+}
+
+// Instructions that rewrite the PC become illegal slot instructions when placed in a delay
+// slot (SH-1/SH-2 Programming Manual, 6.1; SH7604 Hardware Manual, table 4.9):
+// BF, BT, BF/S, BT/S, BRA, BSR, BRAF, BSRF, JMP, JSR, RTS, RTE, TRAPA.
+// Undefined codes are handled by SH2undecoded.
+static INLINE int SH2isPCRewrite(u16 op)
+{
+   switch (op >> 12)
+   {
+      case 0x0: return ((op & 0xF0DF) == 0x0003) || (op == 0x000B) || (op == 0x002B); // BSRF, BRAF, RTS, RTE
+      case 0x4: return (op & 0xF0DF) == 0x400B;   // JSR, JMP
+      case 0x8: return (op & 0x0900) == 0x0900;   // BT, BF, BT/S, BF/S
+      case 0xA:                                   // BRA
+      case 0xB: return 1;                         // BSR
+      case 0xC: return (op & 0x0F00) == 0x0300;   // TRAPA
+      default: return 0;
+   }
+}
+
+// Executes the delay slot instruction at addr. The delayed branch has already set
+// regs.PC to its destination - 2, so that the PC += 2 of the slot instruction lands on it.
 static void SH2delay(SH2_struct * sh, u32 addr)
 {
    sh->isDelayed = addr;
    sh->instruction = krfetchlist[(addr >> 20) & 0xFFF](sh, addr);
-   opcodeTable[sh->instruction](sh);
+   if (SH2isPCRewrite(sh->instruction))
+      SH2illegalException(sh, 6, sh->regs.PC + 2);
+   else
+      opcodeTable[sh->instruction](sh);
    sh->isDelayed = 0;
 }
 
@@ -59,7 +103,6 @@ void SH2InfiniteLoop(SH2_struct * sh)
 
 void SH2undecoded(SH2_struct * sh)
 {
-   int vectnum;
 
    if (BackupHandled(sh, sh->regs.PC) != 0) {
      return;
@@ -71,23 +114,12 @@ void SH2undecoded(SH2_struct * sh)
          return;
    }
 
-   YabSetError(YAB_ERR_SH2INVALIDOPCODE, sh);
-
-   // Save regs.SR on stack
-   sh->regs.R[15]-=4;
-   SH2MappedMemoryWriteLong(sh, sh->regs.R[15],sh->regs.SR.all);
-
-   // Save regs.PC on stack
-   sh->regs.R[15]-=4;
-   SH2MappedMemoryWriteLong(sh, sh->regs.R[15],sh->regs.PC + 2);
-
    // What caused the exception? The delay slot or a general instruction?
    // 4 for General Instructions, 6 for delay slot
-   vectnum = 4; //  Fix me
-
-   // Jump to Exception service routine
-   sh->regs.PC = SH2MappedMemoryReadLong(sh, sh->regs.VBR+(vectnum<<2));
-   sh->cycles++;
+   if (sh->isDelayed != 0)
+      SH2illegalException(sh, 6, sh->regs.PC + 2); // regs.PC is the branch destination - 2
+   else
+      SH2illegalException(sh, 4, sh->regs.PC);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -829,6 +861,7 @@ static void SH2ldcvbr(SH2_struct * sh, u32 m)
    sh->regs.VBR = sh->regs.R[m];
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2next(sh);
 }
 
 
@@ -874,6 +907,7 @@ static void SH2ldsmmacl(SH2_struct * sh, u32 m)
    sh->regs.R[m] += 4;
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2next(sh);
 }
 
 
@@ -886,6 +920,7 @@ static void SH2ldsmpr(SH2_struct * sh, u32 m)
    sh->regs.R[m] += 4;
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2next(sh);
 }
 
 
@@ -897,6 +932,7 @@ static void SH2ldspr(SH2_struct * sh, u32 m)
    sh->regs.PR = sh->regs.R[m];
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2next(sh);
 }
 
 

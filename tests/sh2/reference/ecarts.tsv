@@ -1,0 +1,40 @@
+seul	TAS.B @Rn	mémoire	1028
+case de BRA	TAS.B @Rn	mémoire	106
+case de BSR	TAS.B @Rn	mémoire	90
+case de JMP	TAS.B @Rn	mémoire	102
+case de JSR	TAS.B @Rn	mémoire	90
+case de RTS	TAS.B @Rn	mémoire	106
+case de BRAF	TAS.B @Rn	mémoire	94
+case de BSRF	TAS.B @Rn	mémoire	99
+case de BT/S	TAS.B @Rn	mémoire	101
+case de BF/S	TAS.B @Rn	mémoire	92
+case de RTE	TAS.B @Rn	mémoire	105
+seul	TAS.B @Rn	SR,mémoire	93
+case de BRA	TAS.B @Rn	SR,mémoire	8
+case de BSR	TAS.B @Rn	SR,mémoire	6
+case de JMP	TAS.B @Rn	SR,mémoire	9
+case de JSR	TAS.B @Rn	SR,mémoire	9
+case de RTS	TAS.B @Rn	SR,mémoire	11
+case de BRAF	TAS.B @Rn	SR,mémoire	16
+case de BSRF	TAS.B @Rn	SR,mémoire	6
+case de BT/S	TAS.B @Rn	SR,mémoire	3
+case de BF/S	TAS.B @Rn	SR,mémoire	8
+case de RTE	TAS.B @Rn	SR,mémoire	7
+seul	BRA	R1	256
+seul	MAC.L @Rm+,@Rn+	MACH (non tranché par le manuel)	1
+seul	MAC.L @Rm+,@Rn+	MACL (non tranché par le manuel)	2
+case de RTS	MAC.L @Rm+,@Rn+	MACL (non tranché par le manuel)	2
+case de BRAF	MAC.L @Rm+,@Rn+	MACL (non tranché par le manuel)	1
+case de BT/S	MAC.L @Rm+,@Rn+	MACL (non tranché par le manuel)	1
+case de BF/S	MAC.L @Rm+,@Rn+	MACL (non tranché par le manuel)	2
+seul	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	2049
+case de BRA	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	175
+case de BSR	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	196
+case de JMP	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	191
+case de JSR	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	174
+case de RTS	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	182
+case de BRAF	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	190
+case de BSRF	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	194
+case de BT/S	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	199
+case de BF/S	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	169
+case de RTE	MAC.L @Rm+,@Rn+	MACH,MACL (non tranché par le manuel)	194

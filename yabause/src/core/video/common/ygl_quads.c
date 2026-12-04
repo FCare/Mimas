@@ -74,6 +74,7 @@ u32 write_fb[2][512*256] = {0};
 
 
 short g_ygl_band[2] = {0, YGL_BAND_ALL};
+unsigned g_ygl_rbg_updates = 0;
 
 YglProgram * YglGetProgram( YglSprite * input, int prg, YglTextureManager *tm, int prio)
 {
@@ -455,6 +456,7 @@ int YglQuadRbg0(RBGDrawInfo * rbg, YglTexture * output, YglCache * c, int rbg_ty
     // glActiveTexture(GL_TEXTURE0);
     // glBindTexture(GL_TEXTURE_2D, RBGGenerator_getTexture(program->interuput_texture));
 
+    g_ygl_rbg_updates++;  /* rendu Vulkan par bandes : la VRAM est partie avec ce calcul */
     g_ygl_backend.rbg_update(rbg, varVdp2Regs);
 
     tmp[0].r = tmp[1].r = tmp[2].r = tmp[3].r = tmp[4].r = tmp[5].r = 0;

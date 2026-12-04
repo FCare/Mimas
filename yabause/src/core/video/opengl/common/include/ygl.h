@@ -381,6 +381,7 @@ typedef struct {
    de quadrilatères la mémorise ; [0, YGL_BAND_ALL) veut dire « toute l'image ». */
 #define YGL_BAND_ALL 0x7FFF
 extern short g_ygl_band[2];
+extern unsigned g_ygl_rbg_updates;  /* nombre de calculs RBG lancés */
 
 typedef struct {
    int prgcount;

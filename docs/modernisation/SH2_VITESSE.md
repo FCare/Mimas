@@ -86,9 +86,12 @@ Temps « SH-2 + SCU » de la boucle principale, 3000 images, rendu Vulkan, machi
 
 | Jeu | Avant | Après |
 |---|---|---|
-| Virtua Fighter 2 | 10,8 s | 7,6 s |
-| Sega Rally | 14,0 s | 10,9 s |
-| Burning Rangers | 13,9 s | 10,8 s |
+| Virtua Fighter 2 | 11,7 s | 8,3 s |
+| Sega Rally | 14,8 s | 11,3 s |
+| Burning Rangers | 13,7 s | 10,6 s |
+
+(Mesure finale du soir, binaires alternés ; les chiffres par étape du tableau suivant
+viennent d'une passe plus calme, où VF2 allait de 10,8 s à 7,6 s.)
 
 | Étape | Ce qui a été fait | Effet (VF2) |
 |---|---|---|

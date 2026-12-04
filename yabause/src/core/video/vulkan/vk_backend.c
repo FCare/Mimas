@@ -711,7 +711,12 @@ static int ensure_atlas(YglTextureManager* tm) {
   for (unsigned f = 0; f < R.nframes; ++f) {
     if (R.frame[f].upload.size >= need) continue;
     buffer_destroy(&R.frame[f].upload);
-    if (!buffer_create(&R.frame[f].upload, need, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return 0;
+    if (!buffer_create(&R.frame[f].upload, need, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
+      /* mémoire refusée : l'image suivante réessaiera (sans atlas, ensure_atlas recommence) */
+      memset(&R.frame[f].upload, 0, sizeof(R.frame[f].upload));
+      kvk_image_destroy(&R.atlas);
+      return 0;
+    }
   }
   write_image_desc(R.layer_set, 0, R.atlas.view);
   R.atlas_full = 1;
@@ -1336,6 +1341,7 @@ static int draw_screen(VkCommandBuffer cmd, KvkFrame* fr, int id, size_t* voff) 
     for (int j = 0; j < level->prgcurrent + 1 && j < level->prgcount; ++j) {
       YglProgram* p = &level->prg[j];
       if (p->currentQuad == 0) continue;
+      if (p->band_y1 <= p->band_y0) continue;  /* bande vide (rendu par bandes) */
       const size_t pos_bytes = (size_t)p->currentQuad * sizeof(float);
       const size_t tc_bytes = pos_bytes * 2;
       if (*voff + pos_bytes + tc_bytes > fr->vertices.size) break;  /* PROVISOIRE : tampon plein, le reste est perdu */

@@ -302,6 +302,72 @@ change n'est pas forcément une régression : comparer les planches.
   - Vérifié : huit jeux stables et identiques à la référence sur 6000 images ; VF2 3000
     images même empreinte ; coût de la copie 0,22 s → 0,03 s sur 3000 images.
 
+- **VDP2 : préparation par bandes de lignes** (rendu Vulkan, `RENDU_PAR_BANDES.md` ;
+  demande de Francois : VDP2 dans son fil avec messagerie, VRAM/CRAM modifiées en cours
+  d'image prises en compte). Le fil principal envoie au fil VDP2 une file sans verrou
+  (`vk_vdp2_snap.c`) : écritures VRAM/CRAM, fin de chaque ligne visible (crochet
+  `g_vdp2_line_hook` à HBlankIN, registres et défilement de la ligne), fin d'image. Dès la
+  fin de la ligne 0, les quatre NBG sont préparés pour toute l'image avec l'état de ce
+  moment ; un changement de registres à la ligne L, ou une écriture VRAM qui change une page
+  encore lue pour une ligne >= L (suivi des pages lues par plan et par ligne, `vk_trk_*`),
+  coupe la bande du plan : les programmes de quadrilatères déjà faits sont limités aux
+  lignes < L (ciseau au tracé, `YglProgram.band_y0/y1`), la suite est refaite, en ne
+  préparant que les motifs des lignes de la bande. Fond, couleur de ligne, fenêtres et RBG
+  restent préparés en fin d'image. Si TVMD change en cours d'image, tout est refait en fin
+  d'image. `KRONOS_VDP2_BANDES=0` : tout en fin d'image (référence) ; `KRONOS_VDP2_SYNC=1` :
+  messages traités dans le fil principal. Les cellules ne passent plus par le fil
+  `Vdp2DrawCell_in_async` en Vulkan.
+  - Vérifié : huit jeux de référence identiques, avec et sans bandes (6000 images).
+    Virtual Hydlide (copie progressive du framebuffer VDP1 vers le bitmap du NBG0 au-dessus
+    du faisceau) a demandé le suivi par ligne : sans lui, une coupure par ligne et l'atlas
+    débordait (fond noir).
+  - Vérifié aussi : les 36 jeux de `JEUX_DE_TEST.md` donnent les mêmes empreintes avec et
+    sans bandes (6000 images).
+  - VF2 (3000 images, machine chargée) : attente de la composition 2,4 s → 0,2 s, retro_run
+    19,0 s → 17,9 s ; 270 coupures. Quake : pas de gain (son travail est en fin d'image :
+    RBG et bitmap).
+  - Coupures limitées aux plans touchés : table registre → plans (`planes_changed`,
+    vk_vdp2_snap.c, d'après les registres lus par chaque NBG dans vidcs.c) ; une écriture qui
+    ne change pas la valeur ne coupe rien.
+  - Garde-fou : un plan coupé plus de 16 fois dans l'image (`KRONOS_VDP2_MAX_CUTS`) ou un
+    atlas au-delà de 8192 rangées est refait en entier en fin d'image.
+  - RBG aussi par bandes (4 décembre) : préparés dès la ligne 0, coupés sur changement de
+    leurs registres ou sur écriture VRAM dans une banque qui leur est réservée (RAMCTL ;
+    toutes les banques si aucune ne l'est), la VRAM des banques écrites part avec chaque
+    calcul (les travaux RBG copient la VRAM à l'appel, rejoués dans l'ordre au GPU).
+  - Défaut trouvé (Virtual Mahjong, halo du titre absent) : l'atlas des motifs n'était
+    remis à zéro qu'à la composition ; une image préparée sans composition laissait ses
+    motifs et l'atlas grandissait sans fin (41 472 rangées, au-delà de la taille d'image
+    maximale du GPU : le plan rangé en haut se lisait à zéro). Il repart de zéro à chaque
+    image (`vk_band_prologue`). Les NBG bitmap sont donc aussi préparés par bandes.
+  - Vérifié : huit jeux de référence et 36 jeux identiques avec et sans bandes ; OpenGL
+    VF2 inchangé (80C48071ACD611AD). Attente de la composition sur 3000 images (machine
+    chargée) : Quake 0,87 s → 0,01 s, Sega Rally 0,24 s → 0,03 s.
+  - Corrigé au passage : `alpha_per_line` au-delà de la dernière ligne et les tableaux de
+    fenêtres au-delà de `rheight` lisaient de la mémoire non initialisée.
+  - CRAM (manuel VDP2 corrigé, « Color RAM ») : la préparation la lit pour le bit de poids
+    fort en calcul de couleur spécial mode 3 (`Vdp2GetCCOn`), la table de coefficients des
+    RBG en CRAM (CRKTE) et les couleurs des RBG résolues dans le calcul GPU (toute la CRAM).
+    Suivi par plan et par ligne des blocs de 64 octets lus ; une écriture qui change un bloc
+    encore lu coupe la bande. Les couleurs des NBG restent lues par ligne à la composition.
+    Vérifié : huit jeux de référence et 36 jeux identiques.
+  - PROVISOIRE : fond et couleur de ligne en fin d'image.
+  - Jeux de test élargis : `JEUX_DE_TEST.md` (36 jeux tirés de l'historique de Kronos).
+- **Banc de test du jeu d'instructions SH-2** (`tests/sh2`, voir son `LISEZMOI.md`) :
+  l'interpréteur contre les manuels Hitachi, seule source de vérité (décision de Francois).
+  Le modèle de référence est le listing C du manuel de programmation SH-1/SH-2, compilé tel
+  quel (`manuel_listing.inc`, fautes d'impression listées), complété par le manuel matériel
+  SH7604 pour les exceptions. Les 65 536 codes, seuls et en case de retard, tout l'état
+  comparé (registres, SR, MACH/MACL, PR, PC, accès mémoire, cycles), plus des séquences
+  exécutées par tranches. `tests/sh2/lancer.sh [copie des sources]` : 40 s, réussit si
+  l'empreinte est celle de `tests/sh2/reference`.
+- **Interpréteur SH-2 corrigé d'après le manuel** (`sh2_opcodes.c`, demande de Francois) : PC
+  empilé par une instruction illégale ; exception de case de retard illégale (vecteur 6) ;
+  LDS Rm,PR, LDS.L @Rm+,PR, LDS.L @Rm+,MACL et LDC Rm,VBR retiennent les interruptions.
+  Au banc, il ne reste que TAS.B hors zones 0x0/0x2 (exotique) et le raccourci voulu de
+  BRA sur place. MAC.W avec S = 1 : on suit le listing du manuel (bit 0 de MACH réservé au
+  SH-1), décision de Francois. **À reporter** dans la branche `sh2-vitesse`, dont
+  l'empreinte au banc doit redevenir celle de `tests/sh2/reference`.
 - **Vitesse des SH-2** (plan `SH2_VITESSE.md`, branche `sh2-vitesse`, demande de Francois).
   Comportement émulé inchangé à chaque étape.
   - Étape 0, mesures : `KRONOS_TIMING=1` donne en plus le temps processeur du fil
@@ -325,14 +391,13 @@ change n'est pas forcément une régression : comparer les planches.
     une machine surchargée (deux réveils du noyau par ligne). `kronos-run --pace` : 60
     images par seconde, pour mesurer le processeur au rythme réel.
   - Mesures (3000 images, Vulkan, machine calme), temps « SH-2 + SCU » avant → après :
-    VF2 10,8 s → 7,6 s ; Sega Rally 14,0 s → 10,9 s ; Burning Rangers 13,9 s → 10,8 s.
+    VF2 11,7 s → 8,3 s ; Sega Rally 14,8 s → 11,3 s ; Burning Rangers 13,7 s → 10,6 s
+    (minimum de trois passes alternées, `frontend/test/vitesse.sh`).
     Au rythme réel (VF2, 1500 images) : 33,7 s → 17,8 s de temps utilisateur.
-  - Vérifié : empreintes identiques sur VF2, Sega Rally et Burning Rangers (3000 images) à
-    chaque étape ; 8 jeux de référence identiques sur 6000 images après l'étape 1 ; banc
-    `tests/sh2` à l'empreinte enregistrée sur l'état final ; huit jeux en parallèle, mêmes
-    empreintes avec et sans sommeil du fil son. À REFAIRE sur l'état final (campagne lancée
-    le 4 décembre, résultat non relevé) : 8 jeux sur 6000 images, 36 jeux avant/après,
-    `determinisme.sh`.
+  - Vérifié sur l'état final, avant la reprise des corrections du jeu d'instructions :
+    8 jeux de référence identiques sur 6000 images, 36 jeux de test identiques avant/après
+    (6000 images), `determinisme.sh` stable (3000 images), banc `tests/sh2` à l'empreinte
+    enregistrée. Empreintes identiques sur VF2, Sega Rally et Burning Rangers à chaque étape.
   - PROVISOIRE : avec 16 processus en boucle sur la machine, VF2 reste 25 % plus lent
     qu'en attente active pure (réveils du fil son) ; sans effet à 8 jeux en parallèle.
     Le sommeil n'existe que sous Linux et Android (ailleurs : cession en boucle).

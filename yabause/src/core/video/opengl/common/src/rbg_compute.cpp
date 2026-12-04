@@ -24,6 +24,9 @@ extern "C"{
 #include "vidshared.h"
 #include <math.h>
 #ifdef KRONOS_VK_BUILD
+extern "C" void vk_trk_cram_all(void);
+#endif
+#ifdef KRONOS_VK_BUILD
 /* Rendu Vulkan : parties propres au rendu dans vulkan/vk_rbg.c (noms vk_*). */
 #include "vk_rbg.h"
 #endif
@@ -2425,6 +2428,7 @@ DEBUGWIP("Init\n");
          const int need_cram = (rbg->ctrl.info.specialcolormode == 3 || rbg->paraA.k_mem_type != 0 || rbg->paraB.k_mem_type != 0 || (_Ygl->linecolorcoef_tex[0]!=0) || (_Ygl->linecolorcoef_tex[1]!=0));
          const vdp2rotationparameter_struct* first = (rbg->ctrl.info.idScreen == RBG0) ? &rbg->paraA : &rbg->paraB;
          const vdp2rotationparameter_struct* second = (rbg->ctrl.info.idScreen == RBG0) ? &rbg->paraB : &rbg->paraA;
+         if (need_cram) vk_trk_cram_all();  /* bandes : toute la CRAM est lue */
          vkrbg_dispatch((int)current_prg_, rbg->rbg_type == 0x04 ? 1 : 0, need_cram ? (const void*)Vdp2ColorRam : NULL,
                         (const void*)rbg->ctrl.info.RotWin, (const void*)&rbg->alpha[0], first, second,
                         sizeof(vdp2rotationparameter_struct), &uniform, work_groups_x, work_groups_y);
