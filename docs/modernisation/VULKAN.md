@@ -72,3 +72,26 @@ compare les deux rendus image par image.
   uniforme ou constantes poussées), même logique.
 - Étape 5 : sortie et filtres.
 - Le tampon VDP1 reste vide tant que le VDP1 n'est pas porté (étape 3 du plan Vulkan).
+
+### Organisation retenue pour partager le code entre OpenGL et Vulkan (4 décembre 2026)
+
+Constat : `vidcs.c` (4 500 lignes) est presque entièrement du code processeur (tracé des
+cellules, fenêtres, lignes) ; il ne contient qu'une vingtaine d'appels OpenGL directs (relecture
+des plans pour `getVdp2ScreenExtract`, ancien tracé de l'écran de fond, viewport). Tout le reste
+passe par un « socle » d'environ 40 fonctions :
+
+- `commongl.c` : atlas `YglTM*`, quadrilatères `YglQuad*`/`YglCachedQuad*`, `YglInit`,
+  `YglReset`, `YglChangeResolution`, écran de fond, couleur de ligne, tampons par ligne ;
+  ce fichier mélange lui-même du code processeur (allocation dans l'atlas, listes de sommets)
+  et des appels OpenGL ;
+- `yglcs.c` : `VIDCSRender`, gestion des tampons VDP1 (`VIDCSEraseWriteVdp1`, ...) ;
+- `vdp1_compute.c` : 9 fonctions du VDP1 ; `rbg_compute.cpp` : 2 fonctions.
+
+Plan :
+1. Garder **un seul `vidcs.c`**, compilé deux fois : une fois tel quel pour OpenGL, une fois
+   pour Vulkan avec un en-tête de renommage (`-include`) qui préfixe ses symboles globaux et
+   ceux du socle par `vk_`. Les quelques appels OpenGL directs sont isolés derrière une macro.
+2. **Séparer `commongl.c`** en une partie processeur commune (atlas, listes de quadrilatères)
+   et une partie OpenGL ; la partie Vulkan ne réimplémente que les transferts et le tracé.
+3. Réimplémenter en Vulkan `VIDCSRender` (passes par plan, composition, sortie), puis le VDP1
+   et les RBG.
