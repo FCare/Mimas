@@ -2134,7 +2134,9 @@ void VIDCSResize(int originx, int originy, unsigned int w, unsigned int h, int o
   _Ygl->originx = originx;
   _Ygl->originy = originy;
 
+#ifndef KRONOS_VK_BUILD
   glViewport(originx, originy, GlWidth, GlHeight);
+#endif
 
 }
 
@@ -4447,6 +4449,11 @@ static int isEnabled(int id, Vdp2* varVdp2Regs) {
 
 static pixel_t *VIDCSGetVdp2ScreenExtract(u32 screen, int * w, int * h)
 {
+#ifdef KRONOS_VK_BUILD
+  /* À FAIRE : relecture des plans en Vulkan. */
+  *w = *h = 0;
+  return NULL;
+#endif
   if ((screen >= NBG0) && (screen <= NBG3)) {
     pixel_t* pixels = (pixel_t*)malloc(_Ygl->rwidth*_Ygl->rheight * sizeof(pixel_t));
     *w = _Ygl->rwidth;

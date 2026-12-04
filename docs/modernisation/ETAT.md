@@ -98,6 +98,23 @@ change n'est pas forcément une régression : comparer les planches.
   tracé des cellules) dépendent du temps réel. À traiter à l'étape de la chronologie ; d'ici
   là, pour ces deux jeux, comparer les planches et pas les empreintes.
 
+- **Vulkan, jalon 2 : `vidcs.c` compilé une seconde fois** (`core/video/vulkan/vidcs_vk.c`).
+  `vk_rename.h` renomme ses symboles globaux et ceux du socle en `vk_*` (`_Ygl` reste partagé) ;
+  `KRONOS_VK_BUILD` garde les deux appels OpenGL de `vidcs.c`. Le socle Vulkan
+  `core/video/vulkan/vk_backend.c` remplace commongl.c/yglcs.c : atlas en mémoire processeur
+  transféré à chaque image (lignes utilisées), CRAM par ligne et table de lignes en tampons de
+  stockage, un passage de rendu par plan NBG avec les mêmes quadrilatères et la même lecture de
+  couleur (directe ou CRAM) que les shaders OpenGL. `vidvk.c` ne garde que la recopie de la CRAM ;
+  la mire a disparu, `VIDVK` est la table `vk_VIDCS`.
+  - Vérifié : les plans NBG s'affichent en Vulkan (logo SEGA, titres de Guardian Heroes, Virtual
+    Hydlide, Daytona, menus de NiGHTS) ; empreinte OpenGL de VF2 inchangée.
+  - PROVISOIRE : composition par plus haute priorité seulement (pas de calcul de couleur,
+    fenêtres, couleur de ligne, décalage de couleur, ombres) ; pas de VDP1 ni de RBG
+    (le déroulement de certains jeux change donc en Vulkan) ; pas d'agrandissement interne ;
+    tampon de sommets de 32 Mo (au-delà, le reste de l'image est perdu) ; soumission d'une seule
+    liste de commandes réutilisée (attente de `wait_sync_index`).
+
 ## En cours
 
-Étape 4 : compiler `vidcs.c` une seconde fois pour Vulkan, puis le rendu final VDP2.
+Étape 4 : porter le shader de composition (`ogl_shader.c`, YglBlitTexture), puis VDP1 compute
+et RBG compute en Vulkan.

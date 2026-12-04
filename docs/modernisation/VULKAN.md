@@ -95,3 +95,22 @@ Plan :
    et une partie OpenGL ; la partie Vulkan ne réimplémente que les transferts et le tracé.
 3. Réimplémenter en Vulkan `VIDCSRender` (passes par plan, composition, sortie), puis le VDP1
    et les RBG.
+
+### Où en est le plan (4 décembre 2026)
+
+Points 1 et 2 faits ; point 3 commencé :
+
+| Fichier | Rôle |
+|---|---|
+| `vulkan/vidcs_vk.c` | inclut `vk_rename.h` puis `vidcs.c` : la seconde compilation |
+| `vulkan/vk_rename.h` | `#define X vk_X` pour les symboles de `vidcs.c` et du socle ; à régénérer (`nm` sur `vidcs.o`) si `vidcs.c` gagne un symbole global |
+| `vulkan/vk_backend.c` | socle Vulkan : `YglInit`, atlas, tampons par ligne, `VIDCSRender` (passes NBG, composition provisoire, présentation), bouchons VDP1/RBG |
+| `vulkan/vidvk.c` | fonctions de `renderer.c` purement processeur (recopie de la CRAM) |
+
+Correspondance avec OpenGL pour le tracé d'un plan : l'atlas est lu par `texelFetch` aux mêmes
+coordonnées, le sommet est multiplié par `rbgModelView` puis `y` est inversé (Vulkan trace la
+ligne 0 en haut, ce qui évite le retournement fait par OpenGL). Le shader CRAM lit la ligne de
+la CRAM dans `colorRamIndexFull` avec la ligne d'écran `gl_FragCoord.y / (hauteur cible / rheight)`.
+
+Suite : porter `YglBlitTexture` (composition), puis `vdp1_compute.c` (le shader compute du VDP1
+est du GLSL 4.3, proche de ce que glslang accepte pour Vulkan), puis `rbg_compute.cpp`.

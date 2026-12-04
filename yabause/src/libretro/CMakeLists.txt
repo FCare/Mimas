@@ -138,7 +138,9 @@ list(APPEND SOURCES
   ${SRC}/core/video/renderer.c
   ${SRC}/core/video/common/ygl_quads.c
   ${SRC}/core/video/vulkan/vk_core.c
-  ${SRC}/core/video/vulkan/vidvk.c)
+  ${SRC}/core/video/vulkan/vidvk.c
+  ${SRC}/core/video/vulkan/vidcs_vk.c
+  ${SRC}/core/video/vulkan/vk_backend.c)
 
 add_library(kronos_libretro MODULE ${SOURCES})
 target_link_libraries(kronos_libretro PRIVATE volk glslang glslang-default-resource-limits)
