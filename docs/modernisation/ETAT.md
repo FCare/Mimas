@@ -268,6 +268,13 @@ change n'est pas forcément une régression : comparer les planches.
   principal ne bloque donc pas sur le GPU : il calcule (SH-2 interprétés, SCU, préparation
   des plans), à part le rendez-vous avec le fil son (~5 %).
 
+- **Hôte : deux images en vol** (demande de Francois de mieux charger CPU et GPU).
+  Chronométrage VF2, 3000 images (`KRONOS_TIMING=1`) : SH-2+SCU 10,7 s, événements VDP 5,3 s,
+  son 1,5 s, SMPC+CD 0,3 s, et 8,5 s d'attente du GPU par l'hôte, qui faisait
+  `vkQueueWaitIdle` à chaque image. Désormais une barrière par index de synchronisation :
+  29,0 s → 19,8 s, même image. Vaut pour `kronos-run` et l'interface autonome (même hôte).
+  RetroArch gérait déjà ses images en vol.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

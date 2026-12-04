@@ -108,6 +108,17 @@ u64 tickfreq;
 //todo this ought to be in scspdsp.c
 ScspDsp scsp_dsp = { 0 };
 
+/* Mesure (KRONOS_TIMING=1) : temps réel passé par la boucle principale dans chaque
+   famille d'appels, écrit à l'arrêt. */
+#include <time.h>
+static unsigned long long tm_ns[5];  /* 0 événements VDP, 1 SH-2+SCU, 2 son, 3 SMPC+CD, 4 fin d'image */
+static int tm_on = -1;
+static inline unsigned long long tm_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
+void YabauseTimingReport(void) {
+  if (tm_on > 0) YuiMsg("[temps] événements VDP %.2f s, SH-2+SCU %.2f s, son %.2f s, SMPC+CD %.2f s, fin d'image %.2f s\n",
+                        tm_ns[0] / 1e9, tm_ns[1] / 1e9, tm_ns[2] / 1e9, tm_ns[3] / 1e9, tm_ns[4] / 1e9);
+}
+
 //////////////////////////////////////////////////////////////////////////////
 
 #ifndef NO_CLI
@@ -869,6 +880,9 @@ int YabauseEmulate(void) {
    ScspAddCycles(scsp_frame_cycles);
    SyncCPUtoSCSP();
 
+   if (tm_on < 0) tm_on = getenv("KRONOS_TIMING") != NULL;
+   unsigned long long tm_t = tm_on ? tm_now() : 0;
+#define TM_MARK(k) do { if (tm_on) { unsigned long long n_ = tm_now(); tm_ns[k] += n_ - tm_t; tm_t = n_; } } while (0)
    while (yabsys.LineCount < yabsys.MaxLineCount)
    {
       PROFILE_START("Total Emulation");
@@ -936,6 +950,7 @@ int YabauseEmulate(void) {
       PROFILE_STOP("VDP2");
     }
 
+    TM_MARK(0);
     THREAD_LOG("Unlock MSH2\n");
 
     int nb_cycles = cycles[yabsys.DecilineCount][0][!yabsys.IsPal];
@@ -951,6 +966,7 @@ int YabauseEmulate(void) {
       PROFILE_STOP("SCU");
     }
 
+    TM_MARK(1);
     if (g_scsp_horizon) {
       /* fin de ligne : rendez-vous avec le fil son, qui émule cette ligne pendant que les
          SH-2 font la suivante */
@@ -967,6 +983,7 @@ int YabauseEmulate(void) {
       if (target > scsp_done) scsp_done += ScspSyncRun(target - scsp_done);
     }
 
+    TM_MARK(2);
     PROFILE_START("SMPC");
     SmpcExec(cycles[yabsys.DecilineCount][1][!yabsys.IsPal]);
     PROFILE_STOP("SMPC");
@@ -975,6 +992,7 @@ int YabauseEmulate(void) {
     PROFILE_STOP("CDB");
     // }
       // printf("Deciline %d line %d\n", yabsys.DecilineCount, yabsys.LineCount);
+      TM_MARK(3);
       yabsys.DecilineCount  = (yabsys.DecilineCount+1)%DECILINE_STEP;
       if (yabsys.DecilineCount == 0) {
         yabsys.LineCount++;
@@ -983,6 +1001,7 @@ int YabauseEmulate(void) {
    }
 
    if (g_scsp_sync && !g_scsp_horizon) ScspSyncRun((u64)-1);  /* fin de l'image du SCSP */
+   TM_MARK(2);
    syncVideoMode();
    FPSDisplay();
 

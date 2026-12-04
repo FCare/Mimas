@@ -2,9 +2,11 @@
 // interface retro_hw_render_interface_vulkan, soumission des commandes du cœur et
 // relecture de l'image présentée.
 //
-// Synchronisation volontairement simple : après chaque image, l'hôte soumet les
-// commandes du cœur et attend la fin du travail de la file (vkQueueWaitIdle). Un
-// seul indice de synchronisation. À FAIRE : plusieurs images en vol pour l'interface.
+// Synchronisation : deux images en vol. Après chaque image, l'hôte soumet les commandes
+// du cœur avec la barrière de l'index de synchronisation courant, sans attendre ; le cœur
+// attend cette barrière (wait_sync_index) quand il revient sur l'index, deux images plus
+// tard. Le GPU traite donc l'image N pendant que le CPU émule l'image N+1. Les relectures
+// (captures) attendent la file.
 #include <libretro_vulkan.h>
 
 #include <cstring>
@@ -79,6 +81,12 @@ bool LibretroHost::create_vulkan_device(std::string* error) {
   pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   pci.queueFamilyIndex = vk_family_;
   vkCreateCommandPool(vk_device_, &pci, nullptr, &vk_pool_);
+  VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+  for (uint32_t i = 0; i < kVkFrames; ++i) {
+    vkCreateFence(vk_device_, &fci, nullptr, &vk_fences_[i]);
+    vk_fence_pending_[i] = false;
+  }
+  vk_sync_index_ = 0;
 
   g_iface = retro_hw_render_interface_vulkan{};
   g_iface.interface_type = RETRO_HW_RENDER_INTERFACE_VULKAN;
@@ -106,6 +114,11 @@ bool LibretroHost::create_vulkan_device(std::string* error) {
 void LibretroHost::destroy_vulkan_device() {
   if (!vk_device_) return;
   vkDeviceWaitIdle(vk_device_);
+  for (uint32_t i = 0; i < kVkFrames; ++i) {
+    if (vk_fences_[i]) vkDestroyFence(vk_device_, vk_fences_[i], nullptr);
+    vk_fences_[i] = VK_NULL_HANDLE;
+    vk_fence_pending_[i] = false;
+  }
   if (vk_pool_) vkDestroyCommandPool(vk_device_, vk_pool_, nullptr);
   vk_pool_ = VK_NULL_HANDLE;
   const auto* ni = static_cast<const retro_hw_render_context_negotiation_interface_vulkan*>(vk_negotiation_);
@@ -127,8 +140,13 @@ void LibretroHost::submit_vulkan_frame() {
   si.pWaitDstStageMask = stages.data();
   si.signalSemaphoreCount = vk_signal_semaphore_ ? 1 : 0;
   si.pSignalSemaphores = &vk_signal_semaphore_;
-  if (si.commandBufferCount || si.waitSemaphoreCount || si.signalSemaphoreCount) vkQueueSubmit(vk_queue_, 1, &si, VK_NULL_HANDLE);
-  vkQueueWaitIdle(vk_queue_);
+  // Pas d'attente : la barrière de cet index sera attendue quand le cœur reviendra dessus
+  // (wait_sync_index), ou avant une relecture.
+  VkFence fence = vk_fences_[vk_sync_index_];
+  vkResetFences(vk_device_, 1, &fence);
+  vkQueueSubmit(vk_queue_, 1, &si, fence);
+  vk_fence_pending_[vk_sync_index_] = true;
+  vk_sync_index_ = (vk_sync_index_ + 1) % kVkFrames;
   vk_pending_cmds_.clear();
   vk_wait_semaphores_.clear();
   vk_signal_semaphore_ = VK_NULL_HANDLE;
@@ -229,13 +247,20 @@ void LibretroHost::vk_set_image(void* handle, const retro_vulkan_image* image, u
   h->vk_has_image_ = true;
   h->vk_wait_semaphores_.assign(semaphores, semaphores + num_semaphores);
 }
-uint32_t LibretroHost::vk_get_sync_index(void*) { return 0; }
-uint32_t LibretroHost::vk_get_sync_index_mask(void*) { return 1; }
+uint32_t LibretroHost::vk_get_sync_index(void* handle) { return static_cast<LibretroHost*>(handle)->vk_sync_index_; }
+uint32_t LibretroHost::vk_get_sync_index_mask(void*) { return (1u << kVkFrames) - 1; }
 void LibretroHost::vk_set_command_buffers(void* handle, uint32_t num_cmd, const VkCommandBuffer* cmd) {
   auto* h = static_cast<LibretroHost*>(handle);
   h->vk_pending_cmds_.insert(h->vk_pending_cmds_.end(), cmd, cmd + num_cmd);
 }
-void LibretroHost::vk_wait_sync_index(void*) {}  // tout est terminé à la fin de chaque image
+void LibretroHost::vk_wait_sync_index(void* handle) {
+  auto* h = static_cast<LibretroHost*>(handle);
+  const uint32_t i = h->vk_sync_index_;
+  if (h->vk_fence_pending_[i]) {
+    vkWaitForFences(h->vk_device_, 1, &h->vk_fences_[i], VK_TRUE, UINT64_MAX);
+    h->vk_fence_pending_[i] = false;
+  }
+}
 void LibretroHost::vk_lock_queue(void*) { g_queue_mutex.lock(); }
 void LibretroHost::vk_unlock_queue(void*) { g_queue_mutex.unlock(); }
 void LibretroHost::vk_set_signal_semaphore(void* handle, VkSemaphore semaphore) {

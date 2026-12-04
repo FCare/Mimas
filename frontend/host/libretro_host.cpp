@@ -1,3 +1,6 @@
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include "libretro_host.h"
 
 #include <libretro_vulkan.h>
@@ -225,8 +228,20 @@ void LibretroHost::destroy_framebuffer() {
 
 void LibretroHost::run_frame() {
   frame_valid_ = false;
+  // Mesure (KRONOS_TIMING=1) : temps dans retro_run et dans la soumission Vulkan de l'hôte.
+  static const bool timing = std::getenv("KRONOS_TIMING") != nullptr;
+  static double t_run = 0, t_submit = 0;
+  static unsigned frames = 0;
+  const auto t0 = std::chrono::steady_clock::now();
   api_->run();
+  const auto t1 = std::chrono::steady_clock::now();
   if (using_vulkan_) submit_vulkan_frame();
+  if (timing) {
+    const auto t2 = std::chrono::steady_clock::now();
+    t_run += std::chrono::duration<double>(t1 - t0).count();
+    t_submit += std::chrono::duration<double>(t2 - t1).count();
+    if (++frames % 1000 == 0) std::fprintf(stderr, "[hôte] %u images : retro_run %.2f s, soumission %.2f s\n", frames, t_run, t_submit);
+  }
 }
 
 void LibretroHost::reset() { api_->reset(); }

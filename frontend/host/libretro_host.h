@@ -140,6 +140,12 @@ class LibretroHost {
   std::vector<VkCommandBuffer> vk_pending_cmds_;
   VkSemaphore vk_signal_semaphore_ = VK_NULL_HANDLE;
   VkCommandPool vk_pool_ = VK_NULL_HANDLE;  // pour les relectures
+  // Images en vol : le CPU émule l'image suivante pendant que le GPU finit celle-ci. Une
+  // barrière par index de synchronisation (retro_hw_render_interface_vulkan).
+  static constexpr uint32_t kVkFrames = 2;
+  VkFence vk_fences_[kVkFrames] = {};
+  bool vk_fence_pending_[kVkFrames] = {};
+  uint32_t vk_sync_index_ = 0;
   void* vk_interface_ = nullptr;           // retro_hw_render_interface_vulkan
 
   struct Api;

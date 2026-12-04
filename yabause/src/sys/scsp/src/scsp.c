@@ -5193,6 +5193,7 @@ ScspDeInit (void)
 {
   ScspUnMuteAudio(1);
   scsp_mute_flags = 0;
+  { extern void YabauseTimingReport(void); YabauseTimingReport(); }
   if (getenv("KRONOS_COUNT_SOUND"))
     YuiMsg("[son] accès des SH-2 sur %u images : registres SCSP %llu lectures, %llu écritures ; mémoire son %llu lectures, %llu écritures\n",
            (unsigned)yabsys.frame_count, (unsigned long long)g_sh2_sound_access.reg_r, (unsigned long long)g_sh2_sound_access.reg_w,
