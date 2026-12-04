@@ -403,13 +403,13 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   fenêtres tirés de 432 sauvegardes d'état (`outils/tickets_yss.py`). Référence documentaire :
   VDP1 et VDP2 corrigés (Kronos Team Fixes v1.0).
 - Les 338 tickets à pièces jointes sont classés dans `tests/materiel/TICKETS.md`.
-- Résultat : 437 vérifications, 339 conformes, 98 écarts, identiques en OpenGL et en Vulkan.
+- Résultat : 437 vérifications, 340 conformes, 97 écarts, identiques en OpenGL et en Vulkan.
   Écarts ouverts (détail dans `tests/materiel/ECARTS.md`) : fenêtres en logique ET (sans
   fenêtre utilisée, et avec la fenêtre de sprites), fenêtre d'une seule ligne avec l'extérieur
   actif, fenêtre par ligne avec l'extérieur actif ; VDP1 : damier du maillage inversé, ombre
   sur un fond sans bit 15, ligne non arrêtée au second code de fin, code de fin RVB non tracé
-  avec ECD = 1, découpe système en (0, 0), polygone débordant du coin du tampon, effacement hors de la zone
-  EWLR/EWRR, point unique non effacé quand EWLR = EWRR = 0 ; ombre sur l'écran de fond absente.
+  avec ECD = 1, découpe système en (0, 0), polygone débordant du coin du tampon,
+  point unique non effacé quand EWLR = EWRR = 0 ; ombre sur l'écran de fond absente.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a

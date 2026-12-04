@@ -1,13 +1,13 @@
 # Écarts de Kronos relevés par le banc matériel
 
-État au 4 décembre 2026 (nuit) : 437 vérifications, 339 conformes, 98 écarts. Les résultats
+État au 4 décembre 2026 (nuit) : 437 vérifications, 340 conformes, 97 écarts. Les résultats
 sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ; pour une scène,
 `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart.
 
 | Tranche | Vérifications | Écarts |
 |---|---|---|
 | VDP1, tampon de tracé relu (`rom/vdp1.c`) | 86 | 11 |
-| VDP1, cas des tickets (demi-transparence cumulée, zone d'effacement, calculs sur palette, MSB ON et maillage, origine conservée, EDSR) | 14 | 3 |
+| VDP1, cas des tickets (demi-transparence cumulée, zone d'effacement, calculs sur palette, MSB ON et maillage, origine conservée, EDSR) | 14 | 2 |
 | Fenêtres : 54 combinaisons sur NBG0 seul | 54 | 19 |
 | Fenêtres : 54 combinaisons sur les sprites seuls | 54 | 13 |
 | Fenêtres : 54 combinaisons sur les cinq écrans à la fois | 54 | 42 |
@@ -66,14 +66,16 @@ sprites comprise. Tous les écarts sont en logique ET ou sur des fenêtres d'une
 Conformes : coordonnées de -1024 à 1023, origine locale à ±1000, sprites de 8 × 1, 8 × 255
 et 504 × 1, découpe utilisateur d'un point, coin (511, 255) du tampon.
 
-## Deux erreurs de mes attendus, corrigées en cours de route
+## Trois erreurs du banc, corrigées en cours de route
 
 Le premier passage des scènes accusait Kronos à tort sur deux points ; la relecture du manuel
 lui a donné raison, et les attendus ont été corrigés :
 
 - types de sprites à un ou deux bits de priorité : les bits absents sont ceux de poids fort
   (figure 9.1 : « PR1 PR0 »), ces types n'atteignent donc que les registres 0 à 3 ;
-- adresse de la table de fenêtre par ligne : comptée en mots comme les autres tables.
+- adresse de la table de fenêtre par ligne : comptée en mots comme les autres tables ;
+- relecture du tampon du VDP1 trop tôt après le retour de trame (ticket 1327, relevé par le
+  fil VDP1/VDP2).
 
 C'est la raison d'être de la mention « provisoire » et de la confirmation sur matériel : un
 écart peut venir de l'attendu.
@@ -92,7 +94,7 @@ sauvegardes d'état lisibles venant de 303 tickets. Deux usages :
 | Ticket | Règle vérifiée | Résultat dans Kronos aujourd'hui |
 |---|---|---|
 | 691 (Powerslave) | deux polygones demi-transparents de suite se cumulent | conforme (provisoire : bit 15 après le premier) |
-| 1327 (démo ReyeMe) | l'effacement ne touche pas ce qui est hors de la zone EWLR/EWRR | **écart** : 60 points de la zone témoin en x = 400 sont effacés |
+| 1327 (démo ReyeMe) | l'effacement ne touche pas ce qui est hors de la zone EWLR/EWRR | conforme. Le premier relevé donnait 60 points en écart : c'était le banc, qui relisait le tampon dès la fin du retour de trame, avant le changement de tampon que le manuel place au premier H-blank IN suivant (4.2). Le banc attend maintenant quatre lignes |
 | 1351 (Decathlete) | zone d'effacement partielle | conforme |
 | 1363 (Fighters Megamix) | EWLR = EWRR = 0 : l'effacement se réduit à un point en (0, 0) | le reste du tampon est bien gardé ; **écart** : le point (0, 0) n'est pas effacé |
 | 902 (Decathlete, Oasis, FIFA 97) | ombre normale : l'écran dessous à demi-luminosité | conforme sur NBG0 |

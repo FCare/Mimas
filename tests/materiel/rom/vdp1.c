@@ -872,11 +872,18 @@ static void limites(void) {
 }
 
 // Cas tirés des tickets de FCare/Kronos (le numéro est dans le nom de la vérification).
-// Attend le début de l'affichage de l'image suivante (fin du retour de trame) : les
-// changements de tampon sont alors faits, et on est loin du suivant.
+// Attend que l'image suivante soit en cours d'affichage et que le changement de tampon soit
+// fait. Le manuel (4.2) place ce changement entre le premier H-blank IN qui suit le V-blank OUT
+// et le H-blank IN suivant : on laisse donc passer quatre lignes après la fin du retour de trame
+// avant de toucher au tampon.
 static void image_suivante(void) {
+  int i;
   attente_vblank();
   while (REG16(0x25F80004) & 8) {}
+  for (i = 0; i < 4; i++) {
+    while (!(REG16(0x25F80004) & 4)) {}          // H-blank IN
+    while (REG16(0x25F80004) & 4) {}
+  }
 }
 
 static void tickets(void) {
