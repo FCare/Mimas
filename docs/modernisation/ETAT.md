@@ -302,6 +302,41 @@ change n'est pas forcément une régression : comparer les planches.
   - Vérifié : huit jeux stables et identiques à la référence sur 6000 images ; VF2 3000
     images même empreinte ; coût de la copie 0,22 s → 0,03 s sur 3000 images.
 
+- **VDP2 : préparation par bandes de lignes** (rendu Vulkan, `RENDU_PAR_BANDES.md` ;
+  demande de Francois : VDP2 dans son fil avec messagerie, VRAM/CRAM modifiées en cours
+  d'image prises en compte). Le fil principal envoie au fil VDP2 une file sans verrou
+  (`vk_vdp2_snap.c`) : écritures VRAM/CRAM, fin de chaque ligne visible (crochet
+  `g_vdp2_line_hook` à HBlankIN, registres et défilement de la ligne), fin d'image. Dès la
+  fin de la ligne 0, les quatre NBG sont préparés pour toute l'image avec l'état de ce
+  moment ; un changement de registres à la ligne L, ou une écriture VRAM qui change une page
+  encore lue pour une ligne >= L (suivi des pages lues par plan et par ligne, `vk_trk_*`),
+  coupe la bande du plan : les programmes de quadrilatères déjà faits sont limités aux
+  lignes < L (ciseau au tracé, `YglProgram.band_y0/y1`), la suite est refaite, en ne
+  préparant que les motifs des lignes de la bande. Fond, couleur de ligne, fenêtres et RBG
+  restent préparés en fin d'image. Si TVMD change en cours d'image, tout est refait en fin
+  d'image. `KRONOS_VDP2_BANDES=0` : tout en fin d'image (référence) ; `KRONOS_VDP2_SYNC=1` :
+  messages traités dans le fil principal. Les cellules ne passent plus par le fil
+  `Vdp2DrawCell_in_async` en Vulkan.
+  - Vérifié : huit jeux de référence identiques, avec et sans bandes (6000 images).
+    Virtual Hydlide (copie progressive du framebuffer VDP1 vers le bitmap du NBG0 au-dessus
+    du faisceau) a demandé le suivi par ligne : sans lui, une coupure par ligne et l'atlas
+    débordait (fond noir).
+  - Vérifié aussi : les 36 jeux de `JEUX_DE_TEST.md` donnent les mêmes empreintes avec et
+    sans bandes (6000 images).
+  - VF2 (3000 images, machine chargée) : attente de la composition 2,4 s → 0,2 s, retro_run
+    19,0 s → 17,9 s ; 270 coupures. Quake : pas de gain (son travail est en fin d'image :
+    RBG et bitmap).
+  - Coupures limitées aux plans touchés : table registre → plans (`planes_changed`,
+    vk_vdp2_snap.c, d'après les registres lus par chaque NBG dans vidcs.c) ; une écriture qui
+    ne change pas la valeur ne coupe rien.
+  - Garde-fou : un plan coupé plus de 16 fois dans l'image (`KRONOS_VDP2_MAX_CUTS`) ou un
+    atlas au-delà de 8192 rangées est refait en entier en fin d'image.
+  - PROVISOIRE : la CRAM ne coupe rien (lue par ligne à la composition) ; les NBG0/NBG1 en
+    mode bitmap sont préparés en fin d'image (coût d'un bitmap coupé, et défaut non expliqué
+    sur Virtual Mahjong : deux bitmaps préparés dès la ligne 0 faussaient le halo du titre
+    même refaits en fin d'image) ; fond, couleur de ligne, fenêtres et RBG en fin d'image.
+  - Jeux de test élargis : `JEUX_DE_TEST.md` (36 jeux tirés de l'historique de Kronos).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

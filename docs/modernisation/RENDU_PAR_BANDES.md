@@ -125,3 +125,18 @@ suite est refaite. Les étapes 2 et 3 ci-dessous sont donc réalisées ensemble.
   la VRAM qu'elle lit change plus tard dans l'image (le matériel lit la VRAM au moment de la
   ligne) ? Proposition : oui pour les cellules touchées, en suivant les pages modifiées.
 - OpenGL : rien de tout cela (OpenGL sera retiré).
+
+## Réalisé (4 décembre 2026)
+
+Voir ETAT.md. Étapes 1 à 4 faites : file sans verrou SH-2 → fil VDP2, préparation des NBG dès
+la ligne 0, coupures sur registres (table registre → plans) et sur écritures VRAM dans une
+page encore lue pour une ligne à venir (suivi des pages lues par plan et par ligne),
+motifs hors bande non préparés, garde-fou de 16 coupures par plan.
+
+Restent ouverts :
+- NBG en mode bitmap préparés en fin d'image. Sur Virtual Mahjong, préparer les deux bitmaps
+  (NBG0 et NBG1) dès la ligne 0 fausse le halo de l'écran titre, même quand tout est masqué
+  puis refait en fin d'image (un seul des deux : correct). Les quadrilatères et leurs bandes
+  sont les mêmes qu'avant ; la cause est un état laissé par la préparation, non trouvé.
+- CRAM : ne coupe rien.
+- RBG, fond, couleur de ligne : en fin d'image.

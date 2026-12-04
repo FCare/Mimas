@@ -47,6 +47,7 @@ u8 * Vdp2ColorRam;
    fil de préparation du VDP2 (vulkan/vk_vdp2_snap.c). g_vdp2_msg_write est renseigné
    par ce fil ; nul en OpenGL. vdp2_msg_resync : contenu changé autrement (reset, état). */
 void (*g_vdp2_msg_write)(int cram, int size, u32 addr, u32 val) = NULL;
+void (*g_vdp2_line_hook)(int line) = NULL;  /* fin d'une ligne visible (HBlankIN), même fil */
 int g_vdp2_msg_resync = 1;
 Vdp2 * Vdp2Regs;
 Vdp2Internal_struct Vdp2Internal;
@@ -642,6 +643,7 @@ void Vdp2HBlankIN(void) {
     {
       cell_scroll_data[yabsys.LineCount].data[i] = Vdp2RamReadLong(NULL, Vdp2Ram, cell_scroll_table_start_addr + i * 4);
     }
+    if (g_vdp2_line_hook) g_vdp2_line_hook(yabsys.LineCount);
   } else {
 // Fix : Function doesn't exist without those defines
 #if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
