@@ -2,4 +2,5 @@
     processeur (découpage des commandes VDP1 en lignes, choix des programmes)
     est commune ; les parties propres au rendu sont dans vk_vdp1.c. */
 #include "vk_rename.h"
+#include "vk_live_names.h"  /* le tracé VDP1 lit l'état VDP2 vivant */
 #include "../opengl/compute_shader/src/vdp1_compute.c"

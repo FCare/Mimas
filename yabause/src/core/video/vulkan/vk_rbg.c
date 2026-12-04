@@ -153,7 +153,7 @@ void vkrbg_init(int param_struct_size, int uniform_size) {
 }
 
 /* Images des plans (et du coefficient de ligne) à la taille de rendu, effacées. */
-void vkrbg_resize(int width, int height) {
+static void rbg_resize_now(int width, int height) {
   if (!g_vk.device || width <= 0 || height <= 0) return;
   if (G.surface[0].image && G.width == width && G.height == height) return;
   vk1_flush(1);
@@ -183,7 +183,7 @@ void vkrbg_resize(int width, int height) {
   vk1_barrier(cmd);
 }
 
-void vkrbg_upload_vram(const void* data, size_t size) {
+static void rbg_upload_vram_now(const void* data, size_t size) {
   if (!G.ready && G.param_struct_size) vkrbg_init(G.param_struct_size, G.uniform_size);
   if (!G.ready || size == 0) return;
   if (size > 0x100000) size = 0x100000;
@@ -204,9 +204,9 @@ static uint32_t ring_put(const void* data, size_t size, size_t copy) {
   return (uint32_t)off;
 }
 
-void vkrbg_dispatch(int prg, int target, const void* cram, const void* rotwin, const void* alpha,
-                    const void* param_first, const void* param_second, size_t param_size, const void* uniform,
-                    int groups_x, int groups_y) {
+static void rbg_dispatch_now(int prg, int target, const void* cram, const void* rotwin, const void* alpha,
+                             const void* param_first, const void* param_second, size_t param_size, const void* uniform,
+                             int groups_x, int groups_y) {
   if (!G.ready && G.param_struct_size) vkrbg_init(G.param_struct_size, G.uniform_size);
   if (!G.ready || !G.surface[0].image) return;
   VkPipeline pipe = pipeline(prg);
@@ -257,4 +257,78 @@ void vkrbg_deinit(void) {
   G.width = G.height = 0;
   G.vram = VK_NULL_HANDLE;
   G.vram_mem = VK_NULL_HANDLE;
+}
+
+/* --- File d'attente : le générateur est appelé par la préparation des plans VDP2, qui
+   tourne dans son propre fil (vk_vdp2_snap.c) ; tout ce qui touche au GPU (lot de
+   commandes du VDP1, images) est rejoué par le fil principal, dans l'ordre, quand la
+   préparation est terminée (vkrbg_flush). Les données sont copiées à l'appel. --- */
+typedef struct {
+  int kind;  /* 0 redimensionnement, 1 VRAM, 2 calcul */
+  int w, h, prg, target, gx, gy;
+  size_t size, param_size;
+  void *data, *cram, *rotwin, *alpha, *pa, *pb, *uniform;
+} RbgJob;
+static RbgJob* jobs = NULL;
+static size_t njobs = 0, capjobs = 0;
+
+static void* dup_mem(const void* p, size_t n) {
+  if (!p) return NULL;
+  void* d = malloc(n);
+  memcpy(d, p, n);
+  return d;
+}
+
+static RbgJob* push_job(void) {
+  if (njobs == capjobs) {
+    capjobs = capjobs ? capjobs * 2 : 16;
+    jobs = (RbgJob*)realloc(jobs, capjobs * sizeof(RbgJob));
+  }
+  RbgJob* j = &jobs[njobs++];
+  memset(j, 0, sizeof(*j));
+  return j;
+}
+
+void vkrbg_resize(int width, int height) {
+  RbgJob* j = push_job();
+  j->kind = 0;
+  j->w = width;
+  j->h = height;
+}
+
+void vkrbg_upload_vram(const void* data, size_t size) {
+  RbgJob* j = push_job();
+  j->kind = 1;
+  j->size = size;
+  j->data = dup_mem(data, size);
+}
+
+void vkrbg_dispatch(int prg, int target, const void* cram, const void* rotwin, const void* alpha,
+                    const void* param_first, const void* param_second, size_t param_size, const void* uniform,
+                    int groups_x, int groups_y) {
+  RbgJob* j = push_job();
+  j->kind = 2;
+  j->prg = prg;
+  j->target = target;
+  j->cram = dup_mem(cram, 0x1000);
+  j->rotwin = dup_mem(rotwin, 0x800);
+  j->alpha = dup_mem(alpha, 270 * 4);
+  j->pa = dup_mem(param_first, param_size);
+  j->pb = dup_mem(param_second, param_size);
+  j->param_size = param_size;
+  j->uniform = dup_mem(uniform, (size_t)G.uniform_size);
+  j->gx = groups_x;
+  j->gy = groups_y;
+}
+
+void vkrbg_flush(void) {
+  for (size_t i = 0; i < njobs; ++i) {
+    RbgJob* j = &jobs[i];
+    if (j->kind == 0) rbg_resize_now(j->w, j->h);
+    else if (j->kind == 1) rbg_upload_vram_now(j->data, j->size);
+    else rbg_dispatch_now(j->prg, j->target, j->cram, j->rotwin, j->alpha, j->pa, j->pb, j->param_size, j->uniform,
+                          j->gx, j->gy);
+    free(j->data); free(j->cram); free(j->rotwin); free(j->alpha); free(j->pa); free(j->pb); free(j->uniform);
+  }
+  njobs = 0;
 }

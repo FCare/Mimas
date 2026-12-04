@@ -1,3 +1,4 @@
+#include <time.h>
 
 /*  Copyright 2003-2005 Guillaume Duhamel
     Copyright 2004-2007 Theo Berkau
@@ -49,6 +50,7 @@ static int nbAddrToUpdate = 0;
 
 
 extern void waitVdp2DrawScreensEnd(int sync);
+unsigned long long g_tm_vdp2_ns = 0, g_tm_compose_ns = 0;  /* mesure (KRONOS_TIMING) */
 
 int isSkipped = 0;
 
@@ -590,7 +592,11 @@ void Vdp2VBlankIN(void) {
      dropFrameDisplay();
      isSkipped = 1;
    } else {
+     struct timespec t0_, t1_;
+     clock_gettime(CLOCK_MONOTONIC, &t0_);
      VIDCore->Vdp2Draw();
+     clock_gettime(CLOCK_MONOTONIC, &t1_);
+     g_tm_vdp2_ns += (unsigned long long)(t1_.tv_sec - t0_.tv_sec) * 1000000000ull + (t1_.tv_nsec - t0_.tv_nsec);
      isSkipped = 0;
    }
    nextFrameTime  += yabsys.OneFrameTime;
@@ -626,7 +632,13 @@ void Vdp2HBlankIN(void) {
   } else {
 // Fix : Function doesn't exist without those defines
 #if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
-  if (isSkipped == 0) waitVdp2DrawScreensEnd(yabsys.LineCount == yabsys.VBlankLineCount);
+  if (isSkipped == 0) {
+    struct timespec t0_, t1_;
+    clock_gettime(CLOCK_MONOTONIC, &t0_);
+    waitVdp2DrawScreensEnd(yabsys.LineCount == yabsys.VBlankLineCount);
+    clock_gettime(CLOCK_MONOTONIC, &t1_);
+    g_tm_compose_ns += (unsigned long long)(t1_.tv_sec - t0_.tv_sec) * 1000000000ull + (t1_.tv_nsec - t0_.tv_nsec);
+  }
 #endif
   }
 }

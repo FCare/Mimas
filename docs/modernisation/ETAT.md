@@ -275,6 +275,25 @@ change n'est pas forcément une régression : comparer les planches.
   29,0 s → 19,8 s, même image. Vaut pour `kronos-run` et l'interface autonome (même hôte).
   RetroArch gérait déjà ses images en vol.
 
+- **VDP2 : préparation des plans dans son fil** (rendu Vulkan ; demande de Francois de sortir
+  le VDP2 du fil des SH-2). `VIDCSVdp2DrawScreens` part à VBlankIN dans son fil
+  (`vulkan/vk_vdp2_snap.c`) sur une copie figée de la VRAM, de la CRAM, des registres par
+  ligne et de la table de défilement des cellules : dans la seconde compilation de vidcs.c,
+  `vk_rename.h` renvoie ces noms vers la copie ; les zones qui lisent l'état vivant (tracé
+  VDP1, composition) annulent le renvoi (`vk_live_begin.h` / `vk_live_end.h`, et
+  `vk_live_names.h` pour vk_backend.c, vk_vdp1.c, vdp1_compute_vk.c). Les calculs RBG
+  demandés par la préparation sont mis en file et rejoués par le fil principal
+  (`vkrbg_flush`). La composition se fait à une ligne fixe (MaxLineCount-2, avant VBlankOUT
+  et l'échange des tampons VDP1) au lieu de « dès que les cellules sont prêtes » : moment
+  indépendant de la vitesse des fils. `KRONOS_VDP2_SYNC=1` : préparation dans le fil
+  principal.
+  - Vérifié : huit jeux stables et identiques à la référence sur 6000 images ; OpenGL
+    inchangé (VF2 1500 images) ; Makefile compile.
+  - Gain modeste : VF2 3000 images 20,7 s contre 21,6 s ; la préparation (1,1 ms par image)
+    dépasse la fenêtre des lignes de VBlank (0,5 ms) : le fil principal l'attend 1,9 s.
+    Suite : préparer au fil des lignes avec un état mis à jour aux écritures de registres
+    (étape 6), dans ce même fil.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

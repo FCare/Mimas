@@ -714,6 +714,7 @@ void VIDCSDeInit(void)
   renderer_started = 0;
 }
 
+#include "../../../vulkan/vk_live_begin.h"
 int WaitVdp2Async(int sync) {
   int empty = 0;
   if (vdp2busy == 1) {
@@ -733,6 +734,15 @@ int WaitVdp2Async(int sync) {
 }
 
 void gl_waitVdp2DrawScreensEnd(int sync) {
+#ifdef KRONOS_VK_BUILD
+  /* La préparation des plans tourne dans son fil depuis VBlankIN (vk_vdp2_snap.c). La
+     composition se fait à une ligne fixe, la dernière avant VBlankOUT et avant l'échange
+     des tampons du VDP1 (ligne MaxLineCount-1) : le fil a une trentaine de lignes pour
+     finir, et le moment de la composition ne dépend pas de sa vitesse (déterminisme). */
+  if (yabsys.LineCount != yabsys.MaxLineCount - 2) return;
+  vk_vdp2_prep_join();
+  sync = 1;
+#endif
   YglCheckFBSwitch(0);
   if (vdp2busy == 1) {
     WaitVdp2Async(sync);
@@ -744,6 +754,7 @@ void gl_waitVdp2DrawScreensEnd(int sync) {
   }
 }
 
+#include "../../../vulkan/vk_live_end.h"
 void addCSCommands(vdp1cmd_struct* cmd, int type)
 {
   //Test game: Sega rally : The aileron at the start
@@ -786,6 +797,7 @@ void addCSCommands(vdp1cmd_struct* cmd, int type)
 }
 
 //////////////////////////////////////////////////////////////////////////////
+#include "../../../vulkan/vk_live_begin.h"
 void VIDCSVdp1Draw()
 {
   int i;
@@ -1048,6 +1060,7 @@ void VIDCSVdp1DrawFB(void) {
   vdp1_write();
 }
 
+#include "../../../vulkan/vk_live_end.h"
 static void Vdp2DrawNBG0(Vdp2* varVdp2Regs) {
   YglCache tmpc;
   u32 char_access = 0;
@@ -2208,6 +2221,7 @@ int VIDCSVdp1Reset(void)
   return 0;
 }
 
+#include "../../../vulkan/vk_live_begin.h"
 void VIDCSReadColorOffset(void) {
   u8 offset[enBGMAX+1] = {0x1, 0x2, 0x4, 0x8, 0x10, 0x1, 0x40, 0x20};
   int line_shift = 0;
@@ -2273,14 +2287,17 @@ void VIDCSReadColorOffset(void) {
   YglSetPerlineBuf(linebuf);
 
 }
+#include "../../../vulkan/vk_live_end.h"
 
 //////////////////////////////////////////////////////////////////////////////
 
+#include "../../../vulkan/vk_live_begin.h"
 void VIDCSVdp1LocalCoordinate(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 {
   regs->localX = cmd->CMDXA;
   regs->localY = cmd->CMDYA;
 }
+#include "../../../vulkan/vk_live_end.h"
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -2291,8 +2308,18 @@ int VIDCSVdp2Reset(void)
 
 //////////////////////////////////////////////////////////////////////////////
 
+#ifdef KRONOS_VK_BUILD
+extern void vk_vdp2_snapshot(void);
+extern void vk_vdp2_prep_start(void (*fn)(void));
+extern void vk_vdp2_prep_join(void);
+extern u16 vk_snap_vdp1_tvmr;
+#endif
 void VIDCSVdp2Draw(void)
 {
+#ifdef KRONOS_VK_BUILD
+  vk_vdp2_prep_join();  /* la préparation précédente doit être finie */
+  vk_vdp2_snapshot();
+#endif
   YglCheckFBSwitch(1);
   //varVdp2Regs = Vdp2RestoreRegs(0, Vdp2Lines);
   //if (varVdp2Regs == NULL) varVdp2Regs = Vdp2Regs;
@@ -2306,7 +2333,13 @@ void VIDCSVdp2Draw(void)
   YglTmPull(YglTM_vdp2, 0);
 
   if (Vdp2Regs->TVMD & 0x8000) {
+#ifdef KRONOS_VK_BUILD
+    /* Préparation dans son fil, sur une copie figée de l'état (vk_vdp2_snap.c) ;
+       la composition l'attend dans waitVdp2DrawScreensEnd, une image plus tard. */
+    vk_vdp2_prep_start(VIDCSVdp2DrawScreens);
+#else
     VIDCSVdp2DrawScreens();
+#endif
     screenDirty = 1;
     vdp2busy = 1;
   } else {
@@ -2337,7 +2370,11 @@ LOG_ASYN("===================================\n");
 
   Vdp2GenerateWindowInfo(&Vdp2Lines[VDP2_DRAW_LINE]);
 
+#ifdef KRONOS_VK_BUILD
+  if (vk_snap_vdp1_tvmr & 0x02) {
+#else
   if (Vdp1Regs->TVMR & 0x02) {
+#endif
     Vdp2ReadRotationTable(0, &Vdp1ParaA, &Vdp2Lines[VDP2_DRAW_LINE], Vdp2Ram);
   }
   Vdp2DrawBackScreen(&Vdp2Lines[VDP2_DRAW_LINE]);

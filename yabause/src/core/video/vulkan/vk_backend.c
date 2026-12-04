@@ -19,6 +19,7 @@
     de sortie. Voir docs/modernisation/VULKAN.md.
 */
 #include "vk_rename.h"
+#include "vk_live_names.h"  /* état VDP2 vivant (composition, VDP1) */
 
 #include <math.h>
 #include <stdlib.h>

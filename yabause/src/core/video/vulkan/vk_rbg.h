@@ -25,6 +25,8 @@ void vkrbg_dispatch(int prg, int target, const void* cram, const void* rotwin, c
                     const void* param_first, const void* param_second, size_t param_size, const void* uniform,
                     int groups_x, int groups_y);
 void vkrbg_deinit(void);
+/* Rejoue dans le fil principal les opérations demandées par la préparation des plans. */
+void vkrbg_flush(void);
 
 #ifdef VK_VERSION_1_0
 VkImageView vkrbg_view(int index);

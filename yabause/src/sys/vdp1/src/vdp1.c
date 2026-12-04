@@ -1,3 +1,4 @@
+#include <time.h>
 /*  Copyright 2003-2005 Guillaume Duhamel
     Copyright 2004 Lawrence Sebald
     Copyright 2004-2006 Theo Berkau
@@ -1713,10 +1714,15 @@ void Vdp1FakeDrawCommands(u8 * ram, Vdp1 * regs)
    }
 }
 
+unsigned long long g_tm_vdp1_ns = 0;  /* mesure (KRONOS_TIMING) */
 static int Vdp1Draw(void)
 {
   FRAMELOG_CMD("Vdp1Draw %d\n", yabsys.LineCount);
+  struct timespec t0_, t1_;
+  clock_gettime(CLOCK_MONOTONIC, &t0_);
   VIDCore->Vdp1Draw();
+  clock_gettime(CLOCK_MONOTONIC, &t1_);
+  g_tm_vdp1_ns += (unsigned long long)(t1_.tv_sec - t0_.tv_sec) * 1000000000ull + (t1_.tv_nsec - t0_.tv_nsec);
    if ((Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_IDLE) {
      FRAMELOG("Vdp1Draw end at line %d \n", yabsys.LineCount);
      ScuSendDrawEnd();
