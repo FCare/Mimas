@@ -94,6 +94,9 @@ void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
                "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet]\n"
+               "          [--state <fichier.yss>] [--state-at N]   charge une sauvegarde d'état à l'image N (120 par défaut)\n"
+               "          [--state-out <préfixe>] [--state-every N]   écrit une sauvegarde d'état toutes les N images\n"
+               "          [--tap <bouton>:<début>:<période>]   appuie 4 images sur a, b, c, x, y, z, l, r, start, haut, bas, gauche, droite\n"
                "          [--banc <préfixe>]   banc matériel (tests/materiel) : s'arrête quand le programme de test\n"
                "                               a fini, écrit <préfixe>.bin (bloc de résultats) et les captures de scènes\n",
                argv0);
@@ -102,7 +105,10 @@ void usage(const char* argv0) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string core, bios, disc, shot, banc;
+  std::string core, bios, disc, shot, banc, state_in, state_out;
+  unsigned state_at = 120, state_every = 0;
+  struct Tap { unsigned mask, debut, periode; };
+  std::vector<Tap> taps;
   unsigned frames = 600, shot_every = 0, tap_start = 0;
   bool quiet = false, vulkan = false;
   std::vector<std::pair<std::string, std::string>> options;
@@ -117,6 +123,25 @@ int main(int argc, char** argv) {
     else if (a == "--screenshot-every") shot_every = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--tap-start") tap_start = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--banc") banc = next();
+    else if (a == "--state") state_in = next();
+    else if (a == "--state-at") state_at = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--state-out") state_out = next();
+    else if (a == "--state-every") state_every = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--tap") {
+      // Manette numérique Saturn vue par le cœur (libretro.c) : A = B libretro, B = A, C = R, X = Y, Y = X, Z = L.
+      static const std::pair<const char*, unsigned> noms[] = {
+          {"a", RETRO_DEVICE_ID_JOYPAD_B}, {"b", RETRO_DEVICE_ID_JOYPAD_A}, {"c", RETRO_DEVICE_ID_JOYPAD_R},
+          {"x", RETRO_DEVICE_ID_JOYPAD_Y}, {"y", RETRO_DEVICE_ID_JOYPAD_X}, {"z", RETRO_DEVICE_ID_JOYPAD_L},
+          {"l", RETRO_DEVICE_ID_JOYPAD_L2}, {"r", RETRO_DEVICE_ID_JOYPAD_R2}, {"start", RETRO_DEVICE_ID_JOYPAD_START},
+          {"haut", RETRO_DEVICE_ID_JOYPAD_UP}, {"bas", RETRO_DEVICE_ID_JOYPAD_DOWN},
+          {"gauche", RETRO_DEVICE_ID_JOYPAD_LEFT}, {"droite", RETRO_DEVICE_ID_JOYPAD_RIGHT}};
+      const std::string v = next();
+      const auto p1 = v.find(':'), p2 = v.find(':', p1 + 1);
+      if (p1 != std::string::npos && p2 != std::string::npos)
+        for (const auto& [nom, id] : noms)
+          if (v.substr(0, p1) == nom)
+            taps.push_back({1u << id, static_cast<unsigned>(std::atoi(v.c_str() + p1 + 1)), static_cast<unsigned>(std::atoi(v.c_str() + p2 + 1))});
+    }
     else if (a == "--quiet") quiet = true;
     else if (a == "--vulkan") vulkan = true;
     else if (a == "--option") {
@@ -178,8 +203,31 @@ int main(int argc, char** argv) {
     bool banc_fini = false;
     for (unsigned f = 1; f <= frames && !banc_fini; ++f) {
       // Start enfoncé pendant 4 images toutes les `tap_start` images.
-      host.set_buttons(0, (tap_start && f >= tap_start && (f % tap_start) < 4) ? (1u << RETRO_DEVICE_ID_JOYPAD_START) : 0);
+      unsigned boutons = (tap_start && f >= tap_start && (f % tap_start) < 4) ? (1u << RETRO_DEVICE_ID_JOYPAD_START) : 0;
+      for (const Tap& t : taps)
+        if (f >= t.debut && t.periode && ((f - t.debut) % t.periode) < 4) boutons |= t.mask;
+      host.set_buttons(0, static_cast<uint16_t>(boutons));
+      if (!state_in.empty() && f == state_at) {
+        std::vector<uint8_t> etat;
+        if (std::FILE* in = std::fopen(state_in.c_str(), "rb")) {
+          std::fseek(in, 0, SEEK_END);
+          etat.resize(static_cast<size_t>(std::ftell(in)));
+          std::fseek(in, 0, SEEK_SET);
+          if (std::fread(etat.data(), 1, etat.size(), in) != etat.size()) etat.clear();
+          std::fclose(in);
+        }
+        const bool ok = host.load_state(etat);
+        std::printf("sauvegarde d'état %s à l'image %u\n", ok ? "chargée" : "REFUSÉE", f);
+        if (!ok) return 4;
+      }
       host.run_frame();
+      if (!state_out.empty() && state_every && f > state_at && (f - state_at) % state_every == 0) {
+        const std::vector<uint8_t> etat = host.save_state();
+        if (std::FILE* out = std::fopen((state_out + "." + std::to_string(f) + ".yss").c_str(), "wb")) {
+          std::fwrite(etat.data(), 1, etat.size(), out);
+          std::fclose(out);
+        }
+      }
       if (!shot.empty() && ((shot_every && f % shot_every == 0) || f == frames)) pending_shot = f;
       if ((pending_shot || f == frames) && host.frame_valid()) {
         last = host.read_rgb();

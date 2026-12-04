@@ -59,6 +59,9 @@ class LibretroHost {
 
   void run_frame();
   void reset();
+  // Sauvegardes d'état du cœur (format .yss de Kronos). Le cœur les refuse tant qu'il n'a pas rendu d'image.
+  bool load_state(const std::vector<uint8_t>& state);
+  std::vector<uint8_t> save_state();
 
   // Image produite par la dernière image (si `frame_valid`) : tampon OpenGL et taille utile.
   // L'origine est en bas à gauche, comme toujours en OpenGL.

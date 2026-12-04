@@ -63,6 +63,9 @@ struct LibretroHost::Api {
   size_t (*get_memory_size)(unsigned);
   void (*run)();
   void (*reset)();
+  size_t (*serialize_size)();
+  bool (*serialize)(void*, size_t);
+  bool (*unserialize)(const void*, size_t);
   Gl gl;
 };
 
@@ -109,6 +112,9 @@ bool LibretroHost::load_core(const std::string& path, std::string* error) {
   get(api_->get_memory_size, "retro_get_memory_size");
   get(api_->run, "retro_run");
   get(api_->reset, "retro_reset");
+  get(api_->serialize_size, "retro_serialize_size");
+  get(api_->serialize, "retro_serialize");
+  get(api_->unserialize, "retro_unserialize");
   if (!ok) return false;
   retro_system_info info{};
   api_->get_system_info(&info);
@@ -262,6 +268,18 @@ void LibretroHost::run_frame() {
 }
 
 void LibretroHost::reset() { api_->reset(); }
+
+bool LibretroHost::load_state(const std::vector<uint8_t>& state) {
+  return game_loaded_ && !state.empty() && api_->unserialize(state.data(), state.size());
+}
+
+std::vector<uint8_t> LibretroHost::save_state() {
+  std::vector<uint8_t> out;
+  if (!game_loaded_) return out;
+  out.resize(api_->serialize_size());
+  if (out.empty() || !api_->serialize(out.data(), out.size())) out.clear();
+  return out;
+}
 
 std::vector<uint8_t> LibretroHost::read_rgb() const {
   if (using_vulkan_) return read_rgb_vulkan();
