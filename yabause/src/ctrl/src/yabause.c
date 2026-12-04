@@ -944,6 +944,39 @@ static void sched_slice(SH2_struct *sh, int req) {
   else sched_streak_end(c);
 }
 
+/* Étape 5, ligne de temps : fait avancer les deux SH-2 et le SCU de nb_cycles cycles, de
+   l'événement courant de la ligne au suivant. C'est ici, et seulement ici, que se décide
+   l'entrelacement (aujourd'hui : maître, esclave, SCU par quantum de MIN_STEP_RUN cycles). */
+static void sh2RunSpan(int nb_cycles) {
+    /* KRONOS_STEP=n : taille de tranche d'essai (étude de l'étape 5 ; change la chronologie) */
+    static int step_run = 0;
+    if (step_run == 0) { const char *e = getenv("KRONOS_STEP"); step_run = e ? atoi(e) : MIN_STEP_RUN; if (step_run < 1) step_run = MIN_STEP_RUN; }
+    while (nb_cycles > 0) {
+      int cycles_to_run = (nb_cycles >= step_run)?step_run:nb_cycles;
+      nb_cycles -= cycles_to_run;
+      if (sched_on) {
+        int w = 0;
+        sched_slice(MSH2, cycles_to_run);
+        if (yabsys.IsSSH2Running) sched_slice(SSH2, cycles_to_run);
+        if ((ScuRegs->dma0.TransferNumber > 0) || (ScuRegs->dma1.TransferNumber > 0) || (ScuRegs->dma2.TransferNumber > 0)) { sched_scu_dma++; w = 1; }
+        if (ScuDsp->ProgControlPort.part.EX) { sched_scu_dsp++; w = 1; }
+        if (ScuRegs->T1MD & 0x1) { sched_scu_t1++; w = 1; }
+        if (!w) sched_scu_idle++;
+      } else {
+      sh2ExecuteSync(MSH2, cycles_to_run);
+      tm_slices++;
+      if (yabsys.IsSSH2Running) {
+        sh2ExecuteSync(SSH2, cycles_to_run);
+        tm_slices_ssh2++;
+      }
+      }
+      PROFILE_START("SCU");
+      ScuExec(cycles_to_run);
+      PROFILE_STOP("SCU");
+    }
+
+}
+
 int YabauseEmulate(void) {
    int ret = 0;
    yabsys.frame_count++;
@@ -1066,33 +1099,7 @@ int YabauseEmulate(void) {
     TM_MARK(0);
     THREAD_LOG("Unlock MSH2\n");
 
-    /* KRONOS_STEP=n : taille de tranche d'essai (étude de l'étape 5 ; change la chronologie) */
-    static int step_run = 0;
-    if (step_run == 0) { const char *e = getenv("KRONOS_STEP"); step_run = e ? atoi(e) : MIN_STEP_RUN; if (step_run < 1) step_run = MIN_STEP_RUN; }
-    int nb_cycles = cycles[yabsys.DecilineCount][0][!yabsys.IsPal];
-    while (nb_cycles > 0) {
-      int cycles_to_run = (nb_cycles >= step_run)?step_run:nb_cycles;
-      nb_cycles -= cycles_to_run;
-      if (sched_on) {
-        int w = 0;
-        sched_slice(MSH2, cycles_to_run);
-        if (yabsys.IsSSH2Running) sched_slice(SSH2, cycles_to_run);
-        if ((ScuRegs->dma0.TransferNumber > 0) || (ScuRegs->dma1.TransferNumber > 0) || (ScuRegs->dma2.TransferNumber > 0)) { sched_scu_dma++; w = 1; }
-        if (ScuDsp->ProgControlPort.part.EX) { sched_scu_dsp++; w = 1; }
-        if (ScuRegs->T1MD & 0x1) { sched_scu_t1++; w = 1; }
-        if (!w) sched_scu_idle++;
-      } else {
-      sh2ExecuteSync(MSH2, cycles_to_run);
-      tm_slices++;
-      if (yabsys.IsSSH2Running) {
-        sh2ExecuteSync(SSH2, cycles_to_run);
-        tm_slices_ssh2++;
-      }
-      }
-      PROFILE_START("SCU");
-      ScuExec(cycles_to_run);
-      PROFILE_STOP("SCU");
-    }
+    sh2RunSpan(cycles[yabsys.DecilineCount][0][!yabsys.IsPal]);
 
     TM_MARK(1);
     if (g_scsp_horizon) {
