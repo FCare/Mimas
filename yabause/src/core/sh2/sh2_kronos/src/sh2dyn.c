@@ -553,7 +553,8 @@ enum {
   K_BODY,     /* translated by body() */
   K_SEQ,      /* handler called, execution goes on in the block */
   K_END,      /* handler called, then back to the dispatcher (anything may have happened) */
-  K_BT, K_BF, K_BTS, K_BFS, K_BRA, K_BSR, K_BRAF, K_BSRF, K_JMP, K_JSR, K_RTS
+  K_BT, K_BF, K_BTS, K_BFS, K_BRA, K_BSR, K_BRAF, K_BSRF, K_JMP, K_JSR, K_RTS,
+  K_SLEEP     /* SLEEP: 3 cycles a turn on the same PC until the slice ends, done at once */
 };
 
 static u8 scratch[512];
@@ -574,6 +575,7 @@ static int kindOf(u16 op) {
   if ((op & 0xF0FF) == 0x402B) return K_JMP;
   if ((op & 0xF0FF) == 0x400B) return K_JSR;
   if (op == 0x000B) return K_RTS;
+  if (op == 0x001B) return K_SLEEP;
   if ((op & 0xF00F) == 0x3004) return K_SEQ;                                   /* DIV1 */
   if ((op & 0xF00F) == 0x000F || (op & 0xF00F) == 0x400F) return K_SEQ;        /* MAC.L, MAC.W */
   if ((op & 0xF0FF) == 0x401B) return K_SEQ;                                   /* TAS.B */
@@ -584,8 +586,8 @@ static int kindOf(u16 op) {
   return ok ? K_BODY : K_END;
 }
 
-static int isUncond(int k) { return k == K_END || (k >= K_BRA && k <= K_RTS); }
-static int hasDelay(int k) { return k >= K_BTS && k != K_BF && k != K_BT; }
+static int isUncond(int k) { return k == K_END || k == K_SLEEP || (k >= K_BRA && k <= K_RTS); }
+static int hasDelay(int k) { return k >= K_BTS && k <= K_RTS; }
 
 static void SH2DynRtsTail(SH2_struct *sh) {
   sh->branchDepth--;
@@ -706,6 +708,25 @@ static void translate(u16 op, int kind) {
     case K_BODY: body(op, &cyc, &dni); postSeq(cyc, dni); break;
     case K_SEQ: emitHandler(op); postSeq(0, 0); break;
     case K_END: emitHandler(op); addFix(be_jmp(), FX_DYN, 0, 0); break;
+    case K_SLEEP: {
+      /* The handler adds 3 cycles and leaves the PC on the SLEEP; the interpreter loop calls
+         it again until cycles >= target_cycles. Same total at once:
+         cycles += 3 * ceil((target - cycles) / 3), or 3 when the slice is already over
+         (instruction forced by doNotInterrupt). Nothing else changes, no C code is called. */
+      patch_t p1, p2;
+      be_sti(OFF_PC, pc);
+      be_cyc_get(T0); be_ld(T1, OFF_TGT);
+      be_setcc(T3, T0, T1, CC_LO); p1 = be_jz(T3);
+      be_sub(T1, T0); be_addi(T1, 2);
+      be_movi(T0, 0xAAAAAAABu); be_mul64(T0, T1, 0); be_shri(T1, 1);   /* T1 = (target - cycles + 2) / 3 */
+      be_mov(T0, T1); be_shli(T0, 1); be_add(T0, T1); be_cyc_addr(T0);
+      p2 = be_jmp();
+      be_bind(p1, E);
+      be_cyc_add(3);
+      be_bind(p2, E);
+      addFix(be_jmp(), FX_DYN, 0, 0);
+      break;
+    }
     case K_BT: case K_BF: {
       const u32 dest = pc + 4 + ((u32)(s32)(s8)op << 1);
       p = (kind == K_BT) ? be_jT0() : be_jT1();

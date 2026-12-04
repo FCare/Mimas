@@ -94,6 +94,28 @@ Recommandation : A, B, C d'abord (neutres ou exacts, gain mesurable), en gardant
 puis décider de D sur mesures. Le prototype saturnVulkan avait conclu la même chose : les
 deux SH-2 restent un îlot entrelacé en série, la spéculation seulement si elle se justifie.
 
+## Fait depuis la conception (4 décembre 2026, soir)
+
+- Étape A : l'entrelacement maître, esclave, SCU est dans une seule fonction,
+  `sh2RunSpan` (`yabause.c`). Francois confirme que tous les appels qui passent un nombre
+  de cycles partent de `yabause.c`, et que seuls le DSP et le DMA du SCU sont à
+  demi-fréquence. Traces identiques avant/après (VF2, Sega Rally, 2000 images).
+- SLEEP traduit par le dynarec en une seule opération (3 cycles par tour jusqu'à la fin de
+  la tranche, calculés d'un coup). Exact (banc, traces de Burning Rangers et NiGHTS
+  identiques à l'interpréteur), mais gain dans le bruit (1 à 2 %).
+
+Ce que cela apprend sur l'étape C : le temps n'est pas dans des SH-2 endormis. Les suites
+de tranches « au même état » de 8 à 63 tranches (35 % du maître dans Burning Rangers et
+NiGHTS) ne sont pas des SLEEP. Reste à identifier ces boucles (sans doute des attentes par
+scrutation) avant de compter sur C. Le gros du coût, 15 à 27 %, est le découpage lui-même
+quand les deux SH-2 travaillent : c'est l'étape D, donc la décision de Francois.
+
+Pour fusionner des quanta à l'identique il faudrait des frontières virtuelles de 32 cycles
+partout où la tranche sert d'unité : prise d'interruption en début de tranche,
+`timersEnd`/`frtWake`/WDT (rattrapage « à la fin de la dernière tranche »), DMA interne du
+SH-2, `ScuExec`, et les lectures de `target_cycles` par le DMA du SCU. Faisable mais
+intrusif.
+
 ## À faire ensuite
 
 0. Attendre l'avis de Francois sur la conception (référence à 1 cycle ? D.1, D.2 ou D.3 ?),
