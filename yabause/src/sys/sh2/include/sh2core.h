@@ -475,14 +475,14 @@ typedef struct SH2_struct_s
 
    void * ext;
 
-   u8 cacheOn;
-#ifdef USE_CACHE
+   u8 cacheOn;                 // bit CE de CCR (et option « cache émulé » active)
+   // Cache du SH7604 (manuel matériel, section 8) : 64 entrées, 4 voies de 16 octets.
+   // cacheData est aussi le tableau de données (zone 0xC0000000) : voie v en v * 0x400.
    u8 nbCacheWay;
-   u8 cacheLRU[64];
+   u8 cacheLRU[64];            // 6 bits de LRU par entrée
+   u8 cacheValid[64];          // bit v : la voie v de l'entrée est valide
    u8 cacheData[64][4][16];
-   u8 tagWay[64][0x80000];
-   u32 cacheTagArray[64][4];
-#endif
+   u32 cacheTagArray[64][4];   // étiquette (bits 28 à 10 de l'adresse) de chaque voie
    u32 cycleFrac;
    u32 cycleLost;
    int cdiff;
@@ -630,7 +630,7 @@ u8 CacheReadByte(SH2_struct *context, u8* mem, u32 addr);
 u16 CacheReadWord(SH2_struct *context, u8* mem, u32 addr);
 u32 CacheReadLong(SH2_struct *context, u8* mem, u32 addr);
 void CacheWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val);
-void CacheWriteShort(SH2_struct *context, u8* mem, u32 addr, u16 val);
+void CacheWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val);
 void CacheWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val);
 #endif
 void CacheInvalidate(SH2_struct *context,u32 addr);

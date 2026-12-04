@@ -648,8 +648,16 @@ static void FillMemoryArea(unsigned short start, unsigned short end,
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Zones de la partition 000 dont les accès passent par le cache du SH-2 quand il est allumé
+   (index : bits 27 à 16 de l'adresse). PROVISOIRE : RAM basse et RAM haute seulement, comme
+   avant ; le manuel (8.3) dit toute la partition. */
+static u8 sh2CachedArea[0x1000];
+
 void MappedMemoryInit()
 {
+   { int a; memset(sh2CachedArea, 0, sizeof(sh2CachedArea));
+     for (a = 0x20; a < 0x30; a++) sh2CachedArea[a] = 1;
+     for (a = 0x600; a < 0x800; a++) sh2CachedArea[a] = 1; }
    // Initialize everyting to unhandled to begin with
    FillMemoryArea(0x000, 0xFFF, &UnhandledMemoryReadByte,
                                 &UnhandledMemoryReadWord,
@@ -873,7 +881,8 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
       case 0x4:
       {
          ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
-         return DirectReadByte(CacheReadByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+         if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+         return DirectReadByte(ReadByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x2:
          return 0xFF;
@@ -929,7 +938,8 @@ u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
       }
       case 0x0: //0x0 cache
       ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
-           return DirectReadWord(CacheReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+           if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+         return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       case 0x2:
       case 0x5:
          return 0xFFFF;
@@ -985,7 +995,8 @@ u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
       case 0x0:
       {
         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
-         return DirectReadLong(CacheReadLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+         if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+         return DirectReadLong(ReadLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x2:
       case 0x5:
@@ -1051,7 +1062,8 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
       {
         CACHE_LOG("wb %x %x\n", addr, addr >> 29);
         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
-         DirectWriteByte(CacheWriteByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
+         if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
+         else DirectWriteByte(WriteByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          return;
       }
 
@@ -1120,7 +1132,8 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
 CACHE_LOG("ww %x %x\n", addr, addr >> 29);
          // Cache/Non-Cached
          ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
-         DirectWriteWord(CacheWriteWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
+         if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
+         else DirectWriteWord(WriteWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          return;
       }
 
@@ -1205,7 +1218,8 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
 CACHE_LOG("wl %x %x\n", addr, addr >> 29);
          // Cache/Non-Cached
          ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
-         DirectWriteLong(CacheWriteLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
+         if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
+         else DirectWriteLong(WriteLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          return;
       }
       case 0x2:

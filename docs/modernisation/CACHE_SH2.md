@@ -3,8 +3,8 @@
 Décision de Francois (4 décembre 2026) : « il faut réaligner le fonctionnement du cache en
 se rapprochant du matériel ». Référence unique : SH7604 Hardware Manual (ADE-602-085C),
 section 8 (texte extrait dans `saturnVulkan-refs/sh7604-docs/sh7604_hardware_manual.txt`,
-lignes 9528 à 10220). État : analyse faite, plan proposé, rien de changé encore sauf la
-purge sans `memset` (voir `ORDONNANCEUR.md`).
+lignes 9528 à 10220). État : étapes 1 et 2 du plan faites (5 décembre 2026), voir « Fait »
+en fin de document ; le tableau ci-dessous décrit le code **avant** ces étapes.
 
 ## Ce que dit le manuel, et ce que fait le code (`sys/sh2/src/sh2core.c`, `sys/memory/src/memory.c`)
 
@@ -61,3 +61,45 @@ tirés du manuel) et par les jeux (Astal ne démarre qu'avec le cache).
 
 Questions ouvertes pour Francois : le coût d'un défaut (étape 5) ; faut-il que le cache
 devienne actif par défaut (`kronos_usecache`) une fois réaligné.
+
+## Fait (5 décembre 2026, branche `ordonnanceur`)
+
+**Étape 1, tests.** `tests/materiel/rom/cache.c` : 38 vérifications (purge, ordre de
+remplacement et LRU, copie gardée, tableau de données, écriture au travers, purge
+associative, OD, CE, TAS, deux voies). Le banc est lancé avec `kronos_usecache=enabled`.
+L'ancien cache en ratait 20.
+
+**Étape 2, structure.** `sys/sh2/src/sh2core.c`, section « Cache » :
+
+- par processeur : `cacheValid[64]` (un bit par voie), `cacheTagArray`, `cacheLRU`,
+  `cacheData` ; l'étiquette est cherchée dans les quatre voies (`cacheFind`) ; la table
+  `tagWay` de 32 Mo par processeur a disparu ;
+- `cacheData` est aussi le tableau de données de la zone 0xC0000000 ;
+- activation par processeur : `memory.c` consulte `context->cacheOn` et `sh2CachedArea`
+  à chaque accès ; plus de listes de fonctions globales remplacées ;
+- éteindre le cache ne le purge plus ; purge associative seulement si l'étiquette est
+  présente, sans toucher au LRU ; bit OD ; lecture du tableau d'adresses avec V au bit 2 ;
+- sur un défaut, les quatre mots longs sont lus dans l'ordre du manuel (celui de l'adresse
+  demandée en dernier).
+
+Résultats : les 38 vérifications passent ; Astal (avec cache) démarre et donne la même
+image finale ; traces dynarec = interpréteur avec cache (Astal, 3600 images) et sans
+(Virtua Fighter 2) ; banc `tests/sh2` inchangé.
+
+**La chronologie change, cache allumé.** L'ancien code lisait une voie en appelant le
+gestionnaire de la RAM sur le tampon de la ligne, ce qui remettait à zéro la « dernière
+rangée » de la RAM haute ; l'écriture suivante en mémoire payait alors 2 cycles de
+changement de rangée, presque à chaque fois. Ce n'est plus le cas : un succès de cache ne
+touche plus à l'état du bus. Le maître va donc un peu plus vite cache allumé (compteur
+d'une boucle d'attente du BIOS différent dès l'image 5).
+
+Effet de bord relevé : la vérification « APPEL ET RETOUR » du VDP1 (banc matériel) passe en
+écart cache allumé. Le test attend le drapeau de fin de tracé (EDSR, CEF) ; avec la nouvelle
+chronologie il le lit à 1 avant que le tracé demandé soit dans le tampon. C'est le VDP1
+émulé qui est en cause (CEF devrait retomber dès que le tracé part), pas le cache : signalé
+au fil du banc matériel, écart enregistré dans la référence.
+
+À FAIRE dans cette étape : les étiquettes, bits V et LRU ne sont pas dans les sauvegardes
+d'état (ils ne l'étaient pas non plus avant) ; une sauvegarde chargée repart cache purgé.
+Outil : `KRONOS_CACHE_STALE=1` signale les lectures où la voie ne contient plus ce qu'il y
+a en mémoire.
