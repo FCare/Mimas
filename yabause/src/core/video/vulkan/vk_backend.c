@@ -32,6 +32,8 @@
 #include "vdp2.h"
 #include "threads.h"
 #include "vidcs.h"
+#include "vdp1_compute.h"
+#include "vk_vdp1.h"
 
 extern Ygl* _Ygl;
 extern int WaitVdp2Async(int sync);
@@ -56,6 +58,13 @@ extern int WinS[enBGMAX + 1];       /* vidcs.c (renommés vk_*) */
 extern int WinS_mode[enBGMAX + 1];
 
 YglTextureManager* YglTM_vdp2 = NULL;
+
+void vk_clearVDP1Framebuffer(int frame);
+u32* vk_getVDP1WriteFramebuffer(int frame);
+void vk_updateVdp1DrawingFBMem(int frame);
+void vk_YglGenerate(void);
+static void vdp1_ensure(void);
+static u32* vdp1_framebuffer(int frame);
 
 #define KVK_MAX_FRAMES 4
 #define KVK_MAX_COMPOSE 128
@@ -173,8 +182,8 @@ static void buffer_destroy(KvkBuffer* b) {
   memset(b, 0, sizeof(*b));
 }
 
-static void write_image_desc(VkDescriptorSet set, uint32_t binding, VkImageView view) {
-  VkDescriptorImageInfo ii = {R.sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+static void write_image_desc_layout(VkDescriptorSet set, uint32_t binding, VkImageView view, VkImageLayout layout) {
+  VkDescriptorImageInfo ii = {R.sampler, view, layout};
   VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
   w.dstSet = set;
   w.dstBinding = binding;
@@ -182,6 +191,10 @@ static void write_image_desc(VkDescriptorSet set, uint32_t binding, VkImageView 
   w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
   w.pImageInfo = &ii;
   vkUpdateDescriptorSets(g_vk.device, 1, &w, 0, NULL);
+}
+
+static void write_image_desc(VkDescriptorSet set, uint32_t binding, VkImageView view) {
+  write_image_desc_layout(set, binding, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -650,6 +663,7 @@ static int vk_render_init(void) {
 
 static void vk_render_deinit(void) {
   if (!g_vk.device || !R.ready) return;
+  vk1_deinit();
   vkDeviceWaitIdle(g_vk.device);
   VkDevice d = g_vk.device;
   for (int i = 0; i < SPRITE; ++i) {
@@ -765,7 +779,8 @@ int YglInit(int width, int height, unsigned int depth) {
     YuiMsg("[vulkan] initialisation du rendu impossible\n");
     return -1;
   }
-  YuiMsg("[vulkan] rendu VDP2 Vulkan prêt\n");
+  vdp1_ensure();
+  YuiMsg("[vulkan] rendu Vulkan prêt\n");
   return 0;
 }
 
@@ -774,9 +789,37 @@ void YglDeInit(void) {
   if (YglTM_vdp2) YglTMDeInit(&YglTM_vdp2);
 }
 
-void YglGenReset(void) {}
+static int g_rebuild = 1;  /* rebuild_frame_buffer de commongl.c */
+
+void YglGenReset(void) { g_rebuild = 1; }
 void VIDCSSync(void) {}
-int VIDCSGenFrameBuffer(void) { return 0; }
+
+/* VIDCSGenFrameBuffer (commongl.c) : après un changement de résolution, les
+   tampons VDP1 sont recréés en gardant leur contenu. */
+int VIDCSGenFrameBuffer(void) {
+  if (g_rebuild == 0) return 0;
+  u32* saved[2];
+  saved[0] = (u32*)malloc(0x20000 * 4);
+  saved[1] = (u32*)malloc(0x20000 * 4);
+  for (int j = 0; j < 2; j++) {
+    u32* buf = vdp1_framebuffer(j);
+    for (int i = 0; i < 0x20000; i++) saved[j][i] = (T1ReadLong((u8*)buf, i * 4) & 0xFFFF);
+    _Ygl->vdp1fb_read_buf[j] = NULL;
+  }
+  vk_YglGenerate();
+  for (int j = 0; j < 2; j++) {
+    u32* buf = vk_getVDP1WriteFramebuffer(j);
+    for (int i = 0; i < 0x20000; i++) buf[i] = (saved[j][i] & 0xFFFF) | 0xFF000000;
+    vk_updateVdp1DrawingFBMem(j);
+    _Ygl->vdp1IsNotEmpty[j] = -1;
+    _Ygl->FBDirty[j] = 1;
+  }
+  free(saved[0]);
+  free(saved[1]);
+  g_rebuild = 0;
+  _Ygl->needWinUpdate = 1;
+  return 0;
+}
 
 void YglReset(YglLevel level) {
   level.prgcurrent = 0;
@@ -803,6 +846,7 @@ void YglChangeResolution(int w, int h) {
   _Ygl->height = h;
   _Ygl->vdp1width = (int)(512 * _Ygl->vdp1wdensity);
   _Ygl->vdp1height = (int)(256 * _Ygl->vdp1hdensity);
+  g_rebuild = 1;
   if (_Ygl->vdp1ratio != 1.0f) {
     _Ygl->vdp1ratio = 1.0f;
     if (VIDCore && VIDCore->SetupVdp1Scale) VIDCore->SetupVdp1Scale(1);
@@ -1071,6 +1115,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     clear_levels();
     return;
   }
+  VIDCSGenFrameBuffer();
   const unsigned lw = (unsigned)_Ygl->rwidth, lh = (unsigned)_Ygl->rheight;
   const unsigned ow = (unsigned)_Ygl->width, oh = (unsigned)_Ygl->height;
   if (!lw || !lh || !ow || !oh || !ensure_targets(lw, lh, ow, oh)) {
@@ -1083,6 +1128,8 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     return;
   }
 
+  /* Le tracé VDP1 en attente part avant la composition, qui le lit. */
+  vk1_flush(0);
   g_vk.iface->wait_sync_index(g_vk.iface->handle);
   KvkFrame* fr = &R.frame[g_vk.iface->get_sync_index(g_vk.iface->handle) % R.nframes];
   VkCommandBuffer cmd = fr->cmd;
@@ -1090,9 +1137,15 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   vkBeginCommandBuffer(cmd, &bi);
+  {
+    /* écritures du VDP1 (calcul, transferts) visibles de la composition */
+    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+  }
 
-  /* La sortie garde son contenu d'une image à l'autre (les points écartés par
-     nbFrame en mode entrelacé restent ceux de l'image précédente). */
   if (R.out_fresh) {
     /* première image après création : partir du noir */
     kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
@@ -1179,6 +1232,10 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                   useLineColorOffset, varVdp2Regs);
     for (int i = 0; i < 6; ++i)
       write_image_desc(fr->comp_set, (uint32_t)(1 + i), prio_layer[i] ? R.layer[prio_layer[i] - 1].view : R.dummy.view);
+    if (vk1_ready()) {
+      write_image_desc_layout(fr->comp_set, 11, vk1_fb_view(_Ygl->readframe), VK_IMAGE_LAYOUT_GENERAL);
+      write_image_desc_layout(fr->comp_set, 12, vk1_mesh_view(_Ygl->readframe), VK_IMAGE_LAYOUT_GENERAL);
+    }
 
     VkPipeline pipe = compose_pipeline(getVDP2ProgIndex(varVdp2Regs, id));
     if (pipe) {
@@ -1226,34 +1283,114 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* VDP1 et RBG : pas encore portés                                           */
+/* VDP1 : tampons d'image (yglcs.c, commongl.c) ; le tracé est dans vk_vdp1.c */
 /* ------------------------------------------------------------------------- */
 
-static u32 g_vdp1_fb[2][512 * 256];
-GLuint GetCSVDP1fb(int id) { (void)id; return 0; }
-int VIDCSEraseWriteVdp1(int id) { (void)id; return 0; }
-void VIDCSFinsihDraw(void) {}
-void VIDCSFrameChangeVdp1(void) {
-  _Ygl->drawframe = 1 - _Ygl->drawframe;
-  _Ygl->readframe = 1 - _Ygl->readframe;
+static u32 g_vdp1_write[2][512 * 256];   /* tampon écrit par le processeur (vdp1AccessTex) */
+static unsigned g_vdp1_w, g_vdp1_h;
+
+/* vdp1_compute_init quand la taille du tampon VDP1 change. */
+static void vdp1_ensure(void) {
+  if (!R.ready) return;
+  if (vk1_ready() && g_vdp1_w == (unsigned)_Ygl->vdp1width && g_vdp1_h == (unsigned)_Ygl->vdp1height) return;
+  vdp1_compute_init(_Ygl->vdp1width, _Ygl->vdp1height, _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f);
+  g_vdp1_w = (unsigned)_Ygl->vdp1width;
+  g_vdp1_h = (unsigned)_Ygl->vdp1height;
+  _Ygl->vdp1fb_read_buf[0] = _Ygl->vdp1fb_read_buf[1] = NULL;
 }
+
+GLuint GetCSVDP1fb(int id) { return (GLuint)(id == 0 ? get_vdp1_tex(_Ygl->readframe) : get_vdp1_mesh(_Ygl->readframe)); }
+
+/* Même logique que yglcs.c. */
+int VIDCSEraseWriteVdp1(int id) {
+  float col[4] = {0.0f};
+  if (!vk1_ready()) return 0;
+  _Ygl->vdp1_stencil_mode = 0;
+  u16 color = Vdp1Regs->EWDR;
+  int shift = ((Vdp1Regs->TVMR & 0x1) == 1) ? 4 : 3;
+  int limits[4] = {0};
+  limits[0] = ((Vdp1Regs->EWLR >> 9) & 0x3F) << shift;
+  limits[1] = ((Vdp1Regs->EWLR) & 0x1FF);
+  limits[2] = (((Vdp1Regs->EWRR >> 9) & 0x7F) << shift) - 1;
+  limits[3] = ((Vdp1Regs->EWRR) & 0x1FF);
+  if ((limits[2] == -1) || (limits[3] == 0)) return 0;
+  if ((limits[0] >= limits[2]) || (limits[1] > limits[3])) return 0;
+  col[0] = (color & 0xFF) / 255.0f;
+  col[1] = ((color >> 8) & 0xFF) / 255.0f;
+  vdp1_clear(id, col, limits);
+  return ((limits[2] - limits[0]) * (limits[3] - limits[1])) >> (Vdp1Regs->TVMR & 0x1);
+}
+
+void VIDCSFinsihDraw(void) {}
 void VIDCSRenderVDP1(void) {}
-void startVdp1Render(void) {}
-void endVdp1Render(void) {}
-void startVdp1RenderUpscale(void) {}
-void endVdp1RenderUpscale(void) {}
-int vdp1_add(vdp1cmd_struct* cmd, int clipcmd) { (void)cmd; (void)clipcmd; return 0; }
-int vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd) { (void)cmd; (void)clipcmd; return 0; }
-void vdp1_update_banding(void) {}
-void vdp1_update_mesh(void) {}
-void vdp1_write(void) {}
+
+void VIDCSFrameChangeVdp1(void) {
+  u32 current_drawframe = 0;
+  if (_Ygl->shallVdp1Erase[_Ygl->readframe] != 0) {
+    _Ygl->shallVdp1Erase[_Ygl->readframe] = 0;
+    VIDCSEraseWriteVdp1(_Ygl->readframe);
+    vk_clearVDP1Framebuffer(_Ygl->readframe);
+  }
+  VIDCSRenderVDP1();
+  current_drawframe = _Ygl->drawframe;
+  _Ygl->drawframe = _Ygl->readframe;
+  _Ygl->readframe = current_drawframe;
+  _Ygl->vdp1fb_read_buf[_Ygl->drawframe] = NULL;
+}
+
+/* RBG : À FAIRE (rbg_compute.cpp) ; leurs quadrilatères sont jetés au rendu. */
 void RBGGenerator_init(int width, int height) { (void)width; (void)height; }
 void RBGGenerator_onFinish(void) {}
 
-/* Tampon VDP1 vu par l'émulation (renderer.c). */
-void vk_clearVDP1Framebuffer(int frame) { memset(g_vdp1_fb[frame & 1], 0, sizeof(g_vdp1_fb[0])); }
-u32* vk_getVDP1ReadFramebuffer(void) { return g_vdp1_fb[_Ygl->drawframe & 1]; }
-u32* vk_getVDP1WriteFramebuffer(int frame) { return g_vdp1_fb[frame & 1]; }
-void vk_syncVdp1FBBuffer(u32 addr) { (void)addr; }
-void vk_updateVdp1DrawingFBMem(int frame) { (void)frame; }
-void vk_YglGenerate(void) {}
+/* --- Tampon VDP1 vu par l'émulation (renderer.c), logique de commongl.c --- */
+
+static u32* vdp1_framebuffer(int frame) {
+  if (_Ygl->shallVdp1Erase[frame] != 0) {
+    _Ygl->shallVdp1Erase[frame] = 0;
+    VIDCSEraseWriteVdp1(frame);
+    vk_clearVDP1Framebuffer(frame);
+  }
+  if (_Ygl->vdp1fb_read_buf[frame] == NULL) {
+    vdp1_ensure();
+    _Ygl->vdp1fb_read_buf[frame] = vdp1_read(frame);
+  }
+  return _Ygl->vdp1fb_read_buf[frame];
+}
+
+u32* vk_getVDP1ReadFramebuffer(void) { return vdp1_framebuffer(_Ygl->drawframe); }
+
+u32* vk_getVDP1WriteFramebuffer(int frame) {
+  if (_Ygl->vdp1fb_write_buf[frame] == NULL) {
+    vdp1_ensure();
+    _Ygl->vdp1fb_write_buf[frame] = g_vdp1_write[frame & 1];
+  }
+  return _Ygl->vdp1fb_write_buf[frame];
+}
+
+void vk_syncVdp1FBBuffer(u32 addr) {
+  if (_Ygl->vdp1fb_read_buf[_Ygl->drawframe] != NULL && _Ygl->vdp1fb_write_buf[_Ygl->drawframe] != NULL)
+    _Ygl->vdp1fb_read_buf[_Ygl->drawframe][addr] = _Ygl->vdp1fb_write_buf[_Ygl->drawframe][addr];
+}
+
+void vk_updateVdp1DrawingFBMem(int frame) {
+  if (_Ygl->vdp1fb_write_buf[frame] != NULL) {
+    vk1_upload_access(frame, g_vdp1_write[frame & 1]);
+    _Ygl->vdp1fb_write_buf[frame] = NULL;
+  }
+}
+
+void vk_clearVDP1Framebuffer(int frame) {
+  _Ygl->vdp1fb_read_buf[frame] = NULL;
+  if (_Ygl->FBDirty[frame] != 0) {
+    u32* buf = vk_getVDP1WriteFramebuffer(frame);
+    memset(buf, 0, 512 * 256 * 4);
+    vk_updateVdp1DrawingFBMem(frame);
+    _Ygl->FBDirty[frame] = 0;
+  }
+}
+
+void vk_YglGenerate(void) {
+  g_vdp1_w = g_vdp1_h = 0;
+  _Ygl->vdp1fb_write_buf[0] = _Ygl->vdp1fb_write_buf[1] = NULL;
+  vdp1_ensure();
+}

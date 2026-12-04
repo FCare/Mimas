@@ -106,6 +106,9 @@ Points 1 et 2 faits ; point 3 commencé :
 | `vulkan/vk_rename.h` | `#define X vk_X` pour les symboles de `vidcs.c` et du socle ; à régénérer (`nm` sur `vidcs.o`) si `vidcs.c` gagne un symbole global |
 | `vulkan/vk_backend.c` | socle Vulkan : `YglInit`, atlas, tampons par ligne, `VIDCSRender` (passes NBG, composition provisoire, présentation), bouchons VDP1/RBG |
 | `vulkan/vidvk.c` | fonctions de `renderer.c` purement processeur (recopie de la CRAM) |
+| `vulkan/vdp1_compute_vk.c` | seconde compilation de `vdp1_compute.c` (logique VDP1 commune) |
+| `vulkan/vk_vdp1.c` | parties Vulkan du VDP1 : programmes compute, lots de commandes, anneau de transfert, relecture |
+| `opengl/compute_shader/include/vdp1_shader_uniforms.h` | uniformes des shaders VDP1 par rendu (constantes poussées en Vulkan) |
 
 Correspondance avec OpenGL pour le tracé d'un plan : l'atlas est lu par `texelFetch` aux mêmes
 coordonnées, le sommet est multiplié par `rbgModelView` puis `y` est inversé (Vulkan trace la

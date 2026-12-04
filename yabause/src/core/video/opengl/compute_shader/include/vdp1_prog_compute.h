@@ -2,6 +2,7 @@
 #define VDP1_PROG_COMPUTE_H
 
 #include "ygl.h"
+#include "vdp1_shader_uniforms.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,13 +31,7 @@ static const char vdp1_draw_line_start_f[] =
 "  cmdparameter_struct cmd[];\n"
 "};\n"
 "layout(std430, binding = 3) readonly buffer VDP1RAM { uint Vdp1Ram[]; };\n"
-"layout(location = 4) uniform bool is8bit;\n"
-"layout(location = 8) uniform ivec2 sysClip;\n"
-"layout(location = 9) uniform ivec4 usrClip;\n"
-"layout(location = 11) uniform bool antialiased;\n"
-"layout(location = 12) uniform int nbLines;\n"
-"layout(location = 13) uniform int nbLineDraw;\n"
-"layout(location = 14) uniform ivec2 bound;\n"
+VDP1_LINE_UNIFORMS
 
 "shared uint endIndex[256];\n"
 
@@ -84,13 +79,7 @@ static const char vdp1_draw_line_start_f_rw[] =
 "  cmdparameter_struct cmd[];\n"
 "};\n"
 "layout(std430, binding = 3) readonly buffer VDP1RAM { uint Vdp1Ram[]; };\n"
-"layout(location = 4) uniform bool is8bit;\n"
-"layout(location = 8) uniform ivec2 sysClip;\n"
-"layout(location = 9) uniform ivec4 usrClip;\n"
-"layout(location = 11) uniform bool antialiased;\n"
-"layout(location = 12) uniform int nbLines;\n"
-"layout(location = 13) uniform int nbLineDraw;\n"
-"layout(location = 14) uniform ivec2 bound;\n"
+VDP1_LINE_UNIFORMS
 
 "shared uint endIndex[256];\n"
 

@@ -119,11 +119,27 @@ change n'est pas forcément une régression : comparer les planches.
   - Vérifié : BIOS et écran de licence SEGA identiques au pixel près à OpenGL (Guardian
     Heroes, image 600) ; à l'image 300 seuls diffèrent les éclats du BIOS, tracés par le VDP1.
     Empreinte OpenGL de VF2 inchangée.
-  - PROVISOIRE : pas de VDP1 ni de RBG (le déroulement de certains jeux change donc en
-    Vulkan) ; pas d'agrandissement interne ni de filtre de sortie ; tampon de sommets de
+  - PROVISOIRE : pas d'agrandissement interne ni de filtre de sortie ; tampon de sommets de
     32 Mo par image ; toutes les données par ligne et l'atlas utilisé recopiés à chaque image
     (environ 4,5 Mo).
+- **Vulkan, jalon 4 : VDP1.** `vdp1_compute.c` est compilé deux fois comme `vidcs.c`
+  (`vulkan/vdp1_compute_vk.c`) : découpage des commandes en lignes et choix des programmes
+  communs ; ses parties OpenGL sont isolées derrière cinq fonctions (`vdp1_backend_init`,
+  `vdp1_prepare_program`, `vdp1_upload_ram`, `vdp1_dispatch_lines`, `vdp1_dispatch_cmd`) plus
+  start/end, effacement, écriture, relecture. Le Vulkan (`vulkan/vk_vdp1.c`) reprend les mêmes
+  programmes GLSL ; seuls les uniformes deviennent des constantes poussées
+  (`vdp1_shader_uniforms.h`, macros par rendu, texte OpenGL inchangé). Le tracé est enregistré
+  en lots soumis à la fin de l'image, à une relecture par le processeur ou quand la tranche
+  d'anneau du lot est pleine.
+  - Vérifié (3000 images, Start toutes les 300) : Daytona, Guardian Heroes, Virtual Hydlide,
+    Alone in the Dark et 3D Baseball ont la même empreinte en Vulkan qu'en OpenGL ; NiGHTS,
+    Virtua Fighter 2 et Sega Rally diffèrent par les plans de rotation (RBG), pas encore
+    portés (fond du menu de Sega Rally absent). Empreinte OpenGL de VF2 inchangée ; le build
+    Makefile compile toujours.
+  - PROVISOIRE : un tracé VDP1 soumis après le rendu d'une image mais avant que le frontal
+    soumette la composition passerait devant elle (sans effet tant que la composition lit le
+    tampon d'affichage et le VDP1 le tampon de tracé).
 
 ## En cours
 
-Étape 4 : VDP1 compute (`vdp1_compute.c`) puis RBG compute (`rbg_compute.cpp`) en Vulkan.
+Étape 4 : RBG compute (`rbg_compute.cpp`) en Vulkan, puis agrandissement interne et filtres de sortie.

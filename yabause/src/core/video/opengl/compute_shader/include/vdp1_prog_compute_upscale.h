@@ -2,6 +2,7 @@
 #define VDP1_PROG_COMPUTE_UPSCALE_H
 
 #include "ygl.h"
+#include "vdp1_shader_uniforms.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,7 +40,7 @@ SHADER_VERSION_COMPUTE
 "layout(local_size_x = %d, local_size_y = %d) in;\n"
 "layout(rgba8, binding = 0) writeonly uniform image2D outSurface;\n"
 "layout(rgba8, binding = 1) readonly uniform image2D fbSurface;\n"
-"layout(location = 2) uniform vec2 upscale;\n"
+VDP1_RW_UNIFORMS
 "void main()\n"
 "{\n"
 "  ivec2 size = imageSize(outSurface);\n"
@@ -69,7 +70,7 @@ SHADER_VERSION_COMPUTE
 "layout(local_size_x = %d, local_size_y = %d) in;\n"
 "layout(rgba8, binding = 0) readonly uniform image2D s_texture;  \n"
 "layout(std430, binding = 1) writeonly buffer VDP1FB { uint Vdp1FB[]; };\n"
-"layout(location = 2) uniform vec2 upscale;\n"
+VDP1_RW_UNIFORMS
 "void main()\n"
 "{\n"
 "  ivec2 size = imageSize(s_texture);\n"
@@ -99,8 +100,7 @@ SHADER_VERSION_COMPUTE
 "layout(local_size_x = %d, local_size_y = %d) in;\n"
 "layout(rgba8, binding = 0) writeonly uniform image2D outSurface;\n"
 "layout(rgba8, binding = 1) writeonly uniform image2D outMesh;\n"
-"layout(location = 2) uniform vec4 col;\n"
-"layout(location = 3) uniform ivec4 limits;\n"
+VDP1_CLEAR_UNIFORMS
 "void main()\n"
 "{\n"
 "  ivec2 size = imageSize(outSurface);\n"
@@ -225,11 +225,7 @@ SHADER_VERSION_COMPUTE
 "layout(std430, binding = 6) readonly buffer CMD_LIST { \n"
 "  cmdparameter_struct cmd[];\n"
 "};\n"
-"layout(location = 4) uniform bool is8bit;\n"
-"layout(location = 7) uniform vec2 upscale;\n"
-"layout(location = 8) uniform ivec2 sysClip;\n"
-"layout(location = 9) uniform ivec4 usrClip;\n"
-"layout(location = 10) uniform ivec2 tl;\n"
+VDP1_UPSCALE_DRAW_UNIFORMS
 "shared uint endIndex[256];\n"
 
 //===================================================================

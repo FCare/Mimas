@@ -479,6 +479,7 @@ static int getProgramId() {
 	}
 }
 
+#ifndef KRONOS_VK_BUILD
 int ErrorHandle(const char* name)
 {
 #ifdef VDP1CDEBUG
@@ -642,6 +643,9 @@ static int generateComputeBuffer(int w, int h) {
 	vdp1_clear(1, col, limits);
   return 0;
 }
+
+static int vdp1_backend_init(int w, int h) { return generateComputeBuffer(w, h); }
+#endif
 
 static int computeBresenhamLinePoints(int x1, int y1, int x2, int y2, point **data) {
 	//Need to handle upscale smoothing
@@ -957,6 +961,7 @@ void vdp1_update_mesh(void) {
 	vdp1_compute_reset();
 }
 
+#ifndef KRONOS_VK_BUILD
 void startVdp1Render() {
 	if (oldProg == -1) return;
 	glUseProgram(prg_vdp1[oldProg]);
@@ -988,6 +993,61 @@ void endVdp1Render() {
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+
+/* Parties propres à OpenGL du tracé (le Vulkan les fournit dans vulkan/vk_vdp1.c). */
+static void vdp1_prepare_program(int progId) {
+	if (prg_vdp1[progId] == 0) {
+		prg_vdp1[progId] = createProgram(sizeof(a_prg_vdp1[progId]) / sizeof(char*), (const GLchar**)a_prg_vdp1[progId]);
+	}
+}
+
+static void vdp1_upload_ram(void) {
+	if (Vdp1External.updateVdp1Ram != 0) {
+		glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_vdp1ram_);
+		glBufferSubData(GL_SHADER_STORAGE_BUFFER, vdp1Ram_update_start, vdp1Ram_update_end-vdp1Ram_update_start, (void*)&Vdp1Ram[vdp1Ram_update_start]);
+		vdp1Ram_update_start = 0x80000;
+		vdp1Ram_update_end = 0x0;
+		Vdp1External.updateVdp1Ram = 0;
+	}
+}
+
+static void vdp1_dispatch_lines(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, int antialiased, point Bound, int dx, int dy) {
+	glUniform1i(11, antialiased);
+	glUniform2i(14, Bound.x, Bound.y);
+	glUniform1i(12, nbTotalLines);
+	for (int i = 0; i<nbLines; i+=NB_LINE_MAX_PER_DRAW) {
+		int drawNbLines = MIN(NB_LINE_MAX_PER_DRAW,(nbLines - i));
+		glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_cmd_line_list_);
+		glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, drawNbLines*sizeof(cmd_poly), (void*)&cmd_pol[i]);
+		glUniform1i(13, drawNbLines);
+		flushVdp1Render((dx+WORKSIZE_L-1)/WORKSIZE_L, (dy+WORKSIZE_P-1)/WORKSIZE_P); //might be better to launch only the right number of workgroup
+	}
+}
+
+static void vdp1_dispatch_cmd(vdp1cmd_struct* cmd, point tl, int wx, int wy) {
+	glUniform2i(10, tl.x, tl.y);
+	vdp1_upload_ram();
+	glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_cmd_list_);
+	glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(vdp1cmd_struct), (void*)cmd);
+  glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+  glDispatchCompute(wx, wy, 1); //might be better to launch only the right number of workgroup
+  ErrorHandle("glDispatchCompute");
+}
+#else
+/* Rendu Vulkan : vulkan/vk_vdp1.c (noms renommés vk_* par vk_rename.h). */
+extern int vdp1_backend_init(int w, int h);
+extern void vdp1_prepare_program(int progId);
+extern void vdp1_upload_ram(void);
+extern void vdp1_dispatch_lines(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, int antialiased, point Bound, int dx, int dy);
+extern void vdp1_dispatch_cmd(vdp1cmd_struct* cmd, point tl, int wx, int wy);
+#endif
+
+/* Pour le rendu Vulkan : sources GLSL d'un programme (terminées par NULL),
+   programme courant, rapport d'agrandissement. */
+const char** vdp1_program_source(int progId) { return (const char**)a_prg_vdp1[progId]; }
+int vdp1_current_program(void) { return oldProg; }
+int vdp1_tex_ratio(void) { return tex_ratio; }
+
 static void drawPolygonLine(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, u32 type, int overlap, point A, point B) {
 	if (nbLines == 0) return;
 	// nbLines = nbTotalLines = 1;
@@ -999,24 +1059,14 @@ static void drawPolygonLine(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, u3
 	if (progId == DRAW_QUAD_UNSUPPORTED_NO_MESH) return;
 
 
-	if (prg_vdp1[progId] == 0) {
-		prg_vdp1[progId] = createProgram(sizeof(a_prg_vdp1[progId]) / sizeof(char*), (const GLchar**)a_prg_vdp1[progId]);
-	}
+	vdp1_prepare_program(progId);
 	if (oldProg != progId) {
 		// 	Might be some stuff to clean
 			oldProg = progId;
 			if (VIDCore->startVdp1Render) VIDCore->startVdp1Render();
 	}
 
-	if (Vdp1External.updateVdp1Ram != 0) {
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_vdp1ram_);
-		glBufferSubData(GL_SHADER_STORAGE_BUFFER, vdp1Ram_update_start, vdp1Ram_update_end-vdp1Ram_update_start, (void*)&Vdp1Ram[vdp1Ram_update_start]);
-		vdp1Ram_update_start = 0x80000;
-		vdp1Ram_update_end = 0x0;
-		Vdp1External.updateVdp1Ram = 0;
-	}
-	glUniform1i(11, (type==DISTORTED)||(type==POLYGON));
-	// glUniform1i(11, greed);
+	vdp1_upload_ram();
 	A.x = MIN(A.x, Vdp1Regs->systemclipX2);
 	A.y = MIN(A.y, Vdp1Regs->systemclipY2);
 	B.x = MIN(B.x, Vdp1Regs->systemclipX2);
@@ -1037,15 +1087,7 @@ static void drawPolygonLine(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, u3
 		//Top left point is at limit, so quad will not be displayed, do not compute
 		return;
 	}
-	glUniform2i(14, Bound.x, Bound.y);
-	glUniform1i(12, nbTotalLines);
-	for (int i = 0; i<nbLines; i+=NB_LINE_MAX_PER_DRAW) {
-		int drawNbLines = MIN(NB_LINE_MAX_PER_DRAW,(nbLines - i));
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_cmd_line_list_);
-		glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, drawNbLines*sizeof(cmd_poly), (void*)&cmd_pol[i]);
-		glUniform1i(13, drawNbLines);
-		flushVdp1Render((dx+WORKSIZE_L-1)/WORKSIZE_L, (dy+WORKSIZE_P-1)/WORKSIZE_P); //might be better to launch only the right number of workgroup
-	}
+	vdp1_dispatch_lines(cmd_pol, nbTotalLines, nbLines, (type==DISTORTED)||(type==POLYGON), Bound, dx, dy);
 }
 
 int vdp1_add(vdp1cmd_struct* cmd, int clipcmd) {
@@ -1616,6 +1658,7 @@ static int getProgramLine(cmd_poly* cmd_pol, int type){
 }
 
 
+#ifndef KRONOS_VK_BUILD
 void startVdp1RenderUpscale() {
 	if (oldProg == -1) return;
 	glUseProgram(prg_vdp1[oldProg]);
@@ -1706,6 +1749,8 @@ u32* vdp1_read(int frame) {
 }
 
 
+#endif
+
 void vdp1_compute_init(int width, int height, float ratio)
 {
 	int length = sizeof(vdp1_write_f_base) + 64;
@@ -1742,10 +1787,11 @@ void vdp1_compute_init(int width, int height, float ratio)
 
   work_groups_x = _Ygl->vdp1width / local_size_x;
   work_groups_y = _Ygl->vdp1height / local_size_y;
-  generateComputeBuffer(_Ygl->vdp1width, _Ygl->vdp1height);
+  vdp1_backend_init(_Ygl->vdp1width, _Ygl->vdp1height);
 	return;
 }
 
+#ifndef KRONOS_VK_BUILD
 int get_vdp1_tex(int id) {
 	glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 	return compute_tex[id];
@@ -1754,13 +1800,12 @@ int get_vdp1_tex(int id) {
 int get_vdp1_mesh(int id) {
 	return mesh_tex[id];
 }
+#endif
 void vdp1_compute(vdp1cmd_struct* cmd, point tl, point br) {
   GLuint error;
 	int progId = getProgramId();
 
-	if (prg_vdp1[progId] == 0){
-		prg_vdp1[progId] = createProgram(sizeof(a_prg_vdp1[progId]) / sizeof(char*), (const GLchar**)a_prg_vdp1[progId]);
-	}
+	vdp1_prepare_program(progId);
 
 	VDP1CPRINT("Draw VDP1 on %d\n", _Ygl->drawframe);
 	if (oldProg != progId) {
@@ -1769,29 +1814,15 @@ void vdp1_compute(vdp1cmd_struct* cmd, point tl, point br) {
 		if (VIDCore->startVdp1Render) VIDCore->startVdp1Render();
 	}
 
-	glUniform2i(10, tl.x, tl.y);
-	if (Vdp1External.updateVdp1Ram != 0) {
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_vdp1ram_);
-		glBufferSubData(GL_SHADER_STORAGE_BUFFER, vdp1Ram_update_start, vdp1Ram_update_end-vdp1Ram_update_start, (void*)&Vdp1Ram[vdp1Ram_update_start]);
-		vdp1Ram_update_start = 0x80000;
-		vdp1Ram_update_end = 0x0;
-		Vdp1External.updateVdp1Ram = 0;
-	}
-
-	glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_cmd_list_);
-	glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(vdp1cmd_struct), (void*)cmd);
-
 	int wx = ((br.x-tl.x+1)+local_size_x-1)/local_size_x;
 	int wy = ((br.y-tl.y+1)+local_size_y-1)/local_size_y;
-
-  glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-  glDispatchCompute(wx, wy, 1); //might be better to launch only the right number of workgroup
-  ErrorHandle("glDispatchCompute");
+	vdp1_dispatch_cmd(cmd, tl, wx, wy);
 
   return;
 }
 
-void vdp1_compute_reset(void) {
+#ifndef KRONOS_VK_BUILD
+static void vdp1_backend_reset(void) {
 	for(int i = 0; i<NB_PRG; i++) {
 		if(prg_vdp1[i] != 0) {
 			glDeleteProgram(prg_vdp1[i]);
@@ -1800,3 +1831,15 @@ void vdp1_compute_reset(void) {
 	}
 	oldProg = -1;
 }
+#else
+extern void vdp1_backend_reset(void);
+#endif
+
+void vdp1_compute_reset(void) {
+	vdp1_backend_reset();
+	oldProg = -1;
+}
+
+/* Rendu Vulkan : endVdp1Render oublie le programme courant, comme en OpenGL. */
+void vdp1_reset_current_program(void) { oldProg = -1; }
+

@@ -1,6 +1,6 @@
 /*  Renommage des symboles de vidcs.c et du socle de rendu pour la seconde
     compilation de vidcs.c (rendu Vulkan, voir vidcs_vk.c). Généré à partir de
-    nm sur vidcs.o ; à régénérer si vidcs.c gagne des symboles globaux.
+    nm sur vidcs.o et vdp1_compute.o ; à régénérer si l'un d'eux gagne des symboles globaux.
 */
 #ifndef KRONOS_VK_RENAME_H
 #define KRONOS_VK_RENAME_H
@@ -98,4 +98,25 @@
 #define vdp1cob vk_vdp1cob
 #define vdp1cog vk_vdp1cog
 #define vdp1cor vk_vdp1cor
+/* vdp1_compute.c, seconde compilation (vdp1_compute_vk.c), et son socle Vulkan (vk_vdp1.c) */
+#define drawLine vk_drawLine
+#define ErrorHandle vk_ErrorHandle
+#define get_vdp1_mesh vk_get_vdp1_mesh
+#define get_vdp1_tex vk_get_vdp1_tex
+#define vdp1_clear vk_vdp1_clear
+#define vdp1_compute vk_vdp1_compute
+#define vdp1_compute_init vk_vdp1_compute_init
+#define vdp1_compute_reset vk_vdp1_compute_reset
+#define vdp1_current_program vk_vdp1_current_program
+#define vdp1_program_source vk_vdp1_program_source
+#define vdp1_read vk_vdp1_read
+#define vdp1_tex_ratio vk_vdp1_tex_ratio
+#define vdp1_update_performance vk_vdp1_update_performance
+#define vdp1_backend_init vk_vdp1_backend_init
+#define vdp1_prepare_program vk_vdp1_prepare_program
+#define vdp1_upload_ram vk_vdp1_upload_ram
+#define vdp1_dispatch_lines vk_vdp1_dispatch_lines
+#define vdp1_dispatch_cmd vk_vdp1_dispatch_cmd
+#define vdp1_backend_reset vk_vdp1_backend_reset
+#define vdp1_reset_current_program vk_vdp1_reset_current_program
 #endif
