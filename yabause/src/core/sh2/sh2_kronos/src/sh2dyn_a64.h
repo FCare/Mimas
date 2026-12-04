@@ -239,6 +239,10 @@ static void be_ram_store(int size) {
   else EI(0x38206800u | (A_S0 << 16) | (A_S1 << 5) | 2);
 }
 
+static void be_dyn_inc(int off) {
+  a64_mem(A_LDR, 2, A_S0, A_DYN, (u32)off); a64_addi(A_S0, A_S0, 1); a64_mem(A_STR, 2, A_S0, A_DYN, (u32)off);
+}
+
 /* Exit stubs. */
 static void be_stub_resume(u32 pc, u32 idx, int dni, u8 *blockTail) {
   if (dni) be_st8i(OFF_DNI, 1);

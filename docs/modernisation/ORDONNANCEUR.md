@@ -182,6 +182,38 @@ Temps SH-2+SCU, 3000 images, dynarec :
 Les empreintes de référence (`empreintes-reference.txt`) changent pour les jeux décalés :
 à réenregistrer à la fusion.
 
+## Attentes : boucles de scrutation en mémoire (4 décembre 2026)
+
+Francois : les attentes ne sont pas des SLEEP, mais la scrutation du registre de
+synchronisation du compteur avec l'esclave, ou l'attente d'un sémaphore en mémoire. Ordre
+décidé : D.1, les attentes, puis le cache.
+
+Fait dans le dynarec (`SH2DynWait`, `sh2dyn.c`) pour les sémaphores en mémoire : un bloc
+qui boucle sur sa première instruction par un BT ou BF, sans aucune écriture ni appel de
+gestionnaire, appelle `SH2DynWait` sur son arc de retour. Quand la boucle est revenue trois
+fois de suite au même état **dans le même appel à `Exec`** (mêmes registres, même nombre
+de cycles par tour, toutes les lectures servies directement par la RAM haute), les tours
+qui tiennent avant `target_cycles` sont sautés d'un coup ; le dernier tour, partiel, est
+exécuté normalement. Exemple : NiGHTS, maître, `mov.b @(3,GBR),r0 ; cmp/pz r0 ; bt`.
+
+Piège rencontré : il faut que les trois observations soient dans le même appel à `Exec`.
+Entre deux appels l'autre SH-2 tourne et laisse la RAM haute sur une autre rangée ; la
+première lecture de la nouvelle tranche coûte alors 2 cycles de plus, alors que le tour en
+cours au changement de tranche paraissait identique. Sans cette condition, la tranche
+finissait une instruction trop tôt (traces différentes sur trois jeux sur quatre).
+
+Vérifié : traces identiques à l'interpréteur sur NiGHTS, Virtua Fighter 2, Burning Rangers
+et Sega Rally (3000 images) ; 68 à 111 millions de tours sautés par jeu. Le banc `tests/sh2`
+ne couvre pas ce raccourci (ses lectures passent toujours par la fonction mémoire).
+`KRONOS_SH2DYN_NOWAIT=1` le désactive.
+
+Temps SH-2+SCU, 3000 images, quantum jusqu'à l'événement, sans puis avec le raccourci :
+Virtua Fighter 2 5,9 s → 4,8 s ; Sega Rally 9,8 s → 9,0 s ; Burning Rangers 9,5 s → 8,1 s ;
+NiGHTS 8,1 s → 6,9 s.
+
+À FAIRE : boucles qui lisent le FRT (FTCSR, FRC ; l'esclave d'Astal recopie FRC en mémoire à
+chaque tour, donc écrit), boucles avec BT/S ou BF/S, lectures en RAM basse.
+
 ## À faire ensuite
 
 0. Attendre l'avis de Francois sur la conception (référence à 1 cycle ? D.1, D.2 ou D.3 ?),

@@ -90,8 +90,12 @@ typedef struct {
   u32 resIdx;           /* where the last block stopped: instruction index... */
   Block *resBlk;        /* ...in this block (NULL: left the block) */
   u8 *link;             /* jump to patch once the destination block is known */
+  u32 slowReads;        /* reads that went through the memory functions (counted by the generated code) */
   u32 seqPC;            /* address following the last interpreted instruction */
   int fromNative;
+  /* waiting loop being watched (see SH2DynWait) */
+  u64 waitKey; u32 waitRegs[22]; u32 waitCyc, waitDelta, waitHits, waitSlow, waitSpan;
+  u32 spanId;           /* counts the calls to Exec */
   Block *hash[HASH_SIZE];
   u8 heat[HASH_SIZE];
 } Dyn;
@@ -100,6 +104,7 @@ typedef struct {
 #define DYN_RESIDX ((int)offsetof(Dyn, resIdx))
 #define DYN_RESBLK ((int)offsetof(Dyn, resBlk))
 #define DYN_LINK ((int)offsetof(Dyn, link))
+#define DYN_SLOWREADS ((int)offsetof(Dyn, slowReads))
 
 #define OFF_R(n) ((u32)(offsetof(SH2_struct, regs.R) + 4 * (n)))
 #define OFF_SR ((u32)offsetof(SH2_struct, regs.SR))
@@ -237,6 +242,9 @@ static struct {
   u32 pc;       /* its address */
   int delay;    /* translating a delay slot instruction: regs.PC already holds destination - 2 */
   int hadCall;  /* the instruction called C code: the exit flag must be tested */
+  int didWrite; /* the instruction writes to memory (set by wr) */
+  int waitLoop; /* index of the branch closing a read-only loop on the first instruction (its taken
+                   edge calls SH2DynWait), -1 if none */
 } tr;
 
 static void addFix(patch_t at, int kind, u32 arg, int dni) {
@@ -284,6 +292,7 @@ static void rd(int size) {
   be_ram_load(size);
   done = be_jmp();
   be_bind(p[0], E); be_bind(p[1], E); be_bind(p[2], E);
+  be_dyn_inc(DYN_SLOWREADS);
   rdCall(size);
   be_bind(done, E);
 }
@@ -292,6 +301,7 @@ static void rdCall(int size) {
 }
 /* address in T1, value in T2 */
 static void wr(int size) {
+  tr.didWrite = 1;
   /* high work RAM, same row as the last access, bus state unchanged, aligned, no decoded
      code in the page: the memory function would do nothing but write; otherwise call it */
   patch_t p[5], done;
@@ -595,6 +605,46 @@ static void SH2DynRtsTail(SH2_struct *sh) {
     SH2Core->updateInterruptReturnHandling(sh);
 }
 
+/* Waiting loops. Called on the back edge of a block that loops on itself and only reads
+   memory (a processor polling a semaphore the other one will clear). When the loop came
+   back three times in a row within the same call to Exec with the same registers, the same
+   cycles per turn, and every read served directly from the high work RAM (no device, no
+   row change), the next turns
+   are all identical until something outside changes, and nothing outside can change before
+   the end of the slice: the turns that fit before target_cycles are skipped at once
+   (m = (target - 1 - cycles) / cycles per turn). The last, partial turn is executed
+   normally, so the slice ends on the same instruction at the same cycle.
+   "Within the same call to Exec" matters: between two calls the other processor runs and
+   may leave the RAM on another row, so the first read of the new slice costs 2 cycles more
+   even though the turn in progress when the slice started looked the same. */
+static void SH2DynWait(SH2_struct *sh, u32 keyLo, u32 keyHi) {
+  Dyn *d = dyn[sh->isslave];
+  const u64 key = ((u64)keyHi << 32) | keyLo;
+  const u32 now = sh->cycles;
+  if ((d->waitKey == key) && (d->waitSpan == d->spanId) && (d->waitSlow == d->slowReads) && (memcmp(d->waitRegs, &sh->regs, sizeof(d->waitRegs)) == 0)) {
+    const u32 delta = now - d->waitCyc;
+    if ((d->waitHits >= 1) && (delta == d->waitDelta) && (delta != 0) && (now < sh->target_cycles)) {
+      /* KRONOS_SH2DYN_NOWAIT=1 : ne rien sauter (pour mesurer et comparer) */
+      static int nowait = -1;
+      u32 m = (sh->target_cycles - 1 - now) / delta;
+      if (nowait < 0) nowait = getenv("KRONOS_SH2DYN_NOWAIT") != NULL;
+      if (nowait) m = 0;
+      sh->cycles = now + m * delta;
+      SH2DynStat.waitTurns += m;
+    }
+    d->waitHits++;
+    d->waitDelta = delta;
+  } else {
+    d->waitKey = key;
+    d->waitSpan = d->spanId;
+    d->waitHits = 0;
+    d->waitDelta = 0;
+    d->waitSlow = d->slowReads;
+    memcpy(d->waitRegs, &sh->regs, sizeof(d->waitRegs));
+  }
+  d->waitCyc = sh->cycles;
+}
+
 /* Leaves the instruction flow towards address dest (known when compiling). */
 static void leave(u32 dest, int dni) {
   const Block *b = tr.b;
@@ -602,6 +652,10 @@ static void leave(u32 dest, int dni) {
   if (dni) { addFix(be_jmp(), FX_LEAVE, dest, 1); return; }
   if (dest >= b->pc && j < b->n && !(dest & 1)) {
     patch_t p;
+    if (tr.waitLoop == tr.i && j == 0) {
+      be_movi(T1, (u32)(uintptr_t)b); be_movi(T2, (u32)((u64)(uintptr_t)b >> 32));
+      ccall((void *)SH2DynWait, 0);
+    }
     addFix(be_cyc_check(), FX_RESUME, j, 0);
     if (tr.hadCall) addFix(be_flag_check(), FX_RESUME, j, 0);
     p = be_jmp();
@@ -832,6 +886,32 @@ static Block *compileBlock(SH2_struct *ctx, u32 pc) {
   hdr = be_header(b->mm);
   nfix = 0;
   tr.b = b;
+  /* read-only loop on the first instruction: translated instructions that write nothing,
+     closed by a BT or BF back to it (the count-down DT ; BF has its own shortcut) */
+  tr.waitLoop = -1;
+  if ((ops[0] & 0xF0FF) != 0x4010) {
+    int e;
+    for (e = 1; e < n && e <= 12; e++) {
+      if (kinds[e] == K_BT || kinds[e] == K_BF) {
+        if ((pc + 2u * (u32)e + 4 + ((u32)(s32)(s8)ops[e] << 1)) == pc) tr.waitLoop = e;
+        break;
+      }
+      if (kinds[e] != K_BODY) break;
+    }
+    if (tr.waitLoop >= 0) {
+      u8 *save = E;
+      int cy, dn, readsMem = 0;
+      for (i = 0; i < tr.waitLoop; i++) {
+        if (kinds[i] != K_BODY) { readsMem = 0; break; }
+        E = scratch; tr.delay = 0; tr.pc = pc + 2u * (u32)i; tr.didWrite = 0; tr.hadCall = 0;
+        body(ops[i], &cy, &dn);
+        if (tr.didWrite || dn) { readsMem = 0; break; }
+        if (tr.hadCall) readsMem = 1;
+      }
+      E = save;
+      if (!readsMem) tr.waitLoop = -1;   /* writes, or registers only: not a wait on memory */
+    }
+  }
   for (i = 0; i < n; i++) {
     b->off[i] = (u32)(E - b->code);
     tr.i = i; tr.pc = pc + 2u * (u32)i;
@@ -897,6 +977,7 @@ FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles) {
 static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
   Dyn *d = dyn[context->isslave];
   if (arena == NULL) { SH2KronosInterpreterExec(context, cycles); return; } /* no executable memory */
+  d->spanId++;
   context->target_cycles = context->cycles + cycles;
   if (context->intPriority != 0) SH2HandleInterrupts(context); /* it does nothing otherwise */
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
@@ -947,10 +1028,10 @@ static void printStats(void) {
 #ifdef SH2DYN_PROFILE
   fprintf(stderr, "SH2 dynarec profil (Gcycles TSC): Exec %.2f, dont natif %.2f, dont appels mémoire %.2f (%llu appels), %llu appels à Exec\n", profExec / 1e9, profNative / 1e9, profMem / 1e9, (unsigned long long)profMemCalls, (unsigned long long)profExecCalls);
 #endif
-  fprintf(stderr, "SH2 dynarec: %llu blocs compilés, %llu tués, %llu purges, %llu entrées en code natif, %llu instructions interprétées, %llu recherches, %llu liens, %llu changements de table\n",
+  fprintf(stderr, "SH2 dynarec: %llu blocs compilés, %llu tués, %llu purges, %llu entrées en code natif, %llu instructions interprétées, %llu recherches, %llu liens, %llu changements de table, %llu tours de boucle d'attente sautés\n",
           (unsigned long long)SH2DynStat.compiled, (unsigned long long)SH2DynStat.killed, (unsigned long long)SH2DynStat.flushes,
           (unsigned long long)SH2DynStat.enters, (unsigned long long)SH2DynStat.interpreted, (unsigned long long)SH2DynStat.lookups,
-          (unsigned long long)SH2DynStat.links, (unsigned long long)SH2DynStat.mismatchEvents);
+          (unsigned long long)SH2DynStat.links, (unsigned long long)SH2DynStat.mismatchEvents, (unsigned long long)SH2DynStat.waitTurns);
 }
 
 int SH2KronosDynarecInit(void) {

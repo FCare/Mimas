@@ -75,7 +75,7 @@ extern int SH2DynThreshold;
 extern int SH2DynForce;
 /* Counters (KRONOS_SH2DYN_STATS=1 prints them at exit). */
 typedef struct {
-  u64 compiled, killed, flushes, enters, interpreted, lookups, links, mismatchEvents;
+  u64 compiled, killed, flushes, enters, interpreted, lookups, links, mismatchEvents, waitTurns;
 } SH2DynStats;
 extern SH2DynStats SH2DynStat;
 
