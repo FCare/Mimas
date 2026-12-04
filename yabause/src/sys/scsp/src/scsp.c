@@ -85,6 +85,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <stdarg.h>
 #include <math.h>
 #include <limits.h>
@@ -5670,8 +5671,18 @@ static void* ScspHorizonThread(void* p) {
 /* Attend que le fil son ait fini sa ligne et remet ce qu'il a produit : écritures dans
    la mémoire son (copie des SH-2), interruptions vers le SCU. Les écritures des SH-2 de
    la ligne en cours, plus tardives, sont réappliquées par-dessus. */
+unsigned long long g_tm_hz_join_ns = 0;  /* mesure (KRONOS_TIMING) : attente du fil son par le fil principal */
 static void hz_join(void) {
   if (!hz_busy) return;
+  static int tm = -1;
+  if (tm < 0) tm = getenv("KRONOS_TIMING") != NULL;
+  if (tm) {
+    struct timespec t0_, t1_;
+    clock_gettime(CLOCK_MONOTONIC, &t0_);
+    hz_wait_until(&hz_done_seq, hz_job_seq);
+    clock_gettime(CLOCK_MONOTONIC, &t1_);
+    g_tm_hz_join_ns += (unsigned long long)(t1_.tv_sec - t0_.tv_sec) * 1000000000ull + (t1_.tv_nsec - t0_.tv_nsec);
+  } else
   hz_wait_until(&hz_done_seq, hz_job_seq);
   hz_busy = 0;
   if (hz_copy_dirty) {

@@ -927,13 +927,25 @@ static void insertInterruptReturnHandling(SH2_struct *context) {
   }
 }
 
+/* Mesure (KRONOS_TIMING) : appels à l'invalidation du code décodé, entrées parcourues,
+   entrées qui contenaient réellement du code décodé. */
+static unsigned long long tm_notify_calls, tm_notify_entries, tm_notify_reset;
+void SH2TimingReport(void) {
+  YuiMsg("[temps] invalidation du code décodé : %llu appels, %llu entrées parcourues, %llu entrées effacées\n",
+         tm_notify_calls, tm_notify_entries, tm_notify_reset);
+}
+
 static void notify(SH2_struct *context, u32 start, u32 length) {
   int i;
+  tm_notify_calls++;
   for (i=0; i<length; i+=2) {
     int id = ((start + i) >> 20) & 0xFFF;
     int addr = (start + i) >> 1;
-    if (cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] != outOfInt)
+    tm_notify_entries++;
+    if (cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] != outOfInt) {
+      if (cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] != decode) tm_notify_reset++;
       cacheCode[context->isslave][cacheId[id]][addr & cacheMask[cacheId[id]]] = decode;
+    }
   }
 }
 
