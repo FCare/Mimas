@@ -506,31 +506,14 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
 {
   context->target_cycles = context->cycles + cycles;
     SH2HandleInterrupts(context);
-  if ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
-    opcode_func ** const tabs = cacheCode[context->isslave];
-    for (;;) {
-      // Début d'un bloc : on cherche une fois l'entrée du PC courant dans la table du code
-      // décodé, puis on avance d'entrée en entrée tant que le PC suit (pas de branchement
-      // pris, pas d'interruption) et qu'on reste dans la même page de 4 Ko (les zones et
-      // leurs masques sont des multiples de 4 Ko). Mêmes entrées lues au même moment que
-      // la recherche à chaque instruction, et même test de fin de tranche après chacune :
-      // la tranche s'arrête au même cycle.
-      u32 pc = context->regs.PC;
-      const u32 id = cacheId[(pc >> 20) & 0xFFF];
-      opcode_func *p = &tabs[id][(pc >> 1) & cacheMask[id]];
-      for (;;) {
-        context->doNotInterrupt = 0;
-        //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
-        //Not sure it has a functionnal effect anyway
-        (*p)(context);
-        if (!((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0))) goto slice_end;
-        pc += 2;
-        p++;
-        if ((context->regs.PC != pc) || ((pc & 0xFFF) == 0)) break;
-      }
-    }
+  while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    context->doNotInterrupt = 0;
+    //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
+    //Not sure it has a functionnal effect anyway
+    // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
+    u32 id = cacheId[(context->regs.PC >> 20) & 0xFFF];
+    cacheCode[context->isslave][id][(context->regs.PC >> 1) & cacheMask[id]](context);
   }
-slice_end:
   context->target_cycles = 0;
 }
 
