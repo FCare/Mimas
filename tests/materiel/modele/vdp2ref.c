@@ -22,7 +22,7 @@
 // par rapport ou par addition, rapport pris dessus ou dessous, calcul étendu, fenêtre de
 // calcul (chapitre 12), fonctions spéciales de priorité (11.2) et de calcul de couleur (12.3),
 // décalage de couleur (13), ombres normale et MSB (14), RBG0 en cellules avec les paramètres
-// de rotation A ou B sans table de coefficients (chapitre 6). Pour RBG0 le manuel donne les
+// de rotation A ou B, tables de coefficients en VRAM, modes de paramètres 0 à 3 (chapitre 6). Pour RBG0 le manuel donne les
 // formules mais pas la précision des calculs intermédiaires : le modèle n'accepte que les
 // paramètres dont tous les produits tombent juste sur 10 bits de fraction.
 #include <stdint.h>
@@ -275,19 +275,14 @@ static fixe exact(fixe v, int bits) {                // ramène un produit à 10
   return v >> bits;
 }
 
-static struct point rbg0(int x, int y) {
-  struct point p = {0, 0, 0, 0, 0, 0, 4, 0, 0};
-  unsigned bgon = reg(0x20), chctlb = reg(0x2A), mode = reg(0xB0) & 3, b, t, plsz, over, grand, couleurs, largeur, hauteur, carte, spr = 0, scc = 0;
-  fixe xst, yst, zst, dxst, dyst, dx, dy, A, B, C, D, E, F, px, py, pz, cx, cy, cz, mx, my, kx, ky, xsp, ysp, xp, yp, ddx, ddy, X, Y;
-  long long Xi, Yi;
-  if (!(bgon & 0x10)) return p;
-  if (chctlb & 0x0200) hors_modele("RBG0 en bitmap");
-  if (reg(0xB4)) hors_modele("table de coefficients");
-  if (mode >= 2) hors_modele("mode de paramètres de rotation 2 ou 3");
+// Coordonnée affichée (Xi, Yi) du point d'écran (x, y) pour le jeu de paramètres `jeu` (0 : A, 1 : B),
+// formules de la page 147. *msb : bit de poids fort de la donnée de coefficient lue (6.4), 0 sans table.
+static void rot_coord(int jeu, int x, int y, long long *Xi, long long *Yi, int *msb) {
+  unsigned t = (((((reg(0xBC) & 7) << 16) | reg(0xBE)) << 1) & 0x7FF7C) + (jeu ? 0x80 : 0);
+  unsigned kt = (reg(0xB4) >> (jeu * 8)) & 0x1F;
+  fixe xst, yst, zst, dxst, dyst, dx, dy, A, B, C, D, E, F, px, py, pz, cx, cy, cz, mx, my, kx, ky, xsp, ysp, xp, yp, ddx, ddy;
   // 6.x : adresse de la table = valeur du registre x 2, comme les autres tables (l'exemple du manuel :
   // 00170H ou 00130H donnent 00260H pour A et 002E0H pour B) ; le bit 7 de l'adresse choisit A ou B
-  t = (((((reg(0xBC) & 7) << 16) | reg(0xBE)) << 1) & 0x7FF7C) + (mode ? 0x80 : 0);
-  b = mode ? 8 : 0;
   xst = p32(t, 13); yst = p32(t + 4, 13); zst = p32(t + 8, 13);
   dxst = p32(t + 0x0C, 3); dyst = p32(t + 0x10, 3); dx = p32(t + 0x14, 3); dy = p32(t + 0x18, 3);
   A = p32(t + 0x1C, 4); B = p32(t + 0x20, 4); C = p32(t + 0x24, 4); D = p32(t + 0x28, 4); E = p32(t + 0x2C, 4); F = p32(t + 0x30, 4);
@@ -296,18 +291,68 @@ static struct point rbg0(int x, int y) {
   mx = p32(t + 0x44, 14); my = p32(t + 0x48, 14);
   kx = signe(vram16(t + 0x4C) & 0xFF, 8) * 65536 + vram16(t + 0x4E);   // 16 bits de fraction
   ky = signe(vram16(t + 0x50) & 0xFF, 8) * 65536 + vram16(t + 0x52);
-  if (reg(0x22) & 0x10) x -= x % (int)(((reg(0x22) >> 8) & 15) + 1);     // mosaïque : horizontale seulement pour RBG0 (4.11)
-  // formules de la page 147
   xsp = exact(A * ((xst + dxst * y) - px) + B * ((yst + dyst * y) - py) + C * (zst - pz), 10);
   ysp = exact(D * ((xst + dxst * y) - px) + E * ((yst + dyst * y) - py) + F * (zst - pz), 10);
   xp = exact(A * (px - cx) + B * (py - cy) + C * (pz - cz), 10) + cx + mx;
   yp = exact(D * (px - cx) + E * (py - cy) + F * (pz - cz), 10) + cy + my;
   ddx = exact(A * dx + B * dy, 10);
   ddy = exact(D * dx + E * dy, 10);
-  X = exact(kx * (xsp + ddx * x), 16) + xp;
-  Y = exact(ky * (ysp + ddy * x), 16) + yp;
-  Xi = X >> 10;                                    // coordonnée affichée : partie entière
-  Yi = Y >> 10;
+  *msb = 0;
+  if (kt & 1) {
+    // 6.4 : table de coefficients. Adresse = KAst + dKAst x V (+ dKAx x H si une banque de VRAM est
+    // réservée aux coefficients : lecture par point ; sinon une lecture par ligne), partie entière
+    // x 4 (deux mots) ou x 2 (un mot), plus le décalage de KTAOF.
+    unsigned ramctl = reg(0x0E), par_point = 0, k, ktaof = (reg(0xB6) >> (jeu * 8)) & 7, adr, mode = (kt >> 2) & 3;
+    fixe ka = (fixe)vram16(t + 0x54) * 1024 + (vram16(t + 0x56) >> 6);
+    fixe dkast = signe(vram16(t + 0x58) & 0x3FF, 10) * 1024 + (vram16(t + 0x5A) >> 6), dkax = signe(vram16(t + 0x5C) & 0x3FF, 10) * 1024 + (vram16(t + 0x5E) >> 6);
+    fixe v16;                                            // donnée en virgule fixe à 16 bits de fraction (modes 0 à 2)
+    if (ramctl & 0x8000) hors_modele("table de coefficients en CRAM");
+    if (kt & 0x10) hors_modele("couleur de ligne tirée des coefficients");
+    for (k = 0; k < 8; k += 2) if (((ramctl >> k) & 3) == 1) par_point = 1;
+    ka += dkast * y + (par_point ? dkax * x : 0);
+    if (kt & 2) {
+      unsigned w;
+      adr = (ktaof * 0x20000 + (unsigned)(ka >> 10) * 2) & 0x7FFFF;
+      w = vram16(adr);
+      *msb = (int)(w >> 15);
+      v16 = signe(w & 0x7FFF, 15) * 64;                  // 1.4.10, étendu à 16 bits de fraction
+      if (mode == 3) xp = signe(w & 0x7FFF, 15) * 256;   // 1.12.2 vers 10 bits de fraction
+    } else {
+      unsigned w;
+      adr = ((ktaof & 3) * 0x40000 + (unsigned)(ka >> 10) * 4) & 0x7FFFF;
+      w = vram32(adr);
+      *msb = (int)(w >> 31);
+      v16 = signe(w & 0xFFFFFF, 24);                     // 1.7.16
+      if (mode == 3) xp = signe(w & 0xFFFFFF, 24) * 4;   // 1.15.8 vers 10 bits de fraction
+    }
+    if (mode == 0) kx = ky = v16;
+    if (mode == 1) kx = v16;
+    if (mode == 2) ky = v16;
+  }
+  *Xi = (exact(kx * (xsp + ddx * x), 16) + xp) >> 10;    // coordonnée affichée : partie entière
+  *Yi = (exact(ky * (ysp + ddy * x), 16) + yp) >> 10;
+}
+
+static struct point rbg0(int x, int y, int sw) {
+  struct point p = {0, 0, 0, 0, 0, 0, 4, 0, 0};
+  unsigned bgon = reg(0x20), chctlb = reg(0x2A), mode = reg(0xB0) & 3, b, plsz, over, grand, couleurs, largeur, hauteur, carte, spr = 0, scc = 0;
+  long long Xi, Yi;
+  int jeu, msb;
+  if (!(bgon & 0x10)) return p;
+  if (chctlb & 0x0200) hors_modele("RBG0 en bitmap");
+  if (reg(0x22) & 0x10) x -= x % (int)(((reg(0x22) >> 8) & 15) + 1);     // mosaïque : horizontale seulement pour RBG0 (4.11)
+  // 6.x, mode de paramètres : 0 = A, 1 = B, 2 = B là où le bit de poids fort du coefficient de A vaut 1,
+  // 3 = B dans la zone active de la fenêtre de paramètres (8.2)
+  jeu = mode == 1;
+  if (mode == 3) jeu = transparent_par_fenetre(reg(0xD6) & 0xFF, x, y, sw);
+  rot_coord(jeu, x, y, &Xi, &Yi, &msb);
+  if (mode == 2) {
+    if (!(reg(0xB4) & 1)) hors_modele("mode de paramètres 2 sans table de coefficients pour A");
+    if (msb) { jeu = 1; rot_coord(1, x, y, &Xi, &Yi, &msb); }           // table 6.4 : le coefficient de A est invalidé, B s'affiche
+  }
+  if (msb) return p;                                                      // table 6.4 : point rendu transparent (par le coefficient du jeu affiché)
+  b = jeu ? 8 : 0;
+  mode = (unsigned)jeu;
   // carte de 4 x 4 plans (4.8), taille de plan et traitement hors de la zone (PLSZ)
   plsz = (reg(0x3A) >> (8 + b / 2)) & 3;
   over = (reg(0x3A) >> (10 + b / 2)) & 3;
@@ -402,7 +447,6 @@ int main(int argc, char **argv) {
   if (reg(0xE8)) hors_modele("écran de ligne");
   if (reg(0xEC) & 0x8000) hors_modele("gradation");
   if (reg(0xEC) & 0x0020) hors_modele("calcul de couleur de l'écran de ligne");
-  if (reg(0xD6) & 0x00FF) hors_modele("fenêtre de paramètres de rotation");
   if (reg(0xAC) & 0x8000) hors_modele("fond par ligne");
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++) {
@@ -412,7 +456,7 @@ int main(int argc, char **argv) {
       // écrans visibles en ce point, fenêtres de transparence appliquées, rangés par priorité ;
       // à priorité égale : sprite, puis NBG0 à NBG3 (table 11.1)
       if (s.visible && !transparent_par_fenetre(reg(0xD4) >> 8, x, y, sw)) pile[nb++] = s;
-      r0 = rbg0(x, y);                             // à priorité égale RBG0 passe après les sprites, avant NBG0
+      r0 = rbg0(x, y, sw);                             // à priorité égale RBG0 passe après les sprites, avant NBG0
       if (r0.visible && !transparent_par_fenetre(reg(0xD4) & 0xFF, x, y, sw)) pile[nb++] = r0;
       for (n = 0; n < 4; n++) {
         struct point p = nbg(n, x, y);

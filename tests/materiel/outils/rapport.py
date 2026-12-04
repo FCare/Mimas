@@ -92,7 +92,7 @@ def comparer_scenes(prefixe, modele=None):
         if l * h != len(attendu):
             r["detail"] = "capture %dx%d pour %d points attendus" % (l, h, len(attendu))
             continue
-        ecarts, premier, x0, y0, x1, y1 = 0, None, l, h, -1, -1
+        ecarts, premier, x0, y0, x1, y1, quart = 0, None, l, h, -1, -1, 0
         image = bytearray(l * h * 3)
         for i, c in enumerate(attendu):
             att = (c & 31, (c >> 5) & 31, (c >> 10) & 31)
@@ -100,6 +100,7 @@ def comparer_scenes(prefixe, modele=None):
             if any(abs(att[k] - obt[k]) > tolerance for k in range(3)):
                 x, y = i % l, i // l
                 ecarts += 1
+                quart += x < l // 2 and y < h // 2
                 x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
                 if premier is None:
                     premier = (x, y, att, obt)
@@ -108,8 +109,10 @@ def comparer_scenes(prefixe, modele=None):
                 image[i * 3: i * 3 + 3] = bytes(v // 3 for v in points[i * 3: i * 3 + 3])
         r["ecarts"] = ecarts
         if ecarts:
-            r["detail"] = "%d points, de (%d,%d) à (%d,%d) ; premier en (%d,%d) : attendu %s, obtenu %s" % (
-                (ecarts, x0, y0, x1, y1) + premier)
+            # le quart haut gauche est donné à part : RBG0 de Kronos perd un point passé le milieu de l'écran,
+            # ce qui masque tout autre écart dans les trois autres quarts
+            r["detail"] = "%d points (dont %d dans le quart haut gauche), de (%d,%d) à (%d,%d) ; premier en (%d,%d) : attendu %s, obtenu %s" % (
+                (ecarts, quart, x0, y0, x1, y1) + premier)
             with open(base + ".ecarts.ppm", "wb") as f:
                 f.write(b"P6\n%d %d\n255\n" % (l, h) + bytes(image))
         else:

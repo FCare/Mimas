@@ -551,6 +551,77 @@ void tests_plans(void) {
         sc_modele(nom, "VDP2 6");
         scene++;
       }
+    // ---- tables de coefficients (6.4) et modes de paramètres 2 et 3. Les deux jeux sont des
+    // translations (A vers (100, 50), B vers (600, 300)) ; la table, en VRAM 0x60000, porte des
+    // coefficients qui sont des puissances de deux, pour que tout tombe juste.
+    {
+      // kt : bits de KTCTL du jeu (1 table, 2 un mot, 4 et 8 mode) ; point : une banque réservée aux coefficients
+      static const struct { const char *nom; u8 kt, point, msb, rpmd, wctld; } c[] = {
+        {"K LIGNE 2 MOTS", 0x01, 0, 0, 0, 0}, {"K LIGNE 1 MOT", 0x03, 0, 0, 0, 0},
+        {"K LIGNE KX", 0x05, 0, 0, 0, 0}, {"K LIGNE KY", 0x0B, 0, 0, 0, 0},
+        {"K LIGNE XP 2 MOTS", 0x0D, 0, 0, 0, 0}, {"K LIGNE XP 1 MOT", 0x0F, 0, 0, 0, 0},
+        {"K POINT 2 MOTS", 0x01, 1, 0, 0, 0}, {"K POINT 1 MOT KX", 0x07, 1, 0, 0, 0}, {"K POINT XP", 0x0D, 1, 0, 0, 0},
+        {"K POINT TRANSPARENCE", 0x01, 1, 1, 0, 0}, {"K LIGNE TRANSPARENCE", 0x03, 0, 1, 0, 0},
+        {"K MODE 2 BASCULE VERS B", 0x01, 1, 1, 2, 0},
+        {"K MODE 3 FENETRE INT", 0x00, 0, 0, 3, 0x02}, {"K MODE 3 FENETRE EXT", 0x00, 0, 0, 3, 0x03},
+        {"K PARAMETRE B AVEC TABLE", 0x01, 1, 0, 1, 0},
+      };
+      static const s32 puissances[8] = {K / 2, K, 2 * K, K / 4, K, K, 2 * K, K / 2};
+      for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+        int un_mot = (c[k].kt >> 1) & 1, mode = (c[k].kt >> 2) & 3, jeu;
+        u32 ca = PLAN_A / 0x2000, cb = PLAN_B / 0x2000;
+        v2w(0x20, 0);
+        pose_cram(0);
+        v2w(0x0E, (u16)(0x032C | (c[k].point ? 0x40 : 0)));      // RAMCTL : B1 réservée aux coefficients, ou non
+        remplit_plan(PLAN_A, 0, 0, 0, 1);
+        remplit_plan(PLAN_B, 0, 0, 0, 1);
+        for (jeu = 0; jeu < 2; jeu++) {
+          u32 t = VRAM2 + 0x1F000 + (jeu ? 0x80 : 0);
+          for (i = 0; i < 0x60; i += 2) REG16(t + i) = 0;
+          REG16(t + 0x10) = 1; REG16(t + 0x14) = 1;               // dYst = 1, dX = 1
+          REG16(t + 0x1C) = 1; REG16(t + 0x2C) = 1;               // A = 1, E = 1
+          REG16(t + 0x44) = (u16)(jeu ? 600 : 100); REG16(t + 0x48) = (u16)(jeu ? 300 : 50);
+          REG16(t + 0x4C) = 1; REG16(t + 0x50) = 1;               // kx = ky = 1
+          REG16(t + 0x54) = (u16)(un_mot ? 0 : 0x8000);           // KAst : avec KTAOF, la table est en 0x60000
+          REG16(t + 0x58) = (u16)(c[k].point ? 2 : 1);            // dKAst
+          REG16(t + 0x5C) = (u16)(c[k].point ? 1 : 0);            // dKAx
+        }
+        for (i = 0; i < 1024; i++) {
+          u32 h = hasard(), m = (c[k].msb && (h & 7) == 0) ? 1 : 0;
+          if (mode == 3) {                                        // Xp entier de 0 à 1023
+            if (un_mot) REG16(VRAM2 + 0x60000 + i * 2) = (u16)((m << 15) | (((h >> 8) & 0x3FF) << 2));
+            else REG32(VRAM2 + 0x60000 + i * 4) = (m << 31) | (((h >> 8) & 0x3FF) << 8);
+          } else {
+            u32 v = (u32)puissances[(h >> 8) & 7];
+            if (un_mot) REG16(VRAM2 + 0x60000 + i * 2) = (u16)((m << 15) | (v >> 6));
+            else REG32(VRAM2 + 0x60000 + i * 4) = (m << 31) | v;
+          }
+        }
+        v2w(0xBC, 0x0000); v2w(0xBE, 0xF800);
+        v2w(0xB0, c[k].rpmd);
+        v2w(0xB2, 0);
+        v2w(0xB4, (u16)(c[k].rpmd == 1 ? c[k].kt << 8 : c[k].kt));
+        v2w(0xB6, un_mot ? 0x0303 : 0x0101);                      // KTAOF : 3 x 20000H, ou 1 x 40000H
+        v2w(0x2A, 0); v2w(0x28, 0);
+        v2w(0x38, 0x8004);
+        v2w(0x3A, 0);
+        v2w(0x3E, 0);
+        for (i = 0; i < 16; i += 2) {
+          v2w(0x50 + i, (u16)((ca & 0x3F) * 0x0101));             // A : seize fois le plan A
+          v2w(0x60 + i, (u16)((cb & 0x3F) * 0x0101));             // B : seize fois le plan B
+        }
+        v2w(0xC0, 60 * 2); v2w(0xC2, 30); v2w(0xC4, 259 * 2); v2w(0xC6, 149);
+        v2w(0xD6, c[k].wctld);
+        v2w(0xFC, 3);
+        v2w(0x20, 0x1010);                                        // RBG0, point 0 opaque : seuls les coefficients rendent transparent
+        for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
+        nom[i] = 0;
+        sc_modele(nom, "VDP2 6.4");
+        scene++;
+      }
+      v2w(0xB4, 0); v2w(0xB6, 0); v2w(0xD6, 0);
+      for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
+    }
     v2w(0x20, 0);
     v2w(0xB0, 0); v2w(0x2A, 0); v2w(0x38, 0); v2w(0x3A, 0); v2w(0x3E, 0); v2w(0xFC, 0);
     v2w(0x0E, 0x0300);

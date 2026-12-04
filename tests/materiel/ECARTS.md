@@ -1,13 +1,13 @@
 # Écarts de Kronos relevés par le banc matériel
 
 État au 4 décembre 2026 (fin de soirée), après reprise de `modernisation` (commits 0722fb179 et
-a1ee35c46 du fil VDP1/VDP2) : 866 vérifications, 704 conformes, 162 écarts. OpenGL et Vulkan donnent
+a1ee35c46 du fil VDP1/VDP2) : 881 vérifications, 704 conformes, 177 écarts. OpenGL et Vulkan donnent
 les mêmes verdicts, mais sur 36 scènes (16 de zoom, les 20 de mosaïque) le nombre de points en
 écart n'est pas le même d'un rendu à l'autre : les deux rendus ne font donc pas exactement la même image sur ces fonctions. Détail dans le rapport de `lancer.sh` ; pour une scène,
 `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart et
 `.scene-N.modele.ppm` l'image attendue.
 
-Les scènes à modèle (plans à contenu) : 428, dont 267 conformes. Sont conformes
+Les scènes à modèle (plans à contenu) : 443, dont 267 conformes. Sont conformes
 partout : cellules et bitmaps en 16, 256 et 32 768 couleurs, CRAM modes 0 et 1, défilement
 entier et fractionnaire sans zoom, agrandissement par 2 à défilement entier, défilement par
 ligne en X et en Y à tous les intervalles, calcul de couleur par rapport et par addition,
@@ -32,6 +32,9 @@ reste à établir lequel a tort, par relecture ou par mesure sur console.
 | `C OMBRE MSB` (provisoire) | 14 : la phrase du manuel sur la priorité de l'ombre MSB transparente est ambiguë ; le cœur MiSTer applique la même règle qu'à l'ombre normale | une ombre de priorité 4 assombrit NBG0 de priorité 5 dans Kronos, ni dans le modèle ni dans MiSTer |
 | Fonctions spéciales de priorité et de calcul de couleur (`S ...`, 7 scènes sur 11) | 11.2, 12.3, 10.3 | la règle est suivie presque partout : de 9 à 120 points en écart par image, groupés par cellules de 8 × 8. Hypothèse non vérifiée dans le code : deux cellules de même motif et de même palette, mais de bits spéciaux différents, rendues à l'identique |
 | RBG0, paramètres A et B sans table de coefficients (`R ...`, 25 scènes sur 27) | chapitre 6, formules de la page 147 | Kronos affiche le bon plan mais perd un point passé le milieu de l'écran : pour x >= 160 il montre la colonne x - 1 du plan, pour y >= 112 la ligne y - 1. Vérifié sur l'identité en retrouvant dans le plan les blocs de la capture. Le quart haut gauche de l'image est conforme, et les deux scènes qui ne montrent que ce quart (`R ZONE 512`) le sont entièrement |
+| RBG0 avec tables de coefficients et modes de paramètres 2 et 3 (`K ...`, 15 scènes) | 6.4 | toutes en écart à cause du décalage central ci-dessus ; dans le quart haut gauche, 12 scènes sur 15 sont exactes au point près : coefficients par ligne et par point, sur un ou deux mots, pour kx et ky, kx seul, ky seul, bit de transparence, bascule vers B en mode 2, fenêtre de paramètres en mode 3, table du jeu B |
+| Coefficients en mode 3, « Xp tiré de la table » (`K LIGNE XP ...`, `K POINT XP`) | 6.4 et figure 6.7 | image entièrement différente, y compris dans le quart haut gauche. Le cœur MiSTer ne remplace pas Xp dans ce mode : pas d'arbitre, à mesurer sur console |
+| Bord de la zone d'affichage de RBG0 (`R HORS ZONE TRANSPARENT`, `R PLAN 2X2 HORS ZONE`) | 6.x, PLSZ | une vingtaine à une cinquantaine de points en écart sur le bord, dans le quart haut gauche : la limite de la zone est décalée d'un point |
 | Mosaïque verticale sur NBG0 (4 scènes) | 4.11 : tout le pavé prend la couleur de son coin haut gauche | Kronos prend la dernière ligne du pavé au lieu de la première (pavé de 2 : ligne + 1 ; pavé de 4 : ligne + 3) |
 | Mosaïque sur NBG1, NBG2, NBG3 (15 scènes) | 4.11 | le plan n'est pas affiché du tout |
 | `M N0 H02 V01` | 4.11 | conforme sauf la dernière ligne de l'écran, qui montre le fond |
