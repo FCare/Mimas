@@ -37,6 +37,7 @@
 #include "vk_rbg.h"
 
 extern Ygl* _Ygl;
+extern int GlWidth, GlHeight;  /* vidcs.c (renommés vk_*) : taille de la fenêtre */
 extern int WaitVdp2Async(int sync);
 extern vdp2rotationparameter_struct Vdp1ParaA;
 /* Fonctions processeur de commongl.c / yglcache.c / common_glshader.c,
@@ -411,11 +412,20 @@ static VkPipeline compose_pipeline(int index) {
     if (R.compose[i].index == index) return R.compose[i].pipeline;
   if (R.ncompose == KVK_MAX_COMPOSE) {  /* cache plein : on repart de zéro */
     vkDeviceWaitIdle(g_vk.device);
-    for (int i = 0; i < R.ncompose; ++i) vkDestroyPipeline(g_vk.device, R.compose[i].pipeline, NULL);
+    for (int i = 0; i < R.ncompose; ++i)
+      if (R.compose[i].pipeline) vkDestroyPipeline(g_vk.device, R.compose[i].pipeline, NULL);
     R.ncompose = 0;
   }
   VkShaderModule fs = compile_compose(index);
-  if (!fs) return VK_NULL_HANDLE;
+  if (!fs) {
+    /* compilation ratée : on la note pour ne pas réessayer à chaque image */
+    if (R.ncompose < KVK_MAX_COMPOSE) {
+      R.compose[R.ncompose].index = index;
+      R.compose[R.ncompose].pipeline = VK_NULL_HANDLE;
+      R.ncompose++;
+    }
+    return VK_NULL_HANDLE;
+  }
   KvkGraphicsDesc d = {R.comp_vs, fs, NULL, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, R.comp_layout, R.out_pass};
   VkPipeline p = make_graphics(&d);
   vkDestroyShaderModule(g_vk.device, fs, NULL);
@@ -476,12 +486,15 @@ static int data_image(KvkImage* img, uint32_t w, uint32_t h, VkFormat format) {
 /* Plans à la taille de l'image Saturn, sortie à la taille de rendu. */
 static int ensure_targets(unsigned lw, unsigned lh, unsigned ow, unsigned oh) {
   if (R.layer[0].image && R.layer_w == lw && R.layer_h == lh && R.out_w == ow && R.out_h == oh) return 1;
+  if (getenv("KRONOS_VK_TRACE")) YuiMsg("[vulkan] cibles %ux%u, sortie %ux%u\n", lw, lh, ow, oh);
   vkDeviceWaitIdle(g_vk.device);
   for (int i = 0; i < SPRITE; ++i) {
     if (R.layer_fb[i]) vkDestroyFramebuffer(g_vk.device, R.layer_fb[i], NULL);
     R.layer_fb[i] = VK_NULL_HANDLE;
     kvk_image_destroy(&R.layer[i]);
-    if (!kvk_image_create(&R.layer[i], lw, lh, VK_FORMAT_R8G8B8A8_UNORM,
+    /* comme OpenGL : plans NBG à la taille de l'image Saturn, RBG à la taille de rendu */
+    const int rbg = (i == RBG0 || i == RBG1);
+    if (!kvk_image_create(&R.layer[i], rbg ? ow : lw, rbg ? oh : lh, VK_FORMAT_R8G8B8A8_UNORM,
                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT))
       return 0;
     R.layer_fb[i] = make_fb(R.layer_pass, &R.layer[i]);
@@ -689,7 +702,8 @@ static void vk_render_deinit(void) {
     buffer_destroy(&R.frame[f].ubo);
     vkFreeCommandBuffers(d, g_vk.pool, 1, &R.frame[f].cmd);
   }
-  for (int i = 0; i < R.ncompose; ++i) vkDestroyPipeline(d, R.compose[i].pipeline, NULL);
+  for (int i = 0; i < R.ncompose; ++i)
+    if (R.compose[i].pipeline) vkDestroyPipeline(d, R.compose[i].pipeline, NULL);
   vkDestroyShaderModule(d, R.comp_vs, NULL);
   vkDestroyPipeline(d, R.pipe_normal, NULL);
   vkDestroyPipeline(d, R.pipe_cram, NULL);
@@ -813,6 +827,7 @@ void VIDCSSync(void) {}
    tampons VDP1 sont recréés en gardant leur contenu. */
 int VIDCSGenFrameBuffer(void) {
   if (g_rebuild == 0) return 0;
+  if (getenv("KRONOS_VK_TRACE")) YuiMsg("[vulkan] tampons VDP1 recréés (%dx%d)\n", _Ygl->vdp1width, _Ygl->vdp1height);
   u32* saved[2];
   saved[0] = (u32*)malloc(0x20000 * 4);
   saved[1] = (u32*)malloc(0x20000 * 4);
@@ -850,24 +865,44 @@ void YglSetBackColor(float r, float g, float b) {
   _Ygl->last_back_color[3] = (float)(0xF8 | NONE) / 255.0f;
 }
 
+/* Même calcul que commongl.c : échelle interne selon resolution_mode (RES_2X,
+   RES_4X, RES_NATIVE d'après la taille de la fenêtre), tampons VDP1 agrandis
+   d'autant et recréés à la prochaine image (VIDCSGenFrameBuffer). */
 void YglChangeResolution(int w, int h) {
-  /* Même calcul que la version OpenGL, à l'échelle 1 (PROVISOIRE : pas
-     d'agrandissement interne en Vulkan pour l'instant). */
   YglLoadIdentity(&_Ygl->rbgModelView);
   if (_Ygl->interlace == DOUBLE_INTERLACE) h *= 2;
+  int scale = 1;
+  int scaleLimit = 1;
+  int uh = h;
+  int uw = w;
+  int maxRes = GlHeight;
+  if ((GlHeight * uw) > (GlWidth * uh)) maxRes = GlWidth * uh / uw;
+  scaleLimit = (int)(floor(maxRes / (float)uh)) & ~0x1;
+  if (_Ygl->interlace == NORMAL_INTERLACE) scaleLimit >>= 1;
+  if (scaleLimit == 0) scaleLimit = 1;
+  switch (_Ygl->resolution_mode) {
+    case RES_2X: scale = 2; break;
+    case RES_4X: scale = 4; break;
+    case RES_NATIVE: scale = scaleLimit; break;
+    case RES_ORIGINAL:
+    case RES_SD:
+    case RES_1X:
+    default: scale = 1;
+  }
+  if (scale == 0) scale = 1;
   _Ygl->rwidth = w;
   _Ygl->rheight = h;
-  _Ygl->width = w;
-  _Ygl->height = h;
-  _Ygl->vdp1width = (int)(512 * _Ygl->vdp1wdensity);
-  _Ygl->vdp1height = (int)(256 * _Ygl->vdp1hdensity);
-  g_rebuild = 1;
-  if (_Ygl->vdp1ratio != 1.0f) {
-    _Ygl->vdp1ratio = 1.0f;
-    if (VIDCore && VIDCore->SetupVdp1Scale) VIDCore->SetupVdp1Scale(1);
+  _Ygl->height = uh * scale;
+  _Ygl->width = uw * scale;
+  _Ygl->vdp1width = 512 * scale * _Ygl->vdp1wdensity;
+  _Ygl->vdp1height = 256 * scale * _Ygl->vdp1hdensity;
+  if ((float)scale != _Ygl->vdp1ratio) {
+    _Ygl->vdp1ratio = (float)scale;
+    if (VIDCore && VIDCore->SetupVdp1Scale) VIDCore->SetupVdp1Scale(scale);
   }
-  _Ygl->widthRatio = 1.0f;
-  _Ygl->heightRatio = 1.0f;
+  g_rebuild = 1;
+  _Ygl->widthRatio = (float)_Ygl->width / (float)_Ygl->rwidth;
+  _Ygl->heightRatio = (float)_Ygl->height / (float)_Ygl->rheight;
   if (_Ygl->rwidth >= 640) _Ygl->widthRatio *= 2.0f;
   YglOrtho(&_Ygl->rbgModelView, 0.0f, (float)_Ygl->rwidth, (float)_Ygl->rheight, 0.0f, 10.0f, 0.0f);
 }
@@ -1020,19 +1055,21 @@ static int draw_screen(VkCommandBuffer cmd, KvkFrame* fr, int id, size_t* voff) 
     VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     rbi.renderPass = R.layer_pass;
     rbi.framebuffer = R.layer_fb[id];
-    rbi.renderArea.extent.width = R.layer_w;
-    rbi.renderArea.extent.height = R.layer_h;
+    const unsigned tw = R.layer[id].width, th = R.layer[id].height;
+    rbi.renderArea.extent.width = tw;
+    rbi.renderArea.extent.height = th;
     rbi.clearValueCount = 1;
     rbi.pClearValues = &clear;
     vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-    VkViewport vp = {0.0f, 0.0f, (float)R.layer_w, (float)R.layer_h, 0.0f, 1.0f};
-    VkRect2D sc = {{0, 0}, {R.layer_w, R.layer_h}};
+    VkViewport vp = {0.0f, 0.0f, (float)tw, (float)th, 0.0f, 1.0f};
+    VkRect2D sc = {{0, 0}, {tw, th}};
     vkCmdSetViewport(cmd, 0, 1, &vp);
     vkCmdSetScissor(cmd, 0, 1, &sc);
     float push[18];
     memcpy(push, &_Ygl->rbgModelView.m[0][0], 16 * sizeof(float));
     push[16] = _Ygl->vdp2hdensity;
-    push[17] = 1.0f;
+    /* Ygl_uniformNormalCram : u_emu_height = rheight / height pour les RBG, 1 sinon */
+    push[17] = (id == RBG0 || id == RBG1) ? (float)_Ygl->rheight / (float)_Ygl->height : 1.0f;
     for (int j = 0; j < level->prgcurrent + 1 && j < level->prgcount; ++j) {
       YglProgram* p = &level->prg[j];
       if (p->currentQuad == 0) continue;

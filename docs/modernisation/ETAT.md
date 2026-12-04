@@ -158,6 +158,17 @@ change n'est pas forcément une régression : comparer les planches.
   - PROVISOIRE : les programmes RBG gardent leurs numéros après une remise à zéro du contexte
     Vulkan (sources conservées, pipelines recréés) ; non essayé.
 
+- **Vulkan, jalon 6 : agrandissement interne.** `YglChangeResolution` Vulkan reprend le calcul
+  d'OpenGL (2X, 4X, natif d'après la fenêtre) ; plans NBG à la taille de l'image Saturn, plans
+  RBG, VDP1 et composition à la taille agrandie (voie VDP1 « upscale »). Un point-virgule
+  superflu dans `vdp1_prog_compute_upscale.h` (refusé par glslang, toléré par OpenGL) est retiré.
+  Une compilation de shader ratée n'est plus retentée à chaque tracé.
+  - Vérifié : en 2X, Guardian Heroes et Virtua Fighter 2 (1408x896) ont la même empreinte en
+    Vulkan qu'en OpenGL après 2000 images ; en 4X, Guardian Heroes (1280x896) aussi. Sega Rally
+    en 2X : l'empreinte Vulkan égale celle d'une des exécutions OpenGL (OpenGL varie d'une
+    exécution à l'autre sur ce jeu).
+  - `KRONOS_VK_TRACE=1` écrit les recréations de cibles et de tampons VDP1.
+
 ## En cours
 
-Étape 4 : agrandissement interne et filtres de sortie en Vulkan, réglages (maillage, bandes) à essayer, puis bascule par défaut sur Vulkan et retrait d'OpenGL.
+Étape 4 : filtres de sortie (YglBlitFramebuffer) en Vulkan, réglages (maillage, bandes) à essayer, puis retrait d'OpenGL.

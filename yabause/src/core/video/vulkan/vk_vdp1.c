@@ -102,6 +102,7 @@ static struct {
   VkDescriptorPool pool;
   VkDescriptorSet set[L_COUNT][2];
   VkPipeline pipe[NB_PRG];
+  char failed[NB_PRG];  /* compilation ratée : ne pas réessayer à chaque tracé */
   /* état fixé par startVdp1Render, comme les liaisons OpenGL */
   int prog, frame, upscale_path;
   Vk1LinePush line;
@@ -219,6 +220,8 @@ static int layout_of(int progId) {
 
 static VkPipeline pipeline(int progId) {
   if (V.pipe[progId]) return V.pipe[progId];
+  if (V.failed[progId]) return VK_NULL_HANDLE;
+  V.failed[progId] = 1;
   const char** src = vdp1_program_source(progId);
   size_t len = 1;
   for (int i = 0; i < 6 && src[i]; ++i) len += strlen(src[i]);
@@ -238,6 +241,7 @@ static VkPipeline pipeline(int progId) {
   cpi.layout = V.layout[layout_of(progId)];
   vkCreateComputePipelines(g_vk.device, VK_NULL_HANDLE, 1, &cpi, NULL, &V.pipe[progId]);
   vkDestroyShaderModule(g_vk.device, cs, NULL);
+  if (V.pipe[progId]) V.failed[progId] = 0;
   return V.pipe[progId];
 }
 
@@ -608,6 +612,7 @@ void vdp1_backend_reset(void) {
       vkDestroyPipeline(g_vk.device, V.pipe[i], NULL);
       V.pipe[i] = VK_NULL_HANDLE;
     }
+  memset(V.failed, 0, sizeof(V.failed));
   V.prog = -1;
 }
 

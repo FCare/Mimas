@@ -22,6 +22,7 @@ static struct {
   VkDescriptorSet set[2];
   VkPipeline pipe[VKRBG_MAX_PROGRAMS + 1];
   char* source[VKRBG_MAX_PROGRAMS + 1];
+  char failed[VKRBG_MAX_PROGRAMS + 1];
   int nprog;
 } G;
 
@@ -67,6 +68,8 @@ int vkrbg_create_program(int count, const char** sources) {
 static VkPipeline pipeline(int prg) {
   if (prg <= 0 || prg > G.nprog) return VK_NULL_HANDLE;
   if (G.pipe[prg]) return G.pipe[prg];
+  if (G.failed[prg]) return VK_NULL_HANDLE;  /* compilation ratée : ne pas réessayer */
+  G.failed[prg] = 1;
   char name[32];
   snprintf(name, sizeof(name), "RBG %d", prg);
   VkShaderModule cs = kvk_compile_glsl(G.source[prg], VK_SHADER_STAGE_COMPUTE_BIT, name);
@@ -79,6 +82,7 @@ static VkPipeline pipeline(int prg) {
   cpi.layout = G.layout;
   vkCreateComputePipelines(g_vk.device, VK_NULL_HANDLE, 1, &cpi, NULL, &G.pipe[prg]);
   vkDestroyShaderModule(g_vk.device, cs, NULL);
+  if (G.pipe[prg]) G.failed[prg] = 0;
   return G.pipe[prg];
 }
 

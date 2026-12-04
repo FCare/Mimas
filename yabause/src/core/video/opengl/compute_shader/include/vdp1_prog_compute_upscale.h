@@ -499,7 +499,7 @@ VDP1_UPSCALE_DRAW_UNIFORMS
 
 "vec4 extractPolygonColor(cmdparameter_struct pixcmd){\n"
 "  return VDP1COLOR(pixcmd.CMDCOLR);\n"
-"};\n"
+"}\n"
 
 "uint getEndIndex(cmdparameter_struct pixcmd, uint y)\n"
 "{\n"
