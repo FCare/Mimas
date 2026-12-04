@@ -44,6 +44,7 @@ build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so -
   --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900   # test sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
 build/frontend/kronos-run --vulkan ...                 # même test avec le rendu Vulkan (comparer aux images OpenGL)
+tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (40 s) : à relancer après tout changement de l'interpréteur
 
 # Build libretro historique (RetroArch, buildbot), à garder synchronisé avec yabause/src/libretro/CMakeLists.txt
 make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
@@ -62,3 +63,4 @@ make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
 | `frontend/host` | hôte libretro commun |
 | `frontend/app` | interface autonome (SDL3 + Dear ImGui) |
 | `frontend/test` | `kronos-run` et le script de non-régression |
+| `tests/sh2` | banc de test du jeu d'instructions SH-2 (modèle de référence, programme à part, voir son `LISEZMOI.md`) |

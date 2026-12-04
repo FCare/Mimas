@@ -336,6 +336,17 @@ change n'est pas forcément une régression : comparer les planches.
     sur Virtual Mahjong : deux bitmaps préparés dès la ligne 0 faussaient le halo du titre
     même refaits en fin d'image) ; fond, couleur de ligne, fenêtres et RBG en fin d'image.
   - Jeux de test élargis : `JEUX_DE_TEST.md` (36 jeux tirés de l'historique de Kronos).
+- **Banc de test du jeu d'instructions SH-2** (`tests/sh2`, voir son `LISEZMOI.md`) :
+  l'interpréteur contre un modèle de référence indépendant (validé par SingleStepTests/sh4 et
+  la table de décodage de Mednafen), sur les 65 536 codes, seuls et en case de retard, tout
+  l'état comparé (registres, SR, MACH/MACL, PR, PC, accès mémoire, cycles), plus des séquences
+  exécutées par tranches. `tests/sh2/lancer.sh [copie des sources]` : 40 s, réussit si
+  l'empreinte est celle de `tests/sh2/reference`. Résultat : 133 classes d'instruction sur
+  141 conformes en usage normal ; écarts connus listés dans le `LISEZMOI.md` (TAS.B hors
+  zones 0x0/0x2, bit 0 de MACH de MAC.W saturé, quatre LDS/LDC qui ne retiennent pas les
+  interruptions, PC empilé par une instruction illégale, pas d'exception de case de retard
+  illégale). **Non corrigés** : à décider par Francois. La branche `sh2-vitesse` donne la
+  même empreinte que `modernisation`.
 
 ## En cours
 

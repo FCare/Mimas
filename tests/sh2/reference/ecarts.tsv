@@ -1,0 +1,364 @@
+seul	(illegal)	mémoire	3013925
+case de BRA	(illegal)	mémoire	275
+case de BSR	(illegal)	mémoire	285
+case de JMP	(illegal)	mémoire	251
+case de JSR	(illegal)	mémoire	314
+case de RTS	(illegal)	mémoire	280
+case de BRAF	(illegal)	mémoire	277
+case de BSRF	(illegal)	mémoire	265
+case de BT/S	(illegal)	mémoire	310
+case de BF/S	(illegal)	mémoire	306
+case de RTE	(illegal)	mémoire	306
+seul	(illegal)	PC,mémoire	1595
+case de BRA	(illegal)	PC,mémoire	282441
+case de BSR	(illegal)	PC,mémoire	282403
+case de JMP	(illegal)	PC,mémoire	282459
+case de JSR	(illegal)	PC,mémoire	282387
+case de RTS	(illegal)	PC,mémoire	282434
+case de BRAF	(illegal)	PC,mémoire	282423
+case de BSRF	(illegal)	PC,mémoire	282441
+case de BT/S	(illegal)	PC,mémoire	282387
+case de BF/S	(illegal)	PC,mémoire	282422
+case de RTE	(illegal)	PC,mémoire	282403
+case de BRA	BSRF Rm	R2,R15,PR,PC,mémoire	384
+case de BSR	BSRF Rm	R2,R15,PR,PC,mémoire	384
+case de JMP	BSRF Rm	R2,R15,PR,PC,mémoire	383
+case de JSR	BSRF Rm	R2,R15,PR,PC,mémoire	383
+case de RTS	BSRF Rm	R2,R15,PR,PC,mémoire	384
+case de BRAF	BSRF Rm	R2,R15,PR,PC,mémoire	384
+case de BSRF	BSRF Rm	R2,R15,PR,PC,mémoire	384
+case de BT/S	BSRF Rm	R2,R15,PR,PC,mémoire	384
+case de BF/S	BSRF Rm	R2,R15,PR,PC,mémoire	384
+case de RTE	BSRF Rm	R2,R15,PR,PC,mémoire	383
+case de BRA	BRAF Rm	R2,R15,PC,mémoire	384
+case de BSR	BRAF Rm	R2,R15,PC,mémoire	384
+case de JMP	BRAF Rm	R2,R15,PC,mémoire	384
+case de JSR	BRAF Rm	R2,R15,PC,mémoire	383
+case de RTS	BRAF Rm	R2,R15,PC,mémoire	383
+case de BRAF	BRAF Rm	R2,R15,PC,mémoire	384
+case de BSRF	BRAF Rm	R2,R15,PC,mémoire	384
+case de BT/S	BRAF Rm	R2,R15,PC,mémoire	384
+case de BF/S	BRAF Rm	R2,R15,PC,mémoire	384
+case de RTE	BRAF Rm	R2,R15,PC,mémoire	384
+case de BRA	RTS	R2,R15,PC,mémoire	24
+case de BSR	RTS	R2,R15,PC,mémoire	24
+case de JMP	RTS	R2,R15,PC,mémoire	24
+case de JSR	RTS	R2,R15,PC,mémoire	24
+case de RTS	RTS	R2,R15,PC,mémoire	24
+case de BRAF	RTS	R2,R15,PC,mémoire	24
+case de BSRF	RTS	R2,R15,PC,mémoire	24
+case de BT/S	RTS	R2,R15,PC,mémoire	24
+case de BF/S	RTS	R2,R15,PC,mémoire	24
+case de RTE	RTS	R2,R15,PC,mémoire	24
+case de BRA	SLEEP	PC	24
+case de BSR	SLEEP	PC	24
+case de JMP	SLEEP	PC	24
+case de JSR	SLEEP	PC	24
+case de RTS	SLEEP	PC	24
+case de BRAF	SLEEP	PC	24
+case de BSRF	SLEEP	PC	24
+case de BT/S	SLEEP	PC	24
+case de BF/S	SLEEP	PC	24
+case de RTE	SLEEP	PC	24
+case de BRA	RTE	R2,R15,SR,PC,mémoire	24
+case de BSR	RTE	R2,R15,SR,PC,mémoire	24
+case de JMP	RTE	R2,R15,SR,PC,mémoire	24
+case de JSR	RTE	R2,R15,SR,PC,mémoire	24
+case de RTS	RTE	R2,R15,SR,PC,mémoire	24
+case de BRAF	RTE	R2,R15,SR,PC,mémoire	24
+case de BSRF	RTE	R2,R15,SR,PC,mémoire	24
+case de BT/S	RTE	R2,R15,SR,PC,mémoire	24
+case de BF/S	RTE	R2,R15,SR,PC,mémoire	24
+case de RTE	RTE	R2,R15,SR,PC,mémoire	24
+seul	MAC.L @Rm+,@Rn+	MACH,MACL	7
+case de BSR	MAC.L @Rm+,@Rn+	MACH,MACL	1
+case de RTS	MAC.L @Rm+,@Rn+	MACH,MACL	1
+case de BF/S	MAC.L @Rm+,@Rn+	MACH,MACL	2
+seul	MAC.L @Rm+,@Rn+	mémoire	49527
+case de BRA	MAC.L @Rm+,@Rn+	mémoire	4624
+case de BSR	MAC.L @Rm+,@Rn+	mémoire	4664
+case de JMP	MAC.L @Rm+,@Rn+	mémoire	4697
+case de JSR	MAC.L @Rm+,@Rn+	mémoire	4736
+case de RTS	MAC.L @Rm+,@Rn+	mémoire	4565
+case de BRAF	MAC.L @Rm+,@Rn+	mémoire	4726
+case de BSRF	MAC.L @Rm+,@Rn+	mémoire	4733
+case de BT/S	MAC.L @Rm+,@Rn+	mémoire	4609
+case de BF/S	MAC.L @Rm+,@Rn+	mémoire	4622
+case de RTE	MAC.L @Rm+,@Rn+	mémoire	4737
+seul	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	62
+case de BRA	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	8
+case de BSR	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	4
+case de JMP	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	8
+case de JSR	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	1
+case de RTS	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	4
+case de BRAF	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	5
+case de BSRF	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	4
+case de BT/S	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	7
+case de BF/S	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	3
+case de RTE	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	4
+seul	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	4096
+case de BRA	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BSR	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de JMP	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de JSR	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de RTS	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BRAF	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BSRF	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BT/S	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BF/S	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de RTE	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+seul	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	4096
+case de BRA	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BSR	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de JMP	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de JSR	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de RTS	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BRAF	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BSRF	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BT/S	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BF/S	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de RTE	LDS.L @Rm+,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+seul	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	4096
+case de BRA	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BSR	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de JMP	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de JSR	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de RTS	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BRAF	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BSRF	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BT/S	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BF/S	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de RTE	LDS Rm,PR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BRA	JSR @Rm	R2,R15,PR,mémoire	1
+case de BRA	JSR @Rm	R2,R15,PR,PC,mémoire	383
+case de BSR	JSR @Rm	R2,R15,PR,PC,mémoire	384
+case de JMP	JSR @Rm	R2,R15,PR,PC,mémoire	384
+case de JSR	JSR @Rm	R2,R15,PR,PC,mémoire	383
+case de RTS	JSR @Rm	R2,R15,PR,PC,mémoire	384
+case de BRAF	JSR @Rm	R2,R15,PR,PC,mémoire	384
+case de BSRF	JSR @Rm	R2,R15,PR,PC,mémoire	384
+case de BT/S	JSR @Rm	R2,R15,PR,PC,mémoire	383
+case de BF/S	JSR @Rm	R2,R15,PR,PC,mémoire	384
+case de RTE	JSR @Rm	R2,R15,PR,PC,mémoire	384
+seul	TAS.B @Rn	mémoire	1028
+case de BRA	TAS.B @Rn	mémoire	106
+case de BSR	TAS.B @Rn	mémoire	90
+case de JMP	TAS.B @Rn	mémoire	102
+case de JSR	TAS.B @Rn	mémoire	90
+case de RTS	TAS.B @Rn	mémoire	106
+case de BRAF	TAS.B @Rn	mémoire	94
+case de BSRF	TAS.B @Rn	mémoire	99
+case de BT/S	TAS.B @Rn	mémoire	101
+case de BF/S	TAS.B @Rn	mémoire	92
+case de RTE	TAS.B @Rn	mémoire	105
+seul	TAS.B @Rn	SR,mémoire	93
+case de BRA	TAS.B @Rn	SR,mémoire	8
+case de BSR	TAS.B @Rn	SR,mémoire	6
+case de JMP	TAS.B @Rn	SR,mémoire	9
+case de JSR	TAS.B @Rn	SR,mémoire	9
+case de RTS	TAS.B @Rn	SR,mémoire	11
+case de BRAF	TAS.B @Rn	SR,mémoire	16
+case de BSRF	TAS.B @Rn	SR,mémoire	6
+case de BT/S	TAS.B @Rn	SR,mémoire	3
+case de BF/S	TAS.B @Rn	SR,mémoire	8
+case de RTE	TAS.B @Rn	SR,mémoire	7
+case de BRA	JMP @Rm	R2,R15,mémoire	2
+case de BSR	JMP @Rm	R2,R15,mémoire	3
+case de JMP	JMP @Rm	R2,R15,mémoire	1
+case de BRAF	JMP @Rm	R2,R15,mémoire	1
+case de BSRF	JMP @Rm	R2,R15,mémoire	1
+case de BT/S	JMP @Rm	R2,R15,mémoire	1
+case de BRA	JMP @Rm	R2,R15,PC,mémoire	382
+case de BSR	JMP @Rm	R2,R15,PC,mémoire	381
+case de JMP	JMP @Rm	R2,R15,PC,mémoire	383
+case de JSR	JMP @Rm	R2,R15,PC,mémoire	384
+case de RTS	JMP @Rm	R2,R15,PC,mémoire	384
+case de BRAF	JMP @Rm	R2,R15,PC,mémoire	383
+case de BSRF	JMP @Rm	R2,R15,PC,mémoire	383
+case de BT/S	JMP @Rm	R2,R15,PC,mémoire	383
+case de BF/S	JMP @Rm	R2,R15,PC,mémoire	383
+case de RTE	JMP @Rm	R2,R15,PC,mémoire	384
+seul	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	4096
+case de BRA	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BSR	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de JMP	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de JSR	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de RTS	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BRAF	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BSRF	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BT/S	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de BF/S	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+case de RTE	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
+seul	MAC.W @Rm+,@Rn+	MACH	305
+case de BRA	MAC.W @Rm+,@Rn+	MACH	21
+case de BSR	MAC.W @Rm+,@Rn+	MACH	24
+case de JMP	MAC.W @Rm+,@Rn+	MACH	34
+case de JSR	MAC.W @Rm+,@Rn+	MACH	17
+case de RTS	MAC.W @Rm+,@Rn+	MACH	26
+case de BRAF	MAC.W @Rm+,@Rn+	MACH	28
+case de BSRF	MAC.W @Rm+,@Rn+	MACH	22
+case de BT/S	MAC.W @Rm+,@Rn+	MACH	16
+case de BF/S	MAC.W @Rm+,@Rn+	MACH	21
+case de RTE	MAC.W @Rm+,@Rn+	MACH	26
+seul	MAC.W @Rm+,@Rn+	mémoire	49380
+case de BRA	MAC.W @Rm+,@Rn+	mémoire	4655
+case de BSR	MAC.W @Rm+,@Rn+	mémoire	4620
+case de JMP	MAC.W @Rm+,@Rn+	mémoire	4772
+case de JSR	MAC.W @Rm+,@Rn+	mémoire	4833
+case de RTS	MAC.W @Rm+,@Rn+	mémoire	4648
+case de BRAF	MAC.W @Rm+,@Rn+	mémoire	4742
+case de BSRF	MAC.W @Rm+,@Rn+	mémoire	4737
+case de BT/S	MAC.W @Rm+,@Rn+	mémoire	4619
+case de BF/S	MAC.W @Rm+,@Rn+	mémoire	4693
+case de RTE	MAC.W @Rm+,@Rn+	mémoire	4728
+seul	MAC.W @Rm+,@Rn+	MACH,mémoire	748
+case de BRA	MAC.W @Rm+,@Rn+	MACH,mémoire	77
+case de BSR	MAC.W @Rm+,@Rn+	MACH,mémoire	73
+case de JMP	MAC.W @Rm+,@Rn+	MACH,mémoire	79
+case de JSR	MAC.W @Rm+,@Rn+	MACH,mémoire	79
+case de RTS	MAC.W @Rm+,@Rn+	MACH,mémoire	79
+case de BRAF	MAC.W @Rm+,@Rn+	MACH,mémoire	82
+case de BSRF	MAC.W @Rm+,@Rn+	MACH,mémoire	74
+case de BT/S	MAC.W @Rm+,@Rn+	MACH,mémoire	81
+case de BF/S	MAC.W @Rm+,@Rn+	MACH,mémoire	74
+case de RTE	MAC.W @Rm+,@Rn+	MACH,mémoire	69
+case de BRA	BT	R15,mémoire	2
+case de BSR	BT	R15,mémoire	1
+case de JMP	BT	R15,mémoire	1
+case de JSR	BT	R15,mémoire	1
+case de RTS	BT	R15,mémoire	2
+case de BRAF	BT	R15,mémoire	1
+case de BSRF	BT	R15,mémoire	2
+case de BF/S	BT	R15,mémoire	3
+case de RTE	BT	R15,mémoire	5
+case de BRA	BT	R15,PC,mémoire	6141
+case de BSR	BT	R15,PC,mémoire	6142
+case de JMP	BT	R15,PC,mémoire	6138
+case de JSR	BT	R15,PC,mémoire	6141
+case de RTS	BT	R15,PC,mémoire	6138
+case de BRAF	BT	R15,PC,mémoire	6141
+case de BSRF	BT	R15,PC,mémoire	6138
+case de BT/S	BT	R15,PC,mémoire	6139
+case de BF/S	BT	R15,PC,mémoire	6139
+case de RTE	BT	R15,PC,mémoire	6136
+case de BRA	BF	R15,mémoire	1
+case de BSR	BF	R15,mémoire	1
+case de JMP	BF	R15,mémoire	3
+case de BRAF	BF	R15,mémoire	3
+case de BSRF	BF	R15,mémoire	1
+case de BT/S	BF	R15,mémoire	2
+case de RTE	BF	R15,mémoire	3
+case de BRA	BF	R15,PC,mémoire	6140
+case de BSR	BF	R15,PC,mémoire	6140
+case de JMP	BF	R15,PC,mémoire	6139
+case de JSR	BF	R15,PC,mémoire	6139
+case de RTS	BF	R15,PC,mémoire	6140
+case de BRAF	BF	R15,PC,mémoire	6138
+case de BSRF	BF	R15,PC,mémoire	6141
+case de BT/S	BF	R15,PC,mémoire	6141
+case de BF/S	BF	R15,PC,mémoire	6142
+case de RTE	BF	R15,PC,mémoire	6141
+case de BRA	BT/S	R15,mémoire	1
+case de BSR	BT/S	R15,mémoire	5
+case de JMP	BT/S	R15,mémoire	4
+case de JSR	BT/S	R15,mémoire	1
+case de RTS	BT/S	R15,mémoire	5
+case de BSRF	BT/S	R15,mémoire	1
+case de BF/S	BT/S	R15,mémoire	3
+case de RTE	BT/S	R15,mémoire	2
+case de BRA	BT/S	R15,PC,mémoire	3086
+case de BSR	BT/S	R15,PC,mémoire	3081
+case de JMP	BT/S	R15,PC,mémoire	3100
+case de JSR	BT/S	R15,PC,mémoire	3065
+case de RTS	BT/S	R15,PC,mémoire	3010
+case de BRAF	BT/S	R15,PC,mémoire	3105
+case de BSRF	BT/S	R15,PC,mémoire	3069
+case de BF/S	BT/S	R15,PC,mémoire	6138
+case de RTE	BT/S	R15,PC,mémoire	3082
+case de BRA	BT/S	R2,R15,PC,mémoire	3052
+case de BSR	BT/S	R2,R15,PC,mémoire	3056
+case de JMP	BT/S	R2,R15,PC,mémoire	3039
+case de JSR	BT/S	R2,R15,PC,mémoire	3076
+case de RTS	BT/S	R2,R15,PC,mémoire	3128
+case de BRAF	BT/S	R2,R15,PC,mémoire	3037
+case de BSRF	BT/S	R2,R15,PC,mémoire	3072
+case de BT/S	BT/S	R2,R15,PC,mémoire	6142
+case de RTE	BT/S	R2,R15,PC,mémoire	3055
+case de BRA	BF/S	R15,mémoire	1
+case de BSR	BF/S	R15,mémoire	2
+case de JMP	BF/S	R15,mémoire	2
+case de JSR	BF/S	R15,mémoire	2
+case de RTS	BF/S	R15,mémoire	2
+case de BRAF	BF/S	R15,mémoire	2
+case de BSRF	BF/S	R15,mémoire	2
+case de BT/S	BF/S	R15,mémoire	3
+case de RTE	BF/S	R15,mémoire	1
+case de BRA	BF/S	R15,PC,mémoire	3081
+case de BSR	BF/S	R15,PC,mémoire	3068
+case de JMP	BF/S	R15,PC,mémoire	3001
+case de JSR	BF/S	R15,PC,mémoire	3099
+case de RTS	BF/S	R15,PC,mémoire	3088
+case de BRAF	BF/S	R15,PC,mémoire	3080
+case de BSRF	BF/S	R15,PC,mémoire	3002
+case de BT/S	BF/S	R15,PC,mémoire	6140
+case de RTE	BF/S	R15,PC,mémoire	3092
+case de BRA	BF/S	R2,R15,PC,mémoire	3056
+case de BSR	BF/S	R2,R15,PC,mémoire	3072
+case de JMP	BF/S	R2,R15,PC,mémoire	3141
+case de JSR	BF/S	R2,R15,PC,mémoire	3041
+case de RTS	BF/S	R2,R15,PC,mémoire	3052
+case de BRAF	BF/S	R2,R15,PC,mémoire	3061
+case de BSRF	BF/S	R2,R15,PC,mémoire	3140
+case de BF/S	BF/S	R2,R15,PC,mémoire	6141
+case de RTE	BF/S	R2,R15,PC,mémoire	3048
+seul	BRA	R1	256
+case de BRA	BRA	R15,PC,mémoire	24
+case de BSR	BRA	R15,PC,mémoire	24
+case de JMP	BRA	R15,PC,mémoire	24
+case de JSR	BRA	R15,PC,mémoire	24
+case de RTS	BRA	R15,PC,mémoire	24
+case de BRAF	BRA	R15,PC,mémoire	24
+case de BSRF	BRA	R15,PC,mémoire	24
+case de BT/S	BRA	R15,PC,mémoire	24
+case de BF/S	BRA	R15,PC,mémoire	24
+case de RTE	BRA	R15,PC,mémoire	24
+case de BRA	BRA	R2,R15,PC,mémoire	98244
+case de BSR	BRA	R2,R15,PC,mémoire	98235
+case de JMP	BRA	R2,R15,PC,mémoire	98238
+case de JSR	BRA	R2,R15,PC,mémoire	98239
+case de RTS	BRA	R2,R15,PC,mémoire	98232
+case de BRAF	BRA	R2,R15,PC,mémoire	98238
+case de BSRF	BRA	R2,R15,PC,mémoire	98243
+case de BT/S	BRA	R2,R15,PC,mémoire	98241
+case de BF/S	BRA	R2,R15,PC,mémoire	98236
+case de RTE	BRA	R2,R15,PC,mémoire	98256
+case de BRA	BSR	R2,R15,PR,PC,mémoire	98252
+case de BSR	BSR	R2,R15,PR,PC,mémoire	98266
+case de JMP	BSR	R2,R15,PR,PC,mémoire	98264
+case de JSR	BSR	R2,R15,PR,PC,mémoire	98269
+case de RTS	BSR	R2,R15,PR,PC,mémoire	98273
+case de BRAF	BSR	R2,R15,PR,PC,mémoire	98265
+case de BSRF	BSR	R2,R15,PR,PC,mémoire	98257
+case de BT/S	BSR	R2,R15,PR,PC,mémoire	98262
+case de BF/S	BSR	R2,R15,PR,PC,mémoire	98269
+case de RTE	BSR	R2,R15,PR,PC,mémoire	98270
+case de BRA	TRAPA #imm	mémoire	6
+case de BSR	TRAPA #imm	mémoire	2
+case de JMP	TRAPA #imm	mémoire	9
+case de JSR	TRAPA #imm	mémoire	6
+case de RTS	TRAPA #imm	mémoire	3
+case de BRAF	TRAPA #imm	mémoire	2
+case de BSRF	TRAPA #imm	mémoire	6
+case de BT/S	TRAPA #imm	mémoire	7
+case de BF/S	TRAPA #imm	mémoire	7
+case de RTE	TRAPA #imm	mémoire	3
+case de BRA	TRAPA #imm	PC,mémoire	6113
+case de BSR	TRAPA #imm	PC,mémoire	6117
+case de JMP	TRAPA #imm	PC,mémoire	6109
+case de JSR	TRAPA #imm	PC,mémoire	6113
+case de RTS	TRAPA #imm	PC,mémoire	6112
+case de BRAF	TRAPA #imm	PC,mémoire	6117
+case de BSRF	TRAPA #imm	PC,mémoire	6111
+case de BT/S	TRAPA #imm	PC,mémoire	6109
+case de BF/S	TRAPA #imm	PC,mémoire	6111
+case de RTE	TRAPA #imm	PC,mémoire	6115
