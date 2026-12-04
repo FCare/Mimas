@@ -659,11 +659,12 @@ static const GLchar Yglprg_vdp2_common_part[] =
 "  int pos = int(PosX);\n"
 "  bool valid = false;\n"
 "  if (((win_op>>id)&0x1) != 0) {\n"
-    //And
-"    if ((((win1>>id)&0x1) != 0) || (((win0>>id)&0x1) != 0) || ((((win_s>>id)&0x1) != 0)&&(use_sp_win != 0))) valid = true;\n"
+    //And. Manuel VDP2 corrigé (WCTL, xxLOG) : sans aucune fenêtre utilisée, tout l'écran est
+    //zone active en ET ; la fenêtre de sprites se combine comme en OU (sans inversion).
+"    valid = true;\n"
 "    if (((win0>>id)&0x1) != 0) valid = valid && inNormalWindow0(id,pos);\n"
 "    if (((win1>>id)&0x1) != 0) valid = valid && inNormalWindow1(id,pos);\n"
-"    if ((((win_s>>id)&0x1) != 0)&&(use_sp_win != 0)) valid = valid && !inSpriteWindow(id);\n"
+"    if ((((win_s>>id)&0x1) != 0)&&(use_sp_win != 0)) valid = valid && inSpriteWindow(id);\n"
 "  } else {\n"
     //Or
 "    if (((win0>>id)&0x1) != 0) valid = valid || inNormalWindow0(id,pos);\n"
@@ -1248,7 +1249,7 @@ for (int i = 7; i>0; i--) { \n \
 //Normal shadow is always a transparent shadow. It does not have to be processed \n \
 //As a top image. But the shadow process shall be processed \n \
               processShadow = true;\n \
-              if (((isShadow>>6)&0x1)!= 0) colorback.rgb *= 0.5; \n \
+              if (((isShadow>>6)&0x1)!= 0) { colorback.rgb *= 0.5; colortop.rgb = colorback.rgb; } \n \
               continue;\n \
             }\n \
             if (FBMSBShadow) {\n \
@@ -1258,10 +1259,10 @@ for (int i = 7; i>0; i--) { \n \
               if (tmp.code == 0) {\n \
 //In case of a code of zero and if the transparent shadow code is enabled, then we do not process as a top image \n \
                   processShadow = (use_trans_shadow != 0);\n \
-                  if (processShadow && (((isShadow>>6)&0x1)!= 0)) colorback.rgb *= 0.5; \n \
+                  if (processShadow && (((isShadow>>6)&0x1)!= 0)) { colorback.rgb *= 0.5; colortop.rgb = colorback.rgb; } \n \
                   continue;\n \
                 }\n \
-                if (((isShadow>>6)&0x1)!= 0) colorback.rgb *= 0.5; \n \
+                if (((isShadow>>6)&0x1)!= 0) { colorback.rgb *= 0.5; colortop.rgb = colorback.rgb; } \n \
                 prio.Color.rgb *= 0.5; \n \
             }\n \
           }\n \

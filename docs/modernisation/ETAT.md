@@ -456,6 +456,36 @@ change n'est pas forcément une régression : comparer les planches.
     Wing Arms, Panzer Dragoon Zwei, Burning Rangers, Sonic R : quelques points de sprites
     changent (maillage, codes de fin), sans défaut visible.
 
+- **Effacement, ombre du fond et fenêtres : écarts du banc corrigés** (4 décembre, demande de
+  Francois ; chaque attendu revérifié sur les manuels VDP1 et VDP2 corrigés) :
+  - effacement (VDP1 §4.4) : si X1 ≥ X3 ou Y1 > Y3, un point est effacé en (X1, Y1) (8 en
+    rotation 8 bits) ; Kronos n'effaçait rien, et EWRR = 0 était écarté (« valeur interdite,
+    Quake »). Calcul de la zone mis en commun : `Vdp1EraseLimits` (sys/vdp1), utilisé par
+    OpenGL, Vulkan et le minutage de l'effacement. **À vérifier sur Quake** (premiers écrans).
+  - ombre sur l'écran de fond (VDP2 ch. 14, BKSDEN) : le fond était bien assombri mais la
+    couleur affichée en avait été copiée avant (`colortop`) ; corrigé dans le shader de
+    composition commun.
+  - fenêtres (VDP2 §8.1) : l'éviction des motifs avant tracé (`Vdp2CheckWindowRange`) ne
+    regardait que les quatre coins d'un motif et prenait une fenêtre d'un point en (0, 0)
+    pour vide ; une fenêtre d'un point ou d'une ligne au milieu d'un motif faisait écarter
+    tout le motif. Elle examine maintenant chaque ligne du motif (fenêtres par ligne
+    comprises) et n'écarte rien en ET quand la fenêtre de sprites est utilisée.
+  - logique ET (WCTL, xxLOG) : sans fenêtre utilisée, tout l'écran est zone active en ET
+    (Kronos : rien) ; la fenêtre de sprites était inversée en ET.
+  - Banc : 3 écarts restants sur 313, OpenGL et Vulkan. T1327 : le banc lit le tampon dès
+    la fin du VBLANK (ligne 261) alors que l'échange des tampons se fait au HBlank suivant
+    (ligne 262), comme dans Mednafen ; c'est la vérification qui est trop tôt (signalé au fil
+    du banc). T643 et T908 : comportements observés sur console, absents du manuel
+    (provisoires).
+  - Images (8 jeux de référence et 36 jeux, 6000 images) : deux changements, le reste
+    identique. Sonic R : les reflets dans l'eau apparaissent (fenêtres en ET). NiGHTS : une
+    colonne de points en x = 0, lignes 128 à 223 : le jeu met une table de fenêtres par ligne
+    à 0-0 sur NBG3 (W0 et W1 extérieur actif, ET) ; d'après le manuel (bords compris) et
+    Mednafen (`x >= début && x <= fin`), c'est une fenêtre d'un point, donc NBG3 visible
+    en x = 0. Avant, l'éviction des motifs le cachait par accident. **À confirmer sur
+    console** (colonne d'ordinaire hors de l'écran visible d'un téléviseur). Nouvelle
+    empreinte NiGHTS AEEFCB57CFEB2330.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

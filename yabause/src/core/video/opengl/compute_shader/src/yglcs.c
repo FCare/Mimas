@@ -59,21 +59,8 @@ int VIDCSEraseWriteVdp1(int id) {
 
   color = Vdp1Regs->EWDR;
 
-  int shift = ((Vdp1Regs->TVMR & 0x1) == 1)?4:3;
   int limits[4] = {0};
-  limits[0] = ((Vdp1Regs->EWLR>>9)&0x3F)<<shift;
-  limits[1] = ((Vdp1Regs->EWLR)&0x1FF); //TODO: manage double interlace
-
-  limits[2] = (((Vdp1Regs->EWRR>>9)&0x7F)<<shift) - 1;
-  limits[3] = ((Vdp1Regs->EWRR)&0x1FF); //TODO: manage double interlace
-
-  //Prohibited value - Example Quake first screens
-  if ((limits[2] == -1)||(limits[3] == 0)) return 0;
-
-  if ((limits[0]>=limits[2])||(limits[1]>limits[3])) {
-    return 0; //No erase write when invalid area - Should be done only for one dot but no idea of which dot it shall be
-  }
-
+  Vdp1EraseLimits(limits);  /* manuel VDP1 corrigé 4.4 : zone, ou un point si X1 >= X3 ou Y1 > Y3 */
 
 //Can be usefull for next steps to evaluate effective possible pixels which can be deleted during VBLANK
 //see p49 of vdp1 doc. A raster is the number of maxLinecount

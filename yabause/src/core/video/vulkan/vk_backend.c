@@ -1741,14 +1741,8 @@ int VIDCSEraseWriteVdp1(int id) {
   if (!vk1_ready()) return 0;
   _Ygl->vdp1_stencil_mode = 0;
   u16 color = Vdp1Regs->EWDR;
-  int shift = ((Vdp1Regs->TVMR & 0x1) == 1) ? 4 : 3;
   int limits[4] = {0};
-  limits[0] = ((Vdp1Regs->EWLR >> 9) & 0x3F) << shift;
-  limits[1] = ((Vdp1Regs->EWLR) & 0x1FF);
-  limits[2] = (((Vdp1Regs->EWRR >> 9) & 0x7F) << shift) - 1;
-  limits[3] = ((Vdp1Regs->EWRR) & 0x1FF);
-  if ((limits[2] == -1) || (limits[3] == 0)) return 0;
-  if ((limits[0] >= limits[2]) || (limits[1] > limits[3])) return 0;
+  Vdp1EraseLimits(limits);  /* manuel VDP1 corrigé 4.4 : zone, ou un point si X1 >= X3 ou Y1 > Y3 */
   col[0] = (color & 0xFF) / 255.0f;
   col[1] = ((color >> 8) & 0xFF) / 255.0f;
   vdp1_clear(id, col, limits);
