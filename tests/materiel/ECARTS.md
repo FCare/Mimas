@@ -9,6 +9,7 @@ les mêmes verdicts ; une seule scène (`Z N0 016C X0AB Y333 E`) diffère d'un p
 Les scènes à modèle (plans à contenu) : 331, dont 221 conformes au point près. Sont conformes
 partout : cellules et bitmaps en 16, 256 et 32 768 couleurs, CRAM modes 0 et 1, défilement
 entier et fractionnaire sans zoom, agrandissement par 2 à défilement entier.
+Tous les écarts des scènes à modèle sont maintenant expliqués, aucun n'est resté non trié.
 
 **Attention** : le modèle de référence date du 4 décembre 2026 et n'a été confronté qu'à
 Kronos. Un écart d'une scène à modèle dit que Kronos et ma lecture du manuel divergent ; il
@@ -20,11 +21,9 @@ reste à établir lequel a tort, par relecture ou par mesure sur console.
 |---|---|---|
 | Plans en 2048 couleurs : 36 scènes de cellules (`P Nx 2K C ...`), 8 bitmaps (`B Nx 2K C Tn`), `B N0 2K CRAM MODE 0` | manuel 4.3 et table 4.10 : point sur 16 bits dont les 11 bits bas sont l'indice de couleur (10 bits en CRAM mode 0 ou 2) | écran noir sur NBG0 comme sur NBG1, quel que soit le mode de CRAM. La CRAM en mode 1 n'est pas en cause : `B N0 256C CRAM MODE 1` est conforme |
 | Bitmap en 16 M de couleurs (`B N0 16M Tn`, 4 scènes) et `B N0 256C CRAM MODE 2` | couleurs sur 24 bits (4.10, chapitre 10) | chaque composante sort avec 1 ou 2 de plus que la valeur écrite (224 donne 225, 158 donne 160). Le banc compare sur 5 bits, donc ne voit l'écart que là où il fait changer le cinquième bit |
-| Zoom vertical (`Z Nx ... X040 Y0C0`, incrément 0,75) | 5.2 : coordonnée = incrément × compteur V + défilement, fraction jetée | une ligne sur quatre affiche la ligne suivante du plan : Kronos se comporte comme s'il ajoutait 0,25 avant de tronquer |
-| Défilement fractionnaire avec agrandissement (`Z Nx ... X080 Y080 F`) | 5.2 : la fraction du défilement entre dans la somme | image décalée d'un point d'écran quand la fraction dépasse un demi : la fraction semble ignorée |
-| Réductions (`X180`, `X200`, `X2AB`, `X400`, avec ZMCTL) et `X0AB Y333` : 40 scènes | 5.2, table 5.1 | image différente partout, y compris à l'incrément exact de 2. **Non trié** |
+| Zoom et réduction de NBG0 et NBG1 : 44 scènes `Z Nx ...` (toutes sauf l'incrément 1 et l'agrandissement par 2 à défilement entier) | 5.2 : coordonnée affichée = incrément × compteur + défilement, partie fractionnaire jetée | Kronos échantillonne au centre du point d'écran : il prend (compteur + 0,5) × incrément. Vérifié ligne par ligne (`outils/lignes_sources.py`) : à 0,75 il affiche les lignes 0, 1, 1, 2, 3, 4, 4 là où le manuel donne 0, 0, 1, 2, 3, 3, 4. En réduction exacte par 2 la position tombe pile entre deux points du plan et le résultat dépend de l'arrondi du GPU, d'où un point d'écart entre OpenGL et Vulkan |
+| Mosaïque verticale sur NBG0 (4 scènes) | 4.11 : tout le pavé prend la couleur de son coin haut gauche | Kronos prend la dernière ligne du pavé au lieu de la première (pavé de 2 : ligne + 1 ; pavé de 4 : ligne + 3) |
 | Mosaïque sur NBG1, NBG2, NBG3 (15 scènes) | 4.11 | le plan n'est pas affiché du tout |
-| Mosaïque sur NBG0 : pavés hauts de plus d'une ligne (4 scènes) | 4.11 : le pavé prend la couleur de son coin haut gauche | image différente. **Non trié** |
 | `M N0 H02 V01` | 4.11 | conforme sauf la dernière ligne de l'écran, qui montre le fond |
 | T643 8000 MELE TYPE 3 (provisoire) | ticket 643, observé sur console, absent du manuel : en tampon RVB et palette mêlés, un point 8000 est transparent avec les types de sprites 2 à 7 | affiché noir |
 | T908 TYPE F TAMPON 16 BITS (provisoire) | ticket 908, observé sur console, absent du manuel : un type de sprite 8 bits sur un tampon de 16 bits ne regarde que les 8 bits bas | une colonne sur deux en noir |

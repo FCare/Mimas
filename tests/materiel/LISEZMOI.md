@@ -107,6 +107,7 @@ Trois sortes de vérification :
 | `construire.sh`, `lancer.sh` | construction du disque, lancement et comparaison |
 | `outils/rapport.py` | lecture du bloc de résultats, comparaison des scènes |
 | `outils/tickets_yss.py` | tire les réglages de fenêtres des sauvegardes d'état jointes aux tickets et écrit `rom/tickets.h` |
+| `outils/lignes_sources.py` | tri d'un écart de scène à modèle : lignes et colonnes du plan réellement affichées |
 | `outils/doc_pages_diff.py` | différences entre la doc d'origine et la doc corrigée, page par page |
 | `rom/tickets.h` | réglages de fenêtres relevés dans les tickets (fichier produit) |
 | `reference/` | résultats enregistrés, par rendu |

@@ -139,7 +139,7 @@ refus est la liste de ce qui reste.
 |---|---|---|
 | V2-1 | NBG en cellules, 16 et 256 couleurs, tous formats de nom de motif, tailles de plan, cartes, défilement entier | fait |
 | V2-2 | NBG en 2048 et 32 768 couleurs ; bitmaps (tailles, profondeurs jusqu'à 16 M) ; CRAM modes 1 et 2 | fait (reste : cellules en 16 M, décalages d'adresse CRAM non nuls) |
-| V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | scènes écrites (76) ; 60 écarts dont une part non triée entre modèle et Kronos |
+| V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | fait (76 scènes) ; 60 écarts, tous expliqués dans ECARTS.md |
 | V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | à faire |
 | V2-5 | Reprendre dans le modèle ce que `rom/scenes.c` calcule à la main : calcul de couleur (rapport, addition, étendu, gradation), ombres, décalage de couleur, écran de ligne, fond par ligne, fenêtre de calcul de couleur ; puis les croiser avec des plans à contenu | à faire |
 | V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale | à faire |
