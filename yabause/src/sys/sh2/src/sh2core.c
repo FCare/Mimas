@@ -295,6 +295,7 @@ int SH2Init(int coreid)
    memset(MSH2->cacheTagArray, 0x0, 64*4*sizeof(u32));
    memset(SSH2->tagWay, 0x4, 64*0x80000);
    memset(SSH2->cacheTagArray, 0x0, 64*4*sizeof(u32));
+   { extern void SH2CacheJournalReset(void); SH2CacheJournalReset(); }
 #endif
    // So which core do we want?
    if (coreid == SH2CORE_DEFAULT)
@@ -1659,6 +1660,30 @@ void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
 
 //////////////////////////////////////////////////////////////////////////////
 #ifdef USE_CACHE
+/* tagWay (32 Mo par processeur) ne reçoit une voie que par tagWaySet (CacheFetch et
+   l'écriture du tableau d'adresses). Une purge du cache le
+   remettait entièrement à 4 (memset de 32 Mo à chaque purge) ; on note plutôt les entrées
+   écrites depuis la dernière remise à zéro et on ne remet que celles-là. Même contenu. */
+#define TAGWAY_JOURNAL (1 << 16)
+static u32 tagWayLog[2][TAGWAY_JOURNAL];
+static u32 tagWayLogN[2];
+static u8 tagWayLogFull[2];
+static INLINE void tagWaySet(SH2_struct *context, u8 line, u32 tag, u8 way) {
+  const int c = context->isslave;
+  if (context->tagWay[line][tag] > 3) {   /* entrée encore à 4 : à noter */
+    if (tagWayLogN[c] < TAGWAY_JOURNAL) tagWayLog[c][tagWayLogN[c]++] = ((u32)line << 19) | tag;
+    else tagWayLogFull[c] = 1;
+  }
+  context->tagWay[line][tag] = way;
+}
+void SH2CacheJournalReset(void) { tagWayLogN[0] = tagWayLogN[1] = 0; tagWayLogFull[0] = tagWayLogFull[1] = 0; }
+static void tagWayReset(SH2_struct *ctx) {
+  const int c = ctx->isslave;
+  if (tagWayLogFull[c]) memset(ctx->tagWay, 0x4, 64*0x80000);
+  else { u32 i; for (i = 0; i < tagWayLogN[c]; i++) ctx->tagWay[tagWayLog[c][i] >> 19][tagWayLog[c][i] & 0x7FFFF] = 0x4; }
+  tagWayLogN[c] = 0; tagWayLogFull[c] = 0;
+}
+
 static void UpdateLRU(SH2_struct *context, u8 line, u8 way) {
 //Table 8.3 SH7604_Hardware_Manual.pdf
   switch (way) {
@@ -1779,7 +1804,7 @@ void InvalidateCache(SH2_struct *ctx) {
 #ifdef USE_CACHE
   if (yabsys.usecache == 0) return;
   memset(ctx->cacheLRU, 0, 64);
-  memset(ctx->tagWay, 0x4, 64*0x80000);
+  tagWayReset(ctx);
   memset(ctx->cacheTagArray, 0x0, 64*4*sizeof(u32));
   SH2WriteNotify(ctx, 0, 0x1000);
 #endif
@@ -1860,7 +1885,7 @@ void CacheFetch(SH2_struct *context, u8* memory, u32 addr, u8 way) {
   u32 tag = (addr>>10)&0x7FFFF;
   SH2UpdateABusAccess(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
   UpdateLRU(context, line, way);
-  context->tagWay[line][tag] = way;
+  tagWaySet(context, line, tag, way);
   context->cacheTagArray[line][way] = tag;
   for (int i=0; i<4; i++) {
     u32 ret = ReadLongList[(addr >> 16) & 0xFFF](context, memory,(addr&(~0xF))|(i*4));
@@ -2003,7 +2028,7 @@ void FASTCALL AddressArrayWriteLong(SH2_struct *context,u32 addr, u32 val)  {
   u8 way = (context->onchip.CCR>>6)&0x3;
   context->cacheLRU[line] = (val>>4)&0x3F;
   if (valid) {
-    context->tagWay[line][tag] = way;
+    tagWaySet(context, line, tag, way);
     context->cacheTagArray[line][way] = tag;
   } else {
     context->tagWay[line][tag] = 0x4;

@@ -256,6 +256,27 @@ référence.
 À FAIRE : boucles qui recopient FRC en mémoire à chaque tour (esclave d'Astal : elles
 écrivent), boucles fermées par BT/S ou BF/S.
 
+## Cache émulé (commencé le 4 décembre 2026)
+
+Constat à la lecture (`sh2core.c`, `CacheRead*`, `CacheWrite`, `CacheFetch`) : le cache
+émulé ne porte que sur les accès aux données en RAM basse et haute ; il tient de vraies
+copies des lignes (`cacheData`) et une table `tagWay[64][0x80000]` de 32 Mo par processeur.
+Il n'ajoute pas de pénalité de cycles sur un défaut ; son effet sur la chronologie vient
+surtout de ce qu'il supprime la pénalité de changement de rangée de la RAM (2 cycles en RAM
+haute, 4 en RAM basse, appliquée seulement cache éteint).
+
+Premier gain, sans changement de comportement : chaque purge du cache (`InvalidateCache`)
+remettait les 32 Mo de `tagWay` à 4 par `memset`. On note maintenant les entrées écrites
+depuis la dernière remise à zéro (`tagWaySet`, journal de 65 536 entrées, `memset` complet
+seulement s'il déborde) et on ne remet que celles-là. Astal avec cache, 3600 images :
+SH-2+SCU 18,6 s → 11,6 s, traces identiques avant et après.
+
+À FAIRE : le reste du coût est dans chaque accès (appel par pointeur, table de 32 Mo,
+copie de ligne). Pistes : chercher l'étiquette dans les quatre voies de la ligne au lieu
+de `tagWay` (attention : `CacheInvalidate` efface aujourd'hui la voie notée pour
+l'étiquette même si une autre étiquette l'occupe depuis, comportement à garder ou à
+corriger sur décision) ; accès directs du dynarec quand la ligne est présente.
+
 ## À faire ensuite
 
 0. Attendre l'avis de Francois sur la conception (référence à 1 cycle ? D.1, D.2 ou D.3 ?),
