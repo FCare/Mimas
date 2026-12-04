@@ -54,6 +54,56 @@ aux écritures de registres au lieu d'être réévalué à chaque passage.
   Daytona 49 % des images, NiGHTS 19 %, VF2 10 %, Rally 5 %, les quatre autres moins de 0,2 %.
   (Pages lues par image : 11 à 43 ; les lectures RBG faites sur GPU ne sont pas comptées.)
 
+Ces huit jeux sont trompeurs (remarque de Francois). Liste élargie à 36 jeux tirés des
+commits et des issues de Kronos (rendu par ligne, CRAM/VRAM, fenêtres, priorités) :
+`frontend/test/jeux-vdp2.txt`. Mesure sur 6000 images chacun (démarrage, écran titre et
+démo) :
+
+| Jeu | images où les registres changent | changements par image touchée | images où la VRAM lue change |
+|---|---|---|---|
+| Quake (USA) | 88.9 % | 30.9 | 0.0 % |
+| Grandia (Japan) (Disc 1) (1M) | 0.1 % | 1.2 | 79.7 % |
+| X-Men vs. Street Fighter (Japan) (1M) | 0.4 % | 1.1 | 74.1 % |
+| Golden Axe - The Duel (Europe) | 18.0 % | 1.0 | 59.5 % |
+| True Pinball (Europe) | 59.1 % | 6.8 | 57.0 % |
+| Mega Man X4 (USA) | 0.1 % | 1.2 | 46.7 % |
+| Radiant Silvergun (Japan) | 0.1 % | 1.4 | 41.2 % |
+| Virtual Mahjong (Japan) | 18.0 % | 1.0 | 6.7 % |
+| Burning Rangers (Europe) | 17.9 % | 1.1 | 0.0 % |
+| Panzer Dragoon II Zwei (Europe) | 2.8 % | 1.0 | 15.3 % |
+| Doom (Europe) | 0.1 % | 1.2 | 12.9 % |
+| Albert Odyssey - Legend of Eldean (USA) | 9.9 % | 48.2 | 0.0 % |
+| Sonic R (Europe) | 8.9 % | 1.0 | 0.1 % |
+| Daytona USA - Championship Circuit Edition (USA) | 8.6 % | 1.0 | 3.4 % |
+| Sega Ages - Space Harrier (Japan) (1M) | 0.2 % | 1.2 | 6.0 % |
+| Thunder Force V (Japan) | 1.7 % | 1.5 | 6.0 % |
+| Sonic Jam (Europe) | 0.4 % | 1.1 | 4.3 % |
+| Wing Arms (USA) | 3.0 % | 1.0 | 2.5 % |
+| Panzer Dragoon Saga (Europe) (Disc 1) | 2.5 % | 1.0 | 2.4 % |
+| Hudson Soft - New Soft Line Up for Sega Saturn (Japan) | 1.8 % | 1.0 | 2.1 % |
+| Sakura Taisen (Japan) (Disc 1) (8M) | 1.9 % | 1.0 | 1.9 % |
+| Shellshock (Europe) | 1.5 % | 1.9 | 0.0 % |
+| Elevator Action^2 - Returns (Japan) | 1.4 % | 46.4 | 0.3 % |
+| Konami Antiques - MSX Collection Ultra Pack (Japan) (2M) | 0.5 % | 1.1 | 1.1 % |
+| Road & Track Presents - The Need for Speed (USA) | 0.5 % | 1.3 | 0.4 % |
+| Street Racer (Europe) | 0.2 % | 1.4 | 0.2 % |
+| Mortal Kombat II (USA) | 0.2 % | 1.6 | 0.0 % |
+| Fighters Megamix (Europe) | 0.2 % | 1.4 | 0.0 % |
+| Mass Destruction (USA) | 0.2 % | 1.1 | 0.0 % |
+| Batsugun (Japan) | 0.1 % | 1.3 | 0.2 % |
+| Akumajou Dracula X - Gekka no Yasoukyoku (Japan) (2M) | 0.1 % | 1.4 | 0.2 % |
+| Astra Superstars (Japan) | 0.1 % | 1.2 | 0.0 % |
+| Steep Slope Sliders (Europe) | 0.1 % | 1.4 | 0.1 % |
+| HatTrick Hero S (Japan) | 0.1 % | 1.2 | 0.0 % |
+| Chaos Control (Europe) (En,Fr,De) | 0.1 % | 1.2 | 0.0 % |
+| Athlete Kings (Europe) | 0.1 % | 1.4 | 0.0 % |
+
+Il faut donc les deux sortes de coupure (registres, VRAM/CRAM), et des bandes d'une seule
+ligne arrivent (Quake, Albert Odyssey, Elevator Action²) : chaque bande ne prépare que les
+cellules de ses lignes et que les plans touchés. Le commit 1d32cadb1 (Siskoo, avril 2026,
+rendu NBG segmenté, retiré parce que la branche ne compilait plus) a déjà les fonctions
+`sameVDP2RegNBGx` et le tri des cellules par bande : à reprendre.
+
 Conséquence : la préparation part **dès la ligne 0** avec l'état de ce moment ; une écriture
 VRAM/CRAM qui touche ce qu'un plan lit, ou un changement de registre, coupe sa bande et la
 suite est refaite. Les étapes 2 et 3 ci-dessous sont donc réalisées ensemble.
