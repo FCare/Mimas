@@ -122,3 +122,22 @@ contenu, avec le même procédé.
 
 Chaque attendu « provisoire » et chaque point « non tranché » est à passer sur MiSTer ou sur
 console : le disque de test y démarre tel quel et affiche les écarts.
+
+## Cache du SH-2 (SH7604 Hardware Manual, section 8)
+
+`rom/cache.c`, 38 vérifications de valeur. Le cache n'est allumé que le temps d'un accès,
+dans trois routines en assembleur alignées sur l'entrée 0 ; tout le reste se fait cache
+éteint. Le banc est lancé avec `kronos_usecache=enabled`.
+
+| Capacité | Section | État |
+|---|---|---|
+| Purge totale : bits V et LRU à zéro | 8.4.6 | fait |
+| Ordre de remplacement (voies 3, 2, 1, 0), valeurs du LRU après défaut et après succès | 8.4.5, tables 8.3 et 8.4 | fait |
+| Le cache garde sa copie ; zone sans cache | 8.4.3, 8.5.3 | fait |
+| Tableau de données = contenu des voies | 8.4.8 | fait |
+| Écriture au travers, avec et sans succès | 8.4.2 | fait |
+| Purge associative : ligne présente, absente, voisine et LRU intacts | 8.4.7 | fait |
+| Bit OD ; éteindre le cache ne le vide pas | 8.2 | fait |
+| TAS | 8.4.4 | fait |
+| Mode deux voies | 8.5.4 | fait |
+| Bit ID et instructions en cache, indépendance des deux processeurs, coût d'un défaut | 8.2, 8.4.1 | à faire |
