@@ -50,16 +50,6 @@ case de BSRF	RTS	R2,R15,PC,mémoire	24
 case de BT/S	RTS	R2,R15,PC,mémoire	24
 case de BF/S	RTS	R2,R15,PC,mémoire	24
 case de RTE	RTS	R2,R15,PC,mémoire	24
-case de BRA	SLEEP	PC	24
-case de BSR	SLEEP	PC	24
-case de JMP	SLEEP	PC	24
-case de JSR	SLEEP	PC	24
-case de RTS	SLEEP	PC	24
-case de BRAF	SLEEP	PC	24
-case de BSRF	SLEEP	PC	24
-case de BT/S	SLEEP	PC	24
-case de BF/S	SLEEP	PC	24
-case de RTE	SLEEP	PC	24
 case de BRA	RTE	R2,R15,SR,PC,mémoire	24
 case de BSR	RTE	R2,R15,SR,PC,mémoire	24
 case de JMP	RTE	R2,R15,SR,PC,mémoire	24
@@ -70,32 +60,6 @@ case de BSRF	RTE	R2,R15,SR,PC,mémoire	24
 case de BT/S	RTE	R2,R15,SR,PC,mémoire	24
 case de BF/S	RTE	R2,R15,SR,PC,mémoire	24
 case de RTE	RTE	R2,R15,SR,PC,mémoire	24
-seul	MAC.L @Rm+,@Rn+	MACH,MACL	7
-case de BSR	MAC.L @Rm+,@Rn+	MACH,MACL	1
-case de RTS	MAC.L @Rm+,@Rn+	MACH,MACL	1
-case de BF/S	MAC.L @Rm+,@Rn+	MACH,MACL	2
-seul	MAC.L @Rm+,@Rn+	mémoire	49527
-case de BRA	MAC.L @Rm+,@Rn+	mémoire	4624
-case de BSR	MAC.L @Rm+,@Rn+	mémoire	4664
-case de JMP	MAC.L @Rm+,@Rn+	mémoire	4697
-case de JSR	MAC.L @Rm+,@Rn+	mémoire	4736
-case de RTS	MAC.L @Rm+,@Rn+	mémoire	4565
-case de BRAF	MAC.L @Rm+,@Rn+	mémoire	4726
-case de BSRF	MAC.L @Rm+,@Rn+	mémoire	4733
-case de BT/S	MAC.L @Rm+,@Rn+	mémoire	4609
-case de BF/S	MAC.L @Rm+,@Rn+	mémoire	4622
-case de RTE	MAC.L @Rm+,@Rn+	mémoire	4737
-seul	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	62
-case de BRA	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	8
-case de BSR	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	4
-case de JMP	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	8
-case de JSR	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	1
-case de RTS	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	4
-case de BRAF	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	5
-case de BSRF	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	4
-case de BT/S	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	7
-case de BF/S	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	3
-case de RTE	MAC.L @Rm+,@Rn+	MACH,MACL,mémoire	4
 seul	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	4096
 case de BRA	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
 case de BSR	LDS.L @Rm+,MACL	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
@@ -189,39 +153,6 @@ case de BSRF	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt 
 case de BT/S	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
 case de BF/S	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
 case de RTE	LDC Rm,VBR	interruptions non retenues après l'instruction (arrêt possible avant la suivante)	384
-seul	MAC.W @Rm+,@Rn+	MACH	305
-case de BRA	MAC.W @Rm+,@Rn+	MACH	21
-case de BSR	MAC.W @Rm+,@Rn+	MACH	24
-case de JMP	MAC.W @Rm+,@Rn+	MACH	34
-case de JSR	MAC.W @Rm+,@Rn+	MACH	17
-case de RTS	MAC.W @Rm+,@Rn+	MACH	26
-case de BRAF	MAC.W @Rm+,@Rn+	MACH	28
-case de BSRF	MAC.W @Rm+,@Rn+	MACH	22
-case de BT/S	MAC.W @Rm+,@Rn+	MACH	16
-case de BF/S	MAC.W @Rm+,@Rn+	MACH	21
-case de RTE	MAC.W @Rm+,@Rn+	MACH	26
-seul	MAC.W @Rm+,@Rn+	mémoire	49380
-case de BRA	MAC.W @Rm+,@Rn+	mémoire	4655
-case de BSR	MAC.W @Rm+,@Rn+	mémoire	4620
-case de JMP	MAC.W @Rm+,@Rn+	mémoire	4772
-case de JSR	MAC.W @Rm+,@Rn+	mémoire	4833
-case de RTS	MAC.W @Rm+,@Rn+	mémoire	4648
-case de BRAF	MAC.W @Rm+,@Rn+	mémoire	4742
-case de BSRF	MAC.W @Rm+,@Rn+	mémoire	4737
-case de BT/S	MAC.W @Rm+,@Rn+	mémoire	4619
-case de BF/S	MAC.W @Rm+,@Rn+	mémoire	4693
-case de RTE	MAC.W @Rm+,@Rn+	mémoire	4728
-seul	MAC.W @Rm+,@Rn+	MACH,mémoire	748
-case de BRA	MAC.W @Rm+,@Rn+	MACH,mémoire	77
-case de BSR	MAC.W @Rm+,@Rn+	MACH,mémoire	73
-case de JMP	MAC.W @Rm+,@Rn+	MACH,mémoire	79
-case de JSR	MAC.W @Rm+,@Rn+	MACH,mémoire	79
-case de RTS	MAC.W @Rm+,@Rn+	MACH,mémoire	79
-case de BRAF	MAC.W @Rm+,@Rn+	MACH,mémoire	82
-case de BSRF	MAC.W @Rm+,@Rn+	MACH,mémoire	74
-case de BT/S	MAC.W @Rm+,@Rn+	MACH,mémoire	81
-case de BF/S	MAC.W @Rm+,@Rn+	MACH,mémoire	74
-case de RTE	MAC.W @Rm+,@Rn+	MACH,mémoire	69
 case de BRA	BT	R15,mémoire	2
 case de BSR	BT	R15,mémoire	1
 case de JMP	BT	R15,mémoire	1
@@ -362,3 +293,20 @@ case de BSRF	TRAPA #imm	PC,mémoire	6111
 case de BT/S	TRAPA #imm	PC,mémoire	6109
 case de BF/S	TRAPA #imm	PC,mémoire	6111
 case de RTE	TRAPA #imm	PC,mémoire	6115
+seul	MAC.L @Rm+,@Rn+	MACH (manuel contradictoire)	1
+seul	MAC.L @Rm+,@Rn+	MACL (manuel contradictoire)	2
+case de RTS	MAC.L @Rm+,@Rn+	MACL (manuel contradictoire)	2
+case de BRAF	MAC.L @Rm+,@Rn+	MACL (manuel contradictoire)	1
+case de BT/S	MAC.L @Rm+,@Rn+	MACL (manuel contradictoire)	1
+case de BF/S	MAC.L @Rm+,@Rn+	MACL (manuel contradictoire)	2
+seul	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	2049
+case de BRA	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	175
+case de BSR	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	196
+case de JMP	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	191
+case de JSR	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	174
+case de RTS	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	182
+case de BRAF	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	190
+case de BSRF	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	194
+case de BT/S	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	199
+case de BF/S	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	169
+case de RTE	MAC.L @Rm+,@Rn+	MACH,MACL (manuel contradictoire)	194

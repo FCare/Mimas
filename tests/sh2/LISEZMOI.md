@@ -1,8 +1,8 @@
 # Banc de test du jeu d'instructions SH-2
 
 Vérifie l'interpréteur SH-2 de Kronos (`yabause/src/core/sh2/sh2_kronos`) instruction par
-instruction, sur tout l'espace des codes de 16 bits, contre un modèle de référence
-indépendant. Rien ici n'est compilé dans l'émulateur : le banc est un programme à part.
+instruction, sur tout l'espace des codes de 16 bits, contre les manuels
+Hitachi du SH7604. Rien ici n'est compilé dans l'émulateur : le banc est un programme à part.
 
 ## Lancer
 
@@ -33,7 +33,8 @@ et le modèle exécutent un pas sur la même mémoire, puis on compare :
 - R0 à R15 (y compris ceux que l'instruction ne doit pas toucher), SR (T, S, Q, M, masque
   d'interruption), GBR, VBR, MACH, MACL, PR, PC ;
 - la suite des accès mémoire : sens, taille, adresse, valeur, dans l'ordre ;
-- le nombre de cycles, contre le tableau des états d'exécution du manuel (compté à part) ;
+- le nombre de cycles, contre la colonne « State » du manuel (un intervalle pour les
+  multiplications, que le manuel donne « 2 to 4 ») ; compté à part ;
 - la retenue des interruptions après LDC/LDS/STC/STS (l'interpréteur ne doit pas pouvoir
   s'arrêter entre une telle instruction et la suivante).
 
@@ -54,41 +55,73 @@ programmes).
 constructions de même empreinte se comportent de façon identique sur tous les tests : c'est
 le critère pour une optimisation qui ne doit rien changer.
 
-## La référence
+## La référence : les manuels Hitachi, et eux seuls
 
-`sh2ref.c` est un modèle écrit d'après le manuel de programmation SH-1/SH-2 de Hitachi, sans
-code de Kronos. Il est lui-même contrôlé par deux sources extérieures :
+Deux documents font foi, aucun autre (ni Kronos, ni un autre émulateur) :
 
-- `sst_sh4` le rejoue contre le jeu de tests SingleStepTests/sh4 (tiré de l'interpréteur de
-  Reicast) pour les instructions communes au SH-2 et au SH-4 : 133 classes d'instruction
-  sur 142, 66 500 tests, aucun échec. Les 9 classes restantes n'y sont pas ou diffèrent sur
-  SH-4 : MAC.L, MAC.W, RTE, TRAPA, SLEEP, et STC/LDC sur SR ;
-- `verif_decodage` compare le décodage des 65 536 codes à la table de Mednafen : aucun
-  désaccord.
+- « SuperH RISC Engine SH-1/SH-2 Programming Manual », Hitachi, 3 septembre 1996 (celui du
+  kit de développement Sega) : comportement de chaque instruction, cycles, retenue des
+  interruptions, PC vu depuis une case de retard ;
+- « SH7604 Hardware Manual », Hitachi, ADE-602-085C : exceptions d'instruction (sections 4.5
+  à 4.7) et accès de TAS à travers le cache (8.4.4).
 
-Pour les 9 classes non couvertes et les cas que le manuel laisse flous (PC vu depuis une
-case de retard, PC empilé par les exceptions, ordre des lectures de MAC, saturation), le
-modèle suit ce que le code de Mednafen indique, relu à la main ; MAME a servi de troisième
-avis pour le PC empilé par une instruction illégale.
+Le modèle de référence **est le listing C du manuel**. La section 6 du manuel de
+programmation donne, pour chacune des 142 instructions, une fonction C ; ces fonctions sont
+extraites du PDF dans `manuel_listing.inc` et compilées telles quelles. `sh2ref.c` ne fait
+que leur fournir ce que le manuel demande en 6.1 (registres, `Read_*`, `Write_*`,
+`Delay_Slot`) et le décodage.
 
-## Écarts connus de l'interpréteur (4 décembre 2026)
+Le listing imprimé contient des fautes. Elles sont toutes listées en tête de
+`manuel_listing.inc` : fautes de frappe (espaces, points-virgules, noms de variables),
+lignes réservées au SH-1 retirées, et deux corrections de fond appuyées sur le texte de la
+même rubrique (les octets comparés par CMP/STR ; le « + 4 » manquant de BRAF et BSRF).
 
-Sur 141 classes d'instruction (mnémonique et mode d'adressage), 133 sont conformes en usage
-normal, cycles compris, et 120 le sont aussi quand on les place dans une case de retard (les
-13 autres sont les branchements, TRAPA et SLEEP, dont le seul écart est le traitement en
-case de retard). Les écarts, du plus au moins susceptible de compter :
+Le manuel ne suffit pas, ou se contredit, à trois endroits (détail dans `sh2ref.c`) :
 
-| Instruction | Écart | Appui |
+1. **MAC.L avec S = 1.** Le listing imprimé ignore le signe de l'accumulateur ; le texte
+   décrit sans équivoque une saturation sur 48 bits entre H'FFFF800000000000 et
+   H'00007FFFFFFFFFFF. Le modèle applique le texte. Si les 16 bits hauts de MACH ne
+   prolongent pas le signe du bit 47, le cas est classé « manuel contradictoire ».
+2. **MAC.W avec S = 1 et dépassement.** Le texte dit que le bit 0 de MACH est mis à 1 ; le
+   listing marque cette ligne « SH-1 seulement ». Le modèle suit le listing (MACH inchangé)
+   et classe ces cas « manuel contradictoire ».
+3. **Instruction illégale et case de retard illégale.** Pas de listing : le modèle applique
+   les sections 4.5.3 et 4.5.4 et le tableau 4.11 du manuel matériel.
+
+Les cas « manuel contradictoire » sont comparés mais rapportés à part, jamais comptés comme
+écarts de l'interpréteur.
+
+Deux contrôles du modèle lui-même :
+
+- `verif_decodage` : les 65 536 codes contre les 142 motifs de la colonne « Code » du manuel
+  (les deux manuels donnent les mêmes) : aucun désaccord ;
+- `sst_sh4`, facultatif : le modèle rejoué contre le jeu de tests SingleStepTests/sh4. Ce
+  n'est pas une source de vérité, seulement un filet contre une faute de transcription du
+  listing (c'est lui qui a révélé le « + 4 » manquant de BRAF et BSRF, que le texte du
+  manuel confirme). 66 500 tests, aucun échec.
+
+**Convention.** Pendant le sommeil (SLEEP), le PC n'est pas observable : seule compte
+l'adresse empilée au réveil. Le listing du manuel et Kronos ne rangent pas la même valeur
+dans leur variable PC pendant ce temps (Kronos reste sur le SLEEP et avance au réveil) ; le
+banc compare dans la convention de Kronos.
+
+## Écarts de l'interpréteur avec le manuel (4 décembre 2026)
+
+Sur les 142 instructions du manuel, 136 sont conformes en usage normal : registres, SR,
+MACH/MACL, PR, PC, accès mémoire dans l'ordre du listing, cycles. Les écarts :
+
+| Instruction | Écart | Manuel |
 |---|---|---|
-| TAS.B @Rn | lit à `0x20000000 \| Rn` et écrit à `Rn` : hors des zones 0x0 et 0x2 (tableau de données du cache à 0xC0000000, par exemple) la lecture se fait à une autre adresse que l'écriture | manuel |
-| MAC.W, S = 1 | au dépassement, MACL sature mais le bit 0 de MACH n'est pas mis à 1 | manuel SH-2, Mednafen (MAME fait comme Kronos) |
-| LDS Rm,PR ; LDS.L @Rm+,PR ; LDS.L @Rm+,MACL ; LDC Rm,VBR | ne retiennent pas les interruptions jusqu'à l'instruction suivante, alors que les autres LDC/LDS/STC/STS le font | manuel, Mednafen |
-| Instruction illégale | le PC empilé est l'adresse suivante au lieu de l'adresse de l'instruction illégale | Mednafen, MAME |
-| Case de retard illégale (code indéfini, branchement, TRAPA, RTE ou RTS dans une case de retard) | pas d'exception « instruction illégale en case de retard » (vecteur 6, PC empilé = destination) : le branchement de la case est exécuté, un code indéfini passe par le vecteur 4 | manuel, Mednafen |
-| MAC.L, MAC.W | les deux lectures sont faites dans l'ordre @Rn puis @Rm ; la console lit @Rm d'abord. Sans effet sur le résultat | Mednafen (« ordre confirmé ») |
-| MAC.L, S = 1 | produit nul d'opérandes de signes opposés avec un accumulateur déjà hors des 48 bits : saturation vers le haut au lieu du bas. Cas extrême, comportement réel non confirmé | Mednafen seul |
+| Instruction illégale | le PC empilé est l'adresse de l'instruction suivante (`PC + 2` dans `SH2undecoded`) au lieu de l'adresse de l'instruction illégale | matériel 4.5.4, tableau 4.11 : « start address of the undefined code » |
+| Case de retard illégale : code indéfini, BF, BT, BF/S, BT/S, BRA, BSR, BRAF, BSRF, JMP, JSR, RTS, RTE ou TRAPA placé juste après un branchement retardé | pas d'exception de case illégale (vecteur 6, PC empilé = destination du branchement) : l'instruction de la case est exécutée, un code indéfini passe par le vecteur 4 | matériel 4.5.3, tableau 4.9 ; programmation 6.1 |
+| LDS Rm,PR ; LDS.L @Rm+,PR ; LDS.L @Rm+,MACL ; LDC Rm,VBR | ne retiennent pas les interruptions jusqu'à l'instruction suivante (les 20 autres formes de LDC/LDS/STC/STS le font) | programmation 6.27 et 6.28 : « Interrupt disabled instruction » ; matériel tableau 4.10 |
+| TAS.B @Rn avec Rn hors des zones 0x0 et 0x2 | la lecture se fait à `0x20000000 \| Rn`, l'écriture à `Rn`. En zone 0x0 ou 0x2 c'est conforme (la lecture de TAS passe à travers le cache, matériel 8.4.4) ; ailleurs, par exemple à 0xC0000000, ce n'est plus la même adresse. Cas exotique | programmation 6.66 : lecture et écriture à la même adresse |
 | BRA sur place (0xAFFE) | la case de retard n'est pas exécutée et le pas coûte le reste de la tranche : raccourci voulu de Kronos pour les boucles d'attente | — |
-| SLEEP en case de retard | le PC reste deux octets avant la destination | Mednafen |
+
+Rapporté à part, le manuel se contredisant : MAC.L avec S = 1 quand les 16 bits hauts de MACH
+ne prolongent pas le signe de l'accumulateur de 48 bits (Kronos additionne les 64 bits).
+Pour un accumulateur normal, Kronos est conforme au texte. Pour MAC.W avec S = 1, Kronos
+fait comme le listing (MACH inchangé).
 
 ## Ce que le banc ne couvre pas
 
@@ -104,10 +137,11 @@ case de retard). Les écarts, du plus au moins susceptible de compter :
 
 | Fichier | Rôle |
 |---|---|
-| `sh2ref.c`, `sh2ref.h` | modèle de référence SH7604 |
+| `manuel_listing.inc` | listing C des 142 instructions, extrait du manuel de programmation |
+| `sh2ref.c`, `sh2ref.h` | modèle de référence : exécute le listing, décodage, exceptions |
 | `banc.c` | tirage des cas, mémoire de test, comparaison, séquences, rapport |
 | `kronos_glue.c`, `dut.h` | branche l'interpréteur de Kronos sur la mémoire du banc |
-| `sst_sh4.c` | modèle de référence contre SingleStepTests/sh4 |
-| `verif_decodage.c` | décodage du modèle contre la table de Mednafen |
+| `sst_sh4.c` | filet facultatif : modèle contre SingleStepTests/sh4 |
+| `verif_decodage.c` | décodage du modèle contre le tableau des codes du manuel |
 | `construire.sh`, `lancer.sh` | construction et lancement |
 | `reference/` | empreinte et liste des écarts enregistrées |

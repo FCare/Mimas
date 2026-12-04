@@ -3,8 +3,10 @@
 #
 #   tests/sh2/lancer.sh [--enregistrer] [racine des sources] [options du banc...]
 #
-# 1. Modèle de référence contre SingleStepTests/sh4 (si le jeu de tests est présent).
-# 2. Décodage du modèle contre la table de Mednafen (si les sources de Mednafen sont là).
+# 1. Décodage du modèle contre le tableau des codes d'instruction du manuel Hitachi.
+# 2. Garde-fou facultatif : le modèle rejoué contre SingleStepTests/sh4, si ce jeu de tests
+#    est présent. Il ne sert qu'à détecter une faute de transcription du listing du manuel ;
+#    en cas de désaccord, c'est le manuel qui fait foi.
 # 3. Interpréteur de Kronos contre le modèle : les 65 536 codes, puis les séquences.
 #
 # L'interpréteur a des écarts connus avec le modèle (voir LISEZMOI.md). Le banc ne réussit
@@ -14,8 +16,7 @@
 # --enregistrer : après une correction voulue, enregistre l'empreinte et la liste nouvelles.
 # Avec des options du banc (--code, --etats, --graine...), l'empreinte n'est pas comparée.
 #
-# Variables : SH4_TESTS (clone de https://github.com/SingleStepTests/sh4),
-#             MEDNAFEN_SS (dossier src/ss de Mednafen).
+# Variable : SH4_TESTS (clone de https://github.com/SingleStepTests/sh4).
 # Code de retour : 0 si tout est conforme à la référence enregistrée, 1 sinon.
 set -uo pipefail
 
@@ -27,24 +28,18 @@ racine="$(cd "${1:-$depot}" && pwd)"
 [ $# -gt 0 ] && shift
 sortie="$depot/banc-sh2-build/$(basename "$racine")"
 SH4_TESTS="${SH4_TESTS:-$HOME/workspace/saturnVulkan-refs/sh4-tests}"
-MEDNAFEN_SS="${MEDNAFEN_SS:-$HOME/workspace/mednafen-git/src/ss}"
 
 "$ici/construire.sh" "$racine" "$sortie" || exit 2
 echec=0
 
 echo
+"$sortie/verif_decodage" || echec=1
 if [ -d "$SH4_TESTS" ]; then
   "$sortie/sst_sh4" "$SH4_TESTS" || echec=1
 else
-  echo "SingleStepTests/sh4 absent ($SH4_TESTS) : validation du modèle sautée."
+  echo "SingleStepTests/sh4 absent ($SH4_TESTS) : garde-fou facultatif sauté."
   echo "  git clone --depth 1 https://github.com/SingleStepTests/sh4.git \"$SH4_TESTS\""
 fi
-if [ -f "$MEDNAFEN_SS/sh7095_idecodetab.inc" ]; then
-  "$sortie/verif_decodage" "$MEDNAFEN_SS/sh7095_idecodetab.inc" || echec=1
-else
-  echo "Sources de Mednafen absentes ($MEDNAFEN_SS) : vérification du décodage sautée."
-fi
-
 echo
 "$sortie/banc" --resume "$sortie/ecarts.tsv" "$@" > "$sortie/rapport.txt"
 code=$?   # 1 : écarts sur le pas unique (connus ou non) ; 4 : séquences en écart

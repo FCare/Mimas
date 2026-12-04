@@ -241,18 +241,20 @@ static void build_case(Case *t, Rng *r, uint16_t op, int mode, int aligned) {
 typedef struct {
   Sh2RefRegs g;
   Log log;
-  int cycles; /* -1 : non défini par le modèle */
+  int cycles;           /* interpréteur testé : cycles consommés */
+  int cyc_min, cyc_max; /* référence : intervalle du manuel ; -1 : non donné */
   int event;
+  int ambiguous;        /* référence : le manuel se contredit sur ce cas */
   /* Référence seulement : état après la première instruction quand elle retient les
      interruptions et qu'une seconde a donc été exécutée dans le même pas. */
   int has_first;
   Sh2RefRegs first_g;
-  int first_log_n, first_cycles;
+  int first_log_n, first_min, first_max;
 } Result;
 
 static void run_ref(const Case *t, Result *res) {
   Sh2Ref c;
-  int steps = 0, cyc = 0;
+  int steps = 0, cmin = 0, cmax = 0;
   memset(&c, 0, sizeof(c));
   c.g = t->g0;
   c.read = ref_read; c.write = ref_write; c.fetch = ref_fetch;
@@ -261,20 +263,27 @@ static void run_ref(const Case *t, Result *res) {
   cur_log = &res->log;
   res->event = SH2REF_EV_NONE;
   res->has_first = 0;
+  res->ambiguous = 0;
   /* Une instruction qui retient les interruptions est indivisible de la suivante : le
      processeur ne peut pas s'arrêter entre les deux, l'interpréteur testé non plus. */
   do {
     sh2ref_step(&c);
-    if (c.cycles < 0 || cyc < 0) cyc = -1; else cyc += c.cycles;
+    if (c.cycles_min < 0 || cmin < 0) cmin = cmax = -1; else { cmin += c.cycles_min; cmax += c.cycles_max; }
+    if (c.ambiguous) res->ambiguous = 1;
     if (c.event != SH2REF_EV_NONE) res->event = c.event;
     if (steps == 0 && c.int_inhibit && c.event == SH2REF_EV_NONE) {
-      res->has_first = 1; res->first_g = c.g; res->first_log_n = res->log.n; res->first_cycles = cyc;
+      res->has_first = 1; res->first_g = c.g; res->first_log_n = res->log.n; res->first_min = cmin; res->first_max = cmax;
     }
     steps++;
   } while (c.int_inhibit && c.event == SH2REF_EV_NONE && steps < 16);
   cur_log = NULL;
   res->g = c.g;
-  res->cycles = cyc;
+  /* Pendant le sommeil le PC n'est pas observable : seule compte l'adresse de retour
+     empilée au réveil (l'instruction qui suit SLEEP). Le listing du manuel laisse son PC
+     deux octets plus bas que la convention de Kronos, qui reste sur le SLEEP et avance au
+     réveil ; on compare dans la convention de Kronos. */
+  if (res->event == SH2REF_EV_SLEEP) res->g.pc += 2;
+  res->cyc_min = cmin; res->cyc_max = cmax;
 }
 
 static void run_dut(const Case *t, Result *res) {
@@ -330,7 +339,7 @@ static uint32_t diff_mask(const Result *ref, const Result *dut) {
 }
 
 typedef struct {
-  int mode, cls;
+  int mode, cls, amb;
   uint32_t mask;
   long count;
   Case first; Result ref, dut;
@@ -338,7 +347,7 @@ typedef struct {
   ByteAt first_poke[32]; int first_npoke;
 } Group;
 
-typedef struct { int mode, cls, ref_cycles, dut_cycles; long count; uint16_t first_op; } CycleGroup;
+typedef struct { int mode, cls, ref_cycles, ref_max, dut_cycles; long count; uint16_t first_op; } CycleGroup;
 
 static Group *groups; static int n_groups, cap_groups;
 static CycleGroup *cgroups; static int n_cgroups, cap_cgroups;
@@ -352,25 +361,26 @@ static void mask_text(uint32_t mask, char *buf, size_t len) {
 }
 
 static void record_diff(const Case *t, const Result *ref, const Result *dut, uint32_t mask) {
+  const int amb = ref->ambiguous;
   const int cls = sh2ref_class(t->op);
   int i;
   for (i = 0; i < n_groups; i++)
-    if (groups[i].mode == t->mode && groups[i].cls == cls && groups[i].mask == mask) { groups[i].count++; return; }
+    if (groups[i].mode == t->mode && groups[i].cls == cls && groups[i].mask == mask && groups[i].amb == amb) { groups[i].count++; return; }
   if (n_groups == cap_groups) { cap_groups = cap_groups ? cap_groups * 2 : 64; groups = realloc(groups, sizeof(Group) * (size_t)cap_groups); }
-  groups[n_groups].mode = t->mode; groups[n_groups].cls = cls; groups[n_groups].mask = mask; groups[n_groups].count = 1;
+  groups[n_groups].mode = t->mode; groups[n_groups].cls = cls; groups[n_groups].mask = mask; groups[n_groups].count = 1; groups[n_groups].amb = amb;
   groups[n_groups].first = *t; groups[n_groups].ref = *ref; groups[n_groups].dut = *dut;
   groups[n_groups].first_seed = mem_seed; groups[n_groups].first_limit = mem_limit_mode;
   memcpy(groups[n_groups].first_poke, poke_bytes, sizeof(poke_bytes)); groups[n_groups].first_npoke = n_poke;
   n_groups++;
 }
 
-static void record_cycles(const Case *t, int ref_cycles, int dut_cycles) {
+static void record_cycles(const Case *t, int ref_cycles, int ref_max, int dut_cycles) {
   const int cls = sh2ref_class(t->op);
   int i;
   for (i = 0; i < n_cgroups; i++)
     if (cgroups[i].mode == t->mode && cgroups[i].cls == cls && cgroups[i].ref_cycles == ref_cycles && cgroups[i].dut_cycles == dut_cycles) { cgroups[i].count++; return; }
   if (n_cgroups == cap_cgroups) { cap_cgroups = cap_cgroups ? cap_cgroups * 2 : 64; cgroups = realloc(cgroups, sizeof(CycleGroup) * (size_t)cap_cgroups); }
-  cgroups[n_cgroups].mode = t->mode; cgroups[n_cgroups].cls = cls; cgroups[n_cgroups].ref_cycles = ref_cycles;
+  cgroups[n_cgroups].mode = t->mode; cgroups[n_cgroups].cls = cls; cgroups[n_cgroups].ref_cycles = ref_cycles; cgroups[n_cgroups].ref_max = ref_max;
   cgroups[n_cgroups].dut_cycles = dut_cycles; cgroups[n_cgroups].count = 1; cgroups[n_cgroups].first_op = t->op;
   n_cgroups++;
 }
@@ -407,11 +417,12 @@ static void print_groups(const Group *gr, int n) {
 }
 
 /* Affiche tous les groupes triés, en réunissant ceux de même classe et mêmes champs. */
-static int print_all_groups(void) {
+static int print_all_groups(int amb) {
   int i = 0, lines = 0;
   while (i < n_groups) {
     int j = i + 1;
-    while (j < n_groups && groups[j].cls == groups[i].cls && groups[j].mask == groups[i].mask) j++;
+    if (groups[i].amb != amb) { i++; continue; }
+    while (j < n_groups && groups[j].amb == amb && groups[j].cls == groups[i].cls && groups[j].mask == groups[i].mask) j++;
     print_groups(&groups[i], j - i);
     lines++;
     i = j;
@@ -732,6 +743,7 @@ static int parse_hex(const char *s, unsigned *lo, unsigned *hi) {
 
 static int cmp_group(const void *a, const void *b) {
   const Group *x = a, *y = b;
+  if (x->amb != y->amb) return x->amb - y->amb;
   if (x->cls != y->cls) return x->cls - y->cls;
   if (x->mask != y->mask) return (x->mask > y->mask) - (x->mask < y->mask);
   return x->mode - y->mode;
@@ -749,7 +761,7 @@ int main(int argc, char **argv) {
   uint64_t seed = 1;
   const char *summary_path = NULL;
   int slots = 1, verbose_seq = 0, only_sequences = 0;
-  long tests = 0, failed = 0, skipped = 0, cycle_tests = 0, cycle_diffs = 0, seq_failed;
+  long tests = 0, failed = 0, skipped = 0, cycle_tests = 0, cycle_diffs = 0, ambiguous_tests = 0, ambiguous_diffs = 0, seq_failed;
   unsigned op;
   int i, mode;
 
@@ -798,11 +810,12 @@ int main(int argc, char **argv) {
         fp_result(&dut);
         tests++;
         mask = diff_mask(&ref, &dut);
-        if (mask) { failed++; record_diff(&t, &ref, &dut, mask); }
-        if (mask == (1u << F_INHIBIT)) ref.cycles = ref.first_cycles;
-        if (ref.cycles >= 0) {
+        if (ref.ambiguous) ambiguous_tests++;
+        if (mask) { if (ref.ambiguous) ambiguous_diffs++; else failed++; record_diff(&t, &ref, &dut, mask); }
+        if (mask == (1u << F_INHIBIT)) { ref.cyc_min = ref.first_min; ref.cyc_max = ref.first_max; }
+        if (ref.cyc_min >= 0) {
           cycle_tests++;
-          if (ref.cycles != dut.cycles) { cycle_diffs++; record_cycles(&t, ref.cycles, dut.cycles); }
+          if (dut.cycles < ref.cyc_min || dut.cycles > ref.cyc_max) { cycle_diffs++; record_cycles(&t, ref.cyc_min, ref.cyc_max, dut.cycles); }
         }
       }
     }
@@ -813,14 +826,16 @@ int main(int argc, char **argv) {
 
   if (!only_sequences) {
     printf("\n== Écarts de comportement ==\n");
-    printf("(%d sortes d'écart)\n", print_all_groups());
-    printf("\n== Écarts de cycles (%d groupes ; référence = tableau du manuel, sans contention) ==\n", n_cgroups);
+    printf("(%d sortes d'écart)\n", print_all_groups(0));
+    printf("\n== Cas où le manuel se contredit (MAC.W et MAC.L avec S = 1), non comptés comme écarts ==\n");
+    printf("(%d sortes de différence)\n", print_all_groups(1));
+    printf("\n== Écarts de cycles (%d groupes ; référence = colonne « State » du manuel, sans contention) ==\n", n_cgroups);
     for (i = 0; i < n_cgroups;) {
       int j = i;
       long total = 0;
       while (j < n_cgroups && cgroups[j].cls == cgroups[i].cls && cgroups[j].ref_cycles - cgroups[j].dut_cycles == cgroups[i].ref_cycles - cgroups[i].dut_cycles) total += cgroups[j++].count;
-      printf("  %-22s manuel %d, obtenu %d  (%ld cas dans %d contexte(s), ex. [%s] code %04X)\n", sh2ref_class_name(cgroups[i].cls),
-             cgroups[i].ref_cycles, cgroups[i].dut_cycles, total, j - i, mode_names[cgroups[i].mode], cgroups[i].first_op);
+      printf("  %-22s manuel %d à %d, obtenu %d  (%ld cas dans %d contexte(s), ex. [%s] code %04X)\n", sh2ref_class_name(cgroups[i].cls),
+             cgroups[i].ref_cycles, cgroups[i].ref_max, cgroups[i].dut_cycles, total, j - i, mode_names[cgroups[i].mode], cgroups[i].first_op);
       i = j;
     }
   }
@@ -831,14 +846,15 @@ int main(int argc, char **argv) {
     FILE *f = fopen(summary_path, "w");
     if (f) {
       char fields[256];
-      for (i = 0; i < n_groups; i++) { mask_text(groups[i].mask, fields, sizeof(fields)); fprintf(f, "%s\t%s\t%s\t%ld\n", mode_names[groups[i].mode], sh2ref_class_name(groups[i].cls), fields, groups[i].count); }
+      for (i = 0; i < n_groups; i++) { mask_text(groups[i].mask, fields, sizeof(fields)); fprintf(f, "%s\t%s\t%s%s\t%ld\n", mode_names[groups[i].mode], sh2ref_class_name(groups[i].cls), fields, groups[i].amb ? " (manuel contradictoire)" : "", groups[i].count); }
       fclose(f);
     }
   }
   printf("\n== Bilan ==\n");
   if (!only_sequences) {
     printf("Codes %04X à %04X, %ld tests exécutés, %ld tirages écartés (pas de cas valide trouvé)\n", op_lo, op_hi, tests, skipped);
-    printf("Comportement : %ld tests en écart, en %d groupes\n", failed, n_groups);
+    printf("Comportement : %ld tests en écart avec le manuel\n", failed);
+    printf("Manuel contradictoire : %ld tests concernés, %ld où l'interpréteur diffère de la lecture retenue\n", ambiguous_tests, ambiguous_diffs);
     printf("Cycles : %ld tests en écart sur %ld comparés, en %d groupes\n", cycle_diffs, cycle_tests, n_cgroups);
   }
   if (sequences > 0) printf("Séquences : %ld programmes, %ld en écart\n", sequences, seq_failed);

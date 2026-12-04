@@ -1,77 +1,177 @@
-/* Modèle de référence SH-2 (SH7604). Voir sh2ref.h. */
+/* Modèle de référence SH-2 (SH7604) : le listing C du manuel, exécuté. Voir sh2ref.h.
+
+   Sources, et seules sources :
+   - « SuperH RISC Engine SH-1/SH-2 Programming Manual » (Hitachi, 3 septembre 1996) :
+     section 6 pour le comportement de chaque instruction (listing dans manuel_listing.inc),
+     colonne « State » pour les cycles, mention « Interrupt disabled instruction » pour la
+     retenue des interruptions, notes de MOV et MOVA pour le PC vu d'une case de retard ;
+   - « SH7604 Hardware Manual » (Hitachi, ADE-602-085C) : sections 4.5 à 4.7 pour les
+     exceptions (instruction illégale, case de retard illégale, TRAPA, contenu de la pile).
+
+   Ce fichier ne contient que le décodage (tableau des codes du manuel), les ressources que
+   le manuel demande au lecteur de fournir en 6.1, et les trois endroits où le manuel ne
+   donne pas de listing ou se contredit (voir « Écarts au listing » plus bas). */
 #include "sh2ref.h"
 
 #include <stddef.h>
 
-/* Classes d'instruction : X(identifiant, nom affiché). L'ordre n'a pas de sens. */
+/* Classes d'instruction : X(identifiant, nom affiché, appel du listing du manuel, cycles
+   minimum, cycles maximum, retient les interruptions). Les branchements conditionnels ont
+   leurs cycles calculés à part. */
 #define SH2REF_CLASSES(X) \
-  X(ILLEGAL, "(illegal)") \
-  X(STC_SR, "STC SR,Rn") X(STC_GBR, "STC GBR,Rn") X(STC_VBR, "STC VBR,Rn") \
-  X(BSRF, "BSRF Rm") X(BRAF, "BRAF Rm") \
-  X(MOVBS0, "MOV.B Rm,@(R0,Rn)") X(MOVWS0, "MOV.W Rm,@(R0,Rn)") X(MOVLS0, "MOV.L Rm,@(R0,Rn)") \
-  X(MULL, "MUL.L Rm,Rn") \
-  X(CLRT, "CLRT") X(SETT, "SETT") X(CLRMAC, "CLRMAC") \
-  X(NOP, "NOP") X(DIV0U, "DIV0U") X(MOVT, "MOVT Rn") \
-  X(STS_MACH, "STS MACH,Rn") X(STS_MACL, "STS MACL,Rn") X(STS_PR, "STS PR,Rn") \
-  X(RTS, "RTS") X(SLEEP, "SLEEP") X(RTE, "RTE") \
-  X(MOVBL0, "MOV.B @(R0,Rm),Rn") X(MOVWL0, "MOV.W @(R0,Rm),Rn") X(MOVLL0, "MOV.L @(R0,Rm),Rn") \
-  X(MACL, "MAC.L @Rm+,@Rn+") \
-  X(MOVLS4, "MOV.L Rm,@(disp,Rn)") \
-  X(MOVBS, "MOV.B Rm,@Rn") X(MOVWS, "MOV.W Rm,@Rn") X(MOVLS, "MOV.L Rm,@Rn") \
-  X(MOVBM, "MOV.B Rm,@-Rn") X(MOVWM, "MOV.W Rm,@-Rn") X(MOVLM, "MOV.L Rm,@-Rn") \
-  X(DIV0S, "DIV0S Rm,Rn") X(TST, "TST Rm,Rn") X(AND, "AND Rm,Rn") X(XOR, "XOR Rm,Rn") \
-  X(OR, "OR Rm,Rn") X(CMPSTR, "CMP/STR Rm,Rn") X(XTRCT, "XTRCT Rm,Rn") \
-  X(MULU, "MULU.W Rm,Rn") X(MULS, "MULS.W Rm,Rn") \
-  X(CMPEQ, "CMP/EQ Rm,Rn") X(CMPHS, "CMP/HS Rm,Rn") X(CMPGE, "CMP/GE Rm,Rn") \
-  X(DIV1, "DIV1 Rm,Rn") X(DMULU, "DMULU.L Rm,Rn") X(CMPHI, "CMP/HI Rm,Rn") \
-  X(CMPGT, "CMP/GT Rm,Rn") X(SUB, "SUB Rm,Rn") X(SUBC, "SUBC Rm,Rn") X(SUBV, "SUBV Rm,Rn") \
-  X(ADD, "ADD Rm,Rn") X(DMULS, "DMULS.L Rm,Rn") X(ADDC, "ADDC Rm,Rn") X(ADDV, "ADDV Rm,Rn") \
-  X(SHLL, "SHLL Rn") X(DT, "DT Rn") X(SHAL, "SHAL Rn") \
-  X(SHLR, "SHLR Rn") X(CMPPZ, "CMP/PZ Rn") X(SHAR, "SHAR Rn") \
-  X(STSM_MACH, "STS.L MACH,@-Rn") X(STSM_MACL, "STS.L MACL,@-Rn") X(STSM_PR, "STS.L PR,@-Rn") \
-  X(STCM_SR, "STC.L SR,@-Rn") X(STCM_GBR, "STC.L GBR,@-Rn") X(STCM_VBR, "STC.L VBR,@-Rn") \
-  X(ROTL, "ROTL Rn") X(ROTCL, "ROTCL Rn") X(ROTR, "ROTR Rn") X(CMPPL, "CMP/PL Rn") \
-  X(ROTCR, "ROTCR Rn") \
-  X(LDSM_MACH, "LDS.L @Rm+,MACH") X(LDSM_MACL, "LDS.L @Rm+,MACL") X(LDSM_PR, "LDS.L @Rm+,PR") \
-  X(LDCM_SR, "LDC.L @Rm+,SR") X(LDCM_GBR, "LDC.L @Rm+,GBR") X(LDCM_VBR, "LDC.L @Rm+,VBR") \
-  X(SHLL2, "SHLL2 Rn") X(SHLL8, "SHLL8 Rn") X(SHLL16, "SHLL16 Rn") \
-  X(SHLR2, "SHLR2 Rn") X(SHLR8, "SHLR8 Rn") X(SHLR16, "SHLR16 Rn") \
-  X(LDS_MACH, "LDS Rm,MACH") X(LDS_MACL, "LDS Rm,MACL") X(LDS_PR, "LDS Rm,PR") \
-  X(JSR, "JSR @Rm") X(TAS, "TAS.B @Rn") X(JMP, "JMP @Rm") \
-  X(LDC_SR, "LDC Rm,SR") X(LDC_GBR, "LDC Rm,GBR") X(LDC_VBR, "LDC Rm,VBR") \
-  X(MACW, "MAC.W @Rm+,@Rn+") \
-  X(MOVLL4, "MOV.L @(disp,Rm),Rn") \
-  X(MOVBL, "MOV.B @Rm,Rn") X(MOVWL, "MOV.W @Rm,Rn") X(MOVLL, "MOV.L @Rm,Rn") \
-  X(MOV, "MOV Rm,Rn") \
-  X(MOVBP, "MOV.B @Rm+,Rn") X(MOVWP, "MOV.W @Rm+,Rn") X(MOVLP, "MOV.L @Rm+,Rn") \
-  X(NOT, "NOT Rm,Rn") X(SWAPB, "SWAP.B Rm,Rn") X(SWAPW, "SWAP.W Rm,Rn") \
-  X(NEGC, "NEGC Rm,Rn") X(NEG, "NEG Rm,Rn") \
-  X(EXTUB, "EXTU.B Rm,Rn") X(EXTUW, "EXTU.W Rm,Rn") X(EXTSB, "EXTS.B Rm,Rn") X(EXTSW, "EXTS.W Rm,Rn") \
-  X(ADDI, "ADD #imm,Rn") \
-  X(MOVBS4, "MOV.B R0,@(disp,Rn)") X(MOVWS4, "MOV.W R0,@(disp,Rn)") \
-  X(MOVBL4, "MOV.B @(disp,Rm),R0") X(MOVWL4, "MOV.W @(disp,Rm),R0") \
-  X(CMPIM, "CMP/EQ #imm,R0") X(BT, "BT") X(BF, "BF") X(BTS, "BT/S") X(BFS, "BF/S") \
-  X(MOVWI, "MOV.W @(disp,PC),Rn") \
-  X(BRA, "BRA") X(BSR, "BSR") \
-  X(MOVBSG, "MOV.B R0,@(disp,GBR)") X(MOVWSG, "MOV.W R0,@(disp,GBR)") X(MOVLSG, "MOV.L R0,@(disp,GBR)") \
-  X(TRAPA, "TRAPA #imm") \
-  X(MOVBLG, "MOV.B @(disp,GBR),R0") X(MOVWLG, "MOV.W @(disp,GBR),R0") X(MOVLLG, "MOV.L @(disp,GBR),R0") \
-  X(MOVA, "MOVA @(disp,PC),R0") \
-  X(TSTI, "TST #imm,R0") X(ANDI, "AND #imm,R0") X(XORI, "XOR #imm,R0") X(ORI, "OR #imm,R0") \
-  X(TSTM, "TST.B #imm,@(R0,GBR)") X(ANDM, "AND.B #imm,@(R0,GBR)") \
-  X(XORM, "XOR.B #imm,@(R0,GBR)") X(ORM, "OR.B #imm,@(R0,GBR)") \
-  X(MOVLI, "MOV.L @(disp,PC),Rn") \
-  X(MOVI, "MOV #imm,Rn")
+  X(ILLEGAL, "(illegal)", (void)0, 0, 0, 0) \
+  X(STC_SR, "STC SR,Rn", STCSR(n), 1, 1, 1) \
+  X(STC_GBR, "STC GBR,Rn", STCGBR(n), 1, 1, 1) \
+  X(STC_VBR, "STC VBR,Rn", STCVBR(n), 1, 1, 1) \
+  X(BSRF, "BSRF Rm", BSRF(n), 2, 2, 0) \
+  X(BRAF, "BRAF Rm", BRAF(n), 2, 2, 0) \
+  X(MOVBS0, "MOV.B Rm,@(R0,Rn)", MOVBS0(m,n), 1, 1, 0) \
+  X(MOVWS0, "MOV.W Rm,@(R0,Rn)", MOVWS0(m,n), 1, 1, 0) \
+  X(MOVLS0, "MOV.L Rm,@(R0,Rn)", MOVLS0(m,n), 1, 1, 0) \
+  X(MULL, "MUL.L Rm,Rn", MULL(m,n), 2, 4, 0) \
+  X(CLRT, "CLRT", CLRT(), 1, 1, 0) \
+  X(SETT, "SETT", SETT(), 1, 1, 0) \
+  X(CLRMAC, "CLRMAC", CLRMAC(), 1, 1, 0) \
+  X(NOP, "NOP", NOP(), 1, 1, 0) \
+  X(DIV0U, "DIV0U", DIV0U(), 1, 1, 0) \
+  X(MOVT, "MOVT Rn", MOVT(n), 1, 1, 0) \
+  X(STS_MACH, "STS MACH,Rn", STSMACH(n), 1, 1, 1) \
+  X(STS_MACL, "STS MACL,Rn", STSMACL(n), 1, 1, 1) \
+  X(STS_PR, "STS PR,Rn", STSPR(n), 1, 1, 1) \
+  X(RTS, "RTS", RTS(), 2, 2, 0) \
+  X(SLEEP, "SLEEP", SLEEP(), 3, 3, 0) \
+  X(RTE, "RTE", RTE(), 4, 4, 0) \
+  X(MOVBL0, "MOV.B @(R0,Rm),Rn", MOVBL0(m,n), 1, 1, 0) \
+  X(MOVWL0, "MOV.W @(R0,Rm),Rn", MOVWL0(m,n), 1, 1, 0) \
+  X(MOVLL0, "MOV.L @(R0,Rm),Rn", MOVLL0(m,n), 1, 1, 0) \
+  X(MACL, "MAC.L @Rm+,@Rn+", macl(m,n), 2, 4, 0) \
+  X(MOVLS4, "MOV.L Rm,@(disp,Rn)", MOVLS4(m,d4,n), 1, 1, 0) \
+  X(MOVBS, "MOV.B Rm,@Rn", MOVBS(m,n), 1, 1, 0) \
+  X(MOVWS, "MOV.W Rm,@Rn", MOVWS(m,n), 1, 1, 0) \
+  X(MOVLS, "MOV.L Rm,@Rn", MOVLS(m,n), 1, 1, 0) \
+  X(MOVBM, "MOV.B Rm,@-Rn", MOVBM(m,n), 1, 1, 0) \
+  X(MOVWM, "MOV.W Rm,@-Rn", MOVWM(m,n), 1, 1, 0) \
+  X(MOVLM, "MOV.L Rm,@-Rn", MOVLM(m,n), 1, 1, 0) \
+  X(DIV0S, "DIV0S Rm,Rn", DIV0S(m,n), 1, 1, 0) \
+  X(TST, "TST Rm,Rn", TST(m,n), 1, 1, 0) \
+  X(AND, "AND Rm,Rn", AND(m,n), 1, 1, 0) \
+  X(XOR, "XOR Rm,Rn", XOR(m,n), 1, 1, 0) \
+  X(OR, "OR Rm,Rn", OR(m,n), 1, 1, 0) \
+  X(CMPSTR, "CMP/STR Rm,Rn", CMPSTR(m,n), 1, 1, 0) \
+  X(XTRCT, "XTRCT Rm,Rn", XTRCT(m,n), 1, 1, 0) \
+  X(MULU, "MULU.W Rm,Rn", MULU(m,n), 1, 3, 0) \
+  X(MULS, "MULS.W Rm,Rn", MULS(m,n), 1, 3, 0) \
+  X(CMPEQ, "CMP/EQ Rm,Rn", CMPEQ(m,n), 1, 1, 0) \
+  X(CMPHS, "CMP/HS Rm,Rn", CMPHS(m,n), 1, 1, 0) \
+  X(CMPGE, "CMP/GE Rm,Rn", CMPGE(m,n), 1, 1, 0) \
+  X(DIV1, "DIV1 Rm,Rn", DIV1(m,n), 1, 1, 0) \
+  X(DMULU, "DMULU.L Rm,Rn", DMULU(m,n), 2, 4, 0) \
+  X(CMPHI, "CMP/HI Rm,Rn", CMPHI(m,n), 1, 1, 0) \
+  X(CMPGT, "CMP/GT Rm,Rn", CMPGT(m,n), 1, 1, 0) \
+  X(SUB, "SUB Rm,Rn", SUB(m,n), 1, 1, 0) \
+  X(SUBC, "SUBC Rm,Rn", SUBC(m,n), 1, 1, 0) \
+  X(SUBV, "SUBV Rm,Rn", SUBV(m,n), 1, 1, 0) \
+  X(ADD, "ADD Rm,Rn", ADD(m,n), 1, 1, 0) \
+  X(DMULS, "DMULS.L Rm,Rn", DMULS(m,n), 2, 4, 0) \
+  X(ADDC, "ADDC Rm,Rn", ADDC(m,n), 1, 1, 0) \
+  X(ADDV, "ADDV Rm,Rn", ADDV(m,n), 1, 1, 0) \
+  X(SHLL, "SHLL Rn", SHLL(n), 1, 1, 0) \
+  X(DT, "DT Rn", DT(n), 1, 1, 0) \
+  X(SHAL, "SHAL Rn", SHAL(n), 1, 1, 0) \
+  X(SHLR, "SHLR Rn", SHLR(n), 1, 1, 0) \
+  X(CMPPZ, "CMP/PZ Rn", CMPPZ(n), 1, 1, 0) \
+  X(SHAR, "SHAR Rn", SHAR(n), 1, 1, 0) \
+  X(STSM_MACH, "STS.L MACH,@-Rn", STSMMACH(n), 1, 1, 1) \
+  X(STSM_MACL, "STS.L MACL,@-Rn", STSMMACL(n), 1, 1, 1) \
+  X(STSM_PR, "STS.L PR,@-Rn", STSMPR(n), 1, 1, 1) \
+  X(STCM_SR, "STC.L SR,@-Rn", STCMSR(n), 2, 2, 1) \
+  X(STCM_GBR, "STC.L GBR,@-Rn", STCMGBR(n), 2, 2, 1) \
+  X(STCM_VBR, "STC.L VBR,@-Rn", STCMVBR(n), 2, 2, 1) \
+  X(ROTL, "ROTL Rn", ROTL(n), 1, 1, 0) \
+  X(ROTCL, "ROTCL Rn", ROTCL(n), 1, 1, 0) \
+  X(ROTR, "ROTR Rn", ROTR(n), 1, 1, 0) \
+  X(CMPPL, "CMP/PL Rn", CMPPL(n), 1, 1, 0) \
+  X(ROTCR, "ROTCR Rn", ROTCR(n), 1, 1, 0) \
+  X(LDSM_MACH, "LDS.L @Rm+,MACH", LDSMMACH(n), 1, 1, 1) \
+  X(LDSM_MACL, "LDS.L @Rm+,MACL", LDSMMACL(n), 1, 1, 1) \
+  X(LDSM_PR, "LDS.L @Rm+,PR", LDSMPR(n), 1, 1, 1) \
+  X(LDCM_SR, "LDC.L @Rm+,SR", LDCMSR(n), 3, 3, 1) \
+  X(LDCM_GBR, "LDC.L @Rm+,GBR", LDCMGBR(n), 3, 3, 1) \
+  X(LDCM_VBR, "LDC.L @Rm+,VBR", LDCMVBR(n), 3, 3, 1) \
+  X(SHLL2, "SHLL2 Rn", SHLL2(n), 1, 1, 0) \
+  X(SHLL8, "SHLL8 Rn", SHLL8(n), 1, 1, 0) \
+  X(SHLL16, "SHLL16 Rn", SHLL16(n), 1, 1, 0) \
+  X(SHLR2, "SHLR2 Rn", SHLR2(n), 1, 1, 0) \
+  X(SHLR8, "SHLR8 Rn", SHLR8(n), 1, 1, 0) \
+  X(SHLR16, "SHLR16 Rn", SHLR16(n), 1, 1, 0) \
+  X(LDS_MACH, "LDS Rm,MACH", LDSMACH(n), 1, 1, 1) \
+  X(LDS_MACL, "LDS Rm,MACL", LDSMACL(n), 1, 1, 1) \
+  X(LDS_PR, "LDS Rm,PR", LDSPR(n), 1, 1, 1) \
+  X(JSR, "JSR @Rm", JSR(n), 2, 2, 0) \
+  X(TAS, "TAS.B @Rn", TAS(n), 4, 4, 0) \
+  X(JMP, "JMP @Rm", JMP(n), 2, 2, 0) \
+  X(LDC_SR, "LDC Rm,SR", LDCSR(n), 1, 1, 1) \
+  X(LDC_GBR, "LDC Rm,GBR", LDCGBR(n), 1, 1, 1) \
+  X(LDC_VBR, "LDC Rm,VBR", LDCVBR(n), 1, 1, 1) \
+  X(MACW, "MAC.W @Rm+,@Rn+", macw(m,n), 2, 3, 0) \
+  X(MOVLL4, "MOV.L @(disp,Rm),Rn", MOVLL4(m,d4,n), 1, 1, 0) \
+  X(MOVBL, "MOV.B @Rm,Rn", MOVBL(m,n), 1, 1, 0) \
+  X(MOVWL, "MOV.W @Rm,Rn", MOVWL(m,n), 1, 1, 0) \
+  X(MOVLL, "MOV.L @Rm,Rn", MOVLL(m,n), 1, 1, 0) \
+  X(MOV, "MOV Rm,Rn", MOV(m,n), 1, 1, 0) \
+  X(MOVBP, "MOV.B @Rm+,Rn", MOVBP(m,n), 1, 1, 0) \
+  X(MOVWP, "MOV.W @Rm+,Rn", MOVWP(m,n), 1, 1, 0) \
+  X(MOVLP, "MOV.L @Rm+,Rn", MOVLP(m,n), 1, 1, 0) \
+  X(NOT, "NOT Rm,Rn", NOT(m,n), 1, 1, 0) \
+  X(SWAPB, "SWAP.B Rm,Rn", SWAPB(m,n), 1, 1, 0) \
+  X(SWAPW, "SWAP.W Rm,Rn", SWAPW(m,n), 1, 1, 0) \
+  X(NEGC, "NEGC Rm,Rn", NEGC(m,n), 1, 1, 0) \
+  X(NEG, "NEG Rm,Rn", NEG(m,n), 1, 1, 0) \
+  X(EXTUB, "EXTU.B Rm,Rn", EXTUB(m,n), 1, 1, 0) \
+  X(EXTUW, "EXTU.W Rm,Rn", EXTUW(m,n), 1, 1, 0) \
+  X(EXTSB, "EXTS.B Rm,Rn", EXTSB(m,n), 1, 1, 0) \
+  X(EXTSW, "EXTS.W Rm,Rn", EXTSW(m,n), 1, 1, 0) \
+  X(ADDI, "ADD #imm,Rn", ADDI(i,n), 1, 1, 0) \
+  X(MOVBS4, "MOV.B R0,@(disp,Rn)", MOVBS4(d4,m), 1, 1, 0) \
+  X(MOVWS4, "MOV.W R0,@(disp,Rn)", MOVWS4(d4,m), 1, 1, 0) \
+  X(MOVBL4, "MOV.B @(disp,Rm),R0", MOVBL4(m,d4), 1, 1, 0) \
+  X(MOVWL4, "MOV.W @(disp,Rm),R0", MOVWL4(m,d4), 1, 1, 0) \
+  X(CMPIM, "CMP/EQ #imm,R0", CMPIM(i), 1, 1, 0) \
+  X(BT, "BT", BT(i), 0, 0, 0) \
+  X(BF, "BF", BF(i), 0, 0, 0) \
+  X(BTS, "BT/S", BTS(i), 0, 0, 0) \
+  X(BFS, "BF/S", BFS(i), 0, 0, 0) \
+  X(MOVWI, "MOV.W @(disp,PC),Rn", MOVWI(i,n), 1, 1, 0) \
+  X(BRA, "BRA", BRA(d12), 2, 2, 0) \
+  X(BSR, "BSR", BSR(d12), 2, 2, 0) \
+  X(MOVBSG, "MOV.B R0,@(disp,GBR)", MOVBSG(i), 1, 1, 0) \
+  X(MOVWSG, "MOV.W R0,@(disp,GBR)", MOVWSG(i), 1, 1, 0) \
+  X(MOVLSG, "MOV.L R0,@(disp,GBR)", MOVLSG(i), 1, 1, 0) \
+  X(TRAPA, "TRAPA #imm", TRAPA(i), 8, 8, 0) \
+  X(MOVBLG, "MOV.B @(disp,GBR),R0", MOVBLG(i), 1, 1, 0) \
+  X(MOVWLG, "MOV.W @(disp,GBR),R0", MOVWLG(i), 1, 1, 0) \
+  X(MOVLLG, "MOV.L @(disp,GBR),R0", MOVLLG(i), 1, 1, 0) \
+  X(MOVA, "MOVA @(disp,PC),R0", MOVA(i), 1, 1, 0) \
+  X(TSTI, "TST #imm,R0", TSTI(i), 1, 1, 0) \
+  X(ANDI, "AND #imm,R0", ANDI(i), 1, 1, 0) \
+  X(XORI, "XOR #imm,R0", XORI(i), 1, 1, 0) \
+  X(ORI, "OR #imm,R0", ORI(i), 1, 1, 0) \
+  X(TSTM, "TST.B #imm,@(R0,GBR)", TSTM(i), 3, 3, 0) \
+  X(ANDM, "AND.B #imm,@(R0,GBR)", ANDM(i), 3, 3, 0) \
+  X(XORM, "XOR.B #imm,@(R0,GBR)", XORM(i), 3, 3, 0) \
+  X(ORM, "OR.B #imm,@(R0,GBR)", ORM(i), 3, 3, 0) \
+  X(MOVLI, "MOV.L @(disp,PC),Rn", MOVLI(i,n), 1, 1, 0) \
+  X(MOVI, "MOV #imm,Rn", MOVI(i,n), 1, 1, 0)
 
 enum {
-#define X(id, name) C_##id,
+#define X(id, name, call, cmin, cmax, inh) C_##id,
   SH2REF_CLASSES(X)
 #undef X
   C_COUNT
 };
 
 static const char *const class_names[C_COUNT] = {
-#define X(id, name) name,
+#define X(id, name, call, cmin, cmax, inh) name,
   SH2REF_CLASSES(X)
 #undef X
 };
@@ -82,6 +182,8 @@ const char *sh2ref_class_name(int cls) {
 
 int sh2ref_class_count(void) { return C_COUNT; }
 
+/* Décodage : tableau des codes de l'annexe A du manuel de programmation. Tout code qui
+   n'y figure pas est une instruction illégale (note 2 de la section 6.1). */
 int sh2ref_class(uint16_t op) {
   const unsigned hi = op >> 12, n = (op >> 8) & 0xF, m = (op >> 4) & 0xF, lo = op & 0xF;
   const unsigned low8 = op & 0xFF;
@@ -166,338 +268,202 @@ int sh2ref_class(uint16_t op) {
   }
 }
 
+/* Instructions qui deviennent « illégales en case de retard » : liste de la section 6.1
+   du manuel de programmation (Delay_Slot) et du tableau 4.9 du manuel matériel, plus tout
+   code indéfini. */
 int sh2ref_slot_illegal(uint16_t op) {
   switch (sh2ref_class(op)) {
     case C_ILLEGAL:
-    case C_BF: case C_BT: case C_BFS: case C_BTS: case C_BRA: case C_BSR: case C_BRAF: case C_BSRF:
-    case C_JMP: case C_JSR: case C_RTS: case C_RTE: case C_TRAPA:
+    case C_BF: case C_BT: case C_BRA: case C_BSR: case C_JMP: case C_JSR: case C_RTS: case C_RTE:
+    case C_TRAPA: case C_BFS: case C_BTS: case C_BRAF: case C_BSRF:
       return 1;
     default:
       return 0;
   }
 }
 
-/* ------------------------------------------------------------------------------------ */
+/* ---------------------------------------------------------------------------------------
+   Ressources du listing (section 6.1 du manuel de programmation).
 
-static uint32_t rd(Sh2Ref *c, uint32_t a, int size) { return c->read(c->bus, a, size); }
-static void wr(Sh2Ref *c, uint32_t a, int size, uint32_t v) { c->write(c->bus, a, size, v); }
-static uint32_t sx8(uint32_t v) { return (uint32_t)(int32_t)(int8_t)v; }
-static uint32_t sx16(uint32_t v) { return (uint32_t)(int32_t)(int16_t)v; }
-static uint32_t sx12(uint32_t v) { return (v & 0x800) ? (v | 0xFFFFF000u) : (v & 0xFFF); }
+   Le manuel écrit pour des « long » de 32 bits : toute cette partie est compilée avec
+   long = int. Le PC du listing pointe quatre octets après l'instruction en cours. */
 
-static unsigned get_t(const Sh2Ref *c) { return c->g.sr & 1; }
-static void set_t(Sh2Ref *c, unsigned v) { c->g.sr = (c->g.sr & ~1u) | (v ? 1u : 0u); }
-static void set_bit(Sh2Ref *c, uint32_t bit, unsigned v) { c->g.sr = v ? (c->g.sr | bit) : (c->g.sr & ~bit); }
+static Sh2Ref *cur;
+static int cyc_min, cyc_max, cyc_undefined;
+static uint32_t last_words[2]; /* deux derniers mots lus, pour reconnaître le dépassement de MAC.W */
 
-/* Empile SR puis le PC donné, et charge le PC depuis la table des vecteurs. */
-static void exception(Sh2Ref *c, unsigned vector, uint32_t saved_pc) {
-  c->g.r[15] -= 4;
-  wr(c, c->g.r[15], 4, c->g.sr);
-  c->g.r[15] -= 4;
-  wr(c, c->g.r[15], 4, saved_pc);
-  c->g.pc = rd(c, c->g.vbr + (vector << 2), 4);
+#define long int
+
+static unsigned long R[16];
+static unsigned long SR, GBR, VBR;
+static unsigned long MACH, MACL, PR;
+static unsigned long PC;
+
+/* Le manuel déclare ces champs du bit fort au bit faible ; l'ordre est inversé ici parce
+   que le compilateur range les champs à partir du bit faible. Mêmes positions : T bit 0,
+   S bit 1, I bits 4 à 7, Q bit 8, M bit 9. */
+struct SR0 {
+  unsigned long T0:1;
+  unsigned long S0:1;
+  unsigned long dummy1:2;
+  unsigned long I0:4;
+  unsigned long Q0:1;
+  unsigned long M0:1;
+  unsigned long dummy0:22;
+};
+#define M ((*(struct SR0 *)(&SR)).M0)
+#define Q ((*(struct SR0 *)(&SR)).Q0)
+#define S ((*(struct SR0 *)(&SR)).S0)
+#define T ((*(struct SR0 *)(&SR)).T0)
+
+static unsigned char Read_Byte(unsigned long Addr) { return (unsigned char)cur->read(cur->bus, Addr, 1); }
+static unsigned short Read_Word(unsigned long Addr) {
+  const unsigned short v = (unsigned short)cur->read(cur->bus, Addr, 2);
+  last_words[0] = last_words[1]; last_words[1] = v;
+  return v;
+}
+static unsigned long Read_Long(unsigned long Addr) { return cur->read(cur->bus, Addr, 4); }
+static void Write_Byte(unsigned long Addr, unsigned long Data) { cur->write(cur->bus, Addr, 1, Data & 0xFF); }
+static void Write_Word(unsigned long Addr, unsigned long Data) { cur->write(cur->bus, Addr, 2, Data & 0xFFFF); }
+static void Write_Long(unsigned long Addr, unsigned long Data) { cur->write(cur->bus, Addr, 4, Data); }
+static void Delay_Slot(unsigned long Addr);
+static void wait_for_exception(void) { cur->event = SH2REF_EV_SLEEP; }
+#define Wait_for_exception wait_for_exception()
+
+#include "manuel_listing.inc"
+
+/* ---------------------------------------------------------------------------------------
+   Écarts au listing. Trois endroits, pas un de plus.
+
+   1. MAC.L avec S = 1. Le listing imprimé ajoute les 16 bits bas de MACH sans leur signe et
+      sature vers H'00008000 00000000 : un accumulateur négatif y devient positif. Le texte
+      de la même rubrique est sans équivoque : « addition to the MAC register is a
+      saturation operation at the 48th bit [...] only the lower 48 bits of the MACL registers
+      are enabled and the result is limited to a range of H'FFFF800000000000 (minimum) to
+      H'00007FFFFFFFFFFF (maximum) ». On applique le texte : accumulateur de 48 bits signé,
+      somme exacte, bornée à cet intervalle. Les lectures restent dans l'ordre du listing.
+      Si les 16 bits hauts de MACH ne prolongent pas le signe du bit 47, « enabled » peut
+      se lire de deux façons : le cas est signalé ambigu. */
+static void macl(long m, long n) {
+  if (S == 1) {
+    int32_t tempn, tempm;
+    int64_t acc, sum;
+    tempn = (int32_t)Read_Long(R[n]);
+    R[n] += 4;
+    tempm = (int32_t)Read_Long(R[m]);
+    R[m] += 4;
+    acc = (int64_t)((((uint64_t)MACH << 32) | MACL) << 16) >> 16; /* 48 bits bas, signés */
+    if ((uint64_t)acc != (((uint64_t)MACH << 32) | MACL)) cur->ambiguous = 1;
+    sum = acc + (int64_t)tempn * tempm;
+    if (sum > (int64_t)0x00007FFFFFFFFFFF) sum = (int64_t)0x00007FFFFFFFFFFF;
+    if (sum < -(int64_t)0x0000800000000000) sum = -(int64_t)0x0000800000000000;
+    MACH = (uint32_t)((uint64_t)sum >> 32);
+    MACL = (uint32_t)sum;
+    PC += 2;
+  } else {
+    MACL_(m, n);
+  }
 }
 
-/* Exécute une instruction qui ne modifie pas le PC par elle-même.
-   pcv : valeur du PC vue par l'instruction (adresse + 4 hors case de retard ; adresse de
-   destination + 2 dans une case de retard, comme l'indique le manuel pour MOVA et les
-   MOV relatifs au PC). Rend le nombre d'états d'exécution. */
-static int exec_plain(Sh2Ref *c, int cls, uint16_t op, uint32_t pcv) {
-  uint32_t *R = c->g.r;
-  const unsigned n = (op >> 8) & 0xF, m = (op >> 4) & 0xF;
-  const uint32_t d4 = op & 0xF, d8 = op & 0xFF;
+/* 2. MAC.W avec S = 1 et dépassement. Le texte dit « If an overflow occurs, the LSB of the
+      MACH register is set to 1 » ; le listing marque la ligne qui le fait « For SH-1 CPU,
+      not needed for SH-2 CPU ». On exécute le listing tel qu'il est annoté pour le SH-2
+      (MACH inchangé) et on signale le cas ambigu : le manuel ne tranche pas. */
+static void macw(long m, long n) {
+  const int32_t macl_before = (int32_t)MACL;
+  const int saturating = S == 1;
+  MACW(m, n);
+  if (saturating) {
+    const int64_t sum = (int64_t)macl_before + (int32_t)(int16_t)last_words[0] * (int32_t)(int16_t)last_words[1];
+    if (sum > 0x7FFFFFFF || sum < -(int64_t)0x80000000) cur->ambiguous = 1;
+  }
+}
+
+static void execute(int cls, unsigned op) {
+  const long n = (op >> 8) & 0xF, m = (op >> 4) & 0xF, i = op & 0xFF, d4 = op & 0xF, d12 = op & 0xFFF;
+  (void)n; (void)m; (void)i; (void)d4; (void)d12;
   switch (cls) {
-    case C_NOP: return 1;
-    case C_CLRT: set_t(c, 0); return 1;
-    case C_SETT: set_t(c, 1); return 1;
-    case C_CLRMAC: c->g.mach = 0; c->g.macl = 0; return 1;
-    case C_DIV0U: c->g.sr &= ~(SH2REF_SR_M | SH2REF_SR_Q | SH2REF_SR_T); return 1;
-    case C_MOVT: R[n] = get_t(c); return 1;
-
-    /* Registres de contrôle et système. Toutes ces instructions retiennent les interruptions. */
-    case C_STC_SR: R[n] = c->g.sr; c->int_inhibit = 1; return 1;
-    case C_STC_GBR: R[n] = c->g.gbr; c->int_inhibit = 1; return 1;
-    case C_STC_VBR: R[n] = c->g.vbr; c->int_inhibit = 1; return 1;
-    case C_STS_MACH: R[n] = c->g.mach; c->int_inhibit = 1; return 1;
-    case C_STS_MACL: R[n] = c->g.macl; c->int_inhibit = 1; return 1;
-    case C_STS_PR: R[n] = c->g.pr; c->int_inhibit = 1; return 1;
-    case C_LDC_SR: c->g.sr = R[n] & SH2REF_SR_MASK; c->int_inhibit = 1; return 1;
-    case C_LDC_GBR: c->g.gbr = R[n]; c->int_inhibit = 1; return 1;
-    case C_LDC_VBR: c->g.vbr = R[n]; c->int_inhibit = 1; return 1;
-    case C_LDS_MACH: c->g.mach = R[n]; c->int_inhibit = 1; return 1;
-    case C_LDS_MACL: c->g.macl = R[n]; c->int_inhibit = 1; return 1;
-    case C_LDS_PR: c->g.pr = R[n]; c->int_inhibit = 1; return 1;
-    case C_STCM_SR: R[n] -= 4; wr(c, R[n], 4, c->g.sr); c->int_inhibit = 1; return 2;
-    case C_STCM_GBR: R[n] -= 4; wr(c, R[n], 4, c->g.gbr); c->int_inhibit = 1; return 2;
-    case C_STCM_VBR: R[n] -= 4; wr(c, R[n], 4, c->g.vbr); c->int_inhibit = 1; return 2;
-    case C_STSM_MACH: R[n] -= 4; wr(c, R[n], 4, c->g.mach); c->int_inhibit = 1; return 1;
-    case C_STSM_MACL: R[n] -= 4; wr(c, R[n], 4, c->g.macl); c->int_inhibit = 1; return 1;
-    case C_STSM_PR: R[n] -= 4; wr(c, R[n], 4, c->g.pr); c->int_inhibit = 1; return 1;
-    case C_LDCM_SR: { uint32_t a = R[n]; R[n] += 4; c->g.sr = rd(c, a, 4) & SH2REF_SR_MASK; c->int_inhibit = 1; return 3; }
-    case C_LDCM_GBR: { uint32_t a = R[n]; R[n] += 4; c->g.gbr = rd(c, a, 4); c->int_inhibit = 1; return 3; }
-    case C_LDCM_VBR: { uint32_t a = R[n]; R[n] += 4; c->g.vbr = rd(c, a, 4); c->int_inhibit = 1; return 3; }
-    case C_LDSM_MACH: { uint32_t a = R[n]; R[n] += 4; c->g.mach = rd(c, a, 4); c->int_inhibit = 1; return 1; }
-    case C_LDSM_MACL: { uint32_t a = R[n]; R[n] += 4; c->g.macl = rd(c, a, 4); c->int_inhibit = 1; return 1; }
-    case C_LDSM_PR: { uint32_t a = R[n]; R[n] += 4; c->g.pr = rd(c, a, 4); c->int_inhibit = 1; return 1; }
-
-    /* Transferts. */
-    case C_MOV: R[n] = R[m]; return 1;
-    case C_MOVI: R[n] = sx8(d8); return 1;
-    case C_MOVWI: R[n] = sx16(rd(c, pcv + (d8 << 1), 2)); return 1;
-    case C_MOVLI: R[n] = rd(c, (pcv & ~3u) + (d8 << 2), 4); return 1;
-    case C_MOVA: R[0] = (pcv & ~3u) + (d8 << 2); return 1;
-    case C_MOVBS: wr(c, R[n], 1, R[m] & 0xFF); return 1;
-    case C_MOVWS: wr(c, R[n], 2, R[m] & 0xFFFF); return 1;
-    case C_MOVLS: wr(c, R[n], 4, R[m]); return 1;
-    case C_MOVBL: R[n] = sx8(rd(c, R[m], 1)); return 1;
-    case C_MOVWL: R[n] = sx16(rd(c, R[m], 2)); return 1;
-    case C_MOVLL: R[n] = rd(c, R[m], 4); return 1;
-    /* Prédécrément : la valeur écrite est celle de Rm avant la décrémentation de Rn. */
-    case C_MOVBM: { uint32_t v = R[m]; R[n] -= 1; wr(c, R[n], 1, v & 0xFF); return 1; }
-    case C_MOVWM: { uint32_t v = R[m]; R[n] -= 2; wr(c, R[n], 2, v & 0xFFFF); return 1; }
-    case C_MOVLM: { uint32_t v = R[m]; R[n] -= 4; wr(c, R[n], 4, v); return 1; }
-    /* Postincrément : si m = n, c'est la valeur lue qui reste dans le registre. */
-    case C_MOVBP: { uint32_t a = R[m]; R[m] += 1; R[n] = sx8(rd(c, a, 1)); return 1; }
-    case C_MOVWP: { uint32_t a = R[m]; R[m] += 2; R[n] = sx16(rd(c, a, 2)); return 1; }
-    case C_MOVLP: { uint32_t a = R[m]; R[m] += 4; R[n] = rd(c, a, 4); return 1; }
-    case C_MOVBS4: wr(c, R[m] + d4, 1, R[0] & 0xFF); return 1;           /* 80nd : n est dans le champ m */
-    case C_MOVWS4: wr(c, R[m] + (d4 << 1), 2, R[0] & 0xFFFF); return 1;
-    case C_MOVLS4: wr(c, R[n] + (d4 << 2), 4, R[m]); return 1;
-    case C_MOVBL4: R[0] = sx8(rd(c, R[m] + d4, 1)); return 1;
-    case C_MOVWL4: R[0] = sx16(rd(c, R[m] + (d4 << 1), 2)); return 1;
-    case C_MOVLL4: R[n] = rd(c, R[m] + (d4 << 2), 4); return 1;
-    case C_MOVBS0: wr(c, R[n] + R[0], 1, R[m] & 0xFF); return 1;
-    case C_MOVWS0: wr(c, R[n] + R[0], 2, R[m] & 0xFFFF); return 1;
-    case C_MOVLS0: wr(c, R[n] + R[0], 4, R[m]); return 1;
-    case C_MOVBL0: R[n] = sx8(rd(c, R[m] + R[0], 1)); return 1;
-    case C_MOVWL0: R[n] = sx16(rd(c, R[m] + R[0], 2)); return 1;
-    case C_MOVLL0: R[n] = rd(c, R[m] + R[0], 4); return 1;
-    case C_MOVBSG: wr(c, c->g.gbr + d8, 1, R[0] & 0xFF); return 1;
-    case C_MOVWSG: wr(c, c->g.gbr + (d8 << 1), 2, R[0] & 0xFFFF); return 1;
-    case C_MOVLSG: wr(c, c->g.gbr + (d8 << 2), 4, R[0]); return 1;
-    case C_MOVBLG: R[0] = sx8(rd(c, c->g.gbr + d8, 1)); return 1;
-    case C_MOVWLG: R[0] = sx16(rd(c, c->g.gbr + (d8 << 1), 2)); return 1;
-    case C_MOVLLG: R[0] = rd(c, c->g.gbr + (d8 << 2), 4); return 1;
-    case C_SWAPB: R[n] = (R[m] & 0xFFFF0000u) | ((R[m] & 0xFF) << 8) | ((R[m] >> 8) & 0xFF); return 1;
-    case C_SWAPW: R[n] = (R[m] << 16) | (R[m] >> 16); return 1;
-    case C_XTRCT: R[n] = (R[m] << 16) | (R[n] >> 16); return 1;
-
-    /* Arithmétique. */
-    case C_ADD: R[n] += R[m]; return 1;
-    case C_ADDI: R[n] += sx8(d8); return 1;
-    case C_ADDC: { uint64_t s = (uint64_t)R[n] + R[m] + get_t(c); R[n] = (uint32_t)s; set_t(c, (unsigned)(s >> 32) & 1); return 1; }
-    case C_ADDV: { uint32_t a = R[n], b = R[m], s = a + b; set_t(c, ((~(a ^ b)) & (a ^ s)) >> 31); R[n] = s; return 1; }
-    case C_SUB: R[n] -= R[m]; return 1;
-    case C_SUBC: { uint64_t s = (uint64_t)R[n] - R[m] - get_t(c); R[n] = (uint32_t)s; set_t(c, (unsigned)(s >> 32) & 1); return 1; }
-    case C_SUBV: { uint32_t a = R[n], b = R[m], s = a - b; set_t(c, ((a ^ b) & (a ^ s)) >> 31); R[n] = s; return 1; }
-    case C_NEG: R[n] = 0u - R[m]; return 1;
-    case C_NEGC: { uint64_t s = (uint64_t)0 - R[m] - get_t(c); R[n] = (uint32_t)s; set_t(c, (unsigned)(s >> 32) & 1); return 1; }
-    case C_CMPEQ: set_t(c, R[n] == R[m]); return 1;
-    case C_CMPHS: set_t(c, R[n] >= R[m]); return 1;
-    case C_CMPGE: set_t(c, (int32_t)R[n] >= (int32_t)R[m]); return 1;
-    case C_CMPHI: set_t(c, R[n] > R[m]); return 1;
-    case C_CMPGT: set_t(c, (int32_t)R[n] > (int32_t)R[m]); return 1;
-    case C_CMPPZ: set_t(c, (int32_t)R[n] >= 0); return 1;
-    case C_CMPPL: set_t(c, (int32_t)R[n] > 0); return 1;
-    case C_CMPIM: set_t(c, R[0] == sx8(d8)); return 1;
-    case C_CMPSTR: {
-      uint32_t x = R[n] ^ R[m];
-      set_t(c, !(x & 0xFF000000u) || !(x & 0x00FF0000u) || !(x & 0x0000FF00u) || !(x & 0x000000FFu));
-      return 1;
-    }
-    case C_DT: R[n] -= 1; set_t(c, R[n] == 0); return 1;
-    case C_EXTSB: R[n] = sx8(R[m]); return 1;
-    case C_EXTSW: R[n] = sx16(R[m]); return 1;
-    case C_EXTUB: R[n] = R[m] & 0xFF; return 1;
-    case C_EXTUW: R[n] = R[m] & 0xFFFF; return 1;
-    case C_DIV0S: {
-      unsigned q = R[n] >> 31, mm = R[m] >> 31;
-      set_bit(c, SH2REF_SR_Q, q); set_bit(c, SH2REF_SR_M, mm); set_t(c, q ^ mm);
-      return 1;
-    }
-    case C_DIV1: {
-      /* Un pas de division sans restauration. */
-      const unsigned old_q = (c->g.sr & SH2REF_SR_Q) != 0, mm = (c->g.sr & SH2REF_SR_M) != 0;
-      unsigned q = R[n] >> 31;
-      uint32_t before;
-      R[n] = (R[n] << 1) | get_t(c);
-      before = R[n];
-      q ^= mm;
-      if (old_q == mm) { R[n] -= R[m]; q ^= (R[n] > before); }
-      else { R[n] += R[m]; q ^= (R[n] < before); }
-      set_bit(c, SH2REF_SR_Q, q);
-      set_t(c, q == mm);
-      return 1;
-    }
-    case C_MULL: c->g.macl = R[n] * R[m]; return 2;
-    case C_MULS: c->g.macl = (uint32_t)((int32_t)(int16_t)R[n] * (int32_t)(int16_t)R[m]); return 1;
-    case C_MULU: c->g.macl = (R[n] & 0xFFFF) * (R[m] & 0xFFFF); return 1;
-    case C_DMULS: { int64_t p = (int64_t)(int32_t)R[n] * (int32_t)R[m]; c->g.macl = (uint32_t)p; c->g.mach = (uint32_t)((uint64_t)p >> 32); return 2; }
-    case C_DMULU: { uint64_t p = (uint64_t)R[n] * R[m]; c->g.macl = (uint32_t)p; c->g.mach = (uint32_t)(p >> 32); return 2; }
-    case C_MACL: {
-      /* Lecture de @Rm+ d'abord, puis de @Rn+ (si m = n, deux lectures successives). */
-      int32_t a, b;
-      uint64_t mac, sum;
-      a = (int32_t)rd(c, R[m], 4); R[m] += 4;
-      b = (int32_t)rd(c, R[n], 4); R[n] += 4;
-      mac = ((uint64_t)c->g.mach << 32) | c->g.macl;
-      sum = mac + (uint64_t)((int64_t)a * b);
-      if ((c->g.sr & SH2REF_SR_S) && sum > 0x00007FFFFFFFFFFFull && sum < 0xFFFF800000000000ull)
-        sum = ((a ^ b) < 0) ? 0xFFFF800000000000ull : 0x00007FFFFFFFFFFFull; /* saturation sur 48 bits */
-      c->g.mach = (uint32_t)(sum >> 32); c->g.macl = (uint32_t)sum;
-      return 3;
-    }
-    case C_MACW: {
-      int32_t a, b, p;
-      a = (int16_t)rd(c, R[m], 2); R[m] += 2;
-      b = (int16_t)rd(c, R[n], 2); R[n] += 2;
-      p = a * b;
-      if (c->g.sr & SH2REF_SR_S) {
-        /* Saturation sur 32 bits dans MACL ; le bit 0 de MACH note le dépassement. */
-        uint64_t sum = (uint64_t)((int64_t)(int32_t)c->g.macl + p);
-        if (sum > 0x000000007FFFFFFFull && sum < 0xFFFFFFFF80000000ull) {
-          c->g.mach |= 1;
-          sum = (p < 0) ? 0x80000000ull : 0x7FFFFFFFull;
-        }
-        c->g.macl = (uint32_t)sum;
-      } else {
-        uint64_t mac = (((uint64_t)c->g.mach << 32) | c->g.macl) + (uint64_t)(int64_t)p;
-        c->g.mach = (uint32_t)(mac >> 32); c->g.macl = (uint32_t)mac;
-      }
-      return 3;
-    }
-
-    /* Logique. */
-    case C_AND: R[n] &= R[m]; return 1;
-    case C_OR: R[n] |= R[m]; return 1;
-    case C_XOR: R[n] ^= R[m]; return 1;
-    case C_NOT: R[n] = ~R[m]; return 1;
-    case C_TST: set_t(c, (R[n] & R[m]) == 0); return 1;
-    case C_ANDI: R[0] &= d8; return 1;
-    case C_ORI: R[0] |= d8; return 1;
-    case C_XORI: R[0] ^= d8; return 1;
-    case C_TSTI: set_t(c, (R[0] & d8) == 0); return 1;
-    case C_TSTM: set_t(c, (rd(c, c->g.gbr + R[0], 1) & d8) == 0); return 3;
-    case C_ANDM: { uint32_t a = c->g.gbr + R[0]; wr(c, a, 1, rd(c, a, 1) & d8); return 3; }
-    case C_ORM: { uint32_t a = c->g.gbr + R[0]; wr(c, a, 1, rd(c, a, 1) | d8); return 3; }
-    case C_XORM: { uint32_t a = c->g.gbr + R[0]; wr(c, a, 1, rd(c, a, 1) ^ d8); return 3; }
-    case C_TAS: { uint32_t v = rd(c, R[n], 1); set_t(c, v == 0); wr(c, R[n], 1, v | 0x80); return 4; }
-
-    /* Décalages. */
-    case C_SHLL: case C_SHAL: set_t(c, R[n] >> 31); R[n] <<= 1; return 1;
-    case C_SHLR: set_t(c, R[n] & 1); R[n] >>= 1; return 1;
-    case C_SHAR: set_t(c, R[n] & 1); R[n] = (uint32_t)((int32_t)R[n] >> 1); return 1;
-    case C_ROTL: { unsigned b = R[n] >> 31; R[n] = (R[n] << 1) | b; set_t(c, b); return 1; }
-    case C_ROTR: { unsigned b = R[n] & 1; R[n] = (R[n] >> 1) | ((uint32_t)b << 31); set_t(c, b); return 1; }
-    case C_ROTCL: { unsigned b = R[n] >> 31; R[n] = (R[n] << 1) | get_t(c); set_t(c, b); return 1; }
-    case C_ROTCR: { unsigned b = R[n] & 1; R[n] = (R[n] >> 1) | ((uint32_t)get_t(c) << 31); set_t(c, b); return 1; }
-    case C_SHLL2: R[n] <<= 2; return 1;
-    case C_SHLL8: R[n] <<= 8; return 1;
-    case C_SHLL16: R[n] <<= 16; return 1;
-    case C_SHLR2: R[n] >>= 2; return 1;
-    case C_SHLR8: R[n] >>= 8; return 1;
-    case C_SHLR16: R[n] >>= 16; return 1;
-    default: return 0;
+#define X(id, name, call, cmin, cmax, inh) case C_##id: call; cyc_min += cmin; cyc_max += cmax; if (inh) cur->int_inhibit = 1; break;
+    SH2REF_CLASSES(X)
+#undef X
+    default: break;
   }
 }
 
-/* Branchement retardé pris : exécute la case de retard, puis saute. */
-static void delayed_branch(Sh2Ref *c, uint32_t slot_addr, uint32_t target, int branch_cycles) {
-  const uint16_t sop = c->fetch(c->bus, slot_addr);
-  const int scls = sh2ref_class(sop);
-  c->delayed = 1;
-  if (sh2ref_slot_illegal(sop)) {
-    /* Le PC empilé est l'adresse de destination du branchement. */
-    c->event = SH2REF_EV_SLOT_ILLEGAL;
-    c->cycles = -1;
-    exception(c, 6, target);
-    return;
-  }
-  if (scls == C_SLEEP) {
-    /* SLEEP en case de retard : le processeur s'endort, le branchement est fait. */
-    c->event = SH2REF_EV_SLEEP;
-    c->cycles = branch_cycles + 3;
-    c->g.pc = target;
-    return;
-  }
-  c->cycles = branch_cycles + exec_plain(c, scls, sop, target + 2);
-  c->g.pc = target;
+/* 3. Exceptions d'instruction illégale : le manuel de programmation n'en donne pas de
+      listing. Manuel matériel, 4.5.3, 4.5.4 et tableau 4.11 : SR est empilé, puis le PC,
+      puis le PC est chargé depuis le vecteur (4 : instruction illégale générale, 6 : case
+      de retard illégale), sans branchement retardé. Le manuel ne donne pas le nombre de
+      cycles. */
+static void exception(unsigned vector, unsigned long saved_pc) {
+  R[15] -= 4;
+  Write_Long(R[15], SR);
+  R[15] -= 4;
+  Write_Long(R[15], saved_pc);
+  PC = Read_Long(VBR + (vector << 2)) + 4;
+  cyc_undefined = 1;
 }
+
+/* « Starts execution from the slot instruction located at an address (Addr - 4). » Au
+   moment de l'appel, le PC du listing vaut déjà destination + 4. L'instruction de la case
+   voit PC = destination + 2 (notes de MOV @(disp,PC) et de MOVA), et son « PC += 2 »
+   ramène le PC sur la destination. */
+static void Delay_Slot(unsigned long Addr) {
+  const uint16_t op = cur->fetch(cur->bus, Addr - 4);
+  cur->delayed = 1;
+  if (sh2ref_slot_illegal(op)) {
+    /* PC empilé : « the jump address of the delayed branch instruction ». */
+    cur->event = SH2REF_EV_SLOT_ILLEGAL;
+    exception(6, PC - 4);
+    return;
+  }
+  PC -= 2;
+  execute(sh2ref_class(op), op);
+}
+
+#undef long
+#undef M
+#undef Q
+#undef S
+#undef T
 
 void sh2ref_step(Sh2Ref *c) {
   const uint32_t pc = c->g.pc;
   const uint16_t op = c->fetch(c->bus, pc);
   const int cls = sh2ref_class(op);
-  const unsigned n = (op >> 8) & 0xF;
-  uint32_t target;
+  const int t_before = (int)(c->g.sr & 1);
+  int i;
 
+  cur = c;
   c->event = SH2REF_EV_NONE;
   c->int_inhibit = 0;
   c->delayed = 0;
-  c->cycles = 0;
+  c->ambiguous = 0;
+  cyc_min = cyc_max = 0;
+  cyc_undefined = 0;
 
-  switch (cls) {
-    case C_ILLEGAL:
-      /* Le PC empilé est l'adresse de l'instruction illégale. */
-      c->event = SH2REF_EV_ILLEGAL;
-      c->cycles = -1;
-      exception(c, 4, pc);
-      return;
-    case C_TRAPA:
-      /* Le PC empilé est l'adresse de l'instruction qui suit TRAPA. */
-      c->event = SH2REF_EV_TRAP;
-      c->cycles = 8;
-      exception(c, op & 0xFF, pc + 2);
-      return;
-    case C_SLEEP:
-      c->event = SH2REF_EV_SLEEP;
-      c->cycles = 3;
-      return; /* le PC ne bouge pas : le processeur attend une interruption */
-    case C_BT: case C_BF:
-      if ((get_t(c) != 0) == (cls == C_BT)) { c->g.pc = pc + 4 + (sx8(op & 0xFF) << 1); c->cycles = 3; }
-      else { c->g.pc = pc + 2; c->cycles = 1; }
-      return;
-    case C_BTS: case C_BFS:
-      if ((get_t(c) != 0) == (cls == C_BTS)) delayed_branch(c, pc + 2, pc + 4 + (sx8(op & 0xFF) << 1), 2);
-      else { c->g.pc = pc + 2; c->cycles = 1; }
-      return;
-    case C_BRA:
-      delayed_branch(c, pc + 2, pc + 4 + (sx12(op & 0xFFF) << 1), 2);
-      return;
-    case C_BSR:
-      c->g.pr = pc + 4;
-      delayed_branch(c, pc + 2, pc + 4 + (sx12(op & 0xFFF) << 1), 2);
-      return;
-    case C_BRAF:
-      delayed_branch(c, pc + 2, pc + 4 + c->g.r[n], 2);
-      return;
-    case C_BSRF:
-      target = pc + 4 + c->g.r[n];
-      c->g.pr = pc + 4;
-      delayed_branch(c, pc + 2, target, 2);
-      return;
-    case C_JMP:
-      delayed_branch(c, pc + 2, c->g.r[n], 2);
-      return;
-    case C_JSR:
-      target = c->g.r[n];
-      c->g.pr = pc + 4;
-      delayed_branch(c, pc + 2, target, 2);
-      return;
-    case C_RTS:
-      delayed_branch(c, pc + 2, c->g.pr, 2);
-      return;
-    case C_RTE:
-      /* Dépile le PC puis SR ; la case de retard s'exécute avec le SR restauré. */
-      target = rd(c, c->g.r[15], 4);
-      c->g.r[15] += 4;
-      c->g.sr = rd(c, c->g.r[15], 4) & SH2REF_SR_MASK;
-      c->g.r[15] += 4;
-      delayed_branch(c, pc + 2, target, 4);
-      return;
-    default:
-      c->cycles = exec_plain(c, cls, op, pc + 4);
-      c->g.pc = pc + 2;
-      return;
+  for (i = 0; i < 16; i++) R[i] = c->g.r[i];
+  SR = c->g.sr; GBR = c->g.gbr; VBR = c->g.vbr; MACH = c->g.mach; MACL = c->g.macl; PR = c->g.pr;
+  PC = pc + 4;
+
+  if (cls == C_ILLEGAL) {
+    /* PC empilé : « the start address of the undefined code ». */
+    c->event = SH2REF_EV_ILLEGAL;
+    exception(4, pc);
+  } else {
+    if (cls == C_TRAPA) c->event = SH2REF_EV_TRAP;
+    /* Branchements conditionnels : « 3/1 » pour BT et BF, « 2/1 » pour BT/S et BF/S. */
+    if (cls == C_BT) cyc_min = cyc_max = t_before ? 3 : 1;
+    if (cls == C_BF) cyc_min = cyc_max = t_before ? 1 : 3;
+    if (cls == C_BTS) cyc_min = cyc_max = t_before ? 2 : 1;
+    if (cls == C_BFS) cyc_min = cyc_max = t_before ? 1 : 2;
+    execute(cls, op);
   }
+
+  for (i = 0; i < 16; i++) c->g.r[i] = R[i];
+  c->g.sr = SR; c->g.gbr = GBR; c->g.vbr = VBR; c->g.mach = MACH; c->g.macl = MACL; c->g.pr = PR;
+  c->g.pc = PC - 4;
+  c->cycles_min = cyc_undefined ? -1 : cyc_min;
+  c->cycles_max = cyc_undefined ? -1 : cyc_max;
+  cur = NULL;
 }

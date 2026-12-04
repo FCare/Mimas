@@ -10,7 +10,7 @@
 #   (ignoré par git).
 #
 # Produit : banc (interpréteur de Kronos contre le modèle de référence), sst_sh4 (modèle de
-# référence contre SingleStepTests/sh4), verif_decodage (décodage contre la table de Mednafen).
+# référence contre SingleStepTests/sh4), verif_decodage (décodage contre le tableau des codes du manuel).
 set -euo pipefail
 
 ici="$(cd "$(dirname "$0")" && pwd)"
@@ -51,7 +51,9 @@ compile_kronos "$src/core/sh2/sh2_kronos/src/sh2_opcodes.c" "$sortie/sh2_opcodes
 compile_kronos "$src/core/sh2/sh2_kronos/src/sh2int.c" "$sortie/sh2int.o"
 
 "$CC" "${OPT[@]}" "${kflags[@]}" -I"$ici" -c "$ici/kronos_glue.c" -o "$sortie/kronos_glue.o"
-"$CC" "${OPT[@]}" -Wall -Wextra -c "$ici/sh2ref.c" -o "$sortie/sh2ref.o"
+# Le listing du manuel accède à SR par une structure de champs de bits posée dessus et
+# contient des instructions sans effet (fautes d'impression laissées telles quelles).
+"$CC" "${OPT[@]}" -Wall -Wextra -Wno-unused-value -fno-strict-aliasing -c "$ici/sh2ref.c" -o "$sortie/sh2ref.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -c "$ici/banc.c" -o "$sortie/banc.o"
 "$CC" -o "$sortie/banc" "$sortie/banc.o" "$sortie/sh2ref.o" "$sortie/kronos_glue.o" "$sortie/sh2int.o" "$sortie/sh2_opcodes.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -o "$sortie/sst_sh4" "$ici/sst_sh4.c" "$sortie/sh2ref.o"
