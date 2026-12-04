@@ -1,13 +1,13 @@
 # Écarts de Kronos relevés par le banc matériel
 
 État au 4 décembre 2026 (fin de soirée), après reprise de `modernisation` (commits 0722fb179 et
-a1ee35c46 du fil VDP1/VDP2) : 838 vérifications, 700 conformes, 138 écarts. OpenGL et Vulkan donnent
+a1ee35c46 du fil VDP1/VDP2) : 865 vérifications, 702 conformes, 163 écarts. OpenGL et Vulkan donnent
 les mêmes verdicts, mais sur 36 scènes (16 de zoom, les 20 de mosaïque) le nombre de points en
 écart n'est pas le même d'un rendu à l'autre : les deux rendus ne font donc pas exactement la même image sur ces fonctions. Détail dans le rapport de `lancer.sh` ; pour une scène,
 `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart et
 `.scene-N.modele.ppm` l'image attendue.
 
-Les scènes à modèle (plans à contenu) : 401, dont 265 conformes. Sont conformes
+Les scènes à modèle (plans à contenu) : 428, dont 267 conformes. Sont conformes
 partout : cellules et bitmaps en 16, 256 et 32 768 couleurs, CRAM modes 0 et 1, défilement
 entier et fractionnaire sans zoom, agrandissement par 2 à défilement entier, défilement par
 ligne en X et en Y à tous les intervalles, calcul de couleur par rapport et par addition,
@@ -30,6 +30,7 @@ reste à établir lequel a tort, par relecture ou par mesure sur console.
 | Rapport de calcul pris sur la deuxième image quand celle-ci est l'écran de fond (`C PAR LE DESSOUS`, `C DESSOUS AVEC SPRITES`, `C ETENDU PAR LE DESSOUS`) | 12.1 et registre CCRLB : en mode « par la deuxième image », le fond a son propre rapport (BKCCRT) | écart sur les seuls points où le fond est la deuxième image (environ 270 par scène) : Kronos n'y applique pas BKCCRT |
 | `C OMBRE MSB` (provisoire) | 14 : la phrase du manuel sur la priorité de l'ombre MSB transparente est ambiguë | une ombre de priorité 4 assombrit NBG0 de priorité 5 dans Kronos, pas dans mon modèle ; l'ombre normale, elle, suit la même règle des deux côtés |
 | Fonctions spéciales de priorité et de calcul de couleur (`S ...`, 7 scènes sur 11) | 11.2, 12.3, 10.3 | la règle est suivie presque partout : de 9 à 120 points en écart par image, groupés par cellules de 8 × 8. Hypothèse non vérifiée dans le code : deux cellules de même motif et de même palette, mais de bits spéciaux différents, rendues à l'identique |
+| RBG0, paramètres A et B sans table de coefficients (`R ...`, 25 scènes sur 27) | chapitre 6, formules de la page 147 | Kronos affiche le bon plan mais perd un point passé le milieu de l'écran : pour x >= 160 il montre la colonne x - 1 du plan, pour y >= 112 la ligne y - 1. Vérifié sur l'identité en retrouvant dans le plan les blocs de la capture. Le quart haut gauche de l'image est conforme, et les deux scènes qui ne montrent que ce quart (`R ZONE 512`) le sont entièrement |
 | Mosaïque verticale sur NBG0 (4 scènes) | 4.11 : tout le pavé prend la couleur de son coin haut gauche | Kronos prend la dernière ligne du pavé au lieu de la première (pavé de 2 : ligne + 1 ; pavé de 4 : ligne + 3) |
 | Mosaïque sur NBG1, NBG2, NBG3 (15 scènes) | 4.11 | le plan n'est pas affiché du tout |
 | `M N0 H02 V01` | 4.11 | conforme sauf la dernière ligne de l'écran, qui montre le fond |
@@ -96,7 +97,7 @@ sprites comprise. Tous les écarts sont en logique ET ou sur des fenêtres d'une
 Conformes : coordonnées de -1024 à 1023, origine locale à ±1000, sprites de 8 × 1, 8 × 255
 et 504 × 1, découpe utilisateur d'un point, coin (511, 255) du tampon.
 
-## Trois erreurs du banc, corrigées en cours de route
+## Quatre erreurs du banc, corrigées en cours de route
 
 Le premier passage des scènes accusait Kronos à tort sur deux points ; la relecture du manuel
 lui a donné raison, et les attendus ont été corrigés :
@@ -104,6 +105,8 @@ lui a donné raison, et les attendus ont été corrigés :
 - types de sprites à un ou deux bits de priorité : les bits absents sont ceux de poids fort
   (figure 9.1 : « PR1 PR0 »), ces types n'atteignent donc que les registres 0 à 3 ;
 - adresse de la table de fenêtre par ligne : comptée en mots comme les autres tables ;
+- adresse de la table de paramètres de rotation : même erreur, même correction (l'exemple du
+  manuel, 00170H donne 002E0H, tranche) ;
 - relecture du tampon du VDP1 trop tôt après le retour de trame (ticket 1327, relevé par le
   fil VDP1/VDP2).
 

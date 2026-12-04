@@ -21,7 +21,10 @@
 // (4.10), CRAM modes 0, 1 et 2 (chapitre 10), décalages d'adresse CRAM, calcul de couleur
 // par rapport ou par addition, rapport pris dessus ou dessous, calcul étendu, fenêtre de
 // calcul (chapitre 12), fonctions spéciales de priorité (11.2) et de calcul de couleur (12.3),
-// décalage de couleur (13), ombres normale et MSB (14).
+// décalage de couleur (13), ombres normale et MSB (14), RBG0 en cellules avec les paramètres
+// de rotation A ou B sans table de coefficients (chapitre 6). Pour RBG0 le manuel donne les
+// formules mais pas la précision des calculs intermédiaires : le modèle n'accepte que les
+// paramètres dont tous les produits tombent juste sur 10 bits de fraction.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,6 +99,58 @@ static void point_de(struct point *p, unsigned couleurs, unsigned adr, unsigned 
   }
 }
 
+// Lit le point (X, Y) d'un plan de noms de motif : `carte` est le numéro de plan tiré des
+// registres de carte (avec ses bits hauts), X et Y sont déjà ramenés dans le plan.
+static void dans_plan(struct point *p, unsigned carte, unsigned plsz, unsigned X, unsigned Y, unsigned pncn, unsigned grand,
+                      unsigned couleurs, unsigned tpon, unsigned *spr, unsigned *scc) {
+  unsigned unite, adr, mot, mot2 = 0, car, palette, hf, vf, cx, cy, cellule, taille_page;
+  // table 4.8 : adresse du plan selon la taille du nom de motif, du motif et du plan
+  taille_page = (pncn & 0x8000) ? (grand ? 0x800 : 0x2000) : (grand ? 0x1000 : 0x4000);
+  unite = taille_page;
+  if (plsz & 1) { carte &= ~1u; }
+  if (plsz & 2) { carte &= ~3u; }                // 2 x 2 pages : bits 1 et 0 ignorés (2 x 1 : bit 0)
+  if (plsz == 2) hors_modele("taille de plan interdite (1 x 2)");
+  adr = carte * unite;
+  // pages rangées côte à côte puis en dessous (figure 4.13)
+  adr += ((X >= 512 ? 1 : 0) + (Y >= 512 ? ((plsz & 1) ? 2 : 1) : 0)) * taille_page;
+  X &= 511; Y &= 511;
+  if (grand) { cx = X >> 4; cy = Y >> 4; adr += (cy * 32 + cx) * ((pncn & 0x8000) ? 2 : 4); }
+  else { cx = X >> 3; cy = Y >> 3; adr += (cy * 64 + cx) * ((pncn & 0x8000) ? 2 : 4); }
+  mot = vram16(adr);
+  if (pncn & 0x8000) {
+    // nom de motif sur un mot (4.6, figures 4.9 à 4.12) complété par PNCN
+    unsigned scn = pncn & 0x1F, splt = (pncn >> 5) & 7;
+    if (pncn & 0x4000) {                         // 12 bits de numéro, pas de retournement
+      hf = vf = 0;
+      car = grand ? (((scn & 0x10) << 10) | ((mot & 0xFFF) << 2) | (scn & 3)) : (((scn & 0x1C) << 10) | (mot & 0xFFF));
+    } else {                                     // 10 bits de numéro, bits 10 et 11 : retournements
+      hf = (mot >> 10) & 1;
+      vf = (mot >> 11) & 1;
+      car = grand ? (((scn & 0x1C) << 10) | ((mot & 0x3FF) << 2) | (scn & 3)) : ((scn << 10) | (mot & 0x3FF));
+    }
+    palette = couleurs ? ((mot >> 12) & 7) << 4 : (splt << 4) | (mot >> 12);
+    *spr = (pncn >> 9) & 1;                     // bits complémentaires de PNCN, communs à tout le plan
+    *scc = (pncn >> 8) & 1;
+  } else {
+    mot2 = vram16(adr + 2);
+    vf = (mot >> 15) & 1;
+    hf = (mot >> 14) & 1;
+    *spr = (mot >> 13) & 1;
+    *scc = (mot >> 12) & 1;
+    palette = mot & 0x7F;
+    car = mot2 & 0x7FFF;
+  }
+  // point dans le motif
+  X &= grand ? 15 : 7; Y &= grand ? 15 : 7;
+  if (hf) X = (grand ? 15 : 7) - X;
+  if (vf) Y = (grand ? 15 : 7) - Y;
+  cellule = grand ? ((Y >> 3) * 2 + (X >> 3)) : 0;   // motif 2 x 2 : quatre cellules de suite
+  X &= 7; Y &= 7;
+  adr = car * 0x20;
+  // cellules d'un motif 2 x 2 rangées de suite ; une cellule tient 64 points
+  point_de(p, couleurs, adr, cellule * 64 + Y * 8 + X, palette, tpon);
+}
+
 // Fonctions spéciales (11.2, 12.3). spr et scc : bits du nom de motif (ou de BMPNA pour un bitmap).
 // Mode 0 : par écran ; 1 : par motif ; 2 : par point, pour les points dont les 4 bits bas
 // correspondent au code de fonction spéciale choisi par SFSEL (10.3) ; 3 (calcul de couleur
@@ -122,7 +177,7 @@ static struct point nbg(int n, int x, int y) {
   unsigned chctla = reg(0x28), chctlb = reg(0x2A), bgon = reg(0x20);
   unsigned bitmap = 0, bmsz = 0;
   unsigned grand, couleurs, pncn = reg(a_pncn[n]), plsz = (reg(0x3A) >> (n * 2)) & 3;
-  unsigned X, Y, largeur, hauteur, plan, carte, mpof, unite, adr, mot, mot2 = 0, car, palette, hf, vf, cx, cy, cellule, taille_page, spr, scc;
+  unsigned X, Y, largeur, hauteur, plan, carte, mpof, spr = 0, scc = 0;
   if (!(bgon & (1u << n))) return p;
   switch (n) {
     case 0: grand = chctla & 1; couleurs = (chctla >> 4) & 7; bitmap = (chctla >> 1) & 1; bmsz = (chctla >> 2) & 3; break;
@@ -199,56 +254,87 @@ static struct point nbg(int n, int x, int y) {
   carte = (plan & 1) ? (carte >> 8) & 0x3F : carte & 0x3F;
   mpof = (reg(0x3C) >> (n * 4)) & 7;
   carte |= mpof << 6;
-  // table 4.8 : adresse du plan selon la taille du nom de motif, du motif et du plan
-  taille_page = (pncn & 0x8000) ? (grand ? 0x800 : 0x2000) : (grand ? 0x1000 : 0x4000);
-  unite = taille_page;
-  if (plsz & 1) { carte &= ~1u; }
-  if (plsz & 2) { carte &= ~3u; }                // 2 x 2 pages : bits 1 et 0 ignorés (2 x 1 : bit 0)
-  if (plsz == 2) hors_modele("taille de plan interdite (1 x 2)");
-  adr = carte * unite;
   X %= largeur; Y %= hauteur;
-  // pages rangées côte à côte puis en dessous (figure 4.13)
-  adr += ((X >= 512 ? 1 : 0) + (Y >= 512 ? ((plsz & 1) ? 2 : 1) : 0)) * taille_page;
-  X &= 511; Y &= 511;
-  if (grand) { cx = X >> 4; cy = Y >> 4; adr += (cy * 32 + cx) * ((pncn & 0x8000) ? 2 : 4); }
-  else { cx = X >> 3; cy = Y >> 3; adr += (cy * 64 + cx) * ((pncn & 0x8000) ? 2 : 4); }
-  mot = vram16(adr);
-  if (pncn & 0x8000) {
-    // nom de motif sur un mot (4.6, figures 4.9 à 4.12) complété par PNCN
-    unsigned scn = pncn & 0x1F, splt = (pncn >> 5) & 7;
-    if (pncn & 0x4000) {                         // 12 bits de numéro, pas de retournement
-      hf = vf = 0;
-      car = grand ? (((scn & 0x10) << 10) | ((mot & 0xFFF) << 2) | (scn & 3)) : (((scn & 0x1C) << 10) | (mot & 0xFFF));
-    } else {                                     // 10 bits de numéro, bits 10 et 11 : retournements
-      hf = (mot >> 10) & 1;
-      vf = (mot >> 11) & 1;
-      car = grand ? (((scn & 0x1C) << 10) | ((mot & 0x3FF) << 2) | (scn & 3)) : ((scn << 10) | (mot & 0x3FF));
-    }
-    palette = couleurs ? ((mot >> 12) & 7) << 4 : (splt << 4) | (mot >> 12);
-    spr = (pncn >> 9) & 1;                     // bits complémentaires de PNCN, communs à tout le plan
-    scc = (pncn >> 8) & 1;
-  } else {
-    mot2 = vram16(adr + 2);
-    vf = (mot >> 15) & 1;
-    hf = (mot >> 14) & 1;
-    spr = (mot >> 13) & 1;
-    scc = (mot >> 12) & 1;
-    palette = mot & 0x7F;
-    car = mot2 & 0x7FFF;
-  }
-  // point dans le motif
-  X &= grand ? 15 : 7; Y &= grand ? 15 : 7;
-  if (hf) X = (grand ? 15 : 7) - X;
-  if (vf) Y = (grand ? 15 : 7) - Y;
-  cellule = grand ? ((Y >> 3) * 2 + (X >> 3)) : 0;   // motif 2 x 2 : quatre cellules de suite
-  X &= 7; Y &= 7;
-  adr = car * 0x20;
-  // cellules d'un motif 2 x 2 rangées de suite ; une cellule tient 64 points
-  point_de(&p, couleurs, adr, cellule * 64 + Y * 8 + X, palette, bgon & (0x100u << n));
+  dans_plan(&p, carte, plsz, X, Y, pncn, grand, couleurs, bgon & (0x100u << n), &spr, &scc);
   if (!p.visible) return p;
   if (!p.rvb) p.couleur += ((reg(0xE4) >> (n * 4)) & 7) << 8;   // CRAOFA
   speciales(&p, n, spr, scc);
   p.visible = p.priorite != 0;                      // priorité 0 : non affiché (11.1)
+  return p;
+}
+
+// ---- RBG0 (chapitre 6) -----------------------------------------------------------------
+typedef long long fixe;   // virgule fixe, 10 bits de fraction
+static fixe signe(unsigned v, int bits) { return (v & (1u << (bits - 1))) ? (fixe)v - ((fixe)1 << bits) : (fixe)v; }
+static fixe p32(unsigned a, int bits_entiers) {      // mot haut : signe et partie entière ; mot bas : 10 bits de fraction en haut
+  return signe(vram16(a) & ((1u << bits_entiers) - 1), bits_entiers) * 1024 + (vram16(a + 2) >> 6);
+}
+static fixe p16(unsigned a) { return signe(vram16(a) & 0x3FFF, 14) * 1024; }
+static fixe exact(fixe v, int bits) {                // ramène un produit à 10 bits de fraction, s'il tombe juste
+  if (v & (((fixe)1 << bits) - 1)) hors_modele("RBG0 : produit qui ne tombe pas juste (précision non documentée)");
+  return v >> bits;
+}
+
+static struct point rbg0(int x, int y) {
+  struct point p = {0, 0, 0, 0, 0, 0, 4, 0, 0};
+  unsigned bgon = reg(0x20), chctlb = reg(0x2A), mode = reg(0xB0) & 3, b, t, plsz, over, grand, couleurs, largeur, hauteur, carte, spr = 0, scc = 0;
+  fixe xst, yst, zst, dxst, dyst, dx, dy, A, B, C, D, E, F, px, py, pz, cx, cy, cz, mx, my, kx, ky, xsp, ysp, xp, yp, ddx, ddy, X, Y;
+  long long Xi, Yi;
+  if (!(bgon & 0x10)) return p;
+  if (chctlb & 0x0200) hors_modele("RBG0 en bitmap");
+  if (reg(0xB4)) hors_modele("table de coefficients");
+  if (mode >= 2) hors_modele("mode de paramètres de rotation 2 ou 3");
+  // 6.x : adresse de la table = valeur du registre x 2, comme les autres tables (l'exemple du manuel :
+  // 00170H ou 00130H donnent 00260H pour A et 002E0H pour B) ; le bit 7 de l'adresse choisit A ou B
+  t = (((((reg(0xBC) & 7) << 16) | reg(0xBE)) << 1) & 0x7FF7C) + (mode ? 0x80 : 0);
+  b = mode ? 8 : 0;
+  xst = p32(t, 13); yst = p32(t + 4, 13); zst = p32(t + 8, 13);
+  dxst = p32(t + 0x0C, 3); dyst = p32(t + 0x10, 3); dx = p32(t + 0x14, 3); dy = p32(t + 0x18, 3);
+  A = p32(t + 0x1C, 4); B = p32(t + 0x20, 4); C = p32(t + 0x24, 4); D = p32(t + 0x28, 4); E = p32(t + 0x2C, 4); F = p32(t + 0x30, 4);
+  px = p16(t + 0x34); py = p16(t + 0x36); pz = p16(t + 0x38);
+  cx = p16(t + 0x3C); cy = p16(t + 0x3E); cz = p16(t + 0x40);
+  mx = p32(t + 0x44, 14); my = p32(t + 0x48, 14);
+  kx = signe(vram16(t + 0x4C) & 0xFF, 8) * 65536 + vram16(t + 0x4E);   // 16 bits de fraction
+  ky = signe(vram16(t + 0x50) & 0xFF, 8) * 65536 + vram16(t + 0x52);
+  if (reg(0x22) & 0x10) x -= x % (int)(((reg(0x22) >> 8) & 15) + 1);     // mosaïque : horizontale seulement pour RBG0 (4.11)
+  // formules de la page 147
+  xsp = exact(A * ((xst + dxst * y) - px) + B * ((yst + dyst * y) - py) + C * (zst - pz), 10);
+  ysp = exact(D * ((xst + dxst * y) - px) + E * ((yst + dyst * y) - py) + F * (zst - pz), 10);
+  xp = exact(A * (px - cx) + B * (py - cy) + C * (pz - cz), 10) + cx + mx;
+  yp = exact(D * (px - cx) + E * (py - cy) + F * (pz - cz), 10) + cy + my;
+  ddx = exact(A * dx + B * dy, 10);
+  ddy = exact(D * dx + E * dy, 10);
+  X = exact(kx * (xsp + ddx * x), 16) + xp;
+  Y = exact(ky * (ysp + ddy * x), 16) + yp;
+  Xi = X >> 10;                                    // coordonnée affichée : partie entière
+  Yi = Y >> 10;
+  // carte de 4 x 4 plans (4.8), taille de plan et traitement hors de la zone (PLSZ)
+  plsz = (reg(0x3A) >> (8 + b / 2)) & 3;
+  over = (reg(0x3A) >> (10 + b / 2)) & 3;
+  largeur = (plsz & 1) ? 1024 : 512;
+  hauteur = (plsz & 2) ? 1024 : 512;
+  if (plsz == 2) hors_modele("taille de plan interdite (1 x 2)");
+  if (over == 1) hors_modele("RBG0 : motif de dépassement (OVPNR)");
+  // mode 3 : le manuel écrit la zone « 0 <= X <= 512, 0 <= Y <= 512 », bornes comprises
+  if (over == 3) { if (Xi < 0 || Xi > 512 || Yi < 0 || Yi > 512) return p; }
+  else if (over == 2) { if (Xi < 0 || Xi >= (long long)largeur * 4 || Yi < 0 || Yi >= (long long)hauteur * 4) return p; }
+  Xi = ((Xi % ((long long)largeur * 4)) + (long long)largeur * 4) % ((long long)largeur * 4);
+  Yi = ((Yi % ((long long)hauteur * 4)) + (long long)hauteur * 4) % ((long long)hauteur * 4);
+  {
+    unsigned plan = (unsigned)(Yi / hauteur) * 4 + (unsigned)(Xi / largeur), r = reg((mode ? 0x60 : 0x50) + (plan >> 1) * 2);
+    carte = ((plan & 1) ? (r >> 8) & 0x3F : r & 0x3F) | (((reg(0x3E) >> (mode ? 4 : 0)) & 7) << 6);
+  }
+  grand = (chctlb >> 8) & 1;
+  couleurs = (chctlb >> 12) & 7;
+  if (couleurs > 4) hors_modele("nombre de couleurs interdit");
+  p.priorite = reg(0xFC) & 7;
+  p.cc = (reg(0xEC) >> 4) & 1;
+  p.rapport = reg(0x10C) & 31;
+  dans_plan(&p, carte, plsz, (unsigned)(Xi % largeur), (unsigned)(Yi % hauteur), reg(0x38), grand, couleurs, bgon & 0x1000, &spr, &scc);
+  if (!p.visible) return p;
+  if (!p.rvb) p.couleur += (reg(0xE6) & 7) << 8;   // CRAOFB : RBG0
+  speciales(&p, 4, spr, scc);
+  p.visible = p.priorite != 0;
   return p;
 }
 
@@ -312,25 +398,22 @@ int main(int argc, char **argv) {
   // réglages que ce modèle ne traite pas
   if ((reg(0x00) & 0x00F7) != 0) hors_modele("mode d'écran autre que 320 x 224 non entrelacé");
   if ((reg(0x0E) & 0x3000) == 0x3000) hors_modele("CRAM mode 3");
-  if (reg(0x20) & 0x0030) hors_modele("RBG0 ou RBG1");
-  if (reg(0x22) & 0x10) hors_modele("mosaïque sur RBG0");
+  if (reg(0x20) & 0x0020) hors_modele("RBG1");
   if (reg(0xE8)) hors_modele("écran de ligne");
-  if (reg(0xEA) & 0x0300) hors_modele("priorité spéciale sur RBG0");
   if (reg(0xEC) & 0x8000) hors_modele("gradation");
-  if (reg(0xEC) & 0x0030) hors_modele("calcul de couleur sur RBG0 ou sur l'écran de ligne");
-  if (reg(0xEE) & 0x0300) hors_modele("calcul de couleur spécial sur RBG0");
-  if (reg(0xD4) & 0x00FF) hors_modele("fenêtre sur RBG0");
+  if (reg(0xEC) & 0x0020) hors_modele("calcul de couleur de l'écran de ligne");
   if (reg(0xD6) & 0x00FF) hors_modele("fenêtre de paramètres de rotation");
-  if (reg(0x110) & 0x10) hors_modele("décalage de couleur sur RBG0");
   if (reg(0xAC) & 0x8000) hors_modele("fond par ligne");
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++) {
       int sw, ombre, nb = 0, i, j;
-      struct point pile[6], s = sprite(x, y, &sw, &ombre), fond = {1, 0, 0, 1, 0, 0, 5, 0, 0};
+      struct point pile[7], r0, s = sprite(x, y, &sw, &ombre), fond = {1, 0, 0, 1, 0, 0, 5, 0, 0};
       unsigned c, ccctl = reg(0xEC);
       // écrans visibles en ce point, fenêtres de transparence appliquées, rangés par priorité ;
       // à priorité égale : sprite, puis NBG0 à NBG3 (table 11.1)
       if (s.visible && !transparent_par_fenetre(reg(0xD4) >> 8, x, y, sw)) pile[nb++] = s;
+      r0 = rbg0(x, y);                             // à priorité égale RBG0 passe après les sprites, avant NBG0
+      if (r0.visible && !transparent_par_fenetre(reg(0xD4) & 0xFF, x, y, sw)) pile[nb++] = r0;
       for (n = 0; n < 4; n++) {
         struct point p = nbg(n, x, y);
         unsigned r = (reg(n < 2 ? 0xD0 : 0xD2) >> ((n & 1) * 8)) & 0xFF;

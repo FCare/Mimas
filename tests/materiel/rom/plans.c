@@ -475,6 +475,90 @@ void tests_plans(void) {
     v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
   }
 
+  // ---- RBG0 (chapitre 6), sans table de coefficients. Les transformations sont choisies pour
+  // que tous les produits des formules de la page 147 tombent juste : translations, échelles
+  // par puissances de deux, quarts de tour, cisaillement d'un demi-point par ligne.
+  {
+    // U : 1,0 en virgule fixe à 10 bits ; K : 1,0 pour kx et ky (16 bits de fraction)
+#define U 1024
+#define K 65536
+    struct rot { const char *nom; s32 xst, yst, zst, dxst, dyst, dx, dy, A, B, C, D, E, F; s16 px, py, pz, cx, cy, cz; s32 mx, my, kx, ky; u8 over, plsz, format; };
+    // format : 0 = un mot 16 couleurs, 1 = deux mots 256 couleurs, 2 = un mot sans retournement, motifs 2 x 2, 16 couleurs
+    static const struct rot r[] = {
+      {"R IDENTITE", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 0, 0, K, K, 0, 0, 0},
+      {"R TRANSLATION", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 123 * U + 512, -45 * U, K, K, 0, 0, 0},
+      {"R DEPART XST YST", 77 * U, -30 * U + 256, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 0, 0, K, K, 0, 0, 1},
+      {"R REDUCTION 2", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2 * K, 2 * K, 0, 0, 0},
+      {"R AGRANDI 2 ET 4", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 0, 0, K / 2, K / 4, 0, 0, 1},
+      {"R ECHELLE PAR MATRICE", 0, 0, 0, 0, U, U, 0, 2 * U, 0, 0, 0, U / 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, K, K, 0, 0, 0},
+      {"R QUART DE TOUR", 0, 0, 0, 0, U, U, 0, 0, U, 0, -U, 0, 0, 0, 0, 0, 0, 0, 0, 0, 300 * U, K, K, 0, 0, 0},
+      {"R DEMI TOUR", 0, 0, 0, 0, U, U, 0, -U, 0, 0, 0, -U, 0, 0, 0, 0, 0, 0, 0, 400 * U, 300 * U, K, K, 0, 0, 1},
+      {"R ECRAN TOURNE", 0, 0, 0, U, 0, 0, U, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 0, 0, K, K, 0, 0, 0},
+      {"R CISAILLEMENT", 0, 0, 0, U / 2, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 0, 0, K, K, 0, 0, 0},
+      {"R CENTRE ET VUE", 0, 0, 0, 0, U, U, 0, 0, -U, 0, U, 0, 0, 160, 112, 0, 40, -25, 0, 17 * U, 9 * U, K, K, 0, 0, 0},
+      {"R ZST ET C F", 0, 0, 16 * U, 0, U, U, 0, U, 0, 2 * U, 0, U, -U, 0, 0, 4, 0, 0, 0, 0, 0, K, K, 0, 0, 0},
+      {"R KX NEGATIF", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 0, 0, -K, K, 0, 0, 0},
+      {"R HORS ZONE REPETE", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, -100 * U, 1990 * U, K, K, 0, 0, 0},
+      {"R HORS ZONE TRANSPARENT", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, -100 * U, 1990 * U, K, K, 2, 0, 0},
+      {"R ZONE 512", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 380 * U, 420 * U, K, K, 3, 0, 0},
+      {"R PLAN 2X1", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 900 * U, 400 * U, K, K, 0, 1, 0},
+      {"R PLAN 2X2", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 900 * U, 900 * U, K, K, 0, 3, 1},
+      {"R PLAN 2X2 HORS ZONE", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 3990 * U, -90 * U, K, K, 2, 3, 0},
+      {"R MOTIFS 2X2", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 55 * U, 66 * U, K, K, 0, 0, 2},
+    };
+    unsigned k;
+    int ab;
+    barres(0, 0, 0);
+    for (ab = 0; ab < 2; ab++)
+      for (k = 0; k < sizeof r / sizeof r[0]; k++) {
+        const struct rot *q = &r[k];
+        u32 t = VRAM2 + 0x1F000 + (ab ? 0x80 : 0), ca, cb, page;
+        int mots = q->format == 1 ? 2 : q->format == 2 ? 1 : 0, grand = q->format == 2, couleurs = q->format == 1;
+        int pages = q->plsz == 0 ? 1 : q->plsz == 1 ? 2 : 4;
+        const s32 *v = &q->xst;
+        if (ab && (k % 3)) continue;                             // paramètre B : une transformation sur trois
+        v2w(0x20, 0);
+        pose_cram(0);
+        v2w(0x0E, 0x032C);                                       // RAMCTL : pour RBG0, motifs en A1, noms de motif en B0
+        remplit_plan(PLAN_A, mots, grand, couleurs, pages);
+        remplit_plan(PLAN_B, mots, grand, couleurs, pages);
+        // table de paramètres (figure 6.3) : l'autre jeu reçoit du bruit, il ne doit pas servir
+        for (i = 0; i < 0x100; i += 4) REG32(VRAM2 + 0x1F000 + i) = hasard();
+        for (i = 0; i < 13; i++) { REG16(t + i * 4) = (u16)(v[i] >> 10); REG16(t + i * 4 + 2) = (u16)(v[i] << 6); }
+        REG16(t + 0x34) = (u16)q->px; REG16(t + 0x36) = (u16)q->py; REG16(t + 0x38) = (u16)q->pz;
+        REG16(t + 0x3C) = (u16)q->cx; REG16(t + 0x3E) = (u16)q->cy; REG16(t + 0x40) = (u16)q->cz;
+        REG16(t + 0x44) = (u16)(q->mx >> 10); REG16(t + 0x46) = (u16)(q->mx << 6);
+        REG16(t + 0x48) = (u16)(q->my >> 10); REG16(t + 0x4A) = (u16)(q->my << 6);
+        REG16(t + 0x4C) = (u16)(q->kx >> 16); REG16(t + 0x4E) = (u16)q->kx;
+        REG16(t + 0x50) = (u16)(q->ky >> 16); REG16(t + 0x52) = (u16)q->ky;
+        v2w(0xBC, 0x0000); v2w(0xBE, 0xF800);                    // RPTA : 0x1F000 / 2
+        v2w(0xB0, (u16)ab);                                      // RPMD : paramètre A ou B
+        v2w(0xB2, 0); v2w(0xB4, 0); v2w(0xB6, 0);
+        v2w(0x2A, (u16)((grand << 8) | (couleurs << 12)));       // CHCTLB : RBG0
+        v2w(0x28, 0);
+        v2w(0x38, mots == 2 ? 0 : (u16)(0x8000 | (mots == 1 ? 0x4000 : 4)));   // PNCR
+        v2w(0x3A, (u16)((q->plsz | (q->over << 2)) << (ab ? 12 : 8)));
+        v2w(0x3E, 0);
+        page = mots == 2 ? (grand ? 0x1000 : 0x4000) : (grand ? 0x800 : 0x2000);
+        ca = PLAN_A / page; cb = PLAN_B / page;
+        v2w(0x3E, (u16)(((ca >> 6) & 7) * 0x11));                // MPOFR : bits hauts des deux jeux
+        for (i = 0; i < 16; i += 2) v2w((ab ? 0x60 : 0x50) + i, (u16)((i & 2) ? (cb & 0x3F) | ((ca & 0x3F) << 8) : (ca & 0x3F) | ((cb & 0x3F) << 8)));
+        v2w(0xFC, 3);
+        v2w(0x20, (u16)(0x0010 | ((k & 1) ? 0x1000 : 0)));
+        for (i = 0; q->nom[i]; i++) nom[i] = q->nom[i];
+        if (ab) { nom[i++] = ' '; nom[i++] = 'B'; }
+        nom[i] = 0;
+        sc_modele(nom, "VDP2 6");
+        scene++;
+      }
+    v2w(0x20, 0);
+    v2w(0xB0, 0); v2w(0x2A, 0); v2w(0x38, 0); v2w(0x3A, 0); v2w(0x3E, 0); v2w(0xFC, 0);
+    v2w(0x0E, 0x0300);
+    mode_cram = -1;
+#undef U
+#undef K
+  }
+
   // ---- bitmaps (4.10) : NBG0 jusqu'à 16 M de couleurs, NBG1 jusqu'à 32 768 ; les quatre tailles.
   // Toute la VRAM est du bruit : un bitmap plus grand que la VRAM se répète.
   v2w(0x20, 0);

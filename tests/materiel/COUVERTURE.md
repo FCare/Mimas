@@ -67,7 +67,8 @@ contenu, avec le même procédé.
 | Mosaïque sur les quatre NBG, pavés de 1 à 16 points | M | fait (20 scènes) |
 | Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | S | à faire |
 | Défilement par ligne en X et en Y aux quatre intervalles, zoom par ligne, défilement vertical par colonne sur un et deux plans | M | fait (33 scènes, dont 12 provisoires sur le Y par ligne) |
-| RBG0, RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres | S | à faire |
+| RBG0 en cellules : paramètres A et B, translations, échelles, quarts de tour, cisaillement, centre et point de vue, dépassements 0, 2 et 3, plans 1×1 à 2×2, 16 plans | M | fait (27 scènes) |
+| RBG0 : tables de coefficients, modes de paramètres 2 et 3, motif de dépassement, bitmap ; RBG1 | M | à faire |
 | Fenêtres de transparence : W0, W1, fenêtre de sprites, intérieur ou extérieur, OU ou ET, les 54 combinaisons sur NBG0, sur les sprites, puis sur NBG0 à NBG3 et sprites ensemble | S | fait (162 scènes) |
 | Fenêtres : bornes (un point, une ligne, une colonne, plein écran, début après fin, fin hors écran, bit 0 de X), fenêtre par ligne | S | fait (20 scènes, 2 provisoires) |
 | Fenêtre de calcul de couleur sur NBG0 et sur les sprites (tickets 568, 1002) | S | fait (4 scènes) |
@@ -144,7 +145,7 @@ refus est la liste de ce qui reste.
 | V2-5 | Calcul de couleur dans le modèle (rapport, addition, par le dessus ou le dessous, étendu, fenêtre de calcul), décalage de couleur, ombres, croisés avec trois plans à contenu et des sprites | fait (26 scènes, 4 écarts) ; restent gradation, écran de ligne, fond par ligne |
 | V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale, calcul par le bit de CRAM | fait en cellules (11 scènes, 7 écarts de quelques cellules) ; reste en bitmap (bits de BMPNA) |
 | V2-7 | Sprites : types 8 à F, RVB et palette mêlés dans le modèle, conditions de calcul de couleur | à faire |
-| V2-8 | RBG0 et RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres, 16 plans | à faire |
+| V2-8 | RBG0 et RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres, 16 plans | première partie faite : RBG0 en cellules, paramètres A et B, transformations exactes, dépassements, tailles de plan (27 scènes). Restent : tables de coefficients, modes 2 et 3, motif de dépassement, bitmap, RBG1, transformations quelconques (précision non documentée) |
 | V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | à faire (kronos-run doit capturer ces tailles) |
 | V2-10 | Cycles d'accès VRAM : plans éteints ou dégradés quand les accès manquent | à faire |
 | V2-11 | Registres lus : TVSTAT, HCNT, VCNT, verrouillage externe | à faire |
