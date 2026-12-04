@@ -186,7 +186,12 @@ Validation :
 - Avec le plafond : Mass Destruction affiche son introduction, banc matériel identique à
   la référence, huit jeux de référence relancés (empreintes dans la campagne
   `ref_128`, planche non regardée pour VF2 et 3D Baseball, seules différentes).
-- À FAIRE : 36 jeux avec le plafond, `determinisme.sh`.
+- 36 jeux avec le plafond (et le raccourci des boucles d'attente), 4000 images : 27 images
+  finales identiques au quantum de 32 ; les 9 autres montrent la même scène aux deux
+  captures (Thunder Force V, Konami Antiques, Chaos Control, Panzer Dragoon II Zwei, Doom,
+  Quake, Batsugun, Sonic R, Golden Axe The Duel ; planches comparées à l'œil). Mass
+  Destruction est identique.
+- À FAIRE : `determinisme.sh` (lancé).
 
 Temps SH-2+SCU, 3000 images, dynarec :
 
