@@ -46,6 +46,31 @@ static const char* kTestPattern =
     "  imageStore(outImage, p, vec4(c, 1.0));\n"
     "}\n";
 
+/* L'image présentée a exactement la taille de l'image Saturn : les frontaux
+   (RetroArch compris) l'échantillonnent en entier. */
+static void update_descriptor(void) {
+  VkDescriptorImageInfo ii = {VK_NULL_HANDLE, g_out.view, VK_IMAGE_LAYOUT_GENERAL};
+  VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+  w.dstSet = g_set;
+  w.descriptorCount = 1;
+  w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+  w.pImageInfo = &ii;
+  vkUpdateDescriptorSets(g_vk.device, 1, &w, 0, NULL);
+}
+
+static int ensure_output(u32 w, u32 h) {
+  if (g_out.image && g_out.width == w && g_out.height == h) return 1;
+  if (g_out.image) {
+    vkDeviceWaitIdle(g_vk.device);
+    kvk_image_destroy(&g_out);
+  }
+  if (!kvk_image_create(&g_out, w, h, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+    return 0;
+  if (g_set) update_descriptor();
+  return 1;
+}
+
 static int create_pipeline(void) {
   VkShaderModule cs = kvk_compile_glsl(kTestPattern, VK_SHADER_STAGE_COMPUTE_BIT, "mire");
   if (!cs) return 0;
@@ -81,13 +106,7 @@ static int create_pipeline(void) {
   dai.descriptorSetCount = 1;
   dai.pSetLayouts = &g_set_layout;
   vkAllocateDescriptorSets(g_vk.device, &dai, &g_set);
-  VkDescriptorImageInfo ii = {VK_NULL_HANDLE, g_out.view, VK_IMAGE_LAYOUT_GENERAL};
-  VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-  w.dstSet = g_set;
-  w.descriptorCount = 1;
-  w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-  w.pImageInfo = &ii;
-  vkUpdateDescriptorSets(g_vk.device, 1, &w, 0, NULL);
+  if (g_out.image) update_descriptor();
   return 1;
 }
 
@@ -98,15 +117,12 @@ static int VIDVKInit(void) {
   _Ygl->drawframe = 0;
   _Ygl->readframe = 1;
   if (!g_vk.device) return -1;
-  if (!kvk_image_create(&g_out, 704, 512, VK_FORMAT_R8G8B8A8_UNORM,
-                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
-    return -1;
   VkCommandBufferAllocateInfo cai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
   cai.commandPool = g_vk.pool;
   cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
   cai.commandBufferCount = 1;
   vkAllocateCommandBuffers(g_vk.device, &cai, &g_cmd);
-  if (!create_pipeline()) return -1;
+  if (!ensure_output(320, 224) || !create_pipeline()) return -1;
   YuiMsg("[vulkan] cœur vidéo Vulkan prêt (mire)\n");
   return 0;
 }
@@ -132,6 +148,7 @@ static void VIDVKVdp2Draw(void) {
   if (!g_vk.device || !g_pipe) return;
   const u32 w = (u32)_Ygl->width, h = (u32)_Ygl->height;
   g_vk.iface->wait_sync_index(g_vk.iface->handle);
+  if (!ensure_output(w, h)) return;
   vkResetCommandBuffer(g_cmd, 0);
   VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;

@@ -78,6 +78,13 @@ change n'est pas forcément une régression : comparer les planches.
   - Hôte libretro et `kronos-run --vulkan` (instance sans fenêtre, relecture de l'image).
   - Vérifié : mire présentée en Vulkan ; en OpenGL, empreinte inchangée (cœur CMake et Makefile).
 
+- **Interface autonome en Vulkan** : `kronos --vulkan` (ou `renderer=vulkan` dans
+  `kronos.ini`) ouvre une fenêtre Vulkan (SDL3 + ImGui Vulkan, présentation MAILBOX ou
+  IMMEDIATE pour ne pas bloquer) et partage son périphérique avec le cœur. Le rendu OpenGL reste
+  le choix par défaut tant que le cœur Vulkan ne trace que la mire. `--gl` force OpenGL.
+- Le cœur présente en Vulkan une image à la taille exacte de l'image Saturn (convention
+  RetroArch : l'image est échantillonnée en entier).
+
 ## En cours
 
-Étape 4 : interface autonome en Vulkan, puis portage de la composition VDP2.
+Étape 4 : portage de la composition VDP2 en Vulkan.

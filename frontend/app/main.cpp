@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "app/settings.h"
+#include "app/vk_display.h"
 #include "host/libretro_host.h"
 
 namespace fs = std::filesystem;
@@ -44,6 +45,7 @@ std::string find_core(const kronos::Settings& s) {
 
 struct App {
   kronos::Settings settings;
+  kronos::VkDisplay* vk = nullptr;  // affichage Vulkan, ou nul en OpenGL
   kronos::LibretroHost* host = nullptr;
   SDL_Window* window = nullptr;
   SDL_AudioStream* audio = nullptr;
@@ -97,6 +99,10 @@ struct App {
       return;
     }
     host = new kronos::LibretroHost();
+    if (vk) {
+      host->set_renderer(kronos::LibretroHost::Renderer::Vulkan);
+      host->set_vulkan(vk->setup());
+    }
     host->set_directories(system_dir, kronos::Settings::config_dir());
     host->set_audio_sink([this](const int16_t* data, size_t frames) {
       // Au-delà de 0,15 s en attente, on jette : la latence ne doit pas grandir.
@@ -104,7 +110,7 @@ struct App {
         SDL_PutAudioStreamData(audio, data, static_cast<int>(frames * 4));
     });
     std::string error;
-    if (!host->load_core(core, &error) || !host->load_game(path, gl_proc, &error)) {
+    if (!host->load_core(core, &error) || !host->load_game(path, vk ? nullptr : gl_proc, &error)) {
       status = "Échec : " + error;
       delete host;
       host = nullptr;
@@ -238,6 +244,12 @@ struct App {
       w = h * 4.0f / 3.0f;
     }
     const ImVec2 p0(area_pos.x + (area.x - w) * 0.5f, area_pos.y + (area.y - h) * 0.5f);
+    if (vk) {
+      // Vulkan : le cœur présente une image à la taille exacte, origine en haut à gauche.
+      const ImTextureID tex = vk->texture_for(host->vk_image());
+      if (tex) ImGui::GetBackgroundDrawList()->AddImage(tex, p0, ImVec2(p0.x + w, p0.y + h));
+      return;
+    }
     const float u = static_cast<float>(host->frame_width()) / static_cast<float>(host->texture_width());
     const float v = static_cast<float>(host->frame_height()) / static_cast<float>(host->texture_height());
     // Origine OpenGL en bas à gauche : l'image est retournée.
@@ -391,6 +403,8 @@ int main(int argc, char** argv) {
     const std::string a = argv[i];
     if (a == "--bios" && i + 1 < argc) app.settings.bios_path = argv[++i];
     else if (a == "--core" && i + 1 < argc) app.settings.core_path = argv[++i];
+    else if (a == "--vulkan") app.settings.renderer = "vulkan";
+    else if (a == "--gl") app.settings.renderer = "opengl";
     else if (a == "--capture" && i + 2 < argc) capture_after = static_cast<unsigned>(std::atoi(argv[++i])), capture_path = argv[++i];
     else if (a[0] != '-') app.game_path = a;
   }
@@ -406,30 +420,48 @@ int main(int argc, char** argv) {
     return 1;
   }
   trace("SDL initialisée");
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-  SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-  SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+  const bool use_vulkan = app.settings.renderer == "vulkan";
+  if (!use_vulkan) {
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+  }
   app.window = SDL_CreateWindow("Kronos", app.settings.window_w, app.settings.window_h,
-                                SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+                                (use_vulkan ? SDL_WINDOW_VULKAN : SDL_WINDOW_OPENGL) | SDL_WINDOW_RESIZABLE |
+                                    SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (!app.window) {
     std::fprintf(stderr, "erreur : fenêtre : %s\n", SDL_GetError());
     return 1;
   }
   trace("fenêtre créée");
-  SDL_GLContext gl = SDL_GL_CreateContext(app.window);
-  if (!gl) {
-    std::fprintf(stderr, "erreur : contexte OpenGL 4.3 : %s\n", SDL_GetError());
-    return 1;
+  SDL_GLContext gl = nullptr;
+  kronos::VkDisplay vk_display;
+  IMGUI_CHECKVERSION();
+  ImGui::CreateContext();
+  if (use_vulkan) {
+    std::string error;
+    if (!vk_display.init(app.window, &error)) {
+      std::fprintf(stderr, "erreur : Vulkan : %s\n", error.c_str());
+      return 1;
+    }
+    app.vk = &vk_display;
+  } else {
+    gl = SDL_GL_CreateContext(app.window);
+    if (!gl) {
+      std::fprintf(stderr, "erreur : contexte OpenGL 4.3 : %s\n", SDL_GetError());
+      return 1;
+    }
+    SDL_GL_MakeCurrent(app.window, gl);
+    // Pas de synchronisation verticale : sur certains bureaux, une fenêtre cachée ou
+    // sur un autre espace de travail bloque l'échange d'images pendant des secondes.
+    // Le rythme est donné par l'horloge (voir la fin de la boucle).
+    SDL_GL_SetSwapInterval(0);
+    bind_framebuffer = reinterpret_cast<void (*)(GLenum, GLuint)>(SDL_GL_GetProcAddress("glBindFramebuffer"));
+    ImGui_ImplSDL3_InitForOpenGL(app.window, gl);
+    ImGui_ImplOpenGL3_Init("#version 430");
   }
-  SDL_GL_MakeCurrent(app.window, gl);
-  // Pas de synchronisation verticale : sur certains bureaux, une fenêtre cachée ou
-  // sur un autre espace de travail bloque l'échange d'images pendant des secondes.
-  // Le rythme est donné par l'horloge (voir la fin de la boucle).
-  SDL_GL_SetSwapInterval(0);
-  bind_framebuffer = reinterpret_cast<void (*)(GLenum, GLuint)>(SDL_GL_GetProcAddress("glBindFramebuffer"));
-
   trace("contexte OpenGL prêt");
   const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 44100};
   app.audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
@@ -437,17 +469,12 @@ int main(int argc, char** argv) {
   app.dialog_mutex = SDL_CreateMutex();
 
   trace("son prêt");
-  IMGUI_CHECKVERSION();
-  ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
   io.IniFilename = nullptr;
   io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
   ImGui::StyleColorsDark();
   ImGui::GetStyle().WindowRounding = 6.0f;
   ImGui::GetStyle().FrameRounding = 4.0f;
-  ImGui_ImplSDL3_InitForOpenGL(app.window, gl);
-  ImGui_ImplOpenGL3_Init("#version 430");
-
   trace("ImGui prêt");
   if (!app.game_path.empty()) {
     const std::string path = app.game_path;
@@ -464,7 +491,8 @@ int main(int argc, char** argv) {
     while (SDL_PollEvent(&e)) app.handle_event(e);
     app.poll_dialog();
 
-    ImGui_ImplOpenGL3_NewFrame();
+    if (app.vk) app.vk->new_frame();
+    else ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
     app.update_keyboard();
@@ -474,27 +502,39 @@ int main(int argc, char** argv) {
     app.draw_windows();
     ImGui::Render();
 
-    // Le cœur laisse ses propres liaisons OpenGL : on revient à la fenêtre.
+    const bool want_capture = capture_after && app.total_frames >= capture_after;
+    std::vector<unsigned char> px;
     int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(app.window, &w, &h);
-    bind_framebuffer(0x8D40 /* GL_FRAMEBUFFER */, 0);
-    glViewport(0, 0, w, h);
-    glDisable(GL_SCISSOR_TEST);
-    glClearColor(0.f, 0.f, 0.f, 1.f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-    if (capture_after && app.total_frames >= capture_after) {
-      std::vector<unsigned char> px(static_cast<size_t>(w) * h * 3);
-      glPixelStorei(GL_PACK_ALIGNMENT, 1);
-      glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    if (app.vk) {
+      app.vk->render(ImGui::GetDrawData());
+      if (want_capture) app.vk->capture(&px, &w, &h);
+    } else {
+      // Le cœur laisse ses propres liaisons OpenGL : on revient à la fenêtre.
+      SDL_GetWindowSizeInPixels(app.window, &w, &h);
+      bind_framebuffer(0x8D40 /* GL_FRAMEBUFFER */, 0);
+      glViewport(0, 0, w, h);
+      glDisable(GL_SCISSOR_TEST);
+      glClearColor(0.f, 0.f, 0.f, 1.f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+      if (want_capture) {
+        std::vector<unsigned char> flipped(static_cast<size_t>(w) * h * 3);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, flipped.data());
+        px.resize(flipped.size());
+        for (int y = 0; y < h; ++y)
+          std::copy_n(&flipped[static_cast<size_t>(h - 1 - y) * w * 3], static_cast<size_t>(w) * 3, &px[static_cast<size_t>(y) * w * 3]);
+      }
+      SDL_GL_SwapWindow(app.window);
+    }
+    if (want_capture) {
       if (std::FILE* f = std::fopen(capture_path.c_str(), "wb")) {
         std::fprintf(f, "P6\n%d %d\n255\n", w, h);
-        for (int y = h - 1; y >= 0; --y) std::fwrite(&px[static_cast<size_t>(y) * w * 3], 1, static_cast<size_t>(w) * 3, f);
+        std::fwrite(px.data(), 1, px.size(), f);
         std::fclose(f);
       }
       app.quit = true;
     }
-    SDL_GL_SwapWindow(app.window);
 
     // Rythme : une image affichée par image émulée (ou 60 par seconde sans jeu).
     const double fps = app.host && app.host->game_loaded() && app.host->av_info().timing.fps > 1 ? app.host->av_info().timing.fps : 60.0;
@@ -506,10 +546,15 @@ int main(int argc, char** argv) {
 
   app.stop_game();
   app.settings.save();
-  ImGui_ImplOpenGL3_Shutdown();
-  ImGui_ImplSDL3_Shutdown();
+  if (app.vk) {
+    ImGui_ImplSDL3_Shutdown();
+    vk_display.shutdown();
+  } else {
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
+    SDL_GL_DestroyContext(gl);
+  }
   ImGui::DestroyContext();
-  SDL_GL_DestroyContext(gl);
   SDL_DestroyWindow(app.window);
   SDL_Quit();
   return 0;

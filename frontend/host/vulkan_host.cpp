@@ -28,7 +28,13 @@ bool LibretroHost::create_vulkan_device(std::string* error) {
   };
   if (!vk_setup_.instance || !vk_setup_.gpu) return fail("instance Vulkan absente (le frontal doit la fournir)");
   const auto* ni = static_cast<const retro_hw_render_context_negotiation_interface_vulkan*>(vk_negotiation_);
-  if (ni && ni->create_device) {
+  if (vk_setup_.device) {
+    // Périphérique du frontal, partagé avec son affichage.
+    vk_device_ = vk_setup_.device;
+    vk_queue_ = vk_setup_.queue;
+    vk_family_ = vk_setup_.queue_family;
+    vk_device_shared_ = true;
+  } else if (ni && ni->create_device) {
     // Le cœur crée lui-même son périphérique avec les extensions et capacités qu'il veut.
     retro_vulkan_context ctx{};
     if (!ni->create_device(&ctx, vk_setup_.instance, vk_setup_.gpu, vk_setup_.surface, vk_setup_.get_instance_proc_addr,
@@ -104,7 +110,7 @@ void LibretroHost::destroy_vulkan_device() {
   vk_pool_ = VK_NULL_HANDLE;
   const auto* ni = static_cast<const retro_hw_render_context_negotiation_interface_vulkan*>(vk_negotiation_);
   if (vk_device_from_core_ && ni && ni->destroy_device) ni->destroy_device();
-  else vkDestroyDevice(vk_device_, nullptr);
+  else if (!vk_device_shared_) vkDestroyDevice(vk_device_, nullptr);
   vk_device_ = VK_NULL_HANDLE;
   vk_has_image_ = false;
   vk_interface_ = nullptr;

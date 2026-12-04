@@ -16,6 +16,7 @@ struct Settings {
   bool integer_scale = false;
   bool smooth = false;
   bool show_fps = false;
+  std::string renderer = "opengl";  // "opengl" ou "vulkan" (pris en compte au démarrage)
 
   static std::string config_dir();
   void load();

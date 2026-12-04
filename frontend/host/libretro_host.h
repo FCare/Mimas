@@ -31,6 +31,10 @@ class LibretroHost {
     VkPhysicalDevice gpu = VK_NULL_HANDLE;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     PFN_vkGetInstanceProcAddr get_instance_proc_addr = nullptr;
+    // Périphérique déjà créé par le frontal (partagé avec son affichage) ; sinon l'hôte en crée un.
+    VkDevice device = VK_NULL_HANDLE;
+    VkQueue queue = VK_NULL_HANDLE;
+    uint32_t queue_family = 0;
   };
   using AudioSink = std::function<void(const int16_t* stereo, size_t frames)>;
 
@@ -128,7 +132,7 @@ class LibretroHost {
   VkDevice vk_device_ = VK_NULL_HANDLE;
   VkQueue vk_queue_ = VK_NULL_HANDLE;
   uint32_t vk_family_ = 0;
-  bool vk_device_from_core_ = false;
+  bool vk_device_from_core_ = false, vk_device_shared_ = false;
   const void* vk_negotiation_ = nullptr;  // retro_hw_render_context_negotiation_interface_vulkan
   retro_vulkan_image vk_image_{};
   bool vk_has_image_ = false;
