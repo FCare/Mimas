@@ -74,7 +74,8 @@ contenu, avec le même procédé.
 | Réglages de fenêtres relevés dans les sauvegardes d'état des tickets de Kronos (91 jeux et situations) | S | fait |
 | Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | S | à faire |
 | Calcul de couleur des sprites par rapport (bits CC, condition SPCCCS) | S | fait (2 scènes, tolérance d'un cran : le manuel ne donne pas l'arrondi) |
-| Calcul de couleur : addition, étendu, par plan, par point, autres conditions ; écran de ligne, fond, ombres | S | à faire |
+| Calcul de couleur étendu en CRAM mode 0 sans écran de ligne (tickets 771, 812) | S | fait (4 scènes) |
+| Calcul de couleur : addition, par plan, par point, autres conditions ; écran de ligne ; étendu avec écran de ligne et en CRAM modes 1 et 2 | S | à faire |
 | Décalage de couleur A sur les sprites, valeurs moyennes et extrêmes (+255, -256) | S | fait (2 scènes) |
 | Décalage de couleur appliqué après le calcul de couleur, A et B selon l'écran du dessus (ticket 690) | S | fait |
 | Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | S | à faire |

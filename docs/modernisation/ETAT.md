@@ -403,7 +403,7 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   fenêtres tirés de 432 sauvegardes d'état (`outils/tickets_yss.py`). Référence documentaire :
   VDP1 et VDP2 corrigés (Kronos Team Fixes v1.0).
 - Les 338 tickets à pièces jointes sont classés dans `tests/materiel/TICKETS.md`.
-- Résultat : 433 vérifications, 335 conformes, 98 écarts, identiques en OpenGL et en Vulkan.
+- Résultat : 437 vérifications, 339 conformes, 98 écarts, identiques en OpenGL et en Vulkan.
   Écarts ouverts (détail dans `tests/materiel/ECARTS.md`) : fenêtres en logique ET (sans
   fenêtre utilisée, et avec la fenêtre de sprites), fenêtre d'une seule ligne avec l'extérieur
   actif, fenêtre par ligne avec l'extérieur actif ; VDP1 : damier du maillage inversé, ombre

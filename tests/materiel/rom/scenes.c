@@ -682,6 +682,52 @@ static void fenetre_calcul(void) {
   pose_fenetres();
 }
 
+// Calcul de couleur étendu (12.1, table 12.2 ; CRAM en mode 0, sans écran de ligne) : la
+// deuxième image devient la moyenne des deuxième et troisième images si l'écran de la
+// deuxième a son bit de calcul de couleur ; puis le calcul ordinaire se fait avec l'image du dessus.
+// Tickets 771 (EXCCEN sans effet quand BOKEN = 1) et 812 (pour un sprite en deuxième image,
+// seul le bit SPCCEN compte, pas la condition de calcul des sprites).
+static u16 moitie(u16 a, u16 b) {
+  int c;
+  u16 v = 0;
+  for (c = 0; c < 15; c += 5) v |= (u16)(((((a >> c) & 31) + ((b >> c) & 31)) >> 1) << c);
+  return v;
+}
+
+static void calcul_etendu(void) {
+  static const struct { const char *nom; u16 ccctl; int sprite; } cas[] = {
+    {"ETENDU 2E SANS CALCUL", 0x0401, 0},        // EXCCEN, NBG0
+    {"ETENDU 2E AVEC CALCUL", 0x0403, 0},        // EXCCEN, NBG0, NBG1
+    {"T771 ETENDU ET GRADATION", 0x8403, 0},     // BOKEN (sur les sprites, absents) : EXCCEN ignoré
+    {"T812 ETENDU SPRITE EN 2E", 0x0441, 1},     // EXCCEN, sprites, NBG0
+  };
+  unsigned i;
+  int x, y;
+  u8 p[8] = {3, 3, 3, 3, 3, 3, 3, 3};
+  scene_registres();
+  R2(0x20) = 0x0007;                             // NBG0 (4), NBG1 (3), NBG2 (2)
+  R2(0x108) = 15;                                // NBG0 : 16 pour 16
+  for (i = 0; i < sizeof cas / sizeof cas[0]; i++) {
+    sp_debut();
+    if (cas[i].sprite) sp_rect(0, 0x0101, 0, 0, 159, H - 1);
+    sp_presente();
+    pose_priorites_sprites(p);                   // sprites en priorité 3 : derrière NBG0, devant NBG1 (11.1)
+    R2(0xE0) = 0x1700;                           // condition « priorité = 7 » : jamais vraie
+    R2(0xEC) = cas[i].ccctl;
+    sc_debut(cas[i].nom, "VDP2 12.1");
+    sc->tolerance = 1;
+    for (y = 0; y < H; y++)
+      for (x = 0; x < L; x++) {
+        u16 deuxieme = c_plan[1];
+        if (cas[i].sprite && x < 160) deuxieme = moitie(C_SPRITE, c_plan[1]);
+        else if (cas[i].ccctl == 0x0403) deuxieme = moitie(c_plan[1], c_plan[2]);
+        sc_point(moitie(c_plan[0], deuxieme));
+      }
+    sc_capture();
+  }
+  R2(0xEC) = 0;
+}
+
 // Comportements relevés sur console dans les tickets, que le manuel ne décrit pas : provisoires.
 static void observations_tickets(void) {
   int t, x, y;
@@ -729,6 +775,7 @@ void tests_scenes(void) {
   ombres();
   decalage_apres_calcul();
   fenetre_calcul();
+  calcul_etendu();
   observations_tickets();
   tickets_fenetres();
   sp_debut();

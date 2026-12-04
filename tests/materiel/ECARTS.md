@@ -1,6 +1,6 @@
 # Écarts de Kronos relevés par le banc matériel
 
-État au 4 décembre 2026 (nuit) : 433 vérifications, 335 conformes, 98 écarts. Les résultats
+État au 4 décembre 2026 (nuit) : 437 vérifications, 339 conformes, 98 écarts. Les résultats
 sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ; pour une scène,
 `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart.
 
@@ -16,6 +16,7 @@ sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ;
 | Priorités, égalités, priorité 0, sprites RVB et palette, décalages, calcul de couleur | 13 | 0 |
 | Ombres (tickets 902, 614, 701) et décalage de couleur après calcul (ticket 690) | 8 | 2 |
 | Fenêtre de calcul de couleur (tickets 568, 1002) | 4 | 0 |
+| Calcul de couleur étendu (tickets 771, 812) | 4 | 0 |
 | Comportements relevés sur console dans les tickets 643 et 908 (provisoires) | 3 | 2 |
 | Réglages de fenêtres relevés dans les sauvegardes d'état des tickets | 91 | 2 |
 
@@ -103,6 +104,7 @@ sauvegardes d'état lisibles venant de 303 tickets. Deux usages :
 | 1036 (Darklight Conflict) | l'origine locale reste valable pour la liste suivante | conforme (provisoire) |
 | 1466 (Virtual On) | EDSR en tracé automatique : 3 quand deux images de suite ont fini leur liste, puis 1, puis 0 | conforme |
 | 568, 1002, 628 | fenêtre de calcul de couleur : pas de calcul dans la zone active, sur NBG0 comme sur les sprites | conforme |
+| 771, 812 (Project Z-treme) | calcul de couleur étendu : deuxième image moyennée avec la troisième ; sans effet si BOKEN = 1 ; pour un sprite en deuxième image seul SPCCEN compte | conforme |
 | 643, 667 (Fire Pro Gaiden) | tampon RVB et palette mêlés, point 8000 : noir avec le type de sprite 1, transparent avec les types 2 à 7 (observé sur console, absent du manuel) | type 1 conforme ; **écart provisoire** en type 3 : affiché noir |
 | 908 (Kunoichi Torimonochou) | type de sprite 8 bits sur un tampon de 16 bits : seuls les 8 bits bas comptent (observé sur console) | **écart provisoire** : une colonne sur deux en noir |
 | 986 (Batsugun), 665 (Doom), 678 (Decathlete), 764, 861, 1294, 720 | combinaisons et bords des fenêtres | couverts par les 162 scènes de combinaisons et par les réglages relevés : conformes en OU |
@@ -111,7 +113,7 @@ sauvegardes d'état lisibles venant de 303 tickets. Deux usages :
 | 1126 | sprite agrandi ou déformé à la taille de sa texture : aucune déformation | conforme (`AGRANDI ECHELLE 1`, `DEFORME ECHELLE 1`, le ticket appuie ces deux attendus provisoires) |
 | 477 | lignes et polylignes | conforme (lignes sur les axes, à 45°, polyligne) |
 
-Le classement des 338 tickets à pièces jointes est dans `TICKETS.md` : 44 couverts, 29 dont la
-règle est identifiée et le test à écrire (calcul de couleur étendu 812, 771, 622 ; priorité
+Le classement des 338 tickets à pièces jointes est dans `TICKETS.md` : 46 couverts, 27 dont la
+règle est identifiée et le test à écrire (écran de ligne en calcul étendu 622 ; priorité
 spéciale avec défilement par ligne 696 ; bordure 1135...), 55 qui dépendent du temps, 73 qui
 demandent des plans à contenu, 137 hors de portée d'un test matériel.
