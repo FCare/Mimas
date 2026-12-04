@@ -90,11 +90,12 @@ typedef struct {
   u32 resIdx;           /* where the last block stopped: instruction index... */
   Block *resBlk;        /* ...in this block (NULL: left the block) */
   u8 *link;             /* jump to patch once the destination block is known */
-  u32 slowReads;        /* reads that went through the memory functions (counted by the generated code) */
+  u32 slowReads;        /* reads through the memory functions that may have an effect (devices) */
+  u32 frtReads;         /* reads of the FRT status register (FTCSR) through the memory functions */
   u32 seqPC;            /* address following the last interpreted instruction */
   int fromNative;
   /* waiting loop being watched (see SH2DynWait) */
-  u64 waitKey; u32 waitRegs[22]; u32 waitCyc, waitDelta, waitHits, waitSlow, waitSpan;
+  u64 waitKey; u32 waitRegs[22]; u32 waitCyc, waitDelta, waitHits, waitSlow, waitSpan, waitFrt;
   u32 spanId;           /* counts the calls to Exec */
   Block *hash[HASH_SIZE];
   u8 heat[HASH_SIZE];
@@ -292,12 +293,24 @@ static void rd(int size) {
   be_ram_load(size);
   done = be_jmp();
   be_bind(p[0], E); be_bind(p[1], E); be_bind(p[2], E);
-  be_dyn_inc(DYN_SLOWREADS);
   rdCall(size);
   be_bind(done, E);
 }
+/* Reads that do not go straight to the high work RAM pass here, so that the waiting loop
+   shortcut (SH2DynWait) knows what they were: RAM and BIOS (no effect but the row penalty,
+   which shows in the cycles), the FRT status register (advances the timer with the time,
+   see SH2DynWait), or anything else (a device: the loop is never skipped). */
+static INLINE void dynReadKind(SH2_struct *sh, u32 addr) {
+  const int zone = cacheId[(addr >> 20) & 0xFFF];
+  if (zone == 0 || zone == 1 || zone == 6) return;
+  if (addr == 0xFFFFFE11u) dyn[sh->isslave]->frtReads++;
+  else dyn[sh->isslave]->slowReads++;
+}
+static u8 FASTCALL dynReadByte(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); return SH2MappedMemoryReadByte(sh, addr); }
+static u16 FASTCALL dynReadWord(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); return SH2MappedMemoryReadWord(sh, addr); }
+static u32 FASTCALL dynReadLong(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); return SH2MappedMemoryReadLong(sh, addr); }
 static void rdCall(int size) {
-  callC(size == 1 ? (void *)SH2MappedMemoryReadByte : size == 2 ? (void *)SH2MappedMemoryReadWord : (void *)SH2MappedMemoryReadLong);
+  callC(size == 1 ? (void *)dynReadByte : size == 2 ? (void *)dynReadWord : (void *)dynReadLong);
 }
 /* address in T1, value in T2 */
 static void wr(int size) {
@@ -621,12 +634,23 @@ static void SH2DynWait(SH2_struct *sh, u32 keyLo, u32 keyHi) {
   Dyn *d = dyn[sh->isslave];
   const u64 key = ((u64)keyHi << 32) | keyLo;
   const u32 now = sh->cycles;
+  const int frtTurn = (d->frtReads != d->waitFrt);  /* the turn that just ended read FTCSR */
+  d->waitFrt = d->frtReads;
   if ((d->waitKey == key) && (d->waitSpan == d->spanId) && (d->waitSlow == d->slowReads) && (memcmp(d->waitRegs, &sh->regs, sizeof(d->waitRegs)) == 0)) {
     const u32 delta = now - d->waitCyc;
     if ((d->waitHits >= 1) && (delta == d->waitDelta) && (delta != 0) && (now < sh->target_cycles)) {
       /* KRONOS_SH2DYN_NOWAIT=1 : ne rien sauter (pour mesurer et comparer) */
       static int nowait = -1;
       u32 m = (sh->target_cycles - 1 - now) / delta;
+      if (frtTurn) {
+        /* The loop reads FTCSR: each read advances the FRT up to the current cycle, which is
+           additive until the next event of the timer (compare match, overflow), frtWake
+           cycles after its last update. Skip only turns that end before that event: the
+           first turn executed afterwards does the update for all of them at once. */
+        const u32 event = sh->frtcycles + sh->frtWake;
+        if ((sh->frtWake == 0) || ((s32)(event - now) <= 1)) m = 0;
+        else { const u32 mf = (event - 1 - now) / delta; if (mf < m) m = mf; }
+      }
       if (nowait < 0) nowait = getenv("KRONOS_SH2DYN_NOWAIT") != NULL;
       if (nowait) m = 0;
       sh->cycles = now + m * delta;

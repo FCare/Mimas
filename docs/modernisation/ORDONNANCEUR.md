@@ -234,8 +234,21 @@ Temps SH-2+SCU, 3000 images, quantum jusqu'à l'événement, sans puis avec le r
 Virtua Fighter 2 5,9 s → 4,8 s ; Sega Rally 9,8 s → 9,0 s ; Burning Rangers 9,5 s → 8,1 s ;
 NiGHTS 8,1 s → 6,9 s.
 
-À FAIRE : boucles qui lisent le FRT (FTCSR, FRC ; l'esclave d'Astal recopie FRC en mémoire à
-chaque tour, donc écrit), boucles avec BT/S ou BF/S, lectures en RAM basse.
+**Scrutation du FRT** (fait ensuite). Les lectures qui ne vont pas droit en RAM haute
+passent par `dynReadByte/Word/Long`, qui les classent : RAM et BIOS (sans autre effet que la
+pénalité de rangée, visible dans les cycles), registre d'état du FRT (FTCSR, 0xFFFFFE11), ou
+autre périphérique (la boucle n'est alors jamais sautée). Une lecture de FTCSR fait avancer
+le compteur jusqu'au cycle courant (`FRTExec`), ce qui est additif jusqu'au prochain
+événement du compteur (`frtcycles + frtWake`) : on ne saute que les tours qui finissent
+avant cet événement, et le premier tour exécuté ensuite fait la mise à jour pour tous.
+
+Vérifié : traces identiques à l'interpréteur sur Sega Rally, Guardian Heroes, Virtua
+Fighter 2 et Daytona USA (3000 images). Tours sautés : Sega Rally 181 millions, Guardian
+Heroes 190 millions. Temps SH-2+SCU du dynarec : Sega Rally 9,0 s → 7,9 s ; Guardian Heroes
+7,3 s → 5,4 s.
+
+À FAIRE : boucles qui recopient FRC en mémoire à chaque tour (esclave d'Astal : elles
+écrivent), boucles fermées par BT/S ou BF/S.
 
 ## À faire ensuite
 
