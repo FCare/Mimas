@@ -67,11 +67,15 @@ donnent le même état :
    tours n'ont d'effet que sur Rn, T et les cycles ; les tours restants sont exécutés
    normalement. Non appliqué si la tranche est déjà finie (instruction forcée par
    `doNotInterrupt`).
-3. **Lecture directe de la RAM haute** : si l'adresse est dans la zone 0x060, dans la même
+3. **Accès directs à la RAM haute** : si l'adresse est dans la zone 0x060, dans la même
    rangée que le dernier accès (`SH2DynMem.hwKey`, tenu par `memory.c`), que les
    gestionnaires de la zone sont ceux d'origine (pas de cache émulé, pas de point d'arrêt
    mémoire) et que l'état d'accès au bus ne changerait pas, la fonction mémoire ne ferait
-   que lire : le code natif lit lui-même. Sinon il appelle la fonction.
+   que lire ou écrire : le code natif le fait lui-même. Pour une écriture, il faut en plus
+   une adresse alignée et une page de 4 Ko où aucun des deux processeurs n'a de code décodé
+   (`SH2DynMem.hwCode`, tenu par `cacheSet` et `notify`) : l'invalidation n'aurait rien à
+   faire. Dans tous les autres cas le code appelle la fonction. Conséquence : le compteur
+   d'appels à l'invalidation affiché par `KRONOS_TIMING` ne compte plus ces écritures.
 
 Hypothèse à connaître : les fonctions mémoire ne modifient pas les registres du SH-2 qui
 exécute (vérifié à la lecture : seuls les gestionnaires d'instruction, le BIOS émulé et les
@@ -87,7 +91,7 @@ remises à zéro, faites hors tranche, y touchent).
 | `core/sh2/sh2_kronos/include/sh2dyn.h` | interface avec `sh2int.c` et `memory.c`, réglages du banc |
 | `sh2int.c` | `cacheSet` et `notify` préviennent le dynarec ; `SH2KronosIsHook` ; cœur `SH2KronosDynarec` |
 | `sh2_opcodes.c` | `SH2KronosDelaySlotExec` (créneau de retard exécuté par le C) |
-| `sys/memory/src/memory.c` | `HW_BANK_SET`, `SH2DynMemRefresh` : clé de lecture directe de la RAM haute |
+| `sys/memory/src/memory.c` | `HW_BANK_SET`, `SH2DynMemRefresh` : clé des accès directs à la RAM haute |
 
 La traduction est écrite une seule fois, contre une trentaine de primitives (`be_ld`,
 `be_stop`, `be_setcc`, `be_call`...) que chaque émetteur fournit. Les registres du SH-2
@@ -134,21 +138,27 @@ Exactitude :
 
 - banc x86-64 : empreinte CD004D938F6DB176 (celle de la référence) pour l'interpréteur et
   les deux modes du dynarec ;
-- banc ARM64 sous qemu : même empreinte pour l'interpréteur et le dynarec en mode « seuil » ;
-  mode « tout compiler » vérifié sur des extraits (banc complet très long sous qemu) ; le
-  binaire produit par le `clang` du NDK donne les mêmes résultats sur un extrait ;
-- huit jeux de référence, 6000 images, rendu Vulkan : traces identiques à l'interpréteur à
-  chaque image (NiGHTS, Daytona USA, Guardian Heroes, Virtua Fighter 2, Sega Rally, Virtual
-  Hydlide, Alone in the Dark, 3D Baseball) ; Burning Rangers identique sur 3000 images.
+- banc ARM64 sous qemu : même empreinte pour l'interpréteur et les deux modes du dynarec
+  (banc complet ; le mode « tout compiler » complet a été passé avant l'ajout des accès
+  directs à la RAM, que le banc n'exerce pas, puis sur un extrait avec les sources
+  finales) ; le binaire produit par le `clang` du NDK Android donne les mêmes empreintes ;
+- neuf jeux, 6000 images, rendu Vulkan : traces identiques à l'interpréteur à chaque image
+  (registres et cycles des deux SH-2, RAM haute et basse).
 
-Vitesse (x86-64, temps « SH-2+SCU » de `KRONOS_TIMING`, 3000 images, machine pas tout à
-fait calme : à refaire au calme) :
+Vitesse (x86-64, i9-9900K, temps « SH-2+SCU » de `KRONOS_TIMING`, 6000 images, une passe,
+pendant que d'autres tests tournaient sur la machine : à refaire au calme) :
 
-| Jeu | Interpréteur | Dynarec |
-|---|---|---|
-| Virtua Fighter 2 | 7,9 s | 5,4 s |
-| Sega Rally | 10,8 s | 8,2 s |
-| Burning Rangers | 10,4 s | 8,5 s |
+| Jeu | Interpréteur | Dynarec | Écart |
+|---|---|---|---|
+| NiGHTS into Dreams | 22,2 s | 16,9 s | −24 % |
+| Daytona USA | 19,8 s | 13,4 s | −32 % |
+| Guardian Heroes | 21,9 s | 15,5 s | −29 % |
+| Virtua Fighter 2 | 18,8 s | 13,8 s | −27 % |
+| Sega Rally | 21,4 s | 15,4 s | −28 % |
+| Virtual Hydlide | 18,5 s | 14,0 s | −24 % |
+| Alone in the Dark | 9,1 s | 6,4 s | −29 % |
+| 3D Baseball | 21,5 s | 15,6 s | −27 % |
+| Burning Rangers | 24,0 s | 19,5 s | −19 % |
 
 Où va le temps restant (Virtua Fighter 2) : la boucle hors SH-2 coûte environ 0,6 s ; le
 reste se partage entre le coût fixe de chaque tranche de 32 cycles (85 millions d'appels à
@@ -160,10 +170,9 @@ reste se partage entre le coût fixe de chaque tranche de 32 cycles (85 millions
 - PROVISOIRE : l'émetteur ARM64 n'a tourné que sous qemu, jamais sur un téléphone ; la
   vitesse sur ARM64 n'est pas mesurée. Le build Android du cœur (`jni/`) ne compile pas
   aujourd'hui pour d'autres raisons (rendu OpenGL, `VERSION`), indépendantes du dynarec.
-- PROVISOIRE : la lecture directe de la RAM haute n'est pas couverte par le banc (sa
-  mémoire est plate) ; elle l'est par les traces des jeux.
-- À FAIRE (vitesse) : écritures directes en RAM haute (il faut tester la page de code
-  décodé), RAM basse ; sauts calculés sans repasser par le répartiteur ; boucles d'attente
+- PROVISOIRE : les accès directs à la RAM haute ne sont pas couverts par le banc (sa
+  mémoire est plate) ; ils le sont par les traces des jeux.
+- À FAIRE (vitesse) : accès directs à la RAM basse ; sauts calculés sans repasser par le répartiteur ; boucles d'attente
   sur un registre interne (FTCSR) ; registres du SH-2 dans des registres hôtes sur ARM64.
 - À FAIRE : option libretro pour choisir le cœur (aujourd'hui `KRONOS_SH2=dynarec`) ;
   Windows (mémoire exécutable, convention d'appel) : le cœur y retombe sur l'interpréteur.

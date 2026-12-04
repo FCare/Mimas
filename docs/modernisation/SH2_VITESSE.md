@@ -169,7 +169,7 @@ empreintes. Ils restent dans l'historique de la branche (commits `fae7360dd`, `e
 
 Faite à la demande de Francois, voir `SH2_DYNAREC.md`. Le recompilateur est une couche
 au-dessus de l'interpréteur (mêmes fonctions mémoire, même fin de tranche au cycle près) ;
-il donne les mêmes traces image par image sur les huit jeux de référence et retire 20 à
-30 % du temps SH-2+SCU sur x86-64. Le facteur 1,5 à 2 espéré sur l'interprétation n'est
+il donne les mêmes traces image par image sur les huit jeux de référence et retire 19 à
+32 % du temps SH-2+SCU sur x86-64. Le facteur 1,5 à 2 espéré sur l'interprétation n'est
 pas atteint sur le temps total : le coût fixe par tranche de 32 cycles et les accès
 mémoire pèsent maintenant plus que les instructions.

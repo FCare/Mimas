@@ -429,13 +429,14 @@ change n'est pas forcément une régression : comparer les planches.
     créneau de retard. Émetteurs x86-64 et ARM64 (`sh2dyn.c`, `sh2dyn_x64.h`,
     `sh2dyn_a64.h`). Activé par `KRONOS_SH2=dynarec` ; l'interpréteur reste le défaut.
   - Vérifié : banc `tests/sh2` à l'empreinte de référence pour le dynarec dans ses deux
-    modes (x86-64 ; ARM64 sous qemu) ; huit jeux de référence identiques à l'interpréteur
-    à chacune des 6000 images (`KRONOS_SH2_TRACE`, `frontend/test/sh2-dynarec.sh`).
-  - Mesuré (x86-64, 3000 images, SH-2+SCU) : Virtua Fighter 2 7,9 s → 5,4 s ; Sega Rally
-    10,8 s → 8,2 s ; Burning Rangers 10,4 s → 8,5 s. À refaire machine calme.
+    modes (x86-64 ; ARM64 sous qemu) ; les huit jeux de référence et Burning Rangers
+    identiques à l'interpréteur à chacune des 6000 images (`KRONOS_SH2_TRACE`, `frontend/test/sh2-dynarec.sh`).
+  - Mesuré (x86-64, 6000 images, SH-2+SCU) : 19 à 32 % de temps en moins selon le jeu
+    (Virtua Fighter 2 18,8 s → 13,8 s ; Daytona 19,8 s → 13,4 s ; Burning Rangers 24,0 s →
+    19,5 s ; tableau dans `SH2_DYNAREC.md`). À refaire machine calme.
   - PROVISOIRE : ARM64 jamais lancé sur un téléphone (qemu seulement), vitesse ARM64 non
-    mesurée ; lecture directe de la RAM haute couverte par les traces de jeux, pas par le
+    mesurée ; accès directs à la RAM haute couverts par les traces de jeux, pas par le
     banc. Le build Android `jni/` ne compile pas aujourd'hui (rendu OpenGL, `VERSION`),
     sans rapport avec le dynarec.
   - À FAIRE : décision de Francois sur la fusion et sur le cœur par défaut ; option
-    libretro ; écritures directes en RAM, sauts calculés sans répartiteur.
+    libretro ; RAM basse en accès direct, sauts calculés sans répartiteur.
