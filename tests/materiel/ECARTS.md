@@ -1,13 +1,13 @@
 # Écarts de Kronos relevés par le banc matériel
 
-État au 4 décembre 2026 (nuit) : 418 vérifications, 323 conformes, 95 écarts. Les résultats
+État au 4 décembre 2026 (nuit) : 433 vérifications, 335 conformes, 98 écarts. Les résultats
 sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ; pour une scène,
 `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart.
 
 | Tranche | Vérifications | Écarts |
 |---|---|---|
 | VDP1, tampon de tracé relu (`rom/vdp1.c`) | 86 | 11 |
-| VDP1, cas des tickets (demi-transparence cumulée, zone d'effacement) | 6 | 2 |
+| VDP1, cas des tickets (demi-transparence cumulée, zone d'effacement, calculs sur palette, MSB ON et maillage, origine conservée, EDSR) | 14 | 3 |
 | Fenêtres : 54 combinaisons sur NBG0 seul | 54 | 19 |
 | Fenêtres : 54 combinaisons sur les sprites seuls | 54 | 13 |
 | Fenêtres : 54 combinaisons sur les cinq écrans à la fois | 54 | 42 |
@@ -15,6 +15,8 @@ sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ;
 | Types de sprites 0 à 7 et registres de priorité | 32 | 0 |
 | Priorités, égalités, priorité 0, sprites RVB et palette, décalages, calcul de couleur | 13 | 0 |
 | Ombres (tickets 902, 614, 701) et décalage de couleur après calcul (ticket 690) | 8 | 2 |
+| Fenêtre de calcul de couleur (tickets 568, 1002) | 4 | 0 |
+| Comportements relevés sur console dans les tickets 643 et 908 (provisoires) | 3 | 2 |
 | Réglages de fenêtres relevés dans les sauvegardes d'état des tickets | 91 | 2 |
 
 ## Corrigé dans cette branche
@@ -96,13 +98,20 @@ sauvegardes d'état lisibles venant de 303 tickets. Deux usages :
 | 614 (Need for Speed) | ombre MSB transparente et ombre MSB sur un sprite | conforme |
 | 701 (démo Ponut64, ouvert) | ombre projetée sur l'écran de fond (BKSDEN) | **écart** : le fond n'est pas assombri, ombre normale comme ombre MSB |
 | 690 (Valhollian) | le décalage de couleur s'applique après le calcul de couleur, avec le décalage de l'écran du dessus | conforme |
+| 474, 557 | Gouraud et demi-luminosité sur des points en palette : le VDP1 calcule sur les trois champs de cinq bits | conforme |
+| 957 (J. League Go Go Goal) | MSB ON avec maillage : le bit 15 n'est mis que sur les points du maillage | **écart** : c'est le damier inversé du maillage |
+| 1036 (Darklight Conflict) | l'origine locale reste valable pour la liste suivante | conforme (provisoire) |
+| 1466 (Virtual On) | EDSR en tracé automatique : 3 quand deux images de suite ont fini leur liste, puis 1, puis 0 | conforme |
+| 568, 1002, 628 | fenêtre de calcul de couleur : pas de calcul dans la zone active, sur NBG0 comme sur les sprites | conforme |
+| 643, 667 (Fire Pro Gaiden) | tampon RVB et palette mêlés, point 8000 : noir avec le type de sprite 1, transparent avec les types 2 à 7 (observé sur console, absent du manuel) | type 1 conforme ; **écart provisoire** en type 3 : affiché noir |
+| 908 (Kunoichi Torimonochou) | type de sprite 8 bits sur un tampon de 16 bits : seuls les 8 bits bas comptent (observé sur console) | **écart provisoire** : une colonne sur deux en noir |
 | 986 (Batsugun), 665 (Doom), 678 (Decathlete), 764, 861, 1294, 720 | combinaisons et bords des fenêtres | couverts par les 162 scènes de combinaisons et par les réglages relevés : conformes en OU |
 | 955 (Powerslave) | réglage relevé : W0 de (0, 0) à (0, 0), extérieur actif | **écart** : même défaut que « W0 UN POINT EN 0 0 » |
 | 835 (Shining Force 3) | réglage relevé, provisoire (coordonnée hors écran) | **écart** de 8 points en colonne 0 |
 | 1126 | sprite agrandi ou déformé à la taille de sa texture : aucune déformation | conforme (`AGRANDI ECHELLE 1`, `DEFORME ECHELLE 1`, le ticket appuie ces deux attendus provisoires) |
 | 477 | lignes et polylignes | conforme (lignes sur les axes, à 45°, polyligne) |
 
-Pas encore repris, faute de plans à contenu ou de modèle : calcul de couleur étendu (812, 771,
-622), priorité spéciale avec défilement par ligne (696), Gouraud sur des points en palette
-(474, 557), fenêtre par ligne dont les coordonnées sortent de l'écran (1330 : le manuel ne dit
-rien, à mesurer sur console), bordure (1135), rémanence en double entrelacement.
+Le classement des 338 tickets à pièces jointes est dans `TICKETS.md` : 44 couverts, 29 dont la
+règle est identifiée et le test à écrire (calcul de couleur étendu 812, 771, 622 ; priorité
+spéciale avec défilement par ligne 696 ; bordure 1135...), 55 qui dépendent du temps, 73 qui
+demandent des plans à contenu, 137 hors de portée d'un test matériel.

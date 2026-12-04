@@ -644,6 +644,77 @@ static void decalage_apres_calcul(void) {
   REG16(CRAM + 0x101 * 2) = C_SPRITE;
 }
 
+// Fenêtre de calcul de couleur (8.2) : dans sa zone active le calcul de couleur n'est PAS fait.
+// Tickets 568, 1002 (inversion corrigée en janvier 2022).
+static void fenetre_calcul(void) {
+  int zone, cible, x, y, c;
+  scene_registres();
+  R2(0x20) = 0x0003;                             // NBG0 devant NBG1
+  sp_debut();
+  sp_rect(0, 0x0101, 200, 0, 299, H - 1);
+  sp_presente();
+  w[0] = (struct fenetre){60 * 2, 40, 239 * 2, 179, 0};
+  pose_fenetres();
+  R2(0x108) = 15;                                // NBG0 : 16 pour 16
+  R2(0x100) = 15;                                // sprites, registre 0 : 16 pour 16
+  for (cible = 0; cible < 2; cible++)
+    for (zone = 0; zone < 2; zone++) {
+      sc_debut(cible ? (zone ? "T568 FEN CALCUL SPRITE EXT" : "T568 FEN CALCUL SPRITE INT")
+                     : (zone ? "T568 FEN CALCUL NBG0 EXT" : "T568 FEN CALCUL NBG0 INT"), "VDP2 8.2");
+      R2(0xEC) = cible ? 0x0040 : 0x0001;        // calcul de couleur sur les sprites ou sur NBG0
+      R2(0xE0) = 0x2000;                         // sprites : condition toujours vraie
+      R2(0xD6) = (u16)((2 | zone) << 8);         // fenêtre de calcul : W0, intérieur ou extérieur actif
+      sc->tolerance = 1;
+      for (y = 0; y < H; y++)
+        for (x = 0; x < L; x++) {
+          int dans_w = x >= 60 && x <= 239 && y >= 40 && y <= 179;
+          int actif = zone ? !dans_w : dans_w;   // zone active : pas de calcul
+          int sprite = x >= 200 && x <= 299;
+          u16 dessus = sprite ? C_SPRITE : c_plan[0], dessous = sprite ? c_plan[0] : c_plan[1], v = 0;
+          if (actif || (cible ? !sprite : sprite)) { sc_point(dessus); continue; }
+          for (c = 0; c < 15; c += 5) v |= (u16)(((((dessus >> c) & 31) + ((dessous >> c) & 31)) * 16 / 32) << c);
+          sc_point(v);
+        }
+      sc_capture();
+    }
+  R2(0xEC) = 0; R2(0xD6) = 0;
+  w[0] = (struct fenetre){0, 0, 0, 0, 0};
+  pose_fenetres();
+}
+
+// Comportements relevés sur console dans les tickets, que le manuel ne décrit pas : provisoires.
+static void observations_tickets(void) {
+  int t, x, y;
+  scene_registres();
+  R2(0x20) = 0x0001;
+  // #643 (Fire Pro Gaiden), #667, puis Mystaria : en tampon RVB et palette mêlés, un point
+  // 8000 (noir RVB) est transparent avec les types de sprites 2 à 7 et noir avec les types 0 et 1.
+  sp_debut();
+  sp_rect(0, 0x8000, 0, 0, 159, H - 1);
+  sp_presente();
+  for (t = 1; t <= 3; t += 2) {
+    sc_debut(t == 1 ? "T643 8000 MELE TYPE 1" : "T643 8000 MELE TYPE 3", "TICKET 643");
+    R2(0xE0) = (u16)(0x0020 | t);
+    for (y = 0; y < H; y++)
+      for (x = 0; x < L; x++) sc_point(x < 160 && t == 1 ? 0 : c_plan[0]);
+    sc->provisoire = 1;
+    sc_capture();
+  }
+  // #908 (Kunoichi Torimonochou) : type de sprite 8 bits avec un tampon de 16 bits, le VDP2
+  // ne regarde que les 8 bits bas de chaque point.
+  sp_debut();
+  sp_rect(0, 0x8000, 0, 0, 159, H - 1);          // octet bas nul : transparent
+  sp_rect(0, 0x8091, 160, 0, 319, H - 1);        // octet bas 91 : couleur 0x91
+  sp_presente();
+  REG16(CRAM + 0x91 * 2) = 0x7FE0;
+  sc_debut("T908 TYPE F TAMPON 16 BITS", "TICKET 908");
+  R2(0xE0) = 0x000F;
+  for (y = 0; y < H; y++)
+    for (x = 0; x < L; x++) sc_point(x < 160 ? c_plan[0] : 0x7FE0);
+  sc->provisoire = 1;
+  sc_capture();
+}
+
 void tests_scenes(void) {
   plans_unis();
   attente_vblank();
@@ -657,6 +728,8 @@ void tests_scenes(void) {
   calcul_sprites();
   ombres();
   decalage_apres_calcul();
+  fenetre_calcul();
+  observations_tickets();
   tickets_fenetres();
   sp_debut();
   sp_presente();

@@ -41,7 +41,8 @@ Copies locales : `~/workspace/saturnVulkan-refs/bancs`.
 | Les 16 points de zoom, codes interdits | Z | à faire |
 | Zone d'effacement en mode 1 cycle : dans la zone, hors zone, zone partielle, EWLR = EWRR = 0 (tickets 1327, 1351, 1363) ; demi-transparence cumulée (ticket 691) | Z | fait |
 | Changement de tampon : modes manuels (effacer, changer, effacer et changer), VBE, image tracée à N visible à N + 1 | Z | à faire |
-| EDSR.BEF, LOPR, COPR en cours de tracé, PTMR = 2, arrêt forcé (ENDR) | V, T | à faire (tranche 2) |
+| EDSR en tracé automatique (PTMR = 2) sur trois images (ticket 1466) ; origine locale conservée entre listes (1036) ; calculs de couleur sur palette (474, 557) ; MSB ON avec maillage (957) | V, Z | fait |
+| LOPR, COPR en cours de tracé, arrêt forcé (ENDR) | V, T | à faire |
 | Temps de tracé, dépassement d'une image, interruption de fin de tracé | T | à faire |
 | Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | à faire |
 | Bit 15 des points écrits en demi-luminance, Gouraud, demi-transparence | Z | non tranché par le manuel : à relever sur console |
@@ -65,7 +66,8 @@ contenu, avec le même procédé.
 | RBG0, RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres | S | à faire |
 | Fenêtres de transparence : W0, W1, fenêtre de sprites, intérieur ou extérieur, OU ou ET, les 54 combinaisons sur NBG0, sur les sprites, puis sur NBG0 à NBG3 et sprites ensemble | S | fait (162 scènes) |
 | Fenêtres : bornes (un point, une ligne, une colonne, plein écran, début après fin, fin hors écran, bit 0 de X), fenêtre par ligne | S | fait (20 scènes, 2 provisoires) |
-| Fenêtres sur RBG0, fenêtre de calcul de couleur, fenêtre de paramètres de rotation, W1 par ligne, modes haute résolution et entrelacés | S | à faire |
+| Fenêtre de calcul de couleur sur NBG0 et sur les sprites (tickets 568, 1002) | S | fait (4 scènes) |
+| Fenêtres sur RBG0, fenêtre de paramètres de rotation, modes haute résolution et entrelacés | S | à faire |
 | Types de sprites 0 à 7 : bits de priorité vers les registres PRISA à PRISD | S | fait (32 scènes) |
 | Priorités : égalités (sprite, NBG0, NBG1, NBG2, NBG3), priorité 0, priorité 7 ; sprites RVB et palette mêlés ; décalage CRAM des sprites | S | fait (9 scènes) |
 | Ombre normale, ombre MSB transparente et sur sprite, ombre sur le fond (tickets 902, 614, 701) | S | fait (7 scènes) |
@@ -130,3 +132,10 @@ contenu, avec le même procédé.
 
 Chaque attendu « provisoire » et chaque point « non tranché » est à passer sur MiSTer ou sur
 console : le disque de test y démarre tel quel et affiche les écarts.
+
+## Tickets de FCare/Kronos
+
+`TICKETS.md` classe les 338 tickets à pièces jointes. Les 29 de la classe B donnent la suite
+immédiate ; les classes C et D disent quelles capacités manquent au banc : une tranche
+« temps » (interruptions de ligne, changements de registres en cours d'image, durées) et des
+plans à contenu (motifs, bitmaps, RBG0).

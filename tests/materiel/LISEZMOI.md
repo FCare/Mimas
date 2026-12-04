@@ -87,6 +87,8 @@ Trois sortes de vérification :
 | Fichier | Rôle |
 |---|---|
 | `COUVERTURE.md` | plan de couverture : ce qui est testé, ce qui reste, par quelle méthode |
+| `ECARTS.md` | écarts de Kronos relevés par le banc |
+| `TICKETS.md` | suivi des tickets de FCare/Kronos : couverts, à écrire, hors de portée |
 | `rom/banc.h`, `rom/banc.c` | socle : affichage de texte, bloc de résultats, enchaînement des tranches |
 | `rom/vdp1.c` | tranche VDP1 : tampon de tracé relu, valeurs limites |
 | `rom/scenes.c` | scènes : fenêtres du VDP2, sprites du VDP1 dans le VDP2, priorités, décalages, calcul de couleur |
