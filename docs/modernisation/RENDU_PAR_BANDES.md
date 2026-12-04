@@ -36,7 +36,25 @@ aux écritures de registres au lieu d'être réévalué à chaque passage.
    coordonnées) ; la composition reste celle d'aujourd'hui. C'est aussi la base du rendu
    logiciel de référence prévu à l'étape 6 (même découpage en bandes).
 
-## Points à trancher avec Francois
+## Décisions de Francois (4 décembre 2026)
+
+- Granularité : des bandes (changements de registres), pas de préparation ligne par ligne
+  systématique.
+- VRAM **et CRAM** modifiées en cours d'image : oui, une bande déjà préparée est refaite
+  pour ce qu'elle lit. Des jeux programment le VDP2 puis font varier la VRAM ou la CRAM
+  pendant l'affichage.
+
+## Ordre de réalisation
+
+1. Messagerie datée SH-2 → fil VDP2 (registres, VRAM, CRAM), état propre au fil VDP2 ;
+   remplace la copie figée. Vérification : images identiques à la référence.
+2. Bandes : découpage par plan d'après les registres qui le concernent ; préparation de
+   chaque bande dès sa fin ; quadrilatères limités aux lignes de la bande.
+3. Suivi des pages de VRAM et des entrées de CRAM lues par chaque bande ; une écriture
+   ultérieure dans l'image marque la bande à refaire.
+4. Table registre → plans et état dérivé recalculé seulement pour les plans touchés.
+
+## Points tranchés (questions posées)
 
 - Granularité : bandes (changement de registre) plutôt que ligne par ligne systématique ?
 - Écritures VRAM pendant l'affichage : une bande déjà préparée doit-elle être refaite si
