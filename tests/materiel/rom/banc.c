@@ -46,7 +46,9 @@ void attente_vblank(void) {
   while (!(TVSTAT & 8)) {}
 }
 
-static void init_affichage(void) {
+static u16 ecran[28][40];   // copie du texte affiché, pour le remettre après une scène qui a pris toute la VRAM
+
+void bm_affichage(void) {
   int i, c, l, x;
   v2w(0x00, 0);                       // écran éteint pendant la mise en place
   for (i = 0x0E; i < 0x120; i += 2) v2w(i, 0);
@@ -84,6 +86,8 @@ static void init_affichage(void) {
   REG16(VDP2_CRAM + 0x42) = 0x001F;             // palette 2 : rouge
   REG16(VDP2_CRAM + 0x62) = 0x03FF;             // palette 3 : jaune
   v2w(0x20, 0x0001);                  // BGON : NBG0
+  for (l = 0; l < 28; l++)
+    for (x = 0; x < 40; x++) REG16(VDP2_VRAM + 0x4000 + (l * 64 + x) * 2) = ecran[l][x];
   v2w(0x00, 0x8000);                  // TVMD : affichage, 320x224
 }
 
@@ -93,6 +97,7 @@ void ecrit(int col, int lig, int palette, const char *t) {
     char c = *t++;
     if (c >= 'a' && c <= 'z') c -= 32;
     if (c < 0x20 || c > 0x5F) c = '?';
+    if (lig >= 0 && lig < 28) ecran[lig][col - 1] = (u16)((palette << 12) | c);
     *p++ = (u16)((palette << 12) | c);
   }
 }
@@ -127,7 +132,7 @@ void bm_init(void) {
   REG32(0x25FE00A0) = 0xFFFFFFFF;               // SCU : toutes les interruptions masquées
   for (i = 0; i < 0x40 / 4; i++) bloc[i] = 0;
   bloc[0] = 0x4B424D31;                         // "KBM1"
-  init_affichage();
+  bm_affichage();
   ecrit(1, 1, 0, "BANC MATERIEL KRONOS");
 }
 

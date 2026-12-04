@@ -54,6 +54,7 @@ struct bm_releve {
 };
 
 void bm_init(void);
+void bm_affichage(void);                  // remet l'affichage de texte en place (registres, police, couleurs)
 void bm_section(const char *nom);
 void bm_ref(const char *ref);            // référence doc des vérifications suivantes
 void bm_provisoire(void);                // marque la vérification suivante PROVISOIRE

@@ -1,21 +1,25 @@
 # Écarts de Kronos relevés par le banc matériel
 
 État au 4 décembre 2026 (fin de soirée), après reprise de `modernisation` (commits 0722fb179 et
-a1ee35c46 du fil VDP1/VDP2) : 581 vérifications, 579 conformes, 2 écarts, tous deux provisoires.
-Les 144 scènes de plans à contenu (NBG en cellules, tous formats) sont conformes au point près.
-Les résultats sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ;
-pour une scène, `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les
-points en écart.
+a1ee35c46 du fil VDP1/VDP2) : 692 vérifications, 640 conformes, 52 écarts. Les résultats sont
+les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ; pour une scène,
+`banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart.
+
+Les 255 scènes de plans à contenu (modèle de référence de l'hôte) donnent 205 conformes au
+point près : cellules et bitmaps en 16, 256 et 32 768 couleurs, CRAM modes 0 et 1.
 
 ## Écarts ouverts
 
 | Vérification | Source | Kronos |
 |---|---|---|
+| Plans en 2048 couleurs : 36 scènes de cellules (`P Nx 2K C ...`), 8 bitmaps (`B Nx 2K C Tn`), `B N0 2K CRAM MODE 0` | manuel 4.3 et table 4.10 : point sur 16 bits dont les 11 bits bas sont l'indice de couleur (10 bits en CRAM mode 0 ou 2) | écran noir sur NBG0 comme sur NBG1, quel que soit le mode de CRAM. La CRAM en mode 1 n'est pas en cause : `B N0 256C CRAM MODE 1` est conforme |
+| Bitmap en 16 M de couleurs (`B N0 16M Tn`, 4 scènes) et `B N0 256C CRAM MODE 2` | couleurs sur 24 bits (4.10, chapitre 10) | chaque composante sort avec 1 ou 2 de plus que la valeur écrite (224 donne 225, 158 donne 160). Le banc compare sur 5 bits, donc ne voit l'écart que là où il fait changer le cinquième bit |
 | T643 8000 MELE TYPE 3 (provisoire) | ticket 643, observé sur console, absent du manuel : en tampon RVB et palette mêlés, un point 8000 est transparent avec les types de sprites 2 à 7 | affiché noir |
 | T908 TYPE F TAMPON 16 BITS (provisoire) | ticket 908, observé sur console, absent du manuel : un type de sprite 8 bits sur un tampon de 16 bits ne regarde que les 8 bits bas | une colonne sur deux en noir |
 
-Ces deux attendus ne viennent pas du manuel : ils sont à mesurer sur MiSTer ou console avant
-de toucher à l'émulateur.
+Les deux dernières lignes ne viennent pas du manuel : elles sont à mesurer sur MiSTer ou
+console avant de toucher à l'émulateur. Les deux premières viennent du manuel, mais leur
+modèle date du jour et n'a été confronté qu'à Kronos : à relire avant correction.
 
 ## Corrigés par le fil VDP1/VDP2 (95 vérifications repassées conformes)
 

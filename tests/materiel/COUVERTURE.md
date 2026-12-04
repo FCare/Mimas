@@ -60,7 +60,9 @@ contenu, avec le même procédé.
 |---|---|---|
 | Registres en lecture : TVSTAT, HCNT, VCNT, verrouillage EXLTEN | V, T | à faire |
 | NBG0 à NBG3 en cellules : motifs 1×1 et 2×2, nom de motif sur 1 mot (avec ou sans retournement) ou 2 mots, 16 et 256 couleurs, tailles de plan 1×1, 2×1, 2×2, cartes, défilement entier et à ses bornes, point 0 transparent ou non | M | fait (144 scènes à contenu aléatoire) |
-| NBG en 2048, 32 768 et 16 M de couleurs | M | à faire |
+| NBG0 et NBG1 en cellules en 2048 et 32 768 couleurs (72 scènes) | M | fait |
+| Bitmaps de NBG0 et NBG1 : quatre tailles, de 16 à 16 M de couleurs, palette, bloc de VRAM, défilement (36 scènes) ; CRAM modes 1 et 2 | M | fait |
+| Cellules en 16 M de couleurs (huit accès par cycle, plus que la table 3.4 n'en laisse après un nom de motif) | M | à étudier |
 | Bitmaps (tailles, profondeurs), défilement, zoom et réduction (limites par nombre de couleurs) | S | à faire |
 | Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | S | à faire |
 | Défilement par ligne, par colonne, zoom par ligne, mosaïque | S | à faire |
@@ -135,7 +137,7 @@ refus est la liste de ce qui reste.
 | Tranche | Contenu | État |
 |---|---|---|
 | V2-1 | NBG en cellules, 16 et 256 couleurs, tous formats de nom de motif, tailles de plan, cartes, défilement entier | fait |
-| V2-2 | NBG en 2048, 32 768 et 16 M de couleurs ; bitmaps (tailles, profondeurs) ; CRAM modes 1 et 2 ; décalages d'adresse CRAM | à faire |
+| V2-2 | NBG en 2048 et 32 768 couleurs ; bitmaps (tailles, profondeurs jusqu'à 16 M) ; CRAM modes 1 et 2 | fait (reste : cellules en 16 M, décalages d'adresse CRAM non nuls) |
 | V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | à faire |
 | V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | à faire |
 | V2-5 | Reprendre dans le modèle ce que `rom/scenes.c` calcule à la main : calcul de couleur (rapport, addition, étendu, gradation), ombres, décalage de couleur, écran de ligne, fond par ligne, fenêtre de calcul de couleur ; puis les croiser avec des plans à contenu | à faire |

@@ -12,11 +12,11 @@
 // avec le code 2 et le nom de ce réglage, plutôt que de rendre une image fausse.
 // Code de retour : 0 image écrite, 1 erreur de fichier, 2 réglage hors du modèle.
 //
-// Couvert : NBG0 à NBG3 en cellules (4.2 à 4.9 : motifs 1x1 et 2x2, 16 et 256 couleurs, nom
+// Couvert : NBG0 à NBG3 en cellules (4.2 à 4.9 : motifs 1x1 et 2x2, de 16 à 16 M de couleurs, nom
 // de motif sur 1 ou 2 mots, tailles de plan, cartes, défilement entier), transparence du
 // point 0, sprites de types 0 à 7 sur tampon 16 bits (9.1), priorités (11.1), fenêtres de
-// transparence W0, W1 et de sprites (8), écran de fond d'une couleur, CRAM mode 0, décalages
-// d'adresse CRAM.
+// transparence W0, W1 et de sprites (8), écran de fond d'une couleur, bitmaps de NBG0 et NBG1
+// (4.10), CRAM modes 0, 1 et 2 (chapitre 10), décalages d'adresse CRAM.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +30,16 @@ static uint8_t e[TAILLE];
 static unsigned reg(unsigned a) { return (e[O_REGS + a] << 8) | e[O_REGS + a + 1]; }
 static unsigned vram8(unsigned a) { return e[O_VRAM + (a & 0x7FFFF)]; }
 static unsigned vram16(unsigned a) { return (vram8(a) << 8) | vram8(a + 1); }
-static unsigned cram(unsigned i) { i &= 0x3FF; return ((e[O_CRAM + i * 2] << 8) | e[O_CRAM + i * 2 + 1]) & 0x7FFF; }   // mode 0 : 1024 couleurs
+static unsigned vram32(unsigned a) { return (vram8(a) << 24) | (vram8(a + 1) << 16) | (vram8(a + 2) << 8) | vram8(a + 3); }
+static unsigned rvb15(unsigned c) { return ((c & 31) << 3) | (((c >> 5) & 31) << 11) | (((c >> 10) & 31) << 19); }   // vers 24 bits, rouge en bas
+// Couleur de la CRAM sur 24 bits. Mode 0 : 1024 couleurs de 15 bits ; mode 1 : 2048 de 15 bits ;
+// mode 2 : 1024 de 24 bits, un mot long par couleur (chapitre 10).
+static unsigned cram(unsigned i) {
+  unsigned mode = (e[O_REGS + 0x0E] >> 4) & 3;
+  if (mode == 2) { i &= 0x3FF; return ((e[O_CRAM + i * 4 + 1] << 16) | (e[O_CRAM + i * 4 + 2] << 8) | e[O_CRAM + i * 4 + 3]); }
+  i &= mode == 1 ? 0x7FF : 0x3FF;
+  return rvb15((e[O_CRAM + i * 2] << 8) | e[O_CRAM + i * 2 + 1]);
+}
 static unsigned tampon(int x, int y) { unsigned p = O_TAMPON + (y * 512 + x) * 2; return (e[p] << 8) | e[p + 1]; }
 
 static void hors_modele(const char *quoi) {
@@ -60,22 +69,40 @@ static int transparent_par_fenetre(unsigned r, int x, int y, int bit_sw) {
 }
 
 // ---- plans NBG en cellules (chapitre 4) ------------------------------------------------
-struct point { int visible; unsigned couleur; int priorite; };
+struct point { int visible; unsigned couleur; int priorite; int rvb; };   // rvb : couleur directe sur 24 bits, sinon indice de CRAM
+
+// Lit le point numéro `i` d'un motif ou d'un bitmap qui commence en `adr` (4.3, 4.10).
+// couleurs : 0 = 16, 1 = 256, 2 = 2048, 3 = 32 768 (RVB), 4 = 16 M (RVB). palette : numéro sur 7 bits.
+// Transparence (4.3 « Transparent Dots ») : en palette, point à 0 ; en RVB, bit de poids fort à 0 ;
+// sans effet si la transparence de l'écran est coupée (tpon).
+static void point_de(struct point *p, unsigned couleurs, unsigned adr, unsigned i, unsigned palette, unsigned tpon) {
+  unsigned v;
+  p->visible = 1;
+  p->rvb = 0;
+  switch (couleurs) {
+    case 0: v = vram8(adr + (i >> 1)); v = (i & 1) ? v & 15 : v >> 4; if (!v && !tpon) p->visible = 0; p->couleur = (palette << 4) | v; break;
+    case 1: v = vram8(adr + i); if (!v && !tpon) p->visible = 0; p->couleur = ((palette >> 4) << 8) | v; break;
+    case 2: v = vram16(adr + i * 2) & 0x7FF; if (!v && !tpon) p->visible = 0; p->couleur = v; break;
+    case 3: v = vram16(adr + i * 2); if (!(v & 0x8000) && !tpon) p->visible = 0; p->couleur = rvb15(v); p->rvb = 1; break;
+    default: v = vram32(adr + i * 4); if (!(v & 0x80000000) && !tpon) p->visible = 0; p->couleur = v & 0xFFFFFF; p->rvb = 1; break;
+  }
+}
 
 static struct point nbg(int n, int x, int y) {
   static const unsigned a_pncn[4] = {0x30, 0x32, 0x34, 0x36};
-  struct point p = {0, 0, 0};
+  struct point p = {0, 0, 0, 0};
   unsigned chctla = reg(0x28), chctlb = reg(0x2A), bgon = reg(0x20);
+  unsigned bitmap = 0, bmsz = 0;
   unsigned grand, couleurs, pncn = reg(a_pncn[n]), plsz = (reg(0x3A) >> (n * 2)) & 3;
-  unsigned X, Y, largeur, hauteur, plan, carte, mpof, unite, adr, mot, mot2 = 0, car, palette, hf, vf, cx, cy, point, cellule, taille_page;
+  unsigned X, Y, largeur, hauteur, plan, carte, mpof, unite, adr, mot, mot2 = 0, car, palette, hf, vf, cx, cy, cellule, taille_page;
   if (!(bgon & (1u << n))) return p;
   switch (n) {
-    case 0: grand = chctla & 1; couleurs = (chctla >> 4) & 7; if (chctla & 2) hors_modele("NBG0 en bitmap"); break;
-    case 1: grand = (chctla >> 8) & 1; couleurs = (chctla >> 12) & 3; if (chctla & 0x200) hors_modele("NBG1 en bitmap"); break;
+    case 0: grand = chctla & 1; couleurs = (chctla >> 4) & 7; bitmap = (chctla >> 1) & 1; bmsz = (chctla >> 2) & 3; break;
+    case 1: grand = (chctla >> 8) & 1; couleurs = (chctla >> 12) & 3; bitmap = (chctla >> 9) & 1; bmsz = (chctla >> 10) & 3; break;
     case 2: grand = chctlb & 1; couleurs = (chctlb >> 1) & 1; break;
     default: grand = (chctlb >> 4) & 1; couleurs = (chctlb >> 5) & 1; break;
   }
-  if (couleurs > 1) hors_modele("plus de 256 couleurs");
+  if (couleurs > 4) hors_modele("nombre de couleurs interdit");
   // défilement (4.11) : partie entière seulement
   if (n == 0) { X = reg(0x70); Y = reg(0x74); if (reg(0x72) || reg(0x76)) hors_modele("défilement fractionnaire"); }
   else if (n == 1) { X = reg(0x80); Y = reg(0x84); if (reg(0x82) || reg(0x86)) hors_modele("défilement fractionnaire"); }
@@ -83,6 +110,18 @@ static struct point nbg(int n, int x, int y) {
   else { X = reg(0x94); Y = reg(0x96); }
   X = (X & 0x7FF) + (unsigned)x;
   Y = (Y & 0x7FF) + (unsigned)y;
+  p.priorite = (reg(n < 2 ? 0xF8 : 0xFA) >> ((n & 1) * 8)) & 7;
+  if (bitmap) {
+    // 4.10 : bitmap de 512 ou 1024 points sur 256 ou 512, par blocs de 20000H désignés par MPOFN ;
+    // la palette vient de BMPNA (trois bits, par pas de 256 couleurs)
+    unsigned bl = (bmsz & 2) ? 1024 : 512, bh = (bmsz & 1) ? 512 : 256, base = ((reg(0x3C) >> (n * 4)) & 7) * 0x20000;
+    unsigned pal = (reg(0x2C) >> (n * 8)) & 7;
+    X %= bl; Y %= bh;
+    point_de(&p, couleurs, base, Y * bl + X, pal << 4, bgon & (0x100u << n));
+    if (p.visible && !p.rvb) p.couleur += ((reg(0xE4) >> (n * 4)) & 7) << 8;
+    p.visible = p.visible && p.priorite != 0;
+    return p;
+  }
   // plan : 1 ou 2 pages de 512 points dans chaque sens ; carte : 2 x 2 plans (4.7, 4.8)
   largeur = (plsz & 1) ? 1024 : 512;
   hauteur = (plsz & 2) ? 1024 : 512;
@@ -133,18 +172,10 @@ static struct point nbg(int n, int x, int y) {
   cellule = grand ? ((Y >> 3) * 2 + (X >> 3)) : 0;   // motif 2 x 2 : quatre cellules de suite
   X &= 7; Y &= 7;
   adr = car * 0x20;
-  if (couleurs) {
-    point = vram8(adr + cellule * 64 + Y * 8 + X);
-    if (!point && !(bgon & (0x100u << n))) return p;
-    p.couleur = ((palette >> 4) << 8) | point;
-  } else {
-    unsigned o = vram8(adr + cellule * 32 + Y * 4 + (X >> 1));
-    point = (X & 1) ? (o & 15) : (o >> 4);
-    if (!point && !(bgon & (0x100u << n))) return p;
-    p.couleur = (palette << 4) | point;
-  }
-  p.couleur += ((reg(0xE4) >> (n * 4)) & 7) << 8;   // CRAOFA
-  p.priorite = (reg(n < 2 ? 0xF8 : 0xFA) >> ((n & 1) * 8)) & 7;
+  // cellules d'un motif 2 x 2 rangées de suite ; une cellule tient 64 points
+  point_de(&p, couleurs, adr, cellule * 64 + Y * 8 + X, palette, bgon & (0x100u << n));
+  if (!p.visible) return p;
+  if (!p.rvb) p.couleur += ((reg(0xE4) >> (n * 4)) & 7) << 8;   // CRAOFA
   p.visible = p.priorite != 0;                      // priorité 0 : non affiché (11.1)
   return p;
 }
@@ -152,7 +183,7 @@ static struct point nbg(int n, int x, int y) {
 // ---- sprites (chapitre 9) --------------------------------------------------------------
 static struct point sprite(int x, int y, int *bit_sw) {
   static const struct { int pr_bits, pr_dec, dc_bits; } t[8] = {{2, 14, 11}, {3, 13, 11}, {1, 14, 11}, {2, 13, 11}, {2, 13, 10}, {3, 12, 11}, {3, 12, 10}, {3, 12, 9}};
-  struct point p = {0, 0, 0};
+  struct point p = {0, 0, 0, 0};
   unsigned spctl = reg(0xE0), type = spctl & 15, v = tampon(x, y), pr, dc;
   *bit_sw = 0;
   if (type > 7) hors_modele("type de sprite 8 bits");
@@ -180,7 +211,7 @@ int main(int argc, char **argv) {
   fclose(f);
   // réglages que ce modèle ne traite pas
   if ((reg(0x00) & 0x00F7) != 0) hors_modele("mode d'écran autre que 320 x 224 non entrelacé");
-  if (reg(0x0E) & 0x3000) hors_modele("CRAM modes 1 ou 2");
+  if ((reg(0x0E) & 0x3000) == 0x3000) hors_modele("CRAM mode 3");
   if (reg(0x20) & 0x0030) hors_modele("RBG0 ou RBG1");
   if (reg(0x22)) hors_modele("mosaïque");
   if (reg(0x78) != 1 || reg(0x7A) || reg(0x7C) != 1 || reg(0x7E) || reg(0x88) != 1 || reg(0x8A) || reg(0x8C) != 1 || reg(0x8E)) hors_modele("zoom");
@@ -197,7 +228,7 @@ int main(int argc, char **argv) {
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++) {
       int sw;
-      struct point s = sprite(x, y, &sw), meilleur = {0, 0, 0};
+      struct point s = sprite(x, y, &sw), meilleur = {0, 0, 0, 0};
       unsigned c;
       if (s.visible && !transparent_par_fenetre(reg(0xD4) >> 8, x, y, sw)) meilleur = s;
       // à priorité égale : sprite, puis NBG0, NBG1, NBG2, NBG3 (table 11.1)
@@ -206,11 +237,11 @@ int main(int argc, char **argv) {
         unsigned r = (reg(n < 2 ? 0xD0 : 0xD2) >> ((n & 1) * 8)) & 0xFF;
         if (p.visible && p.priorite > meilleur.priorite && !transparent_par_fenetre(r, x, y, sw)) meilleur = p;
       }
-      if (meilleur.visible) c = cram(meilleur.couleur);
-      else c = vram16((((reg(0xAC) & 7) << 16) | reg(0xAE)) << 1) & 0x7FFF;   // écran de fond (BKTA)
-      image[(y * L + x) * 3] = (uint8_t)((c & 31) << 3);
-      image[(y * L + x) * 3 + 1] = (uint8_t)(((c >> 5) & 31) << 3);
-      image[(y * L + x) * 3 + 2] = (uint8_t)(((c >> 10) & 31) << 3);
+      if (meilleur.visible) c = meilleur.rvb ? meilleur.couleur : cram(meilleur.couleur);
+      else c = rvb15(vram16((((reg(0xAC) & 7) << 16) | reg(0xAE)) << 1));   // écran de fond (BKTA)
+      image[(y * L + x) * 3] = (uint8_t)c;
+      image[(y * L + x) * 3 + 1] = (uint8_t)(c >> 8);
+      image[(y * L + x) * 3 + 2] = (uint8_t)(c >> 16);
     }
   if (!(f = fopen(argv[2], "wb"))) return 1;
   fprintf(f, "P6\n%d %d\n255\n", L, H);

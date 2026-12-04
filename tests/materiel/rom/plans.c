@@ -41,6 +41,18 @@ static void vide_sprites(void) {
   attente_vblank();
 }
 
+// Pose le mode de la CRAM puis la remplit dans ce mode (un changement de mode change la
+// façon dont la CRAM est lue : on ne suppose rien de son contenu d'avant).
+static int mode_cram = -1;
+static void pose_cram(int mode) {
+  u32 i;
+  if (mode == mode_cram) return;
+  mode_cram = mode;
+  v2w(0x0E, (u16)(0x0300 | (mode << 12)));
+  if (mode == 2) for (i = 0; i < 0x400; i++) REG32(CRAM + i * 4) = hasard() & 0x00FFFFFF;
+  else for (i = 0; i < (mode == 1 ? 0x800u : 0x400u); i++) REG16(CRAM + i * 2) = (u16)(hasard() & 0x7FFF);
+}
+
 // Remplit un plan de noms de motif au hasard, dans le format demandé.
 //   mots : 0 = un mot avec retournements (10 bits de numéro), 1 = un mot sans retournement
 //   (12 bits), 2 = deux mots.
@@ -72,14 +84,15 @@ void tests_plans(void) {
   vide_sprites();
   v2w(0x20, 0);
   for (i = 0; i < 0x20000; i += 4) REG32(VRAM2 + MOTIFS + i) = hasard();
-  for (i = 0; i < 0x400; i++) REG16(CRAM + i * 2) = (u16)(hasard() & 0x7FFF);
+  pose_cram(0);
   for (i = 0xC0; i < 0xE0; i += 2) v2w(i, 0);    // pas de fenêtre
   v2w(0xE0, 0); v2w(0xE4, 0); v2w(0xE6, 0);
   v2w(0x10, 0xFFFF); v2w(0x12, 0xFFFF);          // banque A0 : aucun accès
   v2w(0x1C, 0xFFFF); v2w(0x1E, 0xFFFF);          // banque B1 : aucun accès
 
   for (n = 0; n < 4; n++)
-    for (couleurs = 0; couleurs < 2; couleurs++)
+    for (couleurs = 0; couleurs < 4; couleurs++)
+      if (couleurs < 2 || n < 2)
       for (mots = 0; mots < 3; mots++)
         for (grand = 0; grand < 2; grand++)
           for (t = 0; t < 3; t++) {
@@ -94,7 +107,11 @@ void tests_plans(void) {
             remplit_plan(PLAN_B, mots, grand, couleurs, pages);
             // accès VRAM : nom de motif en B0 au temps T0, motif en A1 aux temps T0 et T1
             v2w(0x18, (u16)((n << 12) | 0x0FFF)); v2w(0x1A, 0xFFFF);
-            v2w(0x14, (u16)(((4 + n) << 12) | ((couleurs ? 4 + n : 15) << 8) | 0xFF)); v2w(0x16, 0xFFFF);
+            // 16 couleurs : un accès ; 256 : deux ; 2048 et 32 768 : quatre, aux temps permis après T0 (table 3.4)
+            v2w(0x14, (u16)(((4 + n) << 12) | ((couleurs ? 4 + n : 15) << 8) | ((couleurs > 1 ? 4 + n : 15) << 4) | 15));
+            v2w(0x16, (u16)(((couleurs > 1 ? 4 + n : 15) << 12) | 0x0FFF));
+            // 2048 couleurs : CRAM en mode 1 (2048 couleurs) ; sinon mode 0
+            pose_cram(couleurs == 2 ? 1 : 0);
             // format des motifs
             if (n == 0) { v2w(0x28, (u16)(grand | (couleurs << 4))); v2w(0x2A, 0); }
             else if (n == 1) { v2w(0x28, (u16)((grand << 8) | (couleurs << 12))); v2w(0x2A, 0); }
@@ -119,7 +136,9 @@ void tests_plans(void) {
               for (i = 0; m[i]; i++) nom[i] = m[i];
               nom[i] = 0;
               nom[3] = (char)('0' + n);
-              if (couleurs) { nom[5] = '2'; nom[6] = '5'; nom[7] = '6'; }
+              if (couleurs == 1) { nom[5] = '2'; nom[6] = '5'; nom[7] = '6'; }
+              if (couleurs == 2) { nom[5] = '2'; nom[6] = 'K'; nom[7] = ' '; }
+              if (couleurs == 3) { nom[5] = '3'; nom[6] = '2'; nom[7] = 'K'; }
               nom[10] = mots == 2 ? '2' : '1';
               nom[12] = mots == 1 ? '1' : '0';
               if (grand) { nom[14] = '2'; nom[16] = '2'; }
@@ -129,18 +148,71 @@ void tests_plans(void) {
             scene++;
           }
 
+  // ---- bitmaps (4.10) : NBG0 jusqu'à 16 M de couleurs, NBG1 jusqu'à 32 768 ; les quatre tailles.
+  // Toute la VRAM est du bruit : un bitmap plus grand que la VRAM se répète.
+  v2w(0x20, 0);
+  for (i = 0; i < 0x80000; i += 4) REG32(VRAM2 + i) = hasard();
+  for (n = 0; n < 2; n++)
+    for (couleurs = 0; couleurs < (n ? 4 : 5); couleurs++)
+      for (t = 0; t < 4; t++) {
+        const char *m = "B N0 016C T0";
+        u16 acces = (u16)((4 + n) * 0x1111);
+        u32 dx = hasard() & 0x7FF, dy = hasard() & 0x7FF;
+        v2w(0x20, 0);
+        pose_cram(couleurs == 2 ? 1 : 0);
+        for (i = 0x10; i < 0x20; i += 2) v2w(i, acces);          // les quatre banques ne servent qu'au bitmap
+        v2w(0x28, n == 0 ? (u16)(2 | (t << 2) | (couleurs << 4)) : (u16)(0x200 | (t << 10) | (couleurs << 12)));
+        v2w(0x2A, 0);
+        v2w(0x2C, (u16)((scene & 3) << (n * 8)));                  // BMPNA : palette
+        v2w(0x3C, (u16)(((scene >> 2) & 3) << (n * 4)));           // MPOFN : bloc de 20000H
+        if (n == 0) { v2w(0x70, (u16)dx); v2w(0x72, 0); v2w(0x74, (u16)dy); v2w(0x76, 0); }
+        else { v2w(0x80, (u16)dx); v2w(0x82, 0); v2w(0x84, (u16)dy); v2w(0x86, 0); }
+        v2w(0xF8, n == 0 ? 3 : 0x0300);
+        v2w(0xFA, 0);
+        v2w(0x20, (u16)((1 << n) | ((scene & 1) ? 0x100 << n : 0)));
+        for (i = 0; m[i]; i++) nom[i] = m[i];
+        nom[i] = 0;
+        nom[3] = (char)('0' + n);
+        if (couleurs == 1) { nom[5] = '2'; nom[6] = '5'; nom[7] = '6'; }
+        if (couleurs == 2) { nom[5] = '2'; nom[6] = 'K'; nom[7] = ' '; }
+        if (couleurs == 3) { nom[5] = '3'; nom[6] = '2'; nom[7] = 'K'; }
+        if (couleurs == 4) { nom[5] = '1'; nom[6] = '6'; nom[7] = 'M'; nom[8] = ' '; }
+        nom[11] = (char)('0' + t);
+        sc_modele(nom, "VDP2 4.10");
+        scene++;
+      }
+
+  // ---- CRAM en mode 2 (chapitre 10) : 1024 couleurs de 24 bits, sur un bitmap de 256 couleurs
+  v2w(0x20, 0);
+  pose_cram(2);
+  for (i = 0x10; i < 0x20; i += 2) v2w(i, 0x4444);
+  v2w(0x28, 0x0012); v2w(0x2C, 2); v2w(0x3C, 1);
+  v2w(0x70, 123); v2w(0x74, 45);
+  v2w(0xF8, 3);
+  v2w(0x20, 1);
+  sc_modele("B N0 256C CRAM MODE 2", "VDP2 10");
+  scene++;
+
+  // CRAM mode 1 (2048 couleurs de 15 bits) sous un bitmap de 256 couleurs, puis 2048 couleurs en
+  // CRAM mode 0 : la table 4.10 dit qu'elles deviennent 1024 (le bit 10 du point ne compte plus).
+  v2w(0x20, 0);
+  pose_cram(1);
+  v2w(0x2C, 7);                                  // palette 7 : indices 0x700 à 0x7FF, hors des 1024 premiers
+  v2w(0x20, 1);
+  sc_modele("B N0 256C CRAM MODE 1", "VDP2 10");
+  scene++;
+  v2w(0x20, 0);
+  pose_cram(0);
+  v2w(0x28, 0x0022); v2w(0x2C, 0);
+  v2w(0x20, 1);
+  sc_modele("B N0 2K CRAM MODE 0", "VDP2 4.10");
+  scene++;
+
   // remise en état pour l'écran de résultats
   v2w(0x20, 0);
-  for (i = 0; i < 0x400; i++) REG16(CRAM + i * 2) = 0;
-  REG16(CRAM + 0x02) = 0x7FFF; REG16(CRAM + 0x22) = 0x03E0; REG16(CRAM + 0x42) = 0x001F; REG16(CRAM + 0x62) = 0x03FF;
-  v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
-  v2w(0x10, 0x04FF); v2w(0x12, 0xFFFF);
-  v2w(0x28, 0); v2w(0x2A, 0); v2w(0x30, 0x8000); v2w(0x3A, 0); v2w(0x3C, 0);
-  v2w(0x40, 0x0202); v2w(0x42, 0x0202);
-  v2w(0x70, 0); v2w(0x74, 0);
-  v2w(0xF8, 7); v2w(0xFA, 0);
-  v2w(0xE0, 0x0020);
-  v2w(0x20, 1);
+  v2w(0x2C, 0); v2w(0x3C, 0); v2w(0x3A, 0); v2w(0x28, 0); v2w(0x2A, 0);
+  v2w(0x70, 0); v2w(0x74, 0); v2w(0x80, 0); v2w(0x84, 0);
+  bm_affichage();
   bm_etat_scene(0);
   bm_releve("SCENES A MODELE", (u32)scene);
 }
