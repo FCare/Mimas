@@ -345,8 +345,13 @@ change n'est pas forcément une régression : comparer les planches.
     chargée) : Quake 0,87 s → 0,01 s, Sega Rally 0,24 s → 0,03 s.
   - Corrigé au passage : `alpha_per_line` au-delà de la dernière ligne et les tableaux de
     fenêtres au-delà de `rheight` lisaient de la mémoire non initialisée.
-  - PROVISOIRE : la CRAM ne coupe rien (lue par ligne à la composition) ; fond et couleur
-    de ligne en fin d'image.
+  - CRAM (manuel VDP2 corrigé, « Color RAM ») : la préparation la lit pour le bit de poids
+    fort en calcul de couleur spécial mode 3 (`Vdp2GetCCOn`), la table de coefficients des
+    RBG en CRAM (CRKTE) et les couleurs des RBG résolues dans le calcul GPU (toute la CRAM).
+    Suivi par plan et par ligne des blocs de 64 octets lus ; une écriture qui change un bloc
+    encore lu coupe la bande. Les couleurs des NBG restent lues par ligne à la composition.
+    Vérifié : huit jeux de référence et 36 jeux identiques.
+  - PROVISOIRE : fond et couleur de ligne en fin d'image.
   - Jeux de test élargis : `JEUX_DE_TEST.md` (36 jeux tirés de l'historique de Kronos).
 - **Banc de test du jeu d'instructions SH-2** (`tests/sh2`, voir son `LISEZMOI.md`) :
   l'interpréteur contre les manuels Hitachi, seule source de vérité (décision de Francois).

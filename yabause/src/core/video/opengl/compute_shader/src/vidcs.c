@@ -43,6 +43,7 @@
    des quadrilatères) de la rangée 0 du motif décodé, < 0 si inconnue. */
 extern int vk_trk_line;
 extern void vk_trk_mark_range(u32 addr, u32 size);
+extern void vk_trk_cram_index(u32 colorindex);
 static float vk_trk_row_y = -1.0f;
 static int vk_scan_line(float ypos, float sy) {
   const int nl = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
@@ -2940,6 +2941,9 @@ static void Vdp1SetTextureRatio(int vdp2widthratio, int vdp2heightratio)
 
 //////////////////////////////////////////////////////////////////////////////
 static u16 Vdp2ColorRamGetColorRaw(u32 colorindex) {
+#ifdef KRONOS_VK_BUILD
+  vk_trk_cram_index(colorindex);
+#endif
   switch (Vdp2Internal.ColorMode)
   {
   case 0:

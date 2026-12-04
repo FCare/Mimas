@@ -137,5 +137,5 @@ Suite (même jour) : RBG par bandes ; défaut de Virtual Mahjong trouvé (atlas 
 qui grandissait sans fin, voir ETAT.md) et NBG bitmap remis dans les bandes.
 
 Restent ouverts :
-- CRAM : ne coupe rien.
+- CRAM : coupe désormais les plans qui l'ont lue (mode 3, coefficients RBG, couleurs RBG).
 - Fond, couleur de ligne : en fin d'image.

@@ -67,9 +67,34 @@ void vk_trk_mark_range(u32 a, u32 size) {
   if (!trk_cur || size == 0) return;
   for (u32 pg = TRK_PAGE(a); pg <= TRK_PAGE(a + size - 1); ++pg) trk_mark(pg << 12);
 }
+/* CRAM lue par la préparation (manuel du VDP2, « Color RAM ») : bit de poids fort des
+   couleurs en calcul de couleur spécial mode 3 (Vdp2GetCCOn), table de coefficients des
+   RBG en CRAM (CRKTE) et couleurs des RBG résolues dans le calcul GPU, qui reçoit toute
+   la CRAM. Par blocs de 64 octets, avec la dernière ligne servie comme pour la VRAM. */
+static u16 trk_cram_hi[6][64];
+static int trk_plane = -1;
+static inline void trk_cram_mark(u32 a) {
+  if (trk_plane < 0) return;
+  const u16 v = (u16)(vk_trk_line + 1);
+  u16* e = &trk_cram_hi[trk_plane][(a & 0xFFF) >> 6];
+  if (*e < v) *e = v;
+}
+/* vidcs.c : lecture d'une couleur (index de couleur, tous modes de CRAM couverts) */
+void vk_trk_cram_index(u32 colorindex) { trk_cram_mark(colorindex << 1); trk_cram_mark(colorindex << 2); }
+/* rbg_compute.cpp : le calcul GPU reçoit toute la CRAM */
+void vk_trk_cram_all(void) {
+  if (trk_plane < 0) return;
+  for (int i = 0; i < 64; ++i) trk_cram_hi[trk_plane][i] = 0x7FFF;
+}
 /* vidcs.c : début et fin de la préparation d'une bande du plan p (0 à 3 : NBG, 4 et 5 : RBG) */
-void vk_trk_begin(int p) { memset(trk_hi[p], 0, sizeof(trk_hi[p])); trk_cur = trk_hi[p]; vk_trk_line = 0x7FFF; }
-void vk_trk_end(void) { trk_cur = NULL; vk_trk_line = 0x7FFF; }
+void vk_trk_begin(int p) {
+  memset(trk_hi[p], 0, sizeof(trk_hi[p]));
+  memset(trk_cram_hi[p], 0, sizeof(trk_cram_hi[p]));
+  trk_cur = trk_hi[p];
+  trk_plane = p;
+  vk_trk_line = 0x7FFF;
+}
+void vk_trk_end(void) { trk_cur = NULL; trk_plane = -1; vk_trk_line = 0x7FFF; }
 
 /* ------------------------------------------------------------------------- */
 /* File de messages SH-2 → fil VDP2 (un producteur, un consommateur, sans verrou) */
@@ -124,9 +149,16 @@ extern int Vdp2GetBank(Vdp2* regs, u32 addr);
 static void apply_write(const V2Msg* m) {
   if (m->type == M_CRAM) {
     u8* mem = vk_Vdp2ColorRamSnap;
-    if (m->size == 1) T2WriteByte(mem, m->addr, (u8)m->val);
-    else if (m->size == 2) T2WriteWord(mem, m->addr, (u16)m->val);
-    else T2WriteLong(mem, m->addr, m->val);
+    int same;
+    if (m->size == 1) { same = T2ReadByte(mem, m->addr) == (u8)m->val; T2WriteByte(mem, m->addr, (u8)m->val); }
+    else if (m->size == 2) { same = T2ReadWord(mem, m->addr) == (u16)m->val; T2WriteWord(mem, m->addr, (u16)m->val); }
+    else { same = T2ReadLong(mem, m->addr) == m->val; T2WriteLong(mem, m->addr, m->val); }
+    /* Les couleurs des NBG sont lues par ligne à la composition (commongl.c) ; ne coupent
+       que les plans qui ont lu ce bloc de CRAM pendant leur préparation. */
+    if (same || !c_in_frame || !bands_on || c_next_line >= max_lines()) return;
+    const unsigned b0 = (m->addr & 0xFFF) >> 6, b1 = ((m->addr + m->size - 1) & 0xFFF) >> 6;
+    for (int p = 0; p < 6; ++p)
+      if (trk_cram_hi[p][b0] > c_next_line || trk_cram_hi[p][b1] > c_next_line) c_pending |= 1 << p;
     return;
   }
   u8* mem = vk_Vdp2RamSnap;
@@ -135,9 +167,7 @@ static void apply_write(const V2Msg* m) {
   else if (m->size == 2) { same = T1ReadWord(mem, m->addr) == (u16)m->val; T1WriteWord(mem, m->addr, (u16)m->val); }
   else { same = T1ReadLong(mem, m->addr) == m->val; T1WriteLong(mem, m->addr, m->val); }
   /* Coupe les plans qui liront encore cette page pour une ligne >= c_next_line. Une valeur
-     inchangée ne coupe rien.
-     PROVISOIRE : la CRAM ne coupe rien ; elle est lue par ligne à la composition
-     (commongl.c), la préparation des NBG n'y touche presque pas. */
+     inchangée ne coupe rien. */
   if (same) return;
   const int line = c_next_line < max_lines() ? c_next_line : max_lines() - 1;
   Vdp2* lr = &vk_Vdp2LinesSnap[line >= 0 ? line : 0];
