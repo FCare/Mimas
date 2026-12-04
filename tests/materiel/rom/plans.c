@@ -73,6 +73,42 @@ static void remplit_plan(u32 adr, int mots, int grand, int couleurs, int pages) 
   }
 }
 
+// Plan simple pour les scènes qui portent sur autre chose que le format : nom de motif sur un
+// mot avec retournements, motifs 1 x 1, un plan d'une page, défilement tiré au hasard.
+// pn et cp : nombres d'accès VRAM par cycle (tables 3.2 et 3.3). Les noms de motif sont en B0
+// à partir de T0, les motifs en A1 aux temps T0, T1, T2 et T7 (table 3.4).
+static void plan_simple(int n, int couleurs, int pn, int cp) {
+  static const u16 a_pncn[4] = {0x30, 0x32, 0x34, 0x36};
+  u32 carte = PLAN_A / 0x2000, acces_pn = 0xFFFFFFFF, acces_cp = 0xFFFFFFFF, dx = hasard() & 0x7FF, dy = hasard() & 0x7FF;
+  int i;
+  v2w(0x20, 0);
+  pose_cram(0);
+  remplit_plan(PLAN_A, 0, 0, couleurs, 1);
+  for (i = 0; i < pn; i++) acces_pn = (acces_pn & ~(15u << (28 - 4 * i))) | ((u32)n << (28 - 4 * i));
+  {
+    // temps des accès aux motifs : permis par la table 3.4 quel que soit le nom de motif (T0 à T3) dont ils dépendent
+    static const u8 temps[4] = {0, 1, 2, 7};
+    for (i = 0; i < cp; i++) acces_cp = (acces_cp & ~(15u << (28 - 4 * temps[i]))) | ((u32)(4 + n) << (28 - 4 * temps[i]));
+  }
+  v2w(0x18, (u16)(acces_pn >> 16)); v2w(0x1A, (u16)acces_pn);
+  v2w(0x14, (u16)(acces_cp >> 16)); v2w(0x16, (u16)acces_cp);
+  if (n == 0) { v2w(0x28, (u16)(couleurs << 4)); v2w(0x2A, 0); }
+  else if (n == 1) { v2w(0x28, (u16)(couleurs << 12)); v2w(0x2A, 0); }
+  else if (n == 2) { v2w(0x28, 0); v2w(0x2A, (u16)(couleurs << 1)); }
+  else { v2w(0x28, 0); v2w(0x2A, (u16)(couleurs << 5)); }
+  v2w(a_pncn[n], 0x8004);
+  v2w(0x3A, 0);
+  v2w(0x3C, (u16)(((carte >> 6) & 7) << (n * 4)));
+  v2w(0x40 + n * 4, (u16)((carte & 0x3F) * 0x0101));
+  v2w(0x42 + n * 4, (u16)((carte & 0x3F) * 0x0101));
+  if (n == 0) { v2w(0x70, (u16)dx); v2w(0x72, 0); v2w(0x74, (u16)dy); v2w(0x76, 0); }
+  else if (n == 1) { v2w(0x80, (u16)dx); v2w(0x82, 0); v2w(0x84, (u16)dy); v2w(0x86, 0); }
+  else if (n == 2) { v2w(0x90, (u16)dx); v2w(0x92, (u16)dy); }
+  else { v2w(0x94, (u16)dx); v2w(0x96, (u16)dy); }
+  v2w(0xF8, n == 0 ? 3 : n == 1 ? 0x0300 : 0);
+  v2w(0xFA, n == 2 ? 3 : n == 3 ? 0x0300 : 0);
+}
+
 void tests_plans(void) {
   static const u16 a_pncn[4] = {0x30, 0x32, 0x34, 0x36};
   static const u8 tailles[3] = {0, 1, 3};
@@ -147,6 +183,66 @@ void tests_plans(void) {
             sc_modele(nom, "VDP2 4");
             scene++;
           }
+
+  // ---- agrandissement, réduction, défilement fractionnaire (5.2) : NBG0 et NBG1, 16 et 256 couleurs
+  {
+    static const struct { u16 zx, zy, zmctl; } z[] = {
+      {0x100, 0x100, 0}, {0x080, 0x080, 0}, {0x040, 0x0C0, 0}, {0x0AB, 0x333, 0},   // agrandissements
+      {0x180, 0x155, 1}, {0x200, 0x200, 1},                                         // réduction jusqu'à la moitié
+      {0x2AB, 0x7FF, 2}, {0x400, 0x400, 2},                                         // jusqu'au quart (16 couleurs)
+    };
+    unsigned k;
+    for (n = 0; n < 2; n++)
+      for (couleurs = 0; couleurs < 2; couleurs++)
+        for (k = 0; k < 2 * sizeof z / sizeof z[0]; k++) {
+          const char *m = "Z N0 016C X000 Y000 E";   // E : défilement entier ; F : avec fraction
+          int fraction = k & 1;
+          int acces = z[k / 2].zmctl == 2 ? 4 : z[k / 2].zmctl == 1 ? 2 : 1, b = n ? 0x80 : 0x70;
+          if (couleurs && z[k / 2].zmctl == 2) continue;
+          plan_simple(n, couleurs, acces, couleurs ? acces * 2 : acces);
+          v2w(0x98, (u16)(z[k / 2].zmctl << (n * 8)));
+          v2w(b, (u16)(hasard() & 0x7FF)); v2w(b + 2, fraction ? (u16)(hasard() & 0xFF00) : 0);     // défilement et sa fraction
+          v2w(b + 4, (u16)(hasard() & 0x7FF)); v2w(b + 6, fraction ? (u16)(hasard() & 0xFF00) : 0);
+          v2w(b + 8, z[k / 2].zx >> 8); v2w(b + 10, (u16)(z[k / 2].zx << 8));
+          v2w(b + 12, z[k / 2].zy >> 8); v2w(b + 14, (u16)(z[k / 2].zy << 8));
+          v2w(0x20, (u16)(1 << n));
+          for (i = 0; m[i]; i++) nom[i] = m[i];
+          nom[i] = 0;
+          nom[3] = (char)('0' + n);
+          if (couleurs) { nom[5] = '2'; nom[6] = '5'; nom[7] = '6'; }
+          for (i = 0; i < 3; i++) {
+            nom[11 + i] = "0123456789ABCDEF"[(z[k / 2].zx >> (8 - 4 * i)) & 15];
+            nom[16 + i] = "0123456789ABCDEF"[(z[k / 2].zy >> (8 - 4 * i)) & 15];
+          }
+          if (fraction) nom[20] = 'F';
+          sc_modele(nom, "VDP2 5.2");
+          scene++;
+          v2w(0x98, 0);
+          v2w(b + 2, 0); v2w(b + 6, 0);
+          v2w(b + 8, 1); v2w(b + 10, 0); v2w(b + 12, 1); v2w(b + 14, 0);
+        }
+  }
+
+  // ---- mosaïque (4.11) : pavés de 1 à 16 points dans chaque sens, sur chacun des quatre plans
+  {
+    static const u8 pave[5][2] = {{1, 0}, {0, 1}, {3, 3}, {15, 15}, {6, 2}};
+    unsigned k;
+    for (n = 0; n < 4; n++)
+      for (k = 0; k < 5; k++) {
+        const char *m = "M N0 H00 V00";
+        plan_simple(n, (int)(k & 1), 1, (k & 1) ? 2 : 1);
+        v2w(0x22, (u16)((1 << n) | (pave[k][0] << 8) | (pave[k][1] << 12)));
+        v2w(0x20, (u16)(1 << n));
+        for (i = 0; m[i]; i++) nom[i] = m[i];
+        nom[i] = 0;
+        nom[3] = (char)('0' + n);
+        nom[6] = (char)('0' + (pave[k][0] + 1) / 10); nom[7] = (char)('0' + (pave[k][0] + 1) % 10);
+        nom[10] = (char)('0' + (pave[k][1] + 1) / 10); nom[11] = (char)('0' + (pave[k][1] + 1) % 10);
+        sc_modele(nom, "VDP2 4.11");
+        scene++;
+        v2w(0x22, 0);
+      }
+  }
 
   // ---- bitmaps (4.10) : NBG0 jusqu'à 16 M de couleurs, NBG1 jusqu'à 32 768 ; les quatre tailles.
   // Toute la VRAM est du bruit : un bitmap plus grand que la VRAM se répète.

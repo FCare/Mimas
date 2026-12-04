@@ -63,7 +63,8 @@ contenu, avec le même procédé.
 | NBG0 et NBG1 en cellules en 2048 et 32 768 couleurs (72 scènes) | M | fait |
 | Bitmaps de NBG0 et NBG1 : quatre tailles, de 16 à 16 M de couleurs, palette, bloc de VRAM, défilement (36 scènes) ; CRAM modes 1 et 2 | M | fait |
 | Cellules en 16 M de couleurs (huit accès par cycle, plus que la table 3.4 n'en laisse après un nom de motif) | M | à étudier |
-| Bitmaps (tailles, profondeurs), défilement, zoom et réduction (limites par nombre de couleurs) | S | à faire |
+| Agrandissement et réduction de NBG0 et NBG1 (incréments de 0,25 à 4, ZMCTL), défilement fractionnaire | M | fait (56 scènes) |
+| Mosaïque sur les quatre NBG, pavés de 1 à 16 points | M | fait (20 scènes) |
 | Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | S | à faire |
 | Défilement par ligne, par colonne, zoom par ligne, mosaïque | S | à faire |
 | RBG0, RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres | S | à faire |
@@ -138,7 +139,7 @@ refus est la liste de ce qui reste.
 |---|---|---|
 | V2-1 | NBG en cellules, 16 et 256 couleurs, tous formats de nom de motif, tailles de plan, cartes, défilement entier | fait |
 | V2-2 | NBG en 2048 et 32 768 couleurs ; bitmaps (tailles, profondeurs jusqu'à 16 M) ; CRAM modes 1 et 2 | fait (reste : cellules en 16 M, décalages d'adresse CRAM non nuls) |
-| V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | à faire |
+| V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | scènes écrites (76) ; 60 écarts dont une part non triée entre modèle et Kronos |
 | V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | à faire |
 | V2-5 | Reprendre dans le modèle ce que `rom/scenes.c` calcule à la main : calcul de couleur (rapport, addition, étendu, gradation), ombres, décalage de couleur, écran de ligne, fond par ligne, fenêtre de calcul de couleur ; puis les croiser avec des plans à contenu | à faire |
 | V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale | à faire |

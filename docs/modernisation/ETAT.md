@@ -511,9 +511,10 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   tranches dans `tests/materiel/COUVERTURE.md` ; moyen : un modèle de référence du VDP2 sur
   l'hôte (`tests/materiel/modele/vdp2ref.c`). Deux tranches faites : 255 scènes de plans NBG à contenu aléatoire
   (cellules et bitmaps, de 16 à 16 M de couleurs, CRAM modes 0 à 2).
-- Résultat après les corrections du fil VDP1/VDP2 (0722fb179, a1ee35c46) : 692 vérifications,
-  640 conformes, 52 écarts : plans en 2048 couleurs affichés noirs (45 scènes), couleurs 24 bits
-  décalées de 1 ou 2 (5 scènes), et 2 provisoires (tickets 643 et 908), identiques en OpenGL et en Vulkan. Historique dans `tests/materiel/ECARTS.md`.
+- Résultat après les corrections du fil VDP1/VDP2 (0722fb179, a1ee35c46) : 768 vérifications,
+  656 conformes, 112 écarts : plans en 2048 couleurs affichés noirs (45 scènes), couleurs 24 bits
+  décalées (5), zoom, réduction et mosaïque (60, en partie non triés entre modèle et Kronos),
+  et 2 provisoires (tickets 643 et 908), identiques en OpenGL et en Vulkan. Historique dans `tests/materiel/ECARTS.md`.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a

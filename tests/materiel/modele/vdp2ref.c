@@ -13,7 +13,8 @@
 // Code de retour : 0 image écrite, 1 erreur de fichier, 2 réglage hors du modèle.
 //
 // Couvert : NBG0 à NBG3 en cellules (4.2 à 4.9 : motifs 1x1 et 2x2, de 16 à 16 M de couleurs, nom
-// de motif sur 1 ou 2 mots, tailles de plan, cartes, défilement entier), transparence du
+// de motif sur 1 ou 2 mots, tailles de plan, cartes), défilement entier et fractionnaire,
+// agrandissement et réduction de NBG0 et NBG1 (5.2), mosaïque (4.11), transparence du
 // point 0, sprites de types 0 à 7 sur tampon 16 bits (9.1), priorités (11.1), fenêtres de
 // transparence W0, W1 et de sprites (8), écran de fond d'une couleur, bitmaps de NBG0 et NBG1
 // (4.10), CRAM modes 0, 1 et 2 (chapitre 10), décalages d'adresse CRAM.
@@ -103,13 +104,25 @@ static struct point nbg(int n, int x, int y) {
     default: grand = (chctlb >> 4) & 1; couleurs = (chctlb >> 5) & 1; break;
   }
   if (couleurs > 4) hors_modele("nombre de couleurs interdit");
-  // défilement (4.11) : partie entière seulement
-  if (n == 0) { X = reg(0x70); Y = reg(0x74); if (reg(0x72) || reg(0x76)) hors_modele("défilement fractionnaire"); }
-  else if (n == 1) { X = reg(0x80); Y = reg(0x84); if (reg(0x82) || reg(0x86)) hors_modele("défilement fractionnaire"); }
-  else if (n == 2) { X = reg(0x90); Y = reg(0x92); }
-  else { X = reg(0x94); Y = reg(0x96); }
-  X = (X & 0x7FF) + (unsigned)x;
-  Y = (Y & 0x7FF) + (unsigned)y;
+  // mosaïque (4.11) : tous les points d'un pavé prennent la couleur de son coin haut gauche
+  if (reg(0x22) & (1u << n)) {
+    x -= x % (int)(((reg(0x22) >> 8) & 15) + 1);
+    y -= y % (int)(((reg(0x22) >> 12) & 15) + 1);
+  }
+  // 5.2 : coordonnée affichée = incrément x compteur + défilement, partie fractionnaire jetée.
+  // Incréments et défilements ont 8 bits de fraction ; NBG2 et NBG3 ont un incrément fixe de 1.
+  if (n < 2) {
+    unsigned b = n ? 0x80 : 0x70, zx = ((reg(b + 8) & 7) << 8) | (reg(b + 10) >> 8), zy = ((reg(b + 12) & 7) << 8) | (reg(b + 14) >> 8);
+    unsigned zmctl = (reg(0x98) >> (n * 8)) & 3, limite = (zmctl & 2) ? 0x400 : (zmctl & 1) ? 0x200 : 0x100;
+    if (zx > limite) hors_modele("réduction horizontale au-delà de ce que ZMCTL permet");
+    if ((zmctl & 2) && couleurs > 0) hors_modele("réduction au quart avec plus de 16 couleurs");
+    if ((zmctl & 1) && couleurs > 1) hors_modele("réduction à la moitié avec plus de 256 couleurs");
+    X = ((((reg(b) & 0x7FF) << 8) | (reg(b + 2) >> 8)) + zx * (unsigned)x) >> 8;
+    Y = ((((reg(b + 4) & 0x7FF) << 8) | (reg(b + 6) >> 8)) + zy * (unsigned)y) >> 8;
+  } else {
+    X = (reg(n == 2 ? 0x90 : 0x94) & 0x7FF) + (unsigned)x;
+    Y = (reg(n == 2 ? 0x92 : 0x96) & 0x7FF) + (unsigned)y;
+  }
   p.priorite = (reg(n < 2 ? 0xF8 : 0xFA) >> ((n & 1) * 8)) & 7;
   if (bitmap) {
     // 4.10 : bitmap de 512 ou 1024 points sur 256 ou 512, par blocs de 20000H désignés par MPOFN ;
@@ -213,9 +226,7 @@ int main(int argc, char **argv) {
   if ((reg(0x00) & 0x00F7) != 0) hors_modele("mode d'écran autre que 320 x 224 non entrelacé");
   if ((reg(0x0E) & 0x3000) == 0x3000) hors_modele("CRAM mode 3");
   if (reg(0x20) & 0x0030) hors_modele("RBG0 ou RBG1");
-  if (reg(0x22)) hors_modele("mosaïque");
-  if (reg(0x78) != 1 || reg(0x7A) || reg(0x7C) != 1 || reg(0x7E) || reg(0x88) != 1 || reg(0x8A) || reg(0x8C) != 1 || reg(0x8E)) hors_modele("zoom");
-  if (reg(0x98)) hors_modele("réduction (ZMCTL)");
+  if (reg(0x22) & 0x10) hors_modele("mosaïque sur RBG0");
   if (reg(0x9A)) hors_modele("défilement par ligne ou par colonne");
   if (reg(0xE2)) hors_modele("ombres");
   if (reg(0xE8)) hors_modele("écran de ligne");
