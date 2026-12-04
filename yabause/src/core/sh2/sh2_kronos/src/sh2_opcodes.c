@@ -61,8 +61,6 @@ void SH2undecoded(SH2_struct * sh)
 {
    int vectnum;
 
-   sh->memEffects++;  // BIOS émulé, sauvegarde, exception : pas un tour de boucle neutre (sh2int.c)
-
    if (BackupHandled(sh, sh->regs.PC) != 0) {
      return;
    }

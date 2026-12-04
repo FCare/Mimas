@@ -494,9 +494,6 @@ typedef struct SH2_struct_s
     u32 timersEnd;  // cycles à la fin de la dernière tranche
     u32 frtWake;    // cycles depuis frtcycles à partir desquels FRTExec doit vraiment tourner (0 : toujours)
     u8 wdtStale;    // wdtcycles n'a pas suivi les dernières tranches (WDT à l'arrêt)
-    // Compte les accès mémoire à effet de bord possible : toute écriture, toute lecture hors
-    // RAM haute, RAM basse et BIOS. Sert à l'avance rapide des boucles d'attente (sh2int.c).
-    u32 memEffects;
 
     Dmac dma_ch0;
     Dmac dma_ch1;
