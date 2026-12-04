@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Lance une liste de jeux (un nom de fichier redump sans .zip par ligne), six à la fois.
+# usage : frontend/test/jeux.sh <liste> <dossier de sortie> [images, défaut 6000]
+# Sorties : j<n>.log, captures j<n>.<image>.ppm toutes les 2000 images, empreintes.txt, planche.png.
+# Variables : RENDU=vulkan (défaut) ou opengl ; les KRONOS_* de l'environnement passent au cœur.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+LISTE="${1:?liste}"; OUT="${2:?dossier}"; FRAMES="${3:-6000}"
+R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
+BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
+export KRONOS_RTC="${KRONOS_RTC:-915148800}"
+RENDU_OPT="--vulkan"; [ "${RENDU:-vulkan}" = "opengl" ] && RENDU_OPT=""
+mkdir -p "$OUT"
+ulimit -v 6000000   # garde-fou mémoire par exécution
+cmake --build build >/dev/null
+i=0
+while IFS= read -r g; do
+  [ -z "$g" ] && continue
+  i=$((i + 1))
+  ( timeout 900 build/frontend/kronos-run --quiet $RENDU_OPT --core build/yabause/src/libretro/kronos_libretro.so \
+      --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" --frames "$FRAMES" --tap-start 300 \
+      --screenshot "$OUT/j$i" --screenshot-every 2000 > "$OUT/j$i.log" 2>&1 || true
+    echo "$g" >> "$OUT/j$i.log" ) &
+  if (( i % 6 == 0 )); then wait; fi
+done < "$LISTE"
+wait
+for n in $(seq 1 $i); do printf "%s : %s\n" "$(tail -1 "$OUT/j$n.log")" "$(tail -2 "$OUT/j$n.log" | head -1)"; done > "$OUT/empreintes.txt"
+python3 -I - "$OUT" "$i" <<'PY'
+import glob, sys
+from PIL import Image
+out, n = sys.argv[1], int(sys.argv[2])
+rows = []
+for j in range(1, n + 1):
+    fs = sorted(glob.glob(f"{out}/j{j}.*.ppm"), key=lambda f: int(f.split(".")[-2]))
+    rows.append([Image.open(f).convert("RGB").resize((320, 224)) for f in fs])
+w = max((len(r) for r in rows), default=1)
+board = Image.new("RGB", (320 * w, 224 * n))
+for y, r in enumerate(rows):
+    for x, im in enumerate(r):
+        board.paste(im, (320 * x, 224 * y))
+board.save(f"{out}/planche.png")
+PY
+echo "$OUT/empreintes.txt, $OUT/planche.png"
