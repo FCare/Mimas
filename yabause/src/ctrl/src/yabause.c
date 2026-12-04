@@ -120,6 +120,9 @@ void YabauseTimingReport(void) {
   extern unsigned long long g_tm_prep_wait_ns, g_tm_rbg_flush_ns, g_tm_prep_run_ns;
   if (tm_on > 0) YuiMsg("[temps] fil VDP2 : préparation %.2f s, attente du fil %.2f s, calculs RBG rejoués %.2f s\n",
                         g_tm_prep_run_ns / 1e9, g_tm_prep_wait_ns / 1e9, g_tm_rbg_flush_ns / 1e9);
+  extern unsigned long long g_tm_render_ns[4];
+  if (tm_on > 0) YuiMsg("[temps] composition : tracé VDP1 en attente %.2f s, attente de l'image GPU %.2f s, données par ligne %.2f s, plans + composition %.2f s\n",
+                        g_tm_render_ns[0] / 1e9, g_tm_render_ns[1] / 1e9, g_tm_render_ns[2] / 1e9, g_tm_render_ns[3] / 1e9);
   extern unsigned long long g_tm_prep_part_ns[3], g_tm_prep_cpu_ns, g_band_ns[3], g_band_cuts, g_band_cut_planes, g_band_fallbacks;
   if (tm_on > 0) YuiMsg("[temps] bandes : début d'image %.2f s, coupures %.2f s (%llu coupures, %llu plans, %llu plans refaits en fin d'image), fin d'image %.2f s\n",
                         g_band_ns[0] / 1e9, g_band_ns[1] / 1e9, g_band_cuts, g_band_cut_planes, g_band_fallbacks, g_band_ns[2] / 1e9);

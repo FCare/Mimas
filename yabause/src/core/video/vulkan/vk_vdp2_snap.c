@@ -50,8 +50,11 @@ u8 vk_Vdp2RamIsUpdatedSnap(void) { return vk_Vdp2Ram_UpdatedSnap; }
    lue). vidcs.c renseigne vk_trk_line (ligne la plus basse servie par la lecture en cours ;
    0x7FFF quand elle n'est pas connue : toute l'image). */
 static u16 trk_hi[6][256];  /* NBG0..NBG3, RBG0, RBG1 */
-static u16* trk_cur = NULL;
-int vk_trk_line = 0x7FFF;
+/* Propres au fil qui prépare : les zones « vivantes » de vidcs.c (VDP1, composition) lisent
+   aussi la VRAM et la CRAM par les mêmes fonctions, dans le fil principal ; elles ne doivent
+   pas entrer dans le suivi (sinon les coupures dépendraient de l'ordre des fils). */
+static _Thread_local u16* trk_cur = NULL;
+_Thread_local int vk_trk_line = 0x7FFF;
 #define TRK_PAGE(a) (((a) & 0x7FFFF) >> 12)
 static inline void trk_mark(u32 a) {
   if (!trk_cur) return;
@@ -72,7 +75,7 @@ void vk_trk_mark_range(u32 a, u32 size) {
    RBG en CRAM (CRKTE) et couleurs des RBG résolues dans le calcul GPU, qui reçoit toute
    la CRAM. Par blocs de 64 octets, avec la dernière ligne servie comme pour la VRAM. */
 static u16 trk_cram_hi[6][64];
-static int trk_plane = -1;
+static _Thread_local int trk_plane = -1;
 static inline void trk_cram_mark(u32 a) {
   if (trk_plane < 0) return;
   const u16 v = (u16)(vk_trk_line + 1);

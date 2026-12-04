@@ -369,6 +369,19 @@ change n'est pas forcément une régression : comparer les planches.
   SH-1), décision de Francois. **À reporter** dans la branche `sh2-vitesse`, dont
   l'empreinte au banc doit redevenir celle de `tests/sh2/reference`.
 
+- **Composition : attente du GPU et course dans le suivi des bandes** (4 décembre).
+  - KRONOS_TIMING détaille la composition (`g_tm_render_ns`) : tracé VDP1 en attente,
+    attente de l'image GPU (`wait_sync_index`), données par ligne, plans + composition.
+    L'attente de l'image d'il y a deux images dominait.
+  - Hôte (`frontend/host`) : trois images en vol au lieu de deux (`kVkFrames`) ; VF2 3000
+    images : attente GPU 1,22 s → 0,01 s, retro_run 25,3 s → 19,1 s (machine chargée), même
+    empreinte. RetroArch gère ses propres images en vol.
+  - Course corrigée : le suivi des lectures VRAM/CRAM des bandes (`vk_trk_*`) était aussi
+    alimenté par les zones vivantes de vidcs.c (VDP1) dans le fil principal ; les coupures
+    pouvaient dépendre de l'ordre des fils (non-déterminisme vu sous charge sur NiGHTS et
+    Sega Rally). Variables du suivi propres au fil (`_Thread_local`). determinisme.sh :
+    huit jeux stables et identiques à la référence (6000 images).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
