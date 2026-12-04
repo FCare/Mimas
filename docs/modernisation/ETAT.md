@@ -485,3 +485,22 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
     banc. Le build Android `jni/` ne compile pas aujourd'hui (rendu OpenGL, `VERSION`),
     sans rapport avec le dynarec.
   - À FAIRE : essai sur un téléphone ; option libretro ; RAM basse en accès direct, sauts calculés sans répartiteur.
+
+- **Étape 5, ordonnancement** (branche `ordonnanceur`, non fusionnée ; détail dans
+  `ORDONNANCEUR.md`). Décisions de Francois du 4 décembre 2026 : l'ordonnancement peut
+  changer s'il est plus efficace ; ordre : quantum, attentes, puis cache.
+  - Quantum d'entrelacement maître/esclave/SCU : jusqu'au prochain événement de la ligne,
+    128 cycles au plus (`sh2RunSpan`, `KRONOS_STEP=32` pour l'ancien). Le plafond vient de
+    Mass Destruction, qui ne tolère pas 256 cycles d'écart entre les deux SH-2.
+  - Le DSP du SCU garde son demi-cycle d'une tranche à l'autre (il en perdait à chaque
+    tranche impaire). CHANGE LA CHRONOLOGIE, comme le quantum : les empreintes de référence
+    sont à réenregistrer à la fusion.
+  - Dynarec : SLEEP en une opération ; boucles d'attente sur un sémaphore en mémoire ou sur
+    le registre d'état du FRT sautées d'un coup, à l'identique de l'interpréteur.
+  - Vérifié : banc matériel identique à la référence ; huit jeux de référence et 36 jeux de
+    test aux mêmes écrans ; `determinisme.sh` stable ; traces dynarec = interpréteur.
+  - Mesuré (SH-2+SCU, 3000 images) : Virtua Fighter 2 6,2 s → 4,8 s ; Sega Rally 10,4 s →
+    7,9 s ; Guardian Heroes 8,2 s → 5,4 s ; Daytona 6,5 s → 5,3 s.
+  - Astal ne démarre qu'avec le cache émulé (course maître/esclave sur le masque du SCU,
+    décidée par la vitesse d'exécution). Le cache émulé coûte ×4 sur le temps SH-2 et le
+    dynarec n'y gagne rien : prochain chantier.

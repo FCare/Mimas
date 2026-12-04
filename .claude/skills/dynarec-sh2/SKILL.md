@@ -7,6 +7,9 @@ description: Reprendre ou modifier le recompilateur dynamique SH-2 de Kronos (x8
 
 1. `docs/modernisation/SH2_DYNAREC.md` : principe (couche au-dessus de l'interpréteur),
    règles d'exactitude, organisation du code, résultats, limites et suite.
+   `docs/modernisation/ORDONNANCEUR.md` : quantum d'entrelacement (jusqu'au prochain
+   événement, 128 cycles au plus), boucles d'attente, analyses d'Astal et de Mass
+   Destruction, outils de trace (`KRONOS_WATCH`, `KRONOS_DUMP_HWRAM`, `KRONOS_STEP`).
 2. `docs/modernisation/SH2_INTERPRETEUR.md` : table du code décodé, crochets, tranches.
 3. `tests/sh2/LISEZMOI.md` : le banc (la référence est le manuel Hitachi SH7604, lui seul).
 
