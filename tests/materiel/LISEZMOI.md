@@ -10,7 +10,7 @@ Le SH-2 a son propre banc (`tests/sh2`), qui n'a pas besoin de l'émulateur enti
 ## Lancer
 
 ```bash
-tests/materiel/lancer.sh                 # construit le disque, le lance (4 s), compare à la référence
+tests/materiel/lancer.sh                 # construit le disque, le lance (50 s), compare à la référence
 tests/materiel/lancer.sh --vulkan        # même chose avec le rendu Vulkan
 tests/materiel/lancer.sh --enregistrer   # après une correction voulue de l'émulateur
 tests/materiel/lancer.sh <copie>         # sur une autre copie des sources (elle doit avoir kronos-run --banc)
@@ -53,9 +53,13 @@ Trois sortes de vérification :
 2. **Zone du tampon d'image du VDP1** : le programme trace, relit le tampon de tracé et le
    compare point par point à un modèle calculé d'après le manuel (`vdp1.c`). Le résultat est
    le nombre de points en écart.
-3. **Scène** (prévu pour le VDP2, dont la sortie n'est pas relisible) : le programme affiche
-   une scène et la signale (`bm_scene`), `kronos-run` la capture, et l'image est comparée à
-   celle qu'un modèle sur l'hôte calcule d'après le manuel.
+3. **Scène** (sortie du VDP2, non relisible par le programme) : `rom/scenes.c` affiche une
+   scène, calcule lui-même l'image attendue point par point d'après le manuel et la range par
+   plages en mémoire, puis signale la scène (`bm_scene`). `kronos-run` écrit la capture
+   (`.scene-N.ppm`) et l'image attendue (`.scene-N.att`) ; `outils/rapport.py --scenes` les
+   compare sur les 5 bits de chaque composante et écrit l'image des écarts
+   (`.scene-N.ecarts.ppm`). Le modèle reste ainsi dans le test, à côté de la référence au
+   manuel ; l'hôte ne sait rien de la Saturn.
 
 ## Règles d'écriture d'un test
 
@@ -76,7 +80,8 @@ Trois sortes de vérification :
 |---|---|
 | `COUVERTURE.md` | plan de couverture : ce qui est testé, ce qui reste, par quelle méthode |
 | `rom/banc.h`, `rom/banc.c` | socle : affichage de texte, bloc de résultats, enchaînement des tranches |
-| `rom/vdp1.c` | tranche VDP1 |
+| `rom/vdp1.c` | tranche VDP1 : tampon de tracé relu, valeurs limites |
+| `rom/scenes.c` | scènes : fenêtres du VDP2, sprites du VDP1 dans le VDP2, priorités, décalages, calcul de couleur |
 | `rom/crt0.s`, `rom/lien.ld` | démarrage et édition de liens (chargement en 0x06004000) |
 | `ip/ip.s` | zone système du disque |
 | `construire.sh`, `lancer.sh` | construction du disque, lancement et comparaison |

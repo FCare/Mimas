@@ -1,6 +1,6 @@
 # Plan de couverture du banc matériel
 
-État au 4 décembre 2026. Méthodes : **V** valeur relue par le programme, **Z** zone du tampon
+État au 4 décembre 2026 (soir). Méthodes : **V** valeur relue par le programme, **Z** zone du tampon
 d'image du VDP1 relue et comparée à un modèle, **S** scène capturée et comparée à une image
 calculée sur l'hôte, **T** mesure de temps (compteurs H/V du VDP2, FRT du SH-2).
 
@@ -40,11 +40,15 @@ Copies locales : `~/workspace/saturnVulkan-refs/bancs`.
 | Temps de tracé, dépassement d'une image, interruption de fin de tracé | T | à faire |
 | Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | à faire |
 | Bit 15 des points écrits en demi-luminance, Gouraud, demi-transparence | Z | non tranché par le manuel : à relever sur console |
-| Pré-découpe (Pclp), commandes hors zone, coordonnées extrêmes | Z | à faire |
+| Valeurs limites : coordonnées -1024 et 1023, origine locale à ±1000, sprites 8 × 1, 8 × 255, 504 × 1, découpes d'un point, coin (511, 255) du tampon | Z | fait |
+| Pré-découpe (Pclp), tailles interdites (0), coordonnées hors de -1024..1023 | Z | à faire (le manuel les interdit : relevés sans verdict) |
 
 ## VDP2 (ST-058-R2)
 
-Sortie non relisible : scènes capturées. Il faut d'abord le modèle sur l'hôte (tranche 3).
+Sortie non relisible : scènes capturées (`rom/scenes.c`). Le programme calcule lui-même
+l'image attendue, point par point, et la donne à l'hôte avec la capture. Les scènes actuelles
+n'utilisent que des plans unis : pour vérifier le rendu des motifs il faudra des plans à
+contenu, avec le même procédé.
 
 | Sujet | Méthode | État |
 |---|---|---|
@@ -54,10 +58,16 @@ Sortie non relisible : scènes capturées. Il faut d'abord le modèle sur l'hôt
 | Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | S | à faire |
 | Défilement par ligne, par colonne, zoom par ligne, mosaïque | S | à faire |
 | RBG0, RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres | S | à faire |
-| Fenêtres W0, W1 (rectangle, par ligne), fenêtre de sprites, logique ET/OU par plan | S | à faire |
-| Priorités, fonction spéciale de priorité, les 16 types de sprites, sprites RVB et palette | S | à faire |
-| Calcul de couleur : rapports, addition, étendu, par plan, par point ; écran de ligne, fond, ombres | S | à faire |
-| Décalages de couleur A et B, CRAM modes 0, 1, 2, décalages d'adresse CRAM | S | à faire |
+| Fenêtres de transparence : W0, W1, fenêtre de sprites, intérieur ou extérieur, OU ou ET, les 54 combinaisons sur NBG0, sur les sprites, puis sur NBG0 à NBG3 et sprites ensemble | S | fait (162 scènes) |
+| Fenêtres : bornes (un point, une ligne, une colonne, plein écran, début après fin, fin hors écran, bit 0 de X), fenêtre par ligne | S | fait (20 scènes, 2 provisoires) |
+| Fenêtres sur RBG0, fenêtre de calcul de couleur, fenêtre de paramètres de rotation, W1 par ligne, modes haute résolution et entrelacés | S | à faire |
+| Types de sprites 0 à 7 : bits de priorité vers les registres PRISA à PRISD | S | fait (32 scènes) |
+| Priorités : égalités (sprite, NBG0, NBG1, NBG2, NBG3), priorité 0, priorité 7 ; sprites RVB et palette mêlés ; décalage CRAM des sprites | S | fait (9 scènes) |
+| Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, ombre normale et ombre MSB, sprites sur RBG0 | S | à faire |
+| Calcul de couleur des sprites par rapport (bits CC, condition SPCCCS) | S | fait (2 scènes, tolérance d'un cran : le manuel ne donne pas l'arrondi) |
+| Calcul de couleur : addition, étendu, par plan, par point, autres conditions ; écran de ligne, fond, ombres | S | à faire |
+| Décalage de couleur A sur les sprites, valeurs moyennes et extrêmes (+255, -256) | S | fait (2 scènes) |
+| Décalage de couleur B et sur les plans, CRAM modes 1 et 2, décalages d'adresse CRAM des plans | S | à faire |
 | Résolutions (320, 352, 640, 704 ; 224, 240, 256 ; entrelacé), bords | S | à faire |
 | Changements de registres, de VRAM et de CRAM en cours d'image | S | à faire (c'est le terrain du rendu par bandes) |
 
@@ -102,9 +112,11 @@ Sortie non relisible : scènes capturées. Il faut d'abord le modèle sur l'hôt
 
 ## Ordre proposé
 
-1. VDP1 tranche 1 : fait.
-2. VDP1 tranche 2 : tampons (FBCR, effacement), EDSR/LOPR/COPR dans le temps, modes TVMR.
-3. VDP2 : modèle sur l'hôte et premières scènes (plans en cellules, priorités, fenêtres).
+1. VDP1 tranche 1 et valeurs limites : fait.
+2. Scènes VDP2 avec sprites (fenêtres, types de sprites, priorités, décalages) : fait.
+3. Enchaînement VDP1 vers VDP2 dans le temps : FBCR, effacement, image tracée à N visible à
+   N + 1, EDSR/LOPR/COPR ; ombres ; fenêtre de calcul de couleur ; RBG0.
+3 bis. VDP2 : plans à contenu (cellules, bitmaps), défilement, zoom, cycles VRAM.
 4. SCU : interruptions, timers, DMA, puis DSP.
 5. SMPC, périphériques du SH7604, SCSP, CD-block.
 

@@ -204,6 +204,7 @@ void bm_fin(void) {
 void principal(void) {
   bm_init();
   tests_vdp1();
+  tests_scenes();
   bm_fin();
   for (;;) attente_vblank();
 }

@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Lit le bloc de résultats du banc matériel (fichier .bin écrit par kronos-run --banc).
 
-  rapport.py <bloc.bin> [--tsv fichier] [--releves]
+  rapport.py <bloc.bin> [--tsv fichier] [--releves] [--scenes préfixe]
 
 Affiche les vérifications par section, puis les écarts. --tsv écrit une ligne par
 vérification (section, nom, référence doc, statut, attendu, obtenu), pour la comparaison
 à la référence enregistrée. --releves affiche, pour les écarts de zone du tampon d'image,
 la zone attendue et la zone obtenue.
+--scenes compare chaque capture <préfixe>.scene-N.ppm à l'image attendue
+<préfixe>.scene-N.att que le programme de test a calculée (rom/scenes.c) ; une image des
+points en écart est écrite dans <préfixe>.scene-N.ecarts.ppm.
 Le format du bloc est décrit dans tests/materiel/rom/banc.h.
 """
 import struct
@@ -39,6 +42,67 @@ def lire(chemin):
         mots = struct.unpack(">%dH" % (2 * ZL * ZH), r[8:])
         releves[entree] = (origine >> 16, origine & 0xFFFF, mots[:ZL * ZH], mots[ZL * ZH:])
     return etat, entrees, releves
+
+
+def lire_ppm(chemin):
+    d = open(chemin, "rb").read()
+    champs, pos = [], 0
+    while len(champs) < 4:
+        fin = pos
+        while d[fin:fin + 1] not in (b" ", b"\n"):
+            fin += 1
+        champs.append(d[pos:fin])
+        pos = fin + 1
+    return int(champs[1]), int(champs[2]), d[pos:]
+
+
+def comparer_scenes(prefixe):
+    """Rend une liste de dictionnaires, un par scène capturée."""
+    import glob
+    import os
+    import re
+    resultats = []
+    numeros = sorted(int(re.search(r"scene-(\d+)\.att$", f).group(1)) for f in glob.glob(prefixe + ".scene-*.att"))
+    for n in numeros:
+        base = "%s.scene-%d" % (prefixe, n)
+        a = open(base + ".att", "rb").read()
+        nom, ref, plages, tolerance = struct.unpack(">28s12sII", a[:48])
+        aux, provisoire = a[48:56], struct.unpack(">I", a[56:60])[0]
+        r = dict(n=n, nom=chaine(nom), ref=chaine(ref), aux=aux.hex(), provisoire=bool(provisoire), ecarts=-1, detail="capture absente")
+        resultats.append(r)
+        if not os.path.exists(base + ".ppm"):
+            continue
+        attendu = []
+        for i in range(plages):
+            longueur, couleur = struct.unpack(">HH", a[60 + i * 4: 64 + i * 4])
+            attendu.extend([couleur] * longueur)
+        l, h, points = lire_ppm(base + ".ppm")
+        if l * h != len(attendu):
+            r["detail"] = "capture %dx%d pour %d points attendus" % (l, h, len(attendu))
+            continue
+        ecarts, premier, x0, y0, x1, y1 = 0, None, l, h, -1, -1
+        image = bytearray(l * h * 3)
+        for i, c in enumerate(attendu):
+            att = (c & 31, (c >> 5) & 31, (c >> 10) & 31)
+            obt = (points[i * 3] >> 3, points[i * 3 + 1] >> 3, points[i * 3 + 2] >> 3)
+            if any(abs(att[k] - obt[k]) > tolerance for k in range(3)):
+                x, y = i % l, i // l
+                ecarts += 1
+                x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+                if premier is None:
+                    premier = (x, y, att, obt)
+                image[i * 3: i * 3 + 3] = b"\xff\x00\x00"
+            else:
+                image[i * 3: i * 3 + 3] = bytes(v // 3 for v in points[i * 3: i * 3 + 3])
+        r["ecarts"] = ecarts
+        if ecarts:
+            r["detail"] = "%d points, de (%d,%d) à (%d,%d) ; premier en (%d,%d) : attendu %s, obtenu %s" % (
+                (ecarts, x0, y0, x1, y1) + premier)
+            with open(base + ".ecarts.ppm", "wb") as f:
+                f.write(b"P6\n%d %d\n255\n" % (l, h) + bytes(image))
+        else:
+            r["detail"] = ""
+    return resultats
 
 
 def grille(mots, autres):
@@ -84,13 +148,25 @@ def main():
                       " chiffre hexadécimal de la valeur.\n%-34s%s" % (e["nom"], zx, zy, "attendu", "obtenu"))
                 for a, o in zip(grille(att, obt), grille(obt, att)):
                     print(a + "  " + o)
-    n = sum(1 for e in entrees if e["statut"] in (1, 2))
+    scenes = comparer_scenes(args[args.index("--scenes") + 1]) if "--scenes" in args else []
+    if scenes:
+        print("\n== scènes ==")
+    for r in scenes:
+        note = " (provisoire)" if r["provisoire"] else ""
+        if r["ecarts"]:
+            print("  ECART     %-28s [%s] scène %d, réglages %s : %s%s" % (r["nom"], r["ref"], r["n"], r["aux"], r["detail"], note))
+        else:
+            print("  conforme  %-28s [%s]%s" % (r["nom"], r["ref"], note))
+    n = sum(1 for e in entrees if e["statut"] in (1, 2)) + len(scenes)
+    n_ecarts = len(ecarts) + sum(1 for r in scenes if r["ecarts"])
     print("\n%d vérifications, %d conformes, %d écarts%s" % (
-        n, n - len(ecarts), len(ecarts), "" if etat == 1 else " ; LE PROGRAMME N'A PAS TERMINÉ"))
+        n, n - n_ecarts, n_ecarts, "" if etat == 1 else " ; LE PROGRAMME N'A PAS TERMINÉ"))
     if tsv:
         with open(tsv, "w") as f:
             for e in entrees:
                 f.write("%d\t%s\t%s\t%s\t%X\t%X\n" % (e["section"], e["nom"], e["ref"], STATUTS[e["statut"]], e["attendu"], e["obtenu"]))
+            for r in scenes:
+                f.write("scène %d\t%s\t%s\t%s\t0\t%X\n" % (r["n"], r["nom"], r["ref"], "ECART" if r["ecarts"] else "conforme", r["ecarts"] & 0xFFFFFFFF))
     return 0 if etat == 1 else 3
 
 

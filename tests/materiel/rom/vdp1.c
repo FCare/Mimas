@@ -52,6 +52,7 @@ enum { CTRL, LINK, PMOD, COLR, SRCA, SIZE, XA, YA, XB, YB, XC, YC, XD, YD, GRDA 
 
 static int n_cmd;
 static int zx = 16, zy = 16;      // origine de la zone à l'écran
+static int clip_x = 319, clip_y = 223;   // découpe système posée par debut()
 static u16 att[ZH][ZL];           // modèle de la zone
 static u16 masque = 0xFFFF;       // bits comparés par la prochaine vérification
 static u32 delais;                // tracés dont la fin n'a pas été signalée par CEF
@@ -109,8 +110,8 @@ static void coordonnees_locales(int x, int y) {
 static void debut(u16 fond) {
   int x, y;
   n_cmd = 0;
-  decoupe_systeme(319, 223);
-  decoupe_utilisateur(0, 0, 319, 223);
+  decoupe_systeme(clip_x, clip_y);
+  decoupe_utilisateur(0, 0, clip_x, clip_y);
   coordonnees_locales(zx, zy);
   rectangle(ECD | SPD, fond, 0, 0, ZL - 1, ZH - 1);
   for (y = 0; y < ZH; y++)
@@ -773,6 +774,103 @@ static void enchainement(void) {
   trace_verifie("IGNOREE PUIS APPEL");
 }
 
+// Valeurs limites que le manuel donne : coordonnées de -1024 à 1023 (6.x, tables de
+// commande), caractères de 8 à 504 points de large et de 1 à 255 de haut (6.6), découpe
+// de (0, 0) à (1023, 511), tampon de 512 x 256 en mode normal.
+static void limites(void) {
+  int x, y;
+  bm_section("VDP1 VALEURS LIMITES");
+  bm_ref("VDP1 6 COORD");
+  debut(0);
+  rectangle(ECD | SPD, 0xFFFF, -1024, -1024, 1023, 1023);
+  att_rect(0, 0, ZL - 1, ZH - 1, 0xFFFF);
+  trace_verifie("POLYGONE DE -1024 A 1023");
+
+  debut(0);
+  figure(LIGNE, ECD | SPD, 0xFFFF, -1024, 5, 1023, 5, 0, 0, 0, 0);
+  att_rect(0, 5, ZL - 1, 5, 0xFFFF);
+  trace_verifie("LIGNE H DE -1024 A 1023");
+
+  debut(0);
+  figure(LIGNE, ECD | SPD, 0xFFFF, 9, -1024, 9, 1023, 0, 0, 0, 0);
+  att_rect(9, 0, 9, ZH - 1, 0xFFFF);
+  trace_verifie("LIGNE V DE -1024 A 1023");
+
+  debut(0);
+  coordonnees_locales(zx - 1000, zy - 1000);
+  rectangle(ECD | SPD, 0xFFFF, 1000, 1000, 1003, 1003);
+  att_rect(0, 0, 3, 3, 0xFFFF);
+  trace_verifie("ORIGINE LOCALE A -1000");
+
+  debut(0);
+  coordonnees_locales(zx + 1000, zy + 1000);
+  rectangle(ECD | SPD, 0xFFFF, -1000, -1000, -997, -997);
+  att_rect(0, 0, 3, 3, 0xFFFF);
+  trace_verifie("ORIGINE LOCALE A +1000");
+
+  bm_ref("VDP1 6.6");
+  texture_rvb();
+  charge16(16, 8);
+  debut(0);
+  sprite(NORMAL, MODE(5), 0, 8, 1, 5, 4);
+  for (x = 0; x < 8; x++) att_point(5 + x, 4, tex16[0][x]);
+  trace_verifie("SPRITE 8 X 1");
+
+  // 8 x 255 : la zone est placée en haut de l'écran et montre les 24 dernières lignes
+  for (y = 0; y < 255; y++)
+    for (x = 0; x < 8; x++) REG16(VRAM1 + TEXTURE + (y * 8 + x) * 2) = RVB(x + 1, y & 31, (y >> 5) + 1);
+  zy = 0;
+  debut(0);
+  sprite(NORMAL, MODE(5), 0, 8, 255, 5, -231);
+  for (y = 0; y < ZH; y++)
+    for (x = 0; x < 8; x++) att_point(5 + x, y, RVB(x + 1, (y + 231) & 31, ((y + 231) >> 5) + 1));
+  trace_verifie("SPRITE 8 X 255");
+  zy = 16;
+
+  // 504 x 1 : la zone montre les 32 derniers points
+  for (x = 0; x < 504; x++) REG16(VRAM1 + TEXTURE + x * 2) = RVB(x & 31, (x >> 5) + 1, 1);
+  debut(0);
+  sprite(NORMAL, MODE(5), 0, 504, 1, -(504 - ZL), 4);
+  for (x = 0; x < ZL; x++) att_point(x, 4, RVB((x + 472) & 31, ((x + 472) >> 5) + 1, 1));
+  trace_verifie("SPRITE 504 X 1");
+
+  bm_ref("VDP1 7.1");
+  zx = 0; zy = 0;
+  debut(0);
+  decoupe_systeme(0, 0);
+  rectangle(ECD | SPD, 0xFFFF, 0, 0, ZL - 1, ZH - 1);
+  att_point(0, 0, 0xFFFF);
+  trace_verifie("DECOUPE SYSTEME 0 0");
+
+  // coin bas droit du tampon de 512 x 256
+  zx = 512 - ZL; zy = 256 - ZH;
+  clip_x = 511; clip_y = 255;
+  debut(0);
+  rectangle(ECD | SPD, 0xFFFF, 0, 0, ZL - 1, ZH - 1);
+  att_rect(0, 0, ZL - 1, ZH - 1, 0xFFFF);
+  trace_verifie("COIN 511 255 DU TAMPON");
+  debut(0);
+  rectangle(ECD | SPD, 0xFFFF, ZL - 1, ZH - 1, ZL + 40, ZH + 40);   // déborde du tampon : un seul point
+  att_point(ZL - 1, ZH - 1, 0xFFFF);
+  trace_verifie("DEBORDEMENT DU TAMPON");
+  clip_x = 319; clip_y = 223;
+  zx = 16; zy = 16;
+
+  bm_ref("VDP1 7.2");
+  debut(0);
+  decoupe_utilisateur(zx + 5, zy + 5, zx + 5, zy + 5);
+  rectangle(ECD | SPD | CLIP, 0xFFFF, 0, 0, ZL - 1, ZH - 1);
+  att_point(5, 5, 0xFFFF);
+  trace_verifie("DECOUPE UTIL UN POINT INT");
+
+  debut(0);
+  decoupe_utilisateur(zx + 5, zy + 5, zx + 5, zy + 5);
+  rectangle(ECD | SPD | CLIP | CMOD, 0xFFFF, 0, 0, ZL - 1, ZH - 1);
+  att_rect(0, 0, ZL - 1, ZH - 1, 0xFFFF);
+  att_point(5, 5, 0);
+  trace_verifie("DECOUPE UTIL UN POINT EXT");
+}
+
 void tests_vdp1(void) {
   // Mise en place : TV normale, mode manuel avec un changement de tampon (4.2), puis le
   // tampon de tracé ne bouge plus.
@@ -793,6 +891,7 @@ void tests_vdp1(void) {
   calculs();
   sprites();
   enchainement();
+  limites();
 
   bm_section("VDP1 FIN DE TRACE");
   bm_ref("VDP1 4.6");

@@ -22,6 +22,7 @@ typedef signed int s32;
 //   +0x40  entrées de 64 octets (struct bm_entree)
 //   +0x10000  relevés de zone (struct bm_releve), pour les premiers écarts de zone
 #define BM_BLOC 0x06080000
+#define BM_SCENE (BM_BLOC + 0x24000)   // image attendue de la scène en cours (rom/scenes.c)
 #define BM_MAX_ENTREES 1023
 #define BM_MAX_RELEVES 24
 
@@ -60,7 +61,7 @@ int bm_verifie(const char *nom, u32 attendu, u32 obtenu);
 void bm_releve(const char *nom, u32 valeur);
 struct bm_entree *bm_derniere(void);
 struct bm_releve *bm_nouveau_releve(void);
-void bm_scene(u32 numero);               // demande une capture d'écran et tient 8 images
+void bm_scene(u32 numero);               // signale la scène à capturer et la tient 8 images
 void bm_fin(void);
 
 void attente_vblank(void);               // attend le début du prochain retour de trame
@@ -69,5 +70,6 @@ void ecrit_hex(int col, int lig, int palette, u32 v, int chiffres);
 void ecrit_dec(int col, int lig, int palette, u32 v);
 
 void tests_vdp1(void);
+void tests_scenes(void);
 
 #endif

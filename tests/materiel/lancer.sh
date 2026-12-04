@@ -23,10 +23,11 @@ sortie="$depot/banc-materiel-build/$(basename "$racine")"
 BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin}"
 "$ici/construire.sh" "$sortie" || exit 2
 # Un seul kronos-run lourd à la fois sur la machine (verrou commun aux campagnes).
+rm -f "$sortie/$rendu".scene-*
 flock "$HOME/.cache/kronos-campagne.lock" "$racine/build/frontend/kronos-run" --quiet $opt \
   --core "$racine/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" \
-  --disc "$sortie/banc.iso" --frames 6000 --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
-python3 "$ici/outils/rapport.py" "$sortie/$rendu.bin" --releves --tsv "$sortie/$rendu.tsv" > "$sortie/rapport-$rendu.txt"
+  --disc "$sortie/banc.iso" --frames 40000 --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
+python3 "$ici/outils/rapport.py" "$sortie/$rendu.bin" --releves --scenes "$sortie/$rendu" --tsv "$sortie/$rendu.tsv" > "$sortie/rapport-$rendu.txt"
 code=$?
 grep -E "ECART|relevé " "$sortie/rapport-$rendu.txt" | grep -v "^[A-Z0-9 ]* : zone"
 tail -n 1 "$sortie/rapport-$rendu.txt"

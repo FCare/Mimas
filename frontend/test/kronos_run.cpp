@@ -194,8 +194,18 @@ int main(int argc, char** argv) {
             banc_scene = banc_capture = scene;
             banc_attente = 3;
           }
-          if (banc_capture && banc_attente && --banc_attente == 0 && host.frame_valid()) {
+          if (banc_attente > 1) --banc_attente;
+          // Le cœur saute parfois une image : on attend la première image valide.
+          if (banc_capture && banc_attente == 1 && host.frame_valid()) {
+            banc_attente = 0;
             write_ppm(banc + ".scene-" + std::to_string(banc_capture) + ".ppm", host.read_rgb(), host.frame_width(), host.frame_height());
+            // Image attendue de la scène, calculée par le programme de test (en-tête de 60 octets, puis plages).
+            const std::vector<uint8_t> tete_scene = host.read_work_ram(banc_offset + 0x24000, 60);
+            const std::vector<uint8_t> att = host.read_work_ram(banc_offset + 0x24000, 60 + size_t(mot(tete_scene, 10)) * 4);
+            if (std::FILE* out = std::fopen((banc + ".scene-" + std::to_string(banc_capture) + ".att").c_str(), "wb")) {
+              std::fwrite(att.data(), 1, att.size(), out);
+              std::fclose(out);
+            }
             banc_capture = 0;
           }
           if (mot(tete, 1) == 1) {
