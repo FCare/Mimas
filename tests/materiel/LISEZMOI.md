@@ -78,10 +78,11 @@ Trois sortes de vérification :
   dans `~/workspace/saturnVulkan-refs/sega-docs`. Les numéros de section sont les mêmes dans
   les deux versions. `outils/doc_pages_diff.py` montre ce que la version corrigée change sur
   une page : à consulter avant d'écrire un attendu sur une page marquée KTF.
-  Chaque vérification porte la section du manuel (`bm_ref`). Aucun émulateur n'est une source
-  de vérité.
-- Le cœur Saturn de MiSTer sert d'arbitre de second rang quand le manuel se tait ou est
-  ambigu : un attendu qui vient de lui reste marqué provisoire et le dit (`MISTER.md`).
+  Chaque vérification porte la section du manuel (`bm_ref`).
+- Décision de Francois (5 décembre 2026) : les sources de vérité sont la doc Sega (corrigée),
+  Mednafen (`src/ss`) et le code du cœur MiSTer Saturn. Les mesures sur console sont réservées,
+  bien plus tard, aux bugs les plus difficiles. Ce que dit chaque source est noté dans `MISTER.md` ;
+  quand elles divergent, la scène reste provisoire et le désaccord est écrit.
 - Les tickets de FCare/Kronos sont une source de cas, pas de vérité : une règle tirée d'un
   ticket est vérifiée dans le manuel, et la vérification porte le numéro du ticket.
 - Ne vérifier que ce que le manuel fixe sans ambiguïté. Quand il ne décrit pas un détail
