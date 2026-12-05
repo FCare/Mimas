@@ -24,6 +24,7 @@
 #include "stv.h"
 #include "yabause.h"
 #include "yui.h"
+#include "savestate.h"
 #include "cheat.h"
 
 #include "cs0.h"
@@ -1237,6 +1238,13 @@ static void * frame_savestate_get_buffer() {
    return frame_savestate.buffer;
 }
 
+// Empreinte de l'état complet, par section (kronos-run --state-trace). Hors API libretro.
+RETRO_API int kronos_state_fingerprint(char *out, size_t size)
+{
+   if (!rendering_started) return -1;
+   return YabStateFingerprint(out, size);
+}
+
 size_t retro_serialize_size(void)
 {
    // Disabling savestates until they are safe
@@ -1265,9 +1273,9 @@ bool retro_serialize(void *data, size_t size)
 
 bool retro_unserialize(const void *data, size_t size)
 {
-   // Disabling savestates until they are safe
+   // Pas d'état avant que le rendu ait démarré : refusé (l'appelant réessaie après une image)
    if (!rendering_started)
-      return true;
+      return false;
 
    int error = YabLoadStateBuffer(data, size);
    if (VIDCore) VIDCore->Resize(0, 0, window_width, window_height, 0);

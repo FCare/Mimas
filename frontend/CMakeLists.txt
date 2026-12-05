@@ -14,7 +14,10 @@ target_include_directories(libretro_host PUBLIC ${LIBRETRO_INCLUDE} ${CMAKE_CURR
 target_link_libraries(libretro_host PUBLIC ${CMAKE_DL_LIBS} Vulkan::Vulkan)
 target_compile_options(libretro_host PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 
-add_executable(kronos-run test/kronos_run.cpp)
+# kronos-run lit l'en-tête des sauvegardes d'état sans le cœur (--state-info).
+set(KRONOS_STATE ${CMAKE_CURRENT_SOURCE_DIR}/../yabause/src/sys/state)
+add_executable(kronos-run test/kronos_run.cpp ${KRONOS_STATE}/src/savestate_info.c)
+target_include_directories(kronos-run PRIVATE ${KRONOS_STATE}/include)
 target_link_libraries(kronos-run PRIVATE libretro_host Vulkan::Vulkan)
 target_compile_options(kronos-run PRIVATE -Wall -Wextra)
 

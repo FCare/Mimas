@@ -24,6 +24,7 @@
     \brief SH2 interpreter interface
 */
 
+#include "savestate.h"
 #include "sh2core.h"
 #include "cs0.h"
 #include "debug.h"
@@ -1072,6 +1073,85 @@ void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr) {
     const u32 idx = (a >> 1) & cacheMask[cid];
     const opcode_func f = cacheCode[cpu][cid][idx];
     if (cid != 8 && f != decode && !SH2KronosIsHook(f)) cacheSet(cpu, cid, idx, decode);
+  }
+}
+
+/* Sauvegarde d'état (sh2core.c, SH2StateSync) : les crochets posés dans la table de code
+   décodé font partie de l'état de la machine (retour d'interruption, interruption notifiée
+   qui attend la prochaine instruction, fonctions de sauvegarde du BIOS détournées). Ils sont
+   écrits comme une liste (zone, indice, genre). Le reste de la table se déduit de la mémoire :
+   au chargement tout est remis à « pas encore décodé », puis les crochets sont reposés.
+   Zone 8 (adresses sans mémoire) : les entrées qu'une écriture a sorties de SH2undecoded. */
+static opcode_func hookOfKind(u32 kind) {
+  if (kind == 0) return decode;
+  if (kind == 1) return decodeInt;
+  if (kind == 2) return outOfInt;
+  if (kind == 3) return BUPDetectInit;
+  if (kind == 4) return BUPInstallHooks;
+  if (kind >= 5 && kind < 15) return BUPEntries[kind - 5];
+  return NULL;
+}
+static int kindOfHook(opcode_func f) {
+  int i;
+  if (f == decodeInt) return 1;
+  if (f == outOfInt) return 2;
+  if (f == BUPDetectInit) return 3;
+  if (f == BUPInstallHooks) return 4;
+  for (i = 0; i < 10; i++) if (f == BUPEntries[i]) return 5 + i;
+  return -1;
+}
+static INLINE u32 zonePages(int cid) { const u32 n = (u32)cacheSize[cid] >> CODE_PAGE_SHIFT; return n ? n : 1; }
+
+void SH2KronosStateHooks(SH2_struct *context, StateIO *io) {
+  const int cpu = context->isslave;
+  u32 count = 0, n = 0;
+  int cid, pass;
+  if (io->loading) {
+    // tout oublier, pour ce processeur
+    for (cid = 0; cid < 9; cid++) {
+      const opcode_func blank = (cid == 8) ? SH2undecoded : decode;
+      u32 page, j;
+      for (page = 0; page < zonePages(cid); page++) {
+        if (cid != 8 && codePages[cpu][cid][page] == 0) continue;
+        for (j = 0; j < CODE_PAGE_ENTRIES; j++) {
+          const u32 idx = (page << CODE_PAGE_SHIFT) + j;
+          if (idx >= (u32)cacheSize[cid]) break;
+          if (cacheCode[cpu][cid][idx] != blank) cacheSet(cpu, cid, idx, blank);
+        }
+      }
+    }
+    ST32(io, count);
+    for (n = 0; n < count && !io->error; n++) {
+      u32 zone = 0, idx = 0, kind = 0;
+      opcode_func f;
+      ST8(io, zone); ST32(io, idx); ST8(io, kind);
+      f = hookOfKind(kind);
+      if (zone < 9 && idx < (u32)cacheSize[zone] && f != NULL) cacheSet(cpu, (int)zone, idx, f);
+      else io->error = 1;
+    }
+    return;
+  }
+  // écriture : première passe pour compter, seconde pour écrire
+  for (pass = 0; pass < 2; pass++) {
+    if (pass == 1) ST32(io, count);
+    for (cid = 0; cid < 9; cid++) {
+      u32 page, j;
+      for (page = 0; page < zonePages(cid); page++) {
+        if (codePages[cpu][cid][page] == 0) continue;
+        for (j = 0; j < CODE_PAGE_ENTRIES; j++) {
+          const u32 idx = (page << CODE_PAGE_SHIFT) + j;
+          opcode_func f;
+          int kind;
+          if (idx >= (u32)cacheSize[cid]) break;
+          f = cacheCode[cpu][cid][idx];
+          if (cid == 8) kind = (f != SH2undecoded) ? 0 : -1;
+          else kind = (f != decode) ? kindOfHook(f) : -1;
+          if (kind < 0) continue;
+          if (pass == 0) count++;
+          else { u32 zone = (u32)cid, at = idx, k = (u32)kind; ST8(io, zone); ST32(io, at); ST8(io, k); }
+        }
+      }
+    }
   }
 }
 

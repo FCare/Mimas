@@ -70,6 +70,13 @@ class LibretroHost {
   VkPhysicalDevice vk_gpu() const { return vk_setup_.gpu; }
   const retro_vulkan_image* vk_image() const { return vk_has_image_ ? &vk_image_ : nullptr; }
 
+  // Sauvegarde d'état (retro_serialize / retro_unserialize). `save_state` rend un tampon
+  // vide si le cœur refuse. `state_fingerprint` : empreinte de l'état complet par section,
+  // sans écrire de fichier (symbole kronos_state_fingerprint du cœur ; vide s'il est absent).
+  std::vector<uint8_t> save_state();
+  bool load_state(const std::vector<uint8_t>& data);
+  std::string state_fingerprint();
+
   const retro_system_av_info& av_info() const { return av_; }
   const std::string& core_name() const { return core_name_; }
 

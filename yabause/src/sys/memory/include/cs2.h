@@ -266,6 +266,7 @@ typedef struct {
    u32 firstprogaddr;
    u32 firstprogsize;
    u64 gameid;
+   u32 ipcrc;   // CRC32 du premier secteur du disque (identifie le jeu dans les sauvegardes d'état)
 } ip_struct;
 
 extern Cs2 * Cs2Area;

@@ -24,6 +24,7 @@
 
 #include <stdlib.h>
 #include <ctype.h>
+#include "savestate.h"
 #include "cs2.h"
 #include "debug.h"
 #include "error.h"
@@ -3986,6 +3987,7 @@ u8 Cs2GetIP(int autoregion) {
       // Make sure we're dealing with a saturn game
       if (memcmp(buf, "SEGA SEGASATURN", 15) == 0)
       {
+         cdip->ipcrc = KssCrc32(0, buf, 2048);
          memcpy(cdip->system, buf, 16);
          cdip->system[16]='\0';
          memcpy(cdip->company, buf+0x10, 16);
