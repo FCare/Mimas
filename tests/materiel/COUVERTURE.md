@@ -155,7 +155,7 @@ refus est la liste de ce qui reste.
 | V1-2 | Modèle de tracé du VDP1 sur l'hôte : obliques, polygones et sprites déformés quelconques, agrandissement et réduction, HSS, Gouraud interpolé, pré-découpe | fait (35 scènes au hasard, `rom/trace.c`) : l'attendu est le VDP1 du cœur MiSTer simulé par Verilator (`modele/vdp1_mister`, Docker), adapté au manuel sur le code transparent RVB ; provisoire jusqu'à des mesures sur console |
 | V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | fait en partie : 8 bits en haute résolution (3 relectures, 10 scènes d'affichage) ; restent le mode rotation 512 x 512, le mode HDTV, le double entrelacement |
 | V1-4 | Modes manuels d'effacement et de changement, VBE, arrêt forcé, LOPR, COPR en cours de tracé | fait (14 vérifications, toutes conformes) ; reste « image tracée à N visible à N + 1 » (capture) |
-| V1-5 | Durées de tracé, interruption de fin, accès du processeur pendant le tracé | commencé : 9 scènes de durée (provisoires, attendu du VDP1 de MiSTer simulé), rythme du FRT ; restent l'interruption de fin et les accès du processeur |
+| V1-5 | Durées de tracé, interruption de fin, accès du processeur pendant le tracé | commencé : 9 scènes de durée (provisoires, attendu du VDP1 de MiSTer simulé), rythme du FRT ; interruption de fin (IST) faite ; restent les accès du processeur pendant le tracé |
 
 Les tranches V2-1 à V2-8 et V1-2 à V1-4 ne dépendent que du manuel et du banc. V2-9 demande
 une évolution de la capture, V2-12 et V1-5 une tranche « temps » (interruptions, compteurs).

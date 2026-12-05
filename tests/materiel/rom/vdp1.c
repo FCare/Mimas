@@ -1109,6 +1109,16 @@ static void changement(void) {
   bm_verifie("ARRET FORCE SANS CEF", 0, (u32)((EDSR >> 1) & 1));
   bm_verifie("ARRET FORCE AVANT LA FIN", 1, (u32)(sonde() != RVB(3, 2, 1)));
   PTMR = 0;
+
+  // interruption de fin de tracé : le SCU en garde la trace dans IST (bit 13, « Sprite Draw End »), même
+  // masquée ; une écriture de 0 l'efface (manuel SCU, IST ; cœur MiSTer, SCU.sv 2757 et 2768)
+  bm_ref("SCU IST");
+  REG32(0x25FE00A4) = ~(1u << 13);
+  bm_verifie("IST FIN DE TRACE EFFACEE", 0, (REG32(0x25FE00A4) >> 13) & 1);
+  carre(RVB(5, 5, 5));
+  bm_verifie("IST FIN DE TRACE APRES CEF", 1, (REG32(0x25FE00A4) >> 13) & 1);
+  REG32(0x25FE00A4) = ~(1u << 13);
+  bm_verifie("IST FIN DE TRACE EFFACEE ENSUITE", 0, (REG32(0x25FE00A4) >> 13) & 1);
 }
 
 void tests_vdp1(void) {

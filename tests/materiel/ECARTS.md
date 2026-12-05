@@ -380,3 +380,5 @@ peut-être plus longue), et la mesure dépend du FRT de l'émulateur.
   passes au lieu de 56 150 (φ/8 : 449 204 φ par image NTSC de 224 lignes) ; écart.
 - Kronos met de 2,3 à 5,5 fois plus longtemps que la simulation : 4,6 images au lieu de 0,83 pour quatre
   polygones plein écran, 0,84 au lieu de 0,20 pour 60 lignes.
+- Interruption de fin de tracé (bit 13 de IST du SCU, 3 vérifications) : posée à la fin du tracé, effacée
+  par une écriture de 0 : conforme.
