@@ -2386,6 +2386,10 @@ extern void vk_vdp2_sync(void);
 extern void vk_vdp2_init(void);
 extern void vk_vdp2_prep_join(void);
 extern void vk_vdp2_set_band_callbacks(void (*prologue)(void), void (*start)(void), void (*cut)(int, int), void (*end)(int, int));
+extern void vk_vdp2_set_line_callback(void (*line)(int));
+static void vk_line_capture(int L);
+static void vk_line_capture_apply(void);
+extern int vk_back_captured;
 extern u16 vk_snap_vdp1_tvmr;
 static void vk_band_prologue(void);
 static void vk_band_start(void);
@@ -2398,6 +2402,7 @@ void VIDCSVdp2Draw(void)
   static int init = 0;
   if (!init) {
     vk_vdp2_set_band_callbacks(vk_band_prologue, vk_band_start, vk_band_cut, vk_band_end);
+    vk_vdp2_set_line_callback(vk_line_capture);
     vk_vdp2_init();
     init = 1;
   }
@@ -2597,6 +2602,7 @@ static void vk_band_end_in(int display, int redo) {
     return;
   }
   if (redo || !vk_band_started) {
+    vk_back_captured = 0;
     for (int p = 0; p < 6; ++p) vk_band_reset_level(NBG0 + p);
     VIDCSVdp2DrawScreens();  /* tout, avec l'état de fin d'image (comme avant les bandes) */
   } else {
@@ -2606,6 +2612,7 @@ static void vk_band_end_in(int display, int redo) {
     if (vk_snap_vdp1_tvmr & 0x02) Vdp2ReadRotationTable(0, &Vdp1ParaA, &Vdp2Lines[VDP2_DRAW_LINE_VK], Vdp2Ram);
     Vdp2DrawBackScreen(&Vdp2Lines[VDP2_DRAW_LINE_VK]);
     Vdp2DrawLineColorScreen(&Vdp2Lines[VDP2_DRAW_LINE_VK]);
+    vk_line_capture_apply();  /* fond, couleur de ligne, fenêtres : valeurs de chaque ligne */
     if (vk_band_fallback) YglCacheReset(YglTM_vdp2);
     if (vk_band_fallback & 0x10) vk_band_rbg(4, 0);
     for (int p = 3; p >= 0; --p)
@@ -4311,6 +4318,81 @@ static void Vdp2DrawLineColorScreen(Vdp2 *varVdp2Regs)
 
   YglSetLineColorScreen(line_pixel_data, line_cnt);
 
+}
+
+//////////////////////////////////////////////////////////////////////////////
+/* Rendu par ligne : écran de fond, écran de couleur de ligne et fenêtres relevés à la fin
+   de chaque ligne (fil VDP2, HBlankIN), avec les registres, la VRAM et la CRAM de ce
+   moment. Mêmes formules que Vdp2DrawBackScreen, Vdp2DrawLineColorScreen et
+   Vdp2GenerateWindowInfo, qui lisent tout en fin d'image. */
+static u32 vk_cap_back[512], vk_cap_lncl[512], vk_cap_win[2][512];
+static int vk_cap_rows = 0;  /* rangées d'image relevées depuis la ligne 0 */
+int vk_back_captured = 0;    /* vk_backend.c : le fond de chaque rangée est dans backcolor_buf */
+
+static u32 vk_cap_window(int v, int HShift, u32 lwta_u, u32 lwta_l, u16 sy, u16 ey, u16 sx, u16 ex) {
+  if (!(v >= sy && v <= ey)) return 0x000000FF;
+  if (lwta_u & 0x8000) {
+    const u32 a = (u32)((((lwta_u & 0x07) << 15) | (lwta_l >> 1)) << 2);
+    const short HStart = Vdp2RamReadWord(NULL, Vdp2Ram, a + (v << 2)) & 0xFFFF;
+    const short HEnd = Vdp2RamReadWord(NULL, Vdp2Ram, a + (v << 2) + 2) & 0xFFFF;
+    if ((HEnd < HStart) || (HEnd < 0)) return 0x000000FF;
+    return (u32)((HStart >> HShift) | ((HEnd >> HShift) << 16));
+  }
+  if (((short)ey < (short)sy) || ((short)ey < 0)) return 0x000000FF;
+  return (u32)((sx >> HShift) | ((ex >> HShift) << 16));
+}
+
+static void vk_line_capture(int L) {
+  if (vk_applied_tvmd < 0 || L < 0 || L >= 270) return;
+  Vdp2* r = &Vdp2Lines[L];
+  const int sh = (_Ygl->rheight > 256) ? 1 : 0;
+  const int HShift = (_Ygl->rwidth >= 640) ? 0 : 1;
+  u32 scrAddr;
+  if (r->VRSIZE & 0x8000) scrAddr = (((r->BKTAU & 0x7) << 16) | r->BKTAL) * 2;
+  else scrAddr = (((r->BKTAU & 0x3) << 16) | r->BKTAL) * 2;
+  const u32 lcAddr = (r->LCTA.all & 0x7FFFF) << 1;
+  const u8 lcAlpha = ((~r->CCRLB & 0x1F) << 3) | NONE;
+  if (L == 0) vk_cap_rows = 0;
+  for (int p = L << sh; p < ((L + 1) << sh) && p < 512; ++p) {
+    int dot;
+    if ((r->BKTAU & 0x8000) != 0) {
+      vdp2draw_struct info = {0};
+      u8 cr, cg, cb, ca;
+      ReadVdp2ColorOffset(r, &info, 0x20);
+      dot = Vdp2RamReadWord(NULL, Vdp2Ram, (scrAddr + 2 * p));
+      cr = Y_MAX(((dot & 0x1F) << 3) + info.cor, 0);
+      cg = Y_MAX((((dot & 0x3E0) >> 5) << 3) + info.cog, 0);
+      cb = Y_MAX((((dot & 0x7C00) >> 10) << 3) + info.cob, 0);
+      ca = ((~r->CCRLB & 0x1F00) >> 5) | NONE;
+      vk_cap_back[p] = ((u32)ca << 24) | ((u32)(cb & 0xFF) << 16) | ((u32)(cg & 0xFF) << 8) | (cr & 0xFF);
+    } else {
+      dot = Vdp2RamReadWord(NULL, Vdp2Ram, scrAddr);
+      vk_cap_back[p] = ((u32)(0xF8 | NONE) << 24) | ((u32)(((dot & 0x7C00) >> 10) << 3) << 16) |
+                       ((u32)(((dot & 0x3E0) >> 5) << 3) << 8) | (u32)((dot & 0x1F) << 3);
+    }
+    vk_cap_lncl[p] = Vdp2ColorRamGetLineColor(Vdp2RamReadWord(NULL, Vdp2Ram, lcAddr + ((r->LCTA.part.U & 0x8000) ? 2 * p : 0)), lcAlpha);
+    vk_cap_win[0][p] = vk_cap_window(p, HShift, r->LWTA0.part.U, r->LWTA0.part.L, r->WPSY0, r->WPEY0, r->WPSX0, r->WPEX0);
+    vk_cap_win[1][p] = vk_cap_window(p, HShift, r->LWTA1.part.U, r->LWTA1.part.L, r->WPSY1, r->WPEY1, r->WPSX1, r->WPEX1);
+    vk_cap_rows = p + 1;
+  }
+}
+
+/* Fin d'image : ce que la composition lit prend les valeurs relevées ligne par ligne. */
+static void vk_line_capture_apply(void) {
+  int rows = vk_cap_rows;
+  if (rows > _Ygl->rheight) rows = _Ygl->rheight;
+  if (rows <= 0) { vk_back_captured = 0; return; }
+  u32* back = YglGetBackColorPointer();
+  u32* lncl = YglGetLineColorScreenPointer();
+  if (back) memcpy(back, vk_cap_back, (size_t)rows * 4);
+  if (lncl) memcpy(lncl, vk_cap_lncl, (size_t)rows * 4);
+  for (int i = 0; i < 2; ++i) {
+    if (!_Ygl->win[i]) continue;
+    memcpy(_Ygl->win[i], vk_cap_win[i], (size_t)rows * 4);
+    for (int p = rows; p < 512; p++) _Ygl->win[i][p] = _Ygl->win[i][rows - 1];
+  }
+  _Ygl->needWinUpdate = 1;
+  vk_back_captured = back ? rows : 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////

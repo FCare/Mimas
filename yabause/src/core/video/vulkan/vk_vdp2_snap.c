@@ -136,6 +136,9 @@ void vk_vdp2_set_band_callbacks(void (*prologue)(void), void (*start)(void), voi
   cb_end = end;
 }
 
+static void (*cb_line)(int line) = NULL;          /* fil VDP2 : fin de la ligne line, état à jour */
+void vk_vdp2_set_line_callback(void (*line)(int)) { cb_line = line; }
+
 static int bands_on = -1, sync_mode = -1;
 static void read_env(void) {
   if (bands_on < 0) { const char* e = getenv("KRONOS_VDP2_BANDES"); bands_on = !(e && *e == '0'); }
@@ -271,10 +274,12 @@ static int process(const V2Msg* m) {
         c_in_frame = 1;
         c_pending = 0;
         vknbg_rec_line(0);
+        if (cb_line) cb_line(0);
         if (bands_on && cb_start) cb_start();
       } else if (L < max_lines()) {
         vknbg_rec_line(L);
         c_pending |= set_lines_from(L);
+        if (cb_line) cb_line(L);
         if (c_in_frame && bands_on && c_pending && cb_cut) cb_cut(c_pending, L);
         c_pending = 0;
       }

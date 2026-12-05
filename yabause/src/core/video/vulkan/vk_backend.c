@@ -83,6 +83,8 @@ static void vdp1_ensure(void);
 static u32* vdp1_framebuffer(int frame);
 
 #define KVK_MAX_FRAMES 4
+#define KVK_STRIPS 48      /* bandes de composition par image, au plus */
+#define KVK_UBO_SLOT 512u   /* uniformes d'une bande dans le tampon d'uniformes */
 #define KVK_MAX_COMPOSE 128
 #define KVK_VERTEX_BYTES (32u << 20)
 
@@ -747,7 +749,7 @@ static int vk_render_init(void) {
     vkAllocateCommandBuffers(g_vk.device, &cai, &R.frame[f].cmd);
     if (!buffer_create(&R.frame[f].upload, UP_ATLAS + 2048 * 1024 * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT) ||
         !buffer_create(&R.frame[f].vertices, KVK_VERTEX_BYTES, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) ||
-        !buffer_create(&R.frame[f].ubo, sizeof(KvkBlitUniforms), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT))
+        !buffer_create(&R.frame[f].ubo, KVK_STRIPS * KVK_UBO_SLOT, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT))
       return 0;
   }
   VkSamplerCreateInfo sci = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -825,7 +827,7 @@ static int vk_render_init(void) {
 
   /* Composition */
   VkDescriptorSetLayoutBinding cb[1 + KVK_COMPOSE_SAMPLERS];
-  VkDescriptorSetLayoutBinding ub = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+  VkDescriptorSetLayoutBinding ub = {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
   cb[0] = ub;
   for (int i = 1; i <= KVK_COMPOSE_SAMPLERS; ++i) {
     VkDescriptorSetLayoutBinding b = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
@@ -842,7 +844,7 @@ static int vk_render_init(void) {
      (s_texture0..5) et le tampon d'uniformes changent à chaque image. */
   VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                  3 * (1 + 2 * KVK_MAX_FRAMES) + (KVK_COMPOSE_SAMPLERS + 3) * KVK_MAX_FRAMES},
-                                {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, KVK_MAX_FRAMES}};
+                                {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, KVK_MAX_FRAMES}};
   VkDescriptorPoolCreateInfo dpi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
   dpi.maxSets = 1 + 5 * KVK_MAX_FRAMES;
   dpi.poolSizeCount = 2;
@@ -875,7 +877,7 @@ static int vk_render_init(void) {
     w.dstSet = set;
     w.dstBinding = 0;
     w.descriptorCount = 1;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     w.pBufferInfo = &bi;
     vkUpdateDescriptorSets(g_vk.device, 1, &w, 0, NULL);
     for (int i = 1; i <= KVK_COMPOSE_SAMPLERS; ++i) write_image_desc(set, (uint32_t)i, R.dummy.view);
@@ -1282,6 +1284,14 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs, i
   /* écran de fond (YglDrawBackScreen, ou effacement à la dernière couleur) */
   u32* back = (u32*)(up + UP_BACK);
   const u32 last = pack_color(_Ygl->last_back_color);
+  extern int vk_back_captured;  /* vidcs.c : fond relevé à chaque ligne, une valeur par rangée de l'image Saturn */
+  if (vk_back_captured > 0 && _Ygl->rheight > 0) {
+    for (unsigned y = 0; y < R.out_h && y < 1024; ++y) {
+      unsigned row = y * (unsigned)_Ygl->rheight / R.out_h;
+      if (row >= (unsigned)vk_back_captured) row = (unsigned)vk_back_captured - 1;
+      back[y] = _Ygl->backcolor_buf[row];
+    }
+  } else
   for (unsigned y = 0; y < R.out_h && y < 1024; ++y)
     back[y] = (varVdp2Regs->BKTAU & 0x8000) ? _Ygl->backcolor_buf[y < 512 ? y : 511] : last;
   /* atlas : lignes utilisées depuis la dernière image */
@@ -1458,6 +1468,92 @@ static void fill_uniforms(KvkBlitUniforms* u, int nb_modes, const int* modescree
   memcpy(u->rotVdp1, &m.m[0][0], sizeof(u->rotVdp1));
 }
 
+/* Fenêtres utilisées par chaque écran, d'après les registres d'une ligne (mêmes règles que
+   Vdp2GenerateWindowInfo, vidcs.c). Indices : enBG, SPRITE + 1 pour la fenêtre de calcul. */
+static void win_flags(const Vdp2* r, int* w0, int* w0m, int* w1, int* w1m, int* ws, int* wsm, int* wop) {
+  const u16 ctl[4] = {r->WCTLA, r->WCTLB, r->WCTLC, r->WCTLD};
+  const int ids[8] = {NBG0, NBG1, NBG2, NBG3, RBG0, SPRITE, -1, SPRITE + 1};
+  for (int k = 0; k < 8; ++k) {
+    const int id = ids[k];
+    if (id < 0) continue;
+    const u16 c = (u16)(ctl[k >> 1] >> ((k & 1) * 8));
+    w0m[id] = c & 1;
+    w0[id] = (c >> 1) & 1;
+    w1m[id] = (c >> 2) & 1;
+    w1[id] = (c >> 3) & 1;
+    wsm[id] = (c >> 4) & 1;
+    ws[id] = (c >> 5) & 1;
+    wop[id] = (c >> 7) & 1;
+  }
+  w0[RBG1] = w0[NBG0]; w0m[RBG1] = w0m[NBG0]; w1[RBG1] = w1[NBG0]; w1m[RBG1] = w1m[NBG0];
+  ws[RBG1] = ws[NBG0]; wsm[RBG1] = wsm[NBG0]; wop[RBG1] = wop[NBG0];
+}
+
+/* État de la composition pour les registres d'une ligne : uniformes et programme. */
+typedef struct { KvkBlitUniforms u; int prog; } ComposeState;
+unsigned long long g_compose_strips, g_compose_frames;
+static void compose_state(ComposeState* st, Vdp2* regs, const int* drawScreen, int* prio_layer) {
+    int w0[enBGMAX + 1] = {0}, w0m[enBGMAX + 1] = {0}, w1[enBGMAX + 1] = {0}, w1m[enBGMAX + 1] = {0};
+    int ws[enBGMAX + 1] = {0}, wsm[enBGMAX + 1] = {0}, wop[enBGMAX + 1] = {0};
+    win_flags(regs, w0, w0m, w1, w1m, ws, wsm, wop);
+    for (int i = 0; i < 6; ++i) prio_layer[i] = 0;
+    const int vdp2screens[] = {RBG0, RBG1, NBG0, NBG1, NBG2, NBG3};
+    int lncl[7], lncl_draw[7] = {0};
+    int modescreens[7] = {0}, useLineColorOffset[6] = {0}, isRGB[7] = {0}, isBlur[7] = {0}, isPerline[8] = {0},
+        isShadow[7] = {0};
+    int winS_draw = 0, winS_mode_draw = 0, win0_draw = 0, win0_mode_draw = 0, win1_draw = 0, win1_mode_draw = 0,
+        win_op_draw = 0;
+    int id = 0;
+    lncl[0] = (regs->LNCLEN >> 0) & 0x1;
+    lncl[1] = (regs->LNCLEN >> 1) & 0x1;
+    lncl[2] = (regs->LNCLEN >> 2) & 0x1;
+    lncl[3] = (regs->LNCLEN >> 3) & 0x1;
+    lncl[4] = (regs->LNCLEN >> 4) & 0x1;
+    lncl[5] = (regs->LNCLEN >> 0) & 0x1;
+    lncl[6] = (regs->LNCLEN >> 5) & 0x1;
+    for (int j = 0; j < 6; j++) {
+      const int s = vdp2screens[j];
+      if (drawScreen[s] == 0) continue;
+      prio_layer[id] = s + 1;
+      if (s == RBG0) useLineColorOffset[id] = _Ygl->useLineColorOffset[0];
+      if (s == RBG1) useLineColorOffset[id] = _Ygl->useLineColorOffset[1];
+      modescreens[id] = setupBlend(regs, s);
+      isRGB[id] = setupColorMode(regs, s);
+      isBlur[id] = setupBlur(regs, s);
+      isPerline[id] = s;
+      isShadow[id] = setupShadow(regs, s);
+      lncl_draw[id] = lncl[s];
+      winS_draw |= (ws[s] << id);
+      winS_mode_draw |= (wsm[s] << id);
+      win0_draw |= (w0[s] << id);
+      win0_mode_draw |= (w0m[s] << id);
+      win1_draw |= (w1[s] << id);
+      win1_mode_draw |= (w1m[s] << id);
+      win_op_draw |= (wop[s] << id);
+      id++;
+    }
+    isBlur[6] = setupBlur(regs, SPRITE);
+    lncl_draw[6] = lncl[6];
+    isPerline[6] = 6;
+    isPerline[7] = 7;
+    for (int i = 6; i < 8; i++) {
+      winS_draw |= ws[i] << i;
+      winS_mode_draw |= wsm[i] << i;
+      win0_draw |= w0[i] << i;
+      win0_mode_draw |= w0m[i] << i;
+      win1_draw |= w1[i] << i;
+      win1_mode_draw |= w1m[i] << i;
+      win_op_draw |= wop[i] << i;
+    }
+    isShadow[6] = setupShadow(regs, SPRITE);
+    modescreens[6] = setupBlend(regs, 6);
+
+    fill_uniforms(&st->u, id, modescreens, isRGB, isBlur, isPerline, isShadow, lncl_draw,
+                  winS_draw, winS_mode_draw, win0_draw, win0_mode_draw, win1_draw, win1_mode_draw, win_op_draw,
+                  useLineColorOffset, regs);
+    st->prog = getVDP2ProgIndex(regs, id);
+}
+
 /* Mesure (KRONOS_TIMING) : 0 tracé VDP1 en attente, 1 attente de l'image GPU, 2 envoi des
    données par ligne, 3 enregistrement des plans et de la composition. */
 unsigned long long g_tm_render_ns[4];
@@ -1550,69 +1646,41 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
       if ((Vdp2External.disptoggle & (1 << i)) == 0) drawScreen[i] = 0;
     }
 
-    const int vdp2screens[] = {RBG0, RBG1, NBG0, NBG1, NBG2, NBG3};
-    int lncl[7], lncl_draw[7] = {0};
+    /* Composition par bandes de lignes : l'état de la composition (calcul de couleur,
+       fenêtres, formats, priorités des sprites...) est calculé avec les registres de chaque
+       ligne ; les lignes voisines au même état forment une bande, tracée d'un coup. */
     int prio_layer[6] = {0};
-    int modescreens[7] = {0}, useLineColorOffset[6] = {0}, isRGB[7] = {0}, isBlur[7] = {0}, isPerline[8] = {0},
-        isShadow[7] = {0};
-    int winS_draw = 0, winS_mode_draw = 0, win0_draw = 0, win0_mode_draw = 0, win1_draw = 0, win1_mode_draw = 0,
-        win_op_draw = 0;
-    int id = 0;
-    lncl[0] = (varVdp2Regs->LNCLEN >> 0) & 0x1;
-    lncl[1] = (varVdp2Regs->LNCLEN >> 1) & 0x1;
-    lncl[2] = (varVdp2Regs->LNCLEN >> 2) & 0x1;
-    lncl[3] = (varVdp2Regs->LNCLEN >> 3) & 0x1;
-    lncl[4] = (varVdp2Regs->LNCLEN >> 4) & 0x1;
-    lncl[5] = (varVdp2Regs->LNCLEN >> 0) & 0x1;
-    lncl[6] = (varVdp2Regs->LNCLEN >> 5) & 0x1;
-    for (int j = 0; j < 6; j++) {
-      const int s = vdp2screens[j];
-      if (drawScreen[s] == 0) continue;
-      prio_layer[id] = s + 1;
-      if (s == RBG0) useLineColorOffset[id] = _Ygl->useLineColorOffset[0];
-      if (s == RBG1) useLineColorOffset[id] = _Ygl->useLineColorOffset[1];
-      modescreens[id] = setupBlend(varVdp2Regs, s);
-      isRGB[id] = setupColorMode(varVdp2Regs, s);
-      isBlur[id] = setupBlur(varVdp2Regs, s);
-      isPerline[id] = s;
-      isShadow[id] = setupShadow(varVdp2Regs, s);
-      lncl_draw[id] = lncl[s];
-      winS_draw |= (WinS[s] << id);
-      winS_mode_draw |= (WinS_mode[s] << id);
-      win0_draw |= (_Ygl->Win0[s] << id);
-      win0_mode_draw |= (_Ygl->Win0_mode[s] << id);
-      win1_draw |= (_Ygl->Win1[s] << id);
-      win1_mode_draw |= (_Ygl->Win1_mode[s] << id);
-      win_op_draw |= (_Ygl->Win_op[s] << id);
-      id++;
+    static ComposeState cst[KVK_STRIPS];
+    int cstart[KVK_STRIPS + 1];
+    int ncs = 0;
+    {
+      int nl = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
+      static int strips_on = -1;
+      if (strips_on < 0) { const char* e = getenv("KRONOS_VDP2_COMPOSE"); strips_on = !(e && !strcmp(e, "image")); }
+      if (nl < 1 || !strips_on) nl = 1;
+      ComposeState tmp;
+      for (int line = 0; line < nl; ++line) {
+        Vdp2* lr = line == 0 ? varVdp2Regs : &Vdp2Lines[line];
+        if (line > 1 && !memcmp(lr, lr - 1, sizeof(Vdp2))) continue;
+        compose_state(&tmp, lr, drawScreen, prio_layer);
+        if (ncs > 0 && tmp.prog == cst[ncs - 1].prog && !memcmp(&tmp.u, &cst[ncs - 1].u, sizeof(tmp.u))) continue;
+        if (ncs == KVK_STRIPS) break;  /* garde-fou : la dernière bande va jusqu'en bas */
+        cst[ncs] = tmp;
+        cstart[ncs++] = line;
+      }
+      cstart[ncs] = nl;
+      g_compose_strips += (unsigned)ncs;
+      g_compose_frames++;
     }
-    isBlur[6] = setupBlur(varVdp2Regs, SPRITE);
-    lncl_draw[6] = lncl[6];
-    isPerline[6] = 6;
-    isPerline[7] = 7;
-    for (int i = 6; i < 8; i++) {
-      winS_draw |= WinS[i] << i;
-      winS_mode_draw |= WinS_mode[i] << i;
-      win0_draw |= _Ygl->Win0[i] << i;
-      win0_mode_draw |= _Ygl->Win0_mode[i] << i;
-      win1_draw |= _Ygl->Win1[i] << i;
-      win1_mode_draw |= _Ygl->Win1_mode[i] << i;
-      win_op_draw |= _Ygl->Win_op[i] << i;
-    }
-    isShadow[6] = setupShadow(varVdp2Regs, SPRITE);
-    modescreens[6] = setupBlend(varVdp2Regs, 6);
-
-    fill_uniforms((KvkBlitUniforms*)fr->ubo.mapped, id, modescreens, isRGB, isBlur, isPerline, isShadow, lncl_draw,
-                  winS_draw, winS_mode_draw, win0_draw, win0_mode_draw, win1_draw, win1_mode_draw, win_op_draw,
-                  useLineColorOffset, varVdp2Regs);
     for (int i = 0; i < 6; ++i)
       write_image_desc(fr->comp_set, (uint32_t)(1 + i), prio_layer[i] ? R.layer[prio_layer[i] - 1].view : R.dummy.view);
     {
       /* coefficients de couleur de ligne des RBG (YglBlitTexture : 1 = RBG0, 2 = RBG1) */
       int use0 = 0, use1 = 0;
-      for (int i = 0; i < 6; ++i) {
-        if (useLineColorOffset[i] == (int)_Ygl->linecolorcoef_tex[0]) use0 = 1;
-        if (useLineColorOffset[i] == (int)_Ygl->linecolorcoef_tex[1]) use1 = 1;
+      for (int k = 0; k < 2; ++k) {
+        const int lo = drawScreen[k ? RBG1 : RBG0] ? (int)_Ygl->useLineColorOffset[k] : 0;
+        if (lo && lo == (int)_Ygl->linecolorcoef_tex[0]) use0 = 1;
+        if (lo && lo == (int)_Ygl->linecolorcoef_tex[1]) use1 = 1;
       }
       write_image_desc_layout(fr->comp_set, 9, use0 && vkrbg_lncl_view(0) ? vkrbg_lncl_view(0) : R.dummy.view,
                               use0 && vkrbg_lncl_view(0) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -1624,23 +1692,37 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
       write_image_desc_layout(fr->comp_set, 12, vk1_mesh_view(_Ygl->readframe), VK_IMAGE_LAYOUT_GENERAL);
     }
 
-    VkPipeline pipe = compose_pipeline(getVDP2ProgIndex(varVdp2Regs, id));
-    if (pipe) {
-      VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-      rbi.renderPass = R.out_pass;
-      rbi.framebuffer = R.out_fb;
-      rbi.renderArea.extent.width = ow;
-      rbi.renderArea.extent.height = oh;
-      vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-      VkViewport vp = {0.0f, 0.0f, (float)ow, (float)oh, 0.0f, 1.0f};
-      VkRect2D sc = {{0, 0}, {ow, oh}};
-      vkCmdSetViewport(cmd, 0, 1, &vp);
-      vkCmdSetScissor(cmd, 0, 1, &sc);
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, R.comp_layout, 0, 1, &fr->comp_set, 0, NULL);
-      vkCmdDraw(cmd, 4, 1, 0, 0);
-      vkCmdEndRenderPass(cmd);
-      composed = 1;
+    {
+      const int nl = cstart[ncs];
+      int began = 0;
+      for (int k = 0; k < ncs; ++k) {
+        VkPipeline pipe = compose_pipeline(cst[k].prog);
+        if (!pipe) continue;
+        memcpy((char*)fr->ubo.mapped + (size_t)k * KVK_UBO_SLOT, &cst[k].u, sizeof(KvkBlitUniforms));
+        if (!began) {
+          VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+          rbi.renderPass = R.out_pass;
+          rbi.framebuffer = R.out_fb;
+          rbi.renderArea.extent.width = ow;
+          rbi.renderArea.extent.height = oh;
+          vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+          VkViewport vp = {0.0f, 0.0f, (float)ow, (float)oh, 0.0f, 1.0f};
+          vkCmdSetViewport(cmd, 0, 1, &vp);
+          began = 1;
+        }
+        /* lignes de la bande dans l'image de sortie (toute l'image s'il n'y en a qu'une) */
+        int y0 = (int)((long)oh * cstart[k] / nl), y1 = (k + 1 == ncs) ? (int)oh : (int)((long)oh * cstart[k + 1] / nl);
+        if (k == 0) y0 = 0;
+        if (y1 <= y0) continue;
+        VkRect2D sc = {{0, y0}, {ow, (uint32_t)(y1 - y0)}};
+        vkCmdSetScissor(cmd, 0, 1, &sc);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        const uint32_t dyn = (uint32_t)k * KVK_UBO_SLOT;
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, R.comp_layout, 0, 1, &fr->comp_set, 1, &dyn);
+        vkCmdDraw(cmd, 4, 1, 0, 0);
+        composed = 1;
+      }
+      if (began) vkCmdEndRenderPass(cmd);
     }
   } else {
     clear_levels();
