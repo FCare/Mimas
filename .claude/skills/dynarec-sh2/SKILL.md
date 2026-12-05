@@ -52,6 +52,14 @@ tests/sh2/arm64.sh                                      # banc sur ARM64 sous qe
   accès mémoire, `KRONOS_SH2DYN_NUL=1` pour le coût de la boucle hors SH-2. L'instrument
   coûte plus cher que ce qu'il mesure : ne lire que les ordres de grandeur.
 
+- Beaucoup d'« instructions interprétées » avec le cache émulé : regarder si le code décodé
+  est oublié trop souvent (`SH2KronosCodeLineChanged`). Il ne doit l'être que pour une voie
+  qui peut différer de la mémoire (`cacheKept`, `CACHE_SH2.md`) ; vérifier toute
+  optimisation de ce côté par l'égalité des traces de l'interpréteur avant et après.
+- Le raccourci des boucles d'attente (`SH2DynWait`) compare tout l'état qui change le temps
+  d'un tour : registres, ratés de cache, quart de cycle, écriture en cours sur le bus et dans
+  le tampon du SCU (`busUntil`, `scuUntil`). Un nouvel état de temps s'ajoute là.
+
 # Mesurer
 
 Temps « SH-2+SCU » de `KRONOS_TIMING=1` (donné par `sh2-dynarec.sh`), machine calme
