@@ -531,6 +531,8 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   résolution : 981 vérifications, 732 conformes en OpenGL, 737 en Vulkan (les cinq scènes en 240
   lignes ne sont en écart qu'en OpenGL : lignes 227 à 229). VDP1 en 8 bits : Kronos ne trace ni
   n'affiche le tampon où le manuel le place.
+- 5 décembre (suite) : registres lus (TVSTAT, HCNT, VCNT) : 1001 vérifications, 739 conformes. Kronos :
+  HCNT toujours à 0, pas de HBLANK pendant le retour vertical, compteur V différent de MiSTer.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a

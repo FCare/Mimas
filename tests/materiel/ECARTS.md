@@ -224,3 +224,18 @@ bordure (BDCLMD).
   apparaissent à partir de la ligne 60 au lieu de 30, en bandes alternées. Le tampon semble lu en
   lignes de 512 octets au lieu de 1024 (une ligne écrite par le processeur occupe deux lignes à
   l'écran), mais une remise en forme dans ce sens n'explique pas tout : cause non cherchée.
+
+## Registres lus : TVSTAT, HCNT, VCNT, VRSIZE (5 décembre, section 11)
+
+20 vérifications et 5 relevés (`rom/registres.c`) : 1001 vérifications, 739 conformes.
+
+- Drapeaux de TVSTAT (VBLANK, HBLANK, ODD hors entrelacement) et remise à 0 d'EXLTFG par la
+  lecture de TVSTAT : conformes.
+- Retour horizontal pendant le retour vertical : le manuel décrit HBLANK comme l'état du balayage
+  horizontal, qui continue pendant le retour vertical ; Kronos ne fait jamais passer HBLANK à 1
+  pendant VBLANK (0 début de HBLANK au lieu de 39 en 224 lignes).
+- Compteur H (HCNT, verrouillé par la lecture d'EXTEN) : toujours 0 dans Kronos.
+- Compteur V : Kronos compte 225 lignes affichées (VBLANK finit une ligne trop tôt), entre dans
+  VBLANK à 225 au lieu de 224, en sort à 105H (261) et monte jusqu'à 106H pendant l'affichage. Le cœur
+  MiSTer compte de 0 à ECH puis saute à 1E6H jusqu'à 1FFH (263 lignes) ; ces valeurs et les bords
+  exacts des drapeaux ne viennent que de MiSTer, d'où les verdicts provisoires.

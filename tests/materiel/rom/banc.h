@@ -73,6 +73,7 @@ void ecrit_dec(int col, int lig, int palette, u32 v);
 void tests_vdp1(void);
 void tests_scenes(void);
 void tests_plans(void);
+void tests_registres(void);
 void sc_provisoire(void);
 void sc_tolerance(u32 t);
 void sc_modele(const char *nom, const char *ref);   // scène dont l'image attendue vient du modèle de l'hôte

@@ -229,6 +229,7 @@ void principal(void) {
   tests_vdp1();
   tests_scenes();
   tests_plans();
+  tests_registres();
   bm_fin();
   for (;;) attente_vblank();
 }
