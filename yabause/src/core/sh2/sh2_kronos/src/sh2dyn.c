@@ -95,7 +95,8 @@ typedef struct {
   u32 seqPC;            /* address following the last interpreted instruction */
   int fromNative;
   /* waiting loop being watched (see SH2DynWait) */
-  u64 waitKey; u32 waitRegs[22]; u32 waitCyc, waitDelta, waitHits, waitSlow, waitSpan, waitFrt;
+  u64 waitKey; u32 waitRegs[22]; u32 waitSlow, waitSpan, waitFrt, waitMiss, waitN;
+  u32 waitHistCyc[16], waitHistBus[16]; u8 waitHistFrt[16];
   u32 spanId;           /* counts the calls to Exec */
   Block *hash[HASH_SIZE];
   u8 heat[HASH_SIZE];
@@ -106,6 +107,7 @@ typedef struct {
 #define DYN_RESBLK ((int)offsetof(Dyn, resBlk))
 #define DYN_LINK ((int)offsetof(Dyn, link))
 #define DYN_SLOWREADS ((int)offsetof(Dyn, slowReads))
+#define WAIT_HIST 16
 
 #define OFF_R(n) ((u32)(offsetof(SH2_struct, regs.R) + 4 * (n)))
 #define OFF_SR ((u32)offsetof(SH2_struct, regs.SR))
@@ -625,8 +627,11 @@ static void SH2DynRtsTail(SH2_struct *sh) {
    row change), the next turns
    are all identical until something outside changes, and nothing outside can change before
    the end of the slice: the turns that fit before target_cycles are skipped at once
-   (m = (target - 1 - cycles) / cycles per turn). The last, partial turn is executed
+   (in whole periods, see below). The last, partial turn is executed
    normally, so the slice ends on the same instruction at the same cycle.
+   The bus state (quarter cycles left over, pending write) and the cache must also come back
+   the same: a turn without cache miss leaves the cache in the same state (LRU updates are
+   idempotent for the same sequence of hits).
    "Within the same call to Exec" matters: between two calls the other processor runs and
    may leave the RAM on another row, so the first read of the new slice costs 2 cycles more
    even though the turn in progress when the slice started looked the same. */
@@ -635,38 +640,54 @@ static void SH2DynWait(SH2_struct *sh, u32 keyLo, u32 keyHi) {
   const u64 key = ((u64)keyHi << 32) | keyLo;
   const u32 now = sh->cycles;
   const int frtTurn = (d->frtReads != d->waitFrt);  /* the turn that just ended read FTCSR */
+  const u32 bus = (u32)sh->busQ | ((((s32)(sh->busUntil - now) > 0) ? sh->busUntil - now : 0) << 8);
+  int n, p;
   d->waitFrt = d->frtReads;
-  if ((d->waitKey == key) && (d->waitSpan == d->spanId) && (d->waitSlow == d->slowReads) && (memcmp(d->waitRegs, &sh->regs, sizeof(d->waitRegs)) == 0)) {
-    const u32 delta = now - d->waitCyc;
-    if ((d->waitHits >= 1) && (delta == d->waitDelta) && (delta != 0) && (now < sh->target_cycles)) {
-      /* KRONOS_SH2DYN_NOWAIT=1 : ne rien sauter (pour mesurer et comparer) */
-      static int nowait = -1;
-      u32 m = (sh->target_cycles - 1 - now) / delta;
-      if (frtTurn) {
-        /* The loop reads FTCSR: each read advances the FRT up to the current cycle, which is
-           additive until the next event of the timer (compare match, overflow), frtWake
-           cycles after its last update. Skip only turns that end before that event: the
-           first turn executed afterwards does the update for all of them at once. */
-        const u32 event = sh->frtcycles + sh->frtWake;
-        if ((sh->frtWake == 0) || ((s32)(event - now) <= 1)) m = 0;
-        else { const u32 mf = (event - 1 - now) / delta; if (mf < m) m = mf; }
-      }
-      if (nowait < 0) nowait = getenv("KRONOS_SH2DYN_NOWAIT") != NULL;
-      if (nowait) m = 0;
-      sh->cycles = now + m * delta;
-      SH2DynStat.waitTurns += m;
-    }
-    d->waitHits++;
-    d->waitDelta = delta;
-  } else {
+  if (!((d->waitKey == key) && (d->waitSpan == d->spanId) && (d->waitSlow == d->slowReads) && (d->waitMiss == sh->cacheMisses)
+        && (memcmp(d->waitRegs, &sh->regs, sizeof(d->waitRegs)) == 0))) {
     d->waitKey = key;
     d->waitSpan = d->spanId;
-    d->waitHits = 0;
-    d->waitDelta = 0;
+    d->waitMiss = sh->cacheMisses;
     d->waitSlow = d->slowReads;
     memcpy(d->waitRegs, &sh->regs, sizeof(d->waitRegs));
+    d->waitN = 0;
   }
-  d->waitCyc = sh->cycles;
+  /* history of the turn starts (cycles, bus state, FTCSR read in the turn before) */
+  n = d->waitN & (WAIT_HIST - 1);
+  d->waitHistCyc[n] = now; d->waitHistBus[n] = bus; d->waitHistFrt[n] = (u8)frtTurn;
+  d->waitN++;
+  if (now >= sh->target_cycles) return;
+  /* Smallest period p (in turns) such that the last two periods brought the bus state back
+     and took the same number of cycles: the bus state cycles with period p when cached reads
+     cost a fraction of a cycle (quarter-cycle remainder). */
+  for (p = 1; p <= WAIT_HIST / 2 - 1 && 2 * p < (int)d->waitN; p++) {
+    const u32 i0 = (d->waitN - 1) & (WAIT_HIST - 1), i1 = (d->waitN - 1 - p) & (WAIT_HIST - 1), i2 = (d->waitN - 1 - 2 * p) & (WAIT_HIST - 1);
+    const u32 D = d->waitHistCyc[i0] - d->waitHistCyc[i1];
+    int k, frt = 0;
+    u32 m;
+    static int nowait = -1;   /* KRONOS_SH2DYN_NOWAIT=1 : ne rien sauter (pour mesurer et comparer) */
+    if (D == 0 || d->waitHistBus[i0] != d->waitHistBus[i1] || d->waitHistBus[i1] != d->waitHistBus[i2]
+        || d->waitHistCyc[i1] - d->waitHistCyc[i2] != D) continue;
+    m = (sh->target_cycles - 1 - now) / D;
+    for (k = 0; k < 2 * p; k++) frt |= d->waitHistFrt[(d->waitN - 1 - k) & (WAIT_HIST - 1)];
+    if (frt) {
+      /* The loop reads FTCSR: each read advances the FRT up to the current cycle, which is
+         additive until the next event of the timer (compare match, overflow), frtWake
+         cycles after its last update. Skip only periods that end before that event: the
+         first turn executed afterwards does the update for all of them at once. */
+      const u32 event = sh->frtcycles + sh->frtWake;
+      if ((sh->frtWake == 0) || ((s32)(event - now) <= 1)) m = 0;
+      else { const u32 mf = (event - 1 - now) / D; if (mf < m) m = mf; }
+    }
+    if (nowait < 0) nowait = getenv("KRONOS_SH2DYN_NOWAIT") != NULL;
+    if (nowait) m = 0;
+    if (m) {
+      sh->cycles = now + m * D;
+      SH2DynStat.waitTurns += (u64)m * (u64)p;
+      d->waitN = 0;   /* the history no longer matches the cycle count */
+    }
+    return;
+  }
 }
 
 /* Leaves the instruction flow towards address dest (known when compiling). */
@@ -1009,6 +1030,22 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     u8 *entry = NULL;
     u32 id;
     context->doNotInterrupt = 0;
+    /* Cache éteint, chaque instruction coûte sa lecture sur le bus (SH2FetchCost) : le code
+       natif ne la compte pas, l'interpréteur s'en charge. Le code natif sort dès que l'état
+       du cache change (SH2CacheStateHook). Les blocs ne sont compilés que dans des zones de
+       même coût de lecture (BIOS, RAM basse, RAM haute) : un saut lié d'un bloc à l'autre ne
+       peut pas mener du natif permis au natif interdit. */
+    if (!context->cacheCE && sh2FetchQ[(pc >> 16) & 0xFFF] != 0) {
+      d->resBlk = NULL;
+      d->link = NULL;
+      d->fromNative = 0;
+      d->seqPC = pc + 2;
+      SH2DynStat.interpreted++;
+      SH2FetchCost(context, pc);
+      id = cacheId[(pc >> 20) & 0xFFF];
+      cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
+      continue;
+    }
     if (d->resBlk != NULL) {
       /* resume inside the block left at the end of the previous slice */
       Block *b = d->resBlk;
@@ -1058,11 +1095,15 @@ static void printStats(void) {
           (unsigned long long)SH2DynStat.links, (unsigned long long)SH2DynStat.mismatchEvents, (unsigned long long)SH2DynStat.waitTurns);
 }
 
+extern void (*SH2CacheStateHook)(SH2_struct *context);
+static void dynCacheState(SH2_struct *context) { if (dyn[context->isslave]) dyn[context->isslave]->exitFlag = 1; }
+
 int SH2KronosDynarecInit(void) {
   static const int zones[3] = { 0, 1, 6 };
   int c, z;
   const char *e;
   if (SH2KronosInterpreterInit() != 0) return -1;
+  SH2CacheStateHook = dynCacheState;
   if ((e = getenv("KRONOS_SH2DYN_THRESHOLD")) != NULL) SH2DynThreshold = atoi(e);
   if (SH2DynThreshold < 1) SH2DynThreshold = 1;
   if (SH2DynThreshold > 255) SH2DynThreshold = 255;
@@ -1116,6 +1157,7 @@ void SH2KronosDynarecDeInit(void) {
 extern void FASTCALL SH2KronosInterpreterExec(SH2_struct *context, u32 cycles);
 void SH2DynCacheWrite(int cpu, int zone, u32 idx, opcode_func old, opcode_func nw) { (void)cpu; (void)zone; (void)idx; (void)old; (void)nw; }
 FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles) { SH2KronosInterpreterExec(context, cycles); }
+
 int SH2KronosDynarecInit(void) { return SH2KronosInterpreterInit(); }
 void SH2KronosDynarecDeInit(void) { SH2KronosInterpreterDeInit(); }
 

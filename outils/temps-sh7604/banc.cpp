@@ -69,14 +69,16 @@ int main(int argc, char **argv) {
         uint8_t *q = zone(a & ~1u);
         if (!((t->WE_N >> 1) & 1)) q[0] = (uint8_t)(t->DO >> 8);
         if (!(t->WE_N & 1)) q[1] = (uint8_t)t->DO;
-      } else if (cs == 1 && !t->CS1_N) {
-        static uint64_t last_mark_cycle = ~0ull;
-        if (last_mark_cycle == ~0ull || cycle - last_mark_cycle > 2) {   // une marque par écriture
-          printf("%llu %u\n", (unsigned long long)cycle, (unsigned)(t->DO & 0xFFFF));
-          if ((t->DO & 0xFFFF) == 127) break;
-        }
-        last_mark_cycle = cycle;
       }
+    }
+    {  // marque : une écriture en zone CS1, datée à son début (front de descente de WE)
+      static bool in_mark = false;
+      const bool w = ((t->WE_N & 0xF) != 0xF) && ((t->A >> 25) & 3) == 1 && !t->CS1_N;
+      if (w && !in_mark) {
+        printf("%llu %u\n", (unsigned long long)cycle, (unsigned)(t->DO & 0xFFFF));
+        if ((t->DO & 0xFFFF) == 127) break;
+      }
+      in_mark = w;
     }
     if (trace && t->CE_R) {
       fprintf(stderr, "%llu A=%07x CS=%d%d%d%d BS=%d RD=%d WE=%x DI=%08x DO=%08x\n", (unsigned long long)cycle, (unsigned)t->A,

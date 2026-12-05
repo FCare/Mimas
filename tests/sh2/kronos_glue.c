@@ -59,6 +59,7 @@ static int plain_ram(u32 addr) {
 
 u8 FASTCALL SH2MappedMemoryReadByte(SH2_struct *context, u32 addr) { READ_EFFECT(context, addr); return (u8)tm_read(addr, 1); }
 u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr) { fetch_probe++; READ_EFFECT(context, addr); return (u16)tm_read(addr, 2); }
+u16 FASTCALL SH2MappedMemoryFetchWord(SH2_struct *context, u32 addr) { return SH2MappedMemoryReadWord(context, addr); }
 u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr) { READ_EFFECT(context, addr); return tm_read(addr, 4); }
 
 /* Comme la vraie mémoire, une écriture prévient l'interpréteur que du code a pu changer. */
@@ -142,6 +143,7 @@ void dut_set(const Sh2RefRegs *g) {
   c->doNotInterrupt = 0;
   c->isSleeping = 0;
   c->isBlocked = 0;
+  c->cacheCE = 1;   /* bit CE : pas de coût de lecture d’instruction (de toute façon nul ici) */
   c->intPriority = 0;
   c->intVector = 0;
   c->interruptReturnAddress = 0;

@@ -125,6 +125,8 @@ void SH2HandleInterrupts(SH2_struct *context)
   UNLOCK(context);
 }
 fetchfunc krfetchlist[0x1000];
+u8 sh2FetchQ[0x1000];
+void (*SH2CacheStateHook)(SH2_struct *context) = NULL;   // appelé quand le bit CE d'un SH-2 change (sh2core.c)
 u8 cacheId[0x1000];
 //static opcode_func kropcodes[0x10000];
 
@@ -132,26 +134,26 @@ u8 cacheId[0x1000];
 
 static u16 FASTCALL FetchBios(SH2_struct *context, u32 addr)
 {
-   return SH2MappedMemoryReadWord(context,addr);
+   return SH2MappedMemoryFetchWord(context,addr);
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 static u16 FASTCALL FetchLWram(SH2_struct *context, u32 addr)
 {
-	return SH2MappedMemoryReadWord(context,addr);
+	return SH2MappedMemoryFetchWord(context,addr);
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 static u16 FASTCALL FetchHWram(SH2_struct *context, u32 addr)
 {
-	return SH2MappedMemoryReadWord(context,addr);
+	return SH2MappedMemoryFetchWord(context,addr);
 }
 
 static u16 FASTCALL FetchVram(SH2_struct *context, u32 addr)
 {
-  return SH2MappedMemoryReadWord(context, addr);
+  return SH2MappedMemoryFetchWord(context, addr);
 }
 
 const int cacheMask[9] = {
@@ -425,23 +427,23 @@ int SH2KronosInterpreterInit(void)
             cacheId[i] = 0;
             break;
           case 0x002: // Low Work Ram
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 1;
             break;
           case 0x020: // CS0
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 2;
             break;
           case 0x05a: // SoundRam
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 3;
             break;
           case 0x05c: // Fighting Viper
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 4;
             break;
           case 0x05e: // PGA Tour 97
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 5;
             break;
           case 0x060: // High Work Ram
@@ -460,7 +462,7 @@ int SH2KronosInterpreterInit(void)
           case 0x06D:
           case 0x06E:
           case 0x06F:
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 6;
             break;
           default:
@@ -470,7 +472,7 @@ int SH2KronosInterpreterInit(void)
         }
      }
      if ((i>>8) == 0xC) {
-       krfetchlist[i] = SH2MappedMemoryReadWord;
+       krfetchlist[i] = SH2MappedMemoryFetchWord;
        cacheId[i] = 7;
      }
    }
@@ -536,6 +538,7 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
     //Not sure it has a functionnal effect anyway
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
     u32 id = cacheId[(context->regs.PC >> 20) & 0xFFF];
+    if (!context->cacheCE) SH2FetchCost(context, context->regs.PC);
     cacheCode[context->isslave][id][(context->regs.PC >> 1) & cacheMask[id]](context);
   }
   context->target_cycles = 0;
@@ -552,6 +555,7 @@ FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2r
     memcpy(oldRegs, &context->regs, sizeof(sh2regs_struct));
     int id = (context->regs.PC >> 20) & 0xFFF;
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
+    if (!context->cacheCE) SH2FetchCost(context, context->regs.PC);
     u16 opcode = krfetchlist[id](context, context->regs.PC);
     if(context->isBlocked == 0) opcodeTable[opcode](context);
     if(context->isBlocked != 0) {
@@ -954,7 +958,7 @@ void SH2KronosUpdateInterruptDebugReturnHandling(SH2_struct *context) {
 //////////////////////////////////////////////////////////////////////////////
 
 static void SH2KronosNotifyInterrupt(SH2_struct *context) {
-  if (SH2MappedMemoryReadWord(context, context->regs.PC) == 0x1B) {
+  if (SH2MappedMemoryFetchWord(context, context->regs.PC) == 0x1B) {
     //SH2 on a sleep command, wake it up
     context->regs.PC+=2;
   }

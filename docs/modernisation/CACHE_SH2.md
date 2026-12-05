@@ -161,3 +161,55 @@ d'une lecture hors cache = 7 cycles de plus en RAM haute ; écriture = 3 cycles 
 retardent que l'accès suivant ; cache éteint = coût de lecture de chaque instruction. Le
 dernier point change beaucoup la vitesse des jeux qui éteignent le cache : à mesurer sur
 les jeux avant de l'activer.
+
+## Temps d'accès appliqués à Kronos (5 décembre 2026)
+
+Décision de Francois : appliquer les coûts cache allumé **et** éteint.
+
+Mesures complétées (`outils/temps-sh7604`, marques datées au début de chaque écriture) :
+écriture longue en RAM basse 5 cycles de plus (bus de 16 bits, deux accès), écriture de mot
+2 de plus, lecture de mot 3,7 de plus ; cache éteint, lecture ROM 7 de plus, écriture RAM
+basse 6 de plus.
+
+Modèle (`sys/sh2/src/sh2core.c`, « Temps d'accès au bus » ; `memory.c` ; `sh2int_kronos.h`) :
+
+- coûts en quarts de cycle, reste gardé par processeur (`busQ`) ;
+- le choix « cache allumé / éteint » suit le **bit CE** de CCR posé par le programme
+  (`cacheCE`), pas l'option « cache émulé » de Kronos (`cacheOn`). Sans l'option, un
+  programme qui allume le cache est traité comme si chaque lecture était un succès ;
+- cache éteint : chaque instruction coûte sa lecture sur le bus (`SH2FetchCost` : BIOS et
+  RAM basse 3,5 cycles, RAM haute 4,25), lectures et écritures à coût fixe ;
+- cache allumé : un succès coûte un demi-cycle (conflit entre lecture d'instruction et
+  accès), un défaut ou une lecture hors cache 7,25 cycles en RAM haute (6,75 en BIOS et RAM
+  basse pour un mot long, 3,75 pour un mot ; défaut 24), une écriture occupe le bus 4 cycles
+  en RAM haute (6 pour un mot long en RAM basse, 3 pour un mot) pendant que le processeur
+  continue, et l'accès au bus suivant l'attend (`busUntil`) ;
+- l'ancienne pénalité de « changement de rangée » (2 et 4 cycles, cache éteint) est retirée ;
+- les lectures d'instruction par l'interpréteur (décodage, créneau de retard) passent par
+  `SH2MappedMemoryFetchWord`, sans coût de données ni cache de données ;
+- le BIOS fait maintenant partie de la zone cachée (avec la RAM basse et la RAM haute).
+
+Dynarec : cache éteint (bit CE à 0), il laisse l'interpréteur exécuter (il ne compte pas la
+lecture d'instruction) ; le code natif sort quand le bit CE change (`SH2CacheStateHook`) ;
+les boucles d'attente comparent aussi l'état du bus et les défauts de cache, sur une période
+de un à sept tours (le reste en quarts de cycle fait alterner les durées). Les accès directs
+à la RAM haute sont coupés (À FAIRE : les rétablir pour un succès de cache).
+
+Vérifié : banc `tests/sh2` identique (interpréteur et dynarec ; il n'a pas de coûts de bus) ;
+traces dynarec = interpréteur sur Virtua Fighter 2, Burning Rangers, Guardian Heroes ; huit
+jeux de référence aux mêmes écrans sur 6000 images ; banc matériel au même nombre d'écarts
+(la vérification VDP1 sensible au temps change de place : « IGNOREE PUIS SUIVANTE » au lieu
+d'« APPEL ET RETOUR », même cause, voir plus haut).
+
+Astal : démarre avec le cache émulé, reste sur l'écran de licence sans. Avec ce modèle, les
+deux cas ont la même vitesse d'exécution (même bit CE) : ce n'est donc plus une question de
+vitesse mais de **contenu** du cache (le programme lit une copie restée en cache). Le cache
+émulé est nécessaire à ce jeu, comme Francois l'avait dit ; l'analyse « course décidée par la
+vitesse » de `ORDONNANCEUR.md` est à corriger dans ce sens.
+
+Vitesse : le dynarec perd une partie de son avance (accès à la RAM haute par les fonctions
+mémoire) : Virtua Fighter 2, 3000 images, interpréteur 9,1 s, dynarec 6,0 s.
+
+PROVISOIRE : BIOS, RAM basse et bus A et B sans l'attente imposée par le reste de la
+machine ; instructions supposées toujours en cache quand CE = 1 ; coûts des autres zones
+(VDP, SCU, son) inchangés ; état du bus non sauvé dans les sauvegardes d'état.

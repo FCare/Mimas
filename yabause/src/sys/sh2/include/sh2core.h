@@ -475,7 +475,8 @@ typedef struct SH2_struct_s
 
    void * ext;
 
-   u8 cacheOn;                 // bit CE de CCR (et option « cache émulé » active)
+   u8 cacheOn;                 // cache émulé actif : bit CE de CCR et option « cache émulé »
+   u8 cacheCE;                 // bit CE de CCR seul : décide des temps d'accès (cache allumé ou éteint)
    // Cache du SH7604 (manuel matériel, section 8) : 64 entrées, 4 voies de 16 octets.
    // cacheData est aussi le tableau de données (zone 0xC0000000) : voie v en v * 0x400.
    u8 nbCacheWay;
@@ -524,6 +525,11 @@ typedef struct SH2_struct_s
     u32 blockingMask;
     u32 isDelayed;
     u32 divcycles;
+    // Temps d'accès au bus (docs/modernisation/CACHE_SH2.md) : reste en quarts de cycle,
+    // fin d'occupation du bus par la dernière écriture, défauts de cache.
+    u8 busQ;
+    u32 busUntil;
+    u32 cacheMisses;
 //ENd debug
 } SH2_struct;
 
@@ -592,6 +598,23 @@ void SH2Reset(SH2_struct *context);
 void SH2PowerOn(SH2_struct *context);
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles);
 void SH2TimersCatchUp(SH2_struct *context);
+
+/* Temps d'accès au bus, en quarts de cycle, d'après le SH7604 du cœur MiSTer
+   (docs/modernisation/CACHE_SH2.md, outils/temps-sh7604). Genre de mémoire : 0 autre,
+   1 BIOS, 2 RAM basse (bus de 16 bits), 3 RAM haute (SDRAM). */
+static INLINE void SH2BusQuarters(SH2_struct *sh, u32 q) {
+  const u32 t = (u32)sh->busQ + q;
+  sh->cycles += t >> 2;
+  sh->busQ = (u8)(t & 3);
+}
+static INLINE void SH2BusWait(SH2_struct *sh) {   // attend la fin de l'écriture en cours
+  if ((s32)(sh->busUntil - sh->cycles) > 0) sh->cycles = sh->busUntil;
+}
+void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur le bus
+void SH2BusWrite(SH2_struct *sh, int kind, int size);  // écriture (toujours sur le bus)
+void SH2BusHit(SH2_struct *sh);                         // lecture servie par le cache
+extern u8 sh2MemKind[0x1000];                          // genre de mémoire par tranche de 64 Ko (memory.c)
+
 void SH2TimersFrameEnd(SH2_struct *context);
 void FASTCALL SH2TestExec(SH2_struct *context, u32 cycles);
 void SH2NMI(SH2_struct *context);

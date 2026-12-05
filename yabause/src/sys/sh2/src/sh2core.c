@@ -289,6 +289,8 @@ int SH2Init(int coreid)
 
    MSH2->cacheOn = 0;
    SSH2->cacheOn = 0;
+   MSH2->cacheCE = 0;
+   SSH2->cacheCE = 0;
 
    InvalidateCache(MSH2);
    InvalidateCache(SSH2);
@@ -448,6 +450,42 @@ void SH2TimersFrameEnd(SH2_struct *context)
 {
    SH2TimersCatchUp(context);
    context->timersEnd = 0;
+   // le compteur de cycles repart de zéro : l'occupation du bus aussi
+   context->busUntil = ((s32)(context->busUntil - context->cycles) > 0) ? context->busUntil - context->cycles : 0;
+}
+
+//////////////////////////////////////////////////////////////////////////////
+// Temps d'accès au bus (docs/modernisation/CACHE_SH2.md), mesurés en simulant le SH7604 du
+// cœur MiSTer avec les registres de bus que pose le BIOS, mémoire sans attente externe.
+// PROVISOIRE : pour le BIOS et la RAM basse ce sont des minima (l'attente imposée par le
+// reste de la machine n'est pas simulée) ; les cas « cache éteint » sont mesurés avec le
+// code en RAM haute ; quelques cas de mot et d'octet sont déduits des mots longs.
+//                                          autre  BIOS  RAM basse  RAM haute
+static const u8 busReadOnL[4]  =          {   0,   27,     27,       29 };   // cache allumé, lecture hors cache, mot long
+static const u8 busReadOnW[4]  =          {   0,   15,     15,       29 };   // id., mot et octet
+static const u8 busReadOffL[4] =          {   0,   28,     28,       24 };   // cache éteint, mot long
+static const u8 busReadOffW[4] =          {   0,   16,     16,       24 };   // id., mot et octet
+static const u8 busWriteOffL[4] =         {   0,   24,     24,       14 };   // cache éteint, écriture
+static const u8 busWriteOffW[4] =         {   0,   12,     12,       14 };
+static const u8 busWriteOccL[4] =         {   0,    6,      6,        4 };   // cache allumé : occupation du bus en cycles
+static const u8 busWriteOccW[4] =         {   0,    3,      3,        4 };
+static const u8 busMiss[4] =              {   0,   97,     97,       29 };   // défaut de cache (quatre mots longs)
+#define BUS_HIT 2                                                            // succès : conflit lecture d'instruction / accès
+
+void SH2BusRead(SH2_struct *sh, int kind, int size) {
+  SH2BusWait(sh);
+  if (sh->cacheCE) SH2BusQuarters(sh, size == 4 ? busReadOnL[kind] : busReadOnW[kind]);
+  else SH2BusQuarters(sh, size == 4 ? busReadOffL[kind] : busReadOffW[kind]);
+}
+
+void SH2BusHit(SH2_struct *sh) { SH2BusQuarters(sh, BUS_HIT); }
+
+// Cache allumé, l'écriture occupe le bus quelques cycles pendant que le processeur continue ;
+// l'accès au bus suivant l'attend. Cache éteint, coût direct.
+void SH2BusWrite(SH2_struct *sh, int kind, int size) {
+  SH2BusWait(sh);
+  if (sh->cacheCE) sh->busUntil = sh->cycles + (size == 4 ? busWriteOccL[kind] : busWriteOccW[kind]);
+  else SH2BusQuarters(sh, size == 4 ? busWriteOffL[kind] : busWriteOffW[kind]);
 }
 
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
@@ -1713,6 +1751,7 @@ static u32 CacheRead(SH2_struct *context, u8 *memory, u32 addr, int size) {
   int i;
   if (way >= 0) {
     UpdateLRU(context, line, way);
+    SH2BusQuarters(context, BUS_HIT);
     { /* KRONOS_CACHE_STALE=1 : signale les lectures où la voie ne contient plus ce qu'il y a en
          mémoire (attendu sur le matériel aussi ; outil pour comprendre un jeu) */
       static int dbg = -1; static int shown = 0;
@@ -1726,12 +1765,16 @@ static u32 CacheRead(SH2_struct *context, u8 *memory, u32 addr, int size) {
   }
   SH2UpdateABusAccess(context, 1);   // l'accès sort sur le bus
   if (context->onchip.CCR & 0x04) {
+    SH2BusRead(context, sh2MemKind[(addr >> 16) & 0xFFF], size);
     // bit OD : pas de remplacement sur un défaut en lecture de donnée ; la donnée est lue
     // en mémoire et rendue directement (8.4.5)
     if (size == 1) return ReadByteList[(addr >> 16) & 0xFFF](context, memory, addr);
     if (size == 2) return ReadWordList[(addr >> 16) & 0xFFF](context, memory, addr);
     return ReadLongList[(addr >> 16) & 0xFFF](context, memory, addr);
   }
+  SH2BusWait(context);
+  SH2BusQuarters(context, busMiss[sh2MemKind[(addr >> 16) & 0xFFF]]);
+  context->cacheMisses++;
   way = getLRU(context, line);
   context->cacheTagArray[line][way] = tag;
   context->cacheValid[line] |= (u8)(1 << way);
@@ -1775,11 +1818,18 @@ void InvalidateCache(SH2_struct *ctx) {
 }
 
 // Bit CE de CCR. Chaque processeur a son cache ; l'éteindre ne le vide pas (8.2).
+extern void (*SH2CacheStateHook)(SH2_struct *context);   // le dynarec suit l'état du cache (sh2int.c)
+// Sans l'option « cache émulé », le bit CE décide quand même des temps d'accès : le cache est
+// alors supposé contenir tout ce qu'on lui demande (un succès à chaque lecture).
 void enableCache(SH2_struct *context) {
+  if (!context->cacheCE && SH2CacheStateHook) SH2CacheStateHook(context);
+  context->cacheCE = 1;
   if (yabsys.usecache == 0) return;
   context->cacheOn = 1;
 }
 void disableCache(SH2_struct *context) {
+  if (context->cacheCE && SH2CacheStateHook) SH2CacheStateHook(context);
+  context->cacheCE = 0;
   context->cacheOn = 0;
 }
 

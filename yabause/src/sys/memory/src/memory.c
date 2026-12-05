@@ -323,7 +323,7 @@ static u32 lastHWRamBankCol = 0;
    un accès à une adresse de même clé ne fait que lire ou écrire la valeur (pour une
    écriture, il faut en plus que la page ne contienne pas de code décodé : SH2DynMem.hwCode). */
 static int hwDirect = 0;
-#define HW_BANK_SET(rowBank) do { lastHWRamBankCol = (rowBank); SH2DynMem.hwKey = hwDirect ? (0x18000u | (u32)(rowBank)) : 0xFFFFFFFFu; } while (0)
+#define HW_BANK_SET(rowBank) do { lastHWRamBankCol = (rowBank); } while (0)
 void SH2DynMemRefresh(void);
 
 static u8 FASTCALL HighWramMemoryReadByte(SH2_struct *context, u8* mem, u32 addr)
@@ -331,7 +331,6 @@ static u8 FASTCALL HighWramMemoryReadByte(SH2_struct *context, u8* mem, u32 addr
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
    HW_BANK_SET(rowBank);
-   if ((context) && (!context->cacheOn)) context->cycles += 2;
   }
   return T2ReadByte(mem, addr & 0xFFFFF);
 }
@@ -343,7 +342,6 @@ static u16 FASTCALL HighWramMemoryReadWord(SH2_struct *context, u8* mem, u32 add
     int rowBank = ((addr>>10)&0x3FF);
     if (rowBank != lastHWRamBankCol) {
      HW_BANK_SET(rowBank);
-     if ((context) && (!context->cacheOn)) context->cycles += 2;
     }
    return T2ReadWord(mem, addr & 0xFFFFF);
 }
@@ -355,7 +353,6 @@ static u32 FASTCALL HighWramMemoryReadLong(SH2_struct *context, u8* mem, u32 add
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
    HW_BANK_SET(rowBank);
-   if ((context) && (!context->cacheOn)) context->cycles += 2;
   }
    return T2ReadLong(mem, addr & 0xFFFFF);
 }
@@ -367,7 +364,6 @@ static void FASTCALL HighWramMemoryWriteByte(SH2_struct *context, u8* mem, u32 a
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
    HW_BANK_SET(rowBank);
-   if (context) context->cycles += 2;
   }
    T2WriteByte(mem, addr & 0xFFFFF, val);
 }
@@ -379,7 +375,6 @@ static void FASTCALL HighWramMemoryWriteWord(SH2_struct *context, u8* mem, u32 a
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
    HW_BANK_SET(rowBank);
-   if (context) context->cycles += 2;
   }
    T2WriteWord(mem, addr & 0xFFFFF, val);
 }
@@ -391,7 +386,6 @@ static void FASTCALL HighWramMemoryWriteLong(SH2_struct *context, u8* mem, u32 a
   int rowBank = ((addr>>10)&0x3FF);
   if (rowBank != lastHWRamBankCol) {
    HW_BANK_SET(rowBank);
-   if (context) context->cycles += 2;
   }
    T2WriteLong(mem, addr & 0xFFFFF, val);
 }
@@ -405,7 +399,6 @@ static u8 FASTCALL LowWramMemoryReadByte(SH2_struct *context, UNUSED u8* memory,
     int rowBank = ((addr>>11)&0x1FF);
     if (rowBank != lastLWRamBankCol) {
      lastLWRamBankCol = rowBank;
-     if ((context) && (!context->cacheOn)) context->cycles += 4;
     }
    return T2ReadByte(memory, addr & 0xFFFFF);
 }
@@ -417,7 +410,6 @@ static u16 FASTCALL LowWramMemoryReadWord(SH2_struct *context, UNUSED u8* memory
   int rowBank = ((addr>>11)&0x1FF);
   if (rowBank != lastLWRamBankCol) {
    lastLWRamBankCol = rowBank;
-   if ((context) && (!context->cacheOn)) context->cycles += 4;
   }
    return T2ReadWord(memory, addr & 0xFFFFF);
 }
@@ -429,7 +421,6 @@ static u32 FASTCALL LowWramMemoryReadLong(SH2_struct *context, UNUSED u8* memory
   int rowBank = ((addr>>11)&0x1FF);
   if (rowBank != lastLWRamBankCol) {
    lastLWRamBankCol = rowBank;
-   if ((context) && (!context->cacheOn)) context->cycles += 4;
   }
    return T2ReadLong(memory, addr & 0xFFFFF);
 }
@@ -441,7 +432,6 @@ static void FASTCALL LowWramMemoryWriteByte(SH2_struct *context, UNUSED u8* memo
   int rowBank = ((addr>>11)&0x1FF);
   if (rowBank != lastLWRamBankCol) {
    lastLWRamBankCol = rowBank;
-   if (context) context->cycles += 4;
   }
    T2WriteByte(memory, addr & 0xFFFFF, val);
 }
@@ -453,7 +443,6 @@ static void FASTCALL LowWramMemoryWriteWord(SH2_struct *context, UNUSED u8* memo
   int rowBank = ((addr>>11)&0x1FF);
   if (rowBank != lastLWRamBankCol) {
    lastLWRamBankCol = rowBank;
-   if (context) context->cycles += 4;
   }
    T2WriteWord(memory, addr & 0xFFFFF, val);
 }
@@ -465,7 +454,6 @@ static void FASTCALL LowWramMemoryWriteLong(SH2_struct *context, UNUSED u8* memo
   int rowBank = ((addr>>11)&0x1FF);
   if (rowBank != lastLWRamBankCol) {
    lastLWRamBankCol = rowBank;
-   if (context) context->cycles += 4;
   }
    T2WriteLong(memory, addr & 0xFFFFF, val);
 }
@@ -616,7 +604,10 @@ void SH2DynMemRefresh(void)
           (CacheWriteWordList[i] != HighWramMemoryWriteWord) || (CacheWriteLongList[i] != HighWramMemoryWriteLong) ||
           (MemoryBuffer[i] != &HighWram)) hwDirect = 0;
    SH2DynMem.hwBase = HighWram;
-   SH2DynMem.hwKey = (hwDirect && (HighWram != NULL)) ? (0x18000u | lastHWRamBankCol) : 0xFFFFFFFFu;
+   /* À FAIRE : les accès directs du dynarec à la RAM haute sont coupés depuis le modèle de
+      coût des accès (CACHE_SH2.md) ; à rétablir pour un succès de cache. */
+   SH2DynMem.hwKey = 0xFFFFFFFFu;
+   (void)hwDirect;
 }
 
 static void FillMemoryArea(unsigned short start, unsigned short end,
@@ -649,15 +640,24 @@ static void FillMemoryArea(unsigned short start, unsigned short end,
 //////////////////////////////////////////////////////////////////////////////
 
 /* Zones de la partition 000 dont les accès passent par le cache du SH-2 quand il est allumé
-   (index : bits 27 à 16 de l'adresse). PROVISOIRE : RAM basse et RAM haute seulement, comme
-   avant ; le manuel (8.3) dit toute la partition. */
+   (index : bits 27 à 16 de l'adresse). PROVISOIRE : BIOS, RAM basse et RAM haute seulement ;
+   le manuel (8.3) dit toute la partition. */
 static u8 sh2CachedArea[0x1000];
+u8 sh2MemKind[0x1000];   // genre de mémoire pour les temps d'accès (sh2core.h)
+extern u8 sh2FetchQ[0x1000];
 
 void MappedMemoryInit()
 {
    { int a; memset(sh2CachedArea, 0, sizeof(sh2CachedArea));
+     for (a = 0x00; a < 0x10; a++) sh2CachedArea[a] = 1;   // BIOS
      for (a = 0x20; a < 0x30; a++) sh2CachedArea[a] = 1;
-     for (a = 0x600; a < 0x800; a++) sh2CachedArea[a] = 1; }
+     for (a = 0x600; a < 0x800; a++) sh2CachedArea[a] = 1;
+     /* temps d'accès (sh2core.c) et coût d'une lecture d'instruction cache éteint, en quarts
+        de cycle (sh2int.c) : CACHE_SH2.md. PROVISOIRE : les autres zones ne coûtent rien de plus. */
+     memset(sh2MemKind, 0, sizeof(sh2MemKind)); memset(sh2FetchQ, 0, 0x1000);
+     for (a = 0x00; a < 0x10; a++) { sh2MemKind[a] = 1; sh2FetchQ[a] = 14; }
+     for (a = 0x20; a < 0x30; a++) { sh2MemKind[a] = 2; sh2FetchQ[a] = 14; }
+     for (a = 0x600; a < 0x800; a++) { sh2MemKind[a] = 3; sh2FetchQ[a] = 17; } }
    // Initialize everyting to unhandled to begin with
    FillMemoryArea(0x000, 0xFFF, &UnhandledMemoryReadByte,
                                 &UnhandledMemoryReadWord,
@@ -875,6 +875,7 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
       case 0x1:
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 1); }
         return DirectReadByte(ReadByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0:
@@ -882,6 +883,7 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
       {
          ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 1); } }
          return DirectReadByte(ReadByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x2:
@@ -925,6 +927,23 @@ u16 FASTCALL DMAMappedMemoryReadWord(u32 addr) {
 }
 
 
+/* Lecture d'une instruction par l'interpréteur (décodage, créneau de retard). Son coût est
+   compté à part (coût de lecture d'instruction cache éteint, sh2int_kronos.h), et elle ne
+   passe pas par le cache de données. L'état d'accès au bus est tenu comme pour une donnée. */
+u16 FASTCALL SH2MappedMemoryFetchWord(SH2_struct *context, u32 addr)
+{
+   switch (addr >> 29) {
+      case 0x1:
+         ABUS_ACCESS(context, 1);
+         return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+      case 0x0:
+         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+      default:
+         return SH2MappedMemoryReadWord(context, addr);
+   }
+}
+
 u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
 {
     int id = addr >> 29;
@@ -934,11 +953,13 @@ u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
       case 0x1:
       {
         ABUS_ACCESS(context, 1);; //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 2); }
         return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0: //0x0 cache
       ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
            if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 2); } }
          return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       case 0x2:
       case 0x5:
@@ -990,12 +1011,14 @@ u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
       case 0x1: //0x0 no cache
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 4); }
         return DirectReadLong(ReadLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0:
       {
         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
+         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 4); } }
          return DirectReadLong(ReadLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x2:
@@ -1050,6 +1073,7 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
    int id = addr >> 29;
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 1);
+   if (context && (id == 0 || id == 1)) { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) SH2BusWrite(context, k_, 1); }
    switch (id)
    {
       case 0x1:
@@ -1119,6 +1143,7 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
    int id = addr >> 29;
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 2);
+   if (context && (id == 0 || id == 1)) { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) SH2BusWrite(context, k_, 2); }
    switch (id)
    {
       case 0x1:
@@ -1205,6 +1230,7 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
    if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 4);
+   if (context && (id == 0 || id == 1)) { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) SH2BusWrite(context, k_, 4); }
    switch (id)
    {
       case 0x1:

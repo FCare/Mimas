@@ -8,6 +8,8 @@ noms = {1: "16 NOP", 2: "16 lectures RAM haute, ligne en cache", 3: "16 lectures
         10: "16 lectures de mot RAM haute sans cache", 11: "16 lectures d'octet RAM haute sans cache", 12: "16 lectures ROM sans cache",
         13: "16 lectures RAM basse sans cache", 14: "16 x (lecture RAM basse, défaut de cache + ADD)", 15: "8 x (lecture sans cache + NOP)",
         16: "8 x (écriture sans cache + NOP)", 17: "8 x (lecture + écriture sans cache)",
+        18: "16 écritures longues RAM basse sans cache", 19: "16 écritures de mot RAM basse sans cache", 20: "16 lectures de mot RAM basse sans cache",
+        26: "cache éteint : 16 écritures RAM basse", 27: "cache éteint : 16 lectures ROM", 28: "cache éteint : 8 x (lecture RAM haute + NOP)",
         21: "cache éteint : 16 NOP", 22: "cache éteint : 16 lectures RAM haute", 23: "cache éteint : 16 écritures RAM haute",
         24: "cache éteint : 16 lectures RAM basse", 25: "cache éteint : 16 MOV Rm,Rn"}
 tour, debut, res = 0, {}, [{}, {}]

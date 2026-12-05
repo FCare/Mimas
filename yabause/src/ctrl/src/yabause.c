@@ -926,7 +926,7 @@ static void sh2_trace_frame(void) {
   hram = sh2_trace_mix(hram, LowWram, 0x100000);
   /* après les condensés : PC et PR des deux SH-2, cache actif, pour situer un écart */
   fprintf(sh2_trace_file, "%lu %016llx %016llx M %08x %08x c%d S %08x %08x c%d\n", frame++, (unsigned long long)hreg, (unsigned long long)hram,
-          MSH2->regs.PC, MSH2->regs.PR, MSH2->cacheOn, SSH2->regs.PC, SSH2->regs.PR, SSH2->cacheOn);
+          MSH2->regs.PC, MSH2->regs.PR, MSH2->cacheOn | (MSH2->cacheCE << 1), SSH2->regs.PC, SSH2->regs.PR, SSH2->cacheOn | (SSH2->cacheCE << 1));
   fflush(sh2_trace_file);
 }
 

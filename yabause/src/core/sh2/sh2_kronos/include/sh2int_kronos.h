@@ -12,5 +12,15 @@ extern SH2Interface_struct SH2KronosInterpreter;
 extern fetchfunc krfetchlist[0x1000];
 extern opcode_func opcodeTable[0x10000];
 
+/* Cache éteint, chaque instruction est lue sur le bus (docs/modernisation/CACHE_SH2.md) :
+   coût en quarts de cycle selon la zone du PC, rempli par memory.c (zéro dans le banc de
+   test du jeu d'instructions). Compté avant l'exécution de l'instruction. Cache allumé,
+   l'instruction est supposée en cache (À FAIRE : instructions dans le cache). */
+extern u8 sh2FetchQ[0x1000];
+static INLINE void SH2FetchCost(SH2_struct *sh, u32 pc) {
+  const u32 q = sh2FetchQ[(pc >> 16) & 0xFFF];
+  if (q) { SH2BusWait(sh); SH2BusQuarters(sh, q); }
+}
+
 
 #endif

@@ -136,7 +136,10 @@ Francois : « un jeu comme Astal a besoin d'implémenter le cache pour fonctionn
   - sans cache : elle tombe image 737, ligne 0, après la dernière écriture du maître
     (image 736, ligne 262). Le masque reste à 0xF (VBlank-IN masqué) et chaque enveloppe
     le restaure tel quel : le maître n'a plus jamais son interruption.
-- C'est donc une course entre les deux SH-2 qui se joue à environ 70 lignes d'écart
+- CORRIGÉ le 5 décembre (voir `CACHE_SH2.md`) : avec les temps d'accès de MiSTer, Astal a la
+  même vitesse avec et sans cache émulé et ne démarre toujours qu'avec : c'est le contenu du
+  cache (une copie restée en cache), pas la vitesse, qui décide.
+- Lecture d'origine : c'est donc une course entre les deux SH-2 qui se joue à environ 70 lignes d'écart
   (plus de 100 000 cycles), décidée par la **vitesse d'exécution** de chacun (le cache
   change le coût des accès), pas par la finesse de l'entrelacement.
 - Vérifié : avec cache, Astal donne la même image finale avec des tranches de 2, 8, 32,

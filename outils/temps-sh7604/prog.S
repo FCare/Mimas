@@ -122,6 +122,9 @@ essais:
     ESSAI   15, 8, "mov.l @r2, r0", nop
     ESSAI   16, 8, "mov.l r0, @r2", nop
     ESSAI   17, 8, "mov.l @r2, r0", "mov.l r0, @r2"
+    ESSAI   18, 16, "mov.l r0, @r7", RIEN
+    ESSAI   19, 16, "mov.w r0, @r7", RIEN
+    ESSAI   20, 16, "mov.w @r7, r0", RIEN
     ! ---- cache éteint ------------------------------------------------------------------
     mov     #0x00, r0
     mov.b   r0, @r9
@@ -130,6 +133,9 @@ essais:
     ESSAI   23, 16, "mov.l r0, @r1", RIEN
     ESSAI   24, 16, "mov.l @r7, r0", RIEN
     ESSAI   25, 16, "mov r1, r0", RIEN
+    ESSAI   26, 16, "mov.l r0, @r7", RIEN
+    ESSAI   27, 16, "mov.l @r6, r0", RIEN
+    ESSAI   28, 8, "mov.l @r2, r0", nop
     ! ---- recopie en RAM haute et second tour ------------------------------------------
     tst     r11, r11
     bf      termine
