@@ -276,3 +276,28 @@ effacement, effacement manuel du seul tampon affiché, effacement et changement 
 pendant un long tracé puis à 1, COPR avant la fin, LOPR et BEF après le changement, arrêt forcé par
 ENDR (CEF reste à 0, la dernière commande n'est pas tracée) : toutes conformes.
 1029 vérifications, 758 conformes.
+
+## VDP1 : tracé quelconque (V1-2, 5 décembre)
+
+35 scènes `V1 ...` (`rom/trace.c`) : listes de commandes tirées au hasard sur un fond de bandes ;
+l'attendu est le tampon que rend le VDP1 du cœur MiSTer simulé par Verilator (`modele/vdp1_mister`),
+comparé mot à mot sur 320 x 224. Toutes provisoires (arbitre de second rang). 1064 vérifications,
+759 conformes.
+
+Deux corrections avant de lire les écarts : les adresses de texture tirées au hasard n'étaient pas
+alignées sur 20H octets (le manuel l'exige ; MiSTer ignore alors le bit bas de CMDSRCA en mode RVB) ;
+et MiSTer rend transparent en mode RVB tout point dont le bit 15 est nul, alors que le manuel (table
+des codes transparents) ne donne que 0000H : le simulateur est adapté pour suivre le manuel.
+
+- `V1 NORMAUX` (sprites normaux, que le manuel fixe entièrement) : conforme, ce qui valide le banc.
+- Polygones unis : à un point près sur quelques bords obliques (19 mots sur une scène).
+- Lignes et polylignes : le VDP1 de MiSTer ajoute un point à chaque pas en diagonale (anticrénelage,
+  manuel 1, « Anti-aliasing ») ; Kronos trace des lignes sans ce point.
+- Points écrits deux fois : le manuel (1, « Distorted Sprites », « Polygons ») dit que le tracé par
+  lignes avec anticrénelage écrit certains points deux fois, d'où un calcul de couleur appliqué deux
+  fois ; MiSTer le fait (demi-transparence et ombre redoublées sur les points d'anticrénelage, puis
+  cumulées quand des figures se recouvrent), Kronos jamais.
+- Gouraud interpolé : écarts d'une unité par composante répartis sur toute la figure (arrondi du pas).
+- Sprites déformés, agrandis, réduits, HSS : écarts de quelques points par ligne (échantillonnage de
+  la texture, bords, anticrénelage), de quelques centaines à quelques milliers de mots par scène.
+- `V1 NORMAUX MODE 1` : quelques débuts de ligne diffèrent (codes de fin), non tranché.

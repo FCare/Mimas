@@ -34,6 +34,9 @@ done
 
 # Modèle de référence du VDP2, pour l'hôte
 gcc -O2 -Wall -Wextra -o "$sortie/vdp2ref" "$ici/modele/vdp2ref.c"
+# Modèle du tracé du VDP1 : le VDP1 du cœur MiSTer simulé par Verilator (Docker) ; sans lui, les
+# scènes « V1 ... » sont rapportées sans attendu
+"$ici/modele/vdp1_mister/construire.sh" "$sortie" || echo "attention : modèle du VDP1 non construit (Docker, copie du cœur MiSTer)"
 
 # Fichiers exigés par le format de disque Saturn (ST-040-R4)
 for f in ABS.TXT BIB.TXT CPY.TXT; do printf 'BANC MATERIEL KRONOS\r\n' > "$sortie/cd/$f"; done

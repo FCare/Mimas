@@ -82,6 +82,45 @@ def comparer_scenes(prefixe, modele=None):
             if not modele or not os.path.exists(base + ".etat"):
                 r["detail"] = "état de scène ou modèle absent"
                 continue
+            etat = open(base + ".etat", "rb").read()
+            if etat[:4] == b"KBV1":
+                # tracé du VDP1 : attendu rendu par le VDP1 du cœur MiSTer simulé (modele/vdp1_mister),
+                # comparé mot à mot au tampon relu après le tracé, sur la zone de 320 x 224
+                v1 = os.path.join(os.path.dirname(modele), "vdp1ref")
+                if not os.path.exists(v1):
+                    r["detail"] = "modèle du VDP1 absent (modele/vdp1_mister/construire.sh)"
+                    continue
+                m = subprocess.run([v1, base + ".etat", base + ".modele.ppm"], capture_output=True, text=True)
+                if m.returncode != 0:
+                    r["detail"] = m.stderr.strip() or "échec du modèle du VDP1"
+                    continue
+                _, _, pm = lire_ppm(base + ".modele.ppm")
+                ecarts, premier, x0, y0, x1, y1, quart = 0, None, 320, 224, -1, -1, 0
+                image = bytearray(320 * 224 * 3)
+                for y in range(224):
+                    for x in range(320):
+                        i = y * 512 + x
+                        att = (pm[i * 3] << 8) | pm[i * 3 + 1]
+                        obt = (etat[0x82000 + i * 2] << 8) | etat[0x82001 + i * 2]
+                        j = (y * 320 + x) * 3
+                        if att != obt:
+                            ecarts += 1
+                            quart += x < 160 and y < 112
+                            x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+                            if premier is None:
+                                premier = (x, y, "%04X" % att, "%04X" % obt)
+                            image[j:j + 3] = b"\xff\x00\x00"
+                        else:
+                            image[j:j + 3] = bytes(((obt & 31) << 3 // 3, ((obt >> 5) & 31) << 3 // 3, ((obt >> 10) & 31) << 3 // 3))
+                r["ecarts"] = ecarts
+                if ecarts:
+                    r["detail"] = "%d mots du tampon (dont %d dans le quart haut gauche), de (%d,%d) à (%d,%d) ; premier en (%d,%d) : attendu %s, obtenu %s" % (
+                        (ecarts, quart, x0, y0, x1, y1) + premier)
+                    with open(base + ".ecarts.ppm", "wb") as f:
+                        f.write(b"P6\n320 224\n255\n" + bytes(image))
+                else:
+                    r["detail"] = ""
+                continue
             m = subprocess.run([modele, base + ".etat", base + ".modele.ppm"], capture_output=True, text=True)
             if m.returncode != 0:
                 r["detail"] = m.stderr.strip() or "échec du modèle"

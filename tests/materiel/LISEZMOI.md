@@ -114,3 +114,12 @@ Trois sortes de vérification :
 | `outils/doc_pages_diff.py` | différences entre la doc d'origine et la doc corrigée, page par page |
 | `rom/tickets.h` | réglages de fenêtres relevés dans les tickets (fichier produit) |
 | `reference/` | résultats enregistrés, par rendu |
+
+## Modèle du tracé du VDP1
+
+Les scènes `V1 ...` (tracé quelconque) ont pour attendu le VDP1 du cœur MiSTer Saturn simulé par
+Verilator : `modele/vdp1_mister/construire.sh` (appelé par `construire.sh`) adapte une copie de
+`rtl/Saturn/VDP1` (variable `MISTER`, par défaut `~/workspace/saturnVulkan-refs/Saturn_MiSTer/...`,
+non commitée) et la compile dans l'image Docker `kronos-verilator` (Debian, paquet verilator),
+construite au besoin. Le binaire `vdp1ref` tourne ensuite sur l'hôte. Sans Docker ou sans la copie du
+cœur, ces scènes sont rapportées « modèle du VDP1 absent ».

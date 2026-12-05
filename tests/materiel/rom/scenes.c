@@ -103,6 +103,18 @@ static void ecrit_coupe(u32 adr, u16 v) {
   else REG16(0x25E00000 + adr) = v;
 }
 
+// Scène de tracé du VDP1 : l'état « KBV1 » est déjà rangé (rom/trace.c) ; l'attendu vient du
+// VDP1 du cœur MiSTer simulé (modele/vdp1_mister).
+void sc_modele_vdp1(const char *nom, const char *ref) {
+  int i;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  for (i = 0; i < 2; i++) attente_vblank();
+  bm_scene(++numero);
+}
+
 #define TVSTAT_C REG16(0x25F80004)
 void sc_modele_coupe(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv) {
   int i, f, l;
