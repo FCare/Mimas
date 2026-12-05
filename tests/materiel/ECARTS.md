@@ -479,3 +479,15 @@ Attendu du VDP2 de MiSTer simulé (le modèle ne couvre pas ces fonctions).
   MiSTer affiche le motif désigné par OVPNRA/OVPNRB, lu comme un nom de motif sur un mot (avec les bits
   de PNCR), même quand les noms de motif du plan sont sur deux mots. Kronos ne l'affiche pas comme
   MiSTer : écart sur toute la zone hors carte, sur tout l'écran pour la scène en deux mots.
+
+### RBG0 : fenêtres et sprites (5 décembre, nuit)
+
+Onze scènes `R FENETRE ...`, `R SPRITES ...`, `R CALCUL ...` (fenêtres W0 et W1 sur RBG0, sprites au-dessus,
+au-dessous et à égalité de RBG0, calcul de couleur sprites sur RBG0) : modèle identique à MiSTer.
+Kronos est conforme partout sauf son décalage connu d'un point passé x = 160 (aucun écart dans le quart
+haut gauche).
+
+Coefficients en CRAM et couleur de ligne tirée des coefficients : en attente. Sur les scènes `K ...` la
+simulation de MiSTer s'écarte du modèle dès la première image (pas seulement par l'accumulateur KAy
+jamais remis à zéro), et entièrement sur les lectures par point : il faut comprendre ce que fait le cœur
+avant d'en tirer des attendus.

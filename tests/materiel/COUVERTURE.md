@@ -73,12 +73,12 @@ contenu, avec le même procédé.
 | Fenêtres de transparence : W0, W1, fenêtre de sprites, intérieur ou extérieur, OU ou ET, les 54 combinaisons sur NBG0, sur les sprites, puis sur NBG0 à NBG3 et sprites ensemble | S | fait (162 scènes) |
 | Fenêtres : bornes (un point, une ligne, une colonne, plein écran, début après fin, fin hors écran, bit 0 de X), fenêtre par ligne | S | fait (20 scènes, 2 provisoires) |
 | Fenêtre de calcul de couleur sur NBG0 et sur les sprites (tickets 568, 1002) | S | fait (4 scènes) |
-| Fenêtres sur RBG0, fenêtre de paramètres de rotation, modes haute résolution et entrelacés | S | haute résolution et entrelacés faits ; restent RBG0 et fenêtre de paramètres de rotation |
+| Fenêtres sur RBG0, fenêtre de paramètres de rotation, modes haute résolution et entrelacés | S | fait (RBG0 : 5 scènes de fenêtres, fenêtre de paramètres par les scènes `K MODE 3`) |
 | Types de sprites 0 à 7 : bits de priorité vers les registres PRISA à PRISD | S | fait (32 scènes) |
 | Priorités : égalités (sprite, NBG0, NBG1, NBG2, NBG3), priorité 0, priorité 7 ; sprites RVB et palette mêlés ; décalage CRAM des sprites | S | fait (9 scènes) |
 | Ombre normale, ombre MSB transparente et sur sprite, ombre sur le fond (tickets 902, 614, 701) | S | fait (7 scènes) |
 | Réglages de fenêtres relevés dans les sauvegardes d'état des tickets de Kronos (91 jeux et situations) | S | fait |
-| Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | M | types 8 à F et fonction spéciale faits ; reste sprites sur RBG0 |
+| Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | M | fait (sprites sur RBG0 : 6 scènes, priorités, fenêtre, calcul de couleur) |
 | Calcul de couleur des sprites par rapport (bits CC, condition SPCCCS) | S | fait (2 scènes, tolérance d'un cran : le manuel ne donne pas l'arrondi) |
 | Calcul de couleur étendu en CRAM mode 0 sans écran de ligne (tickets 771, 812) | S | fait (4 scènes) |
 | Calcul de couleur : addition, par plan, par point, autres conditions ; écran de ligne ; étendu avec écran de ligne et en CRAM modes 1 et 2 | M | fait (écran de ligne, étendu avec écran de ligne, gradation ; étendu en CRAM modes 1 et 2 : 8 scènes, attendu du VDP2 de MiSTer simulé, identique au modèle) |

@@ -711,6 +711,42 @@ void tests_plans(void) {
         if (q->sim) sc_modele_sim(nom, "VDP2 6");
         else sc_modele(nom, "VDP2 6");
         scene++;
+        if (!ab && k == 0) {
+          // fenêtres de transparence sur RBG0 (WCTLC, 8.1) et sprites mêlés à RBG0 (priorités, calcul de couleur)
+          static const struct { const char *nom; u16 wctlc, fcp, ccctl; } f[] = {
+            {"R FENETRE W0 INTERIEUR", 0x0002, 4, 0}, {"R FENETRE W0 EXTERIEUR", 0x0003, 4, 0},
+            {"R FENETRE W0 OU W1", 0x000A, 4, 0}, {"R FENETRE W0 ET W1", 0x008A, 4, 0},
+            {"R FENETRE W1 EXT ET W0", 0x008E, 4, 0},
+            {"R SPRITES PRIO 4", 0, 4, 0}, {"R SPRITES SOUS RBG0", 0, 7, 0}, {"R SPRITES SUR RBG0", 0, 1, 0},
+            {"R SPRITES FENETRE RBG0", 0x0003, 4, 0},
+            {"R CALCUL SPRITES ET RBG0", 0, 4, 0x0050}, {"R CALCUL PAR LE DESSOUS", 0, 4, 0x0250},
+          };
+          static const u16 spr[8] = {0x0200, 0x4A01, 0x9202, 0xDA03, 0x2204, 0x6A05, 0xB206, 0xFA07};
+          unsigned j;
+          v2w(0xC0, 60 * 2); v2w(0xC2, 30); v2w(0xC4, 259 * 2); v2w(0xC6, 149);
+          v2w(0xC8, 100 * 2); v2w(0xCA, 80); v2w(0xCC, 300 * 2); v2w(0xCE, 200);
+          for (j = 0; j < sizeof f / sizeof f[0]; j++) {
+            int sprites = j >= 5;
+            v2w(0x20, 0);
+            if (sprites) barres(spr, 40, 183); else barres(0, 0, 0);
+            v2w(0xE0, 0); v2w(0xF0, 0x0301); v2w(0xF2, 0x0705);
+            v2w(0x100, 0x0400); v2w(0x102, 0x0C08); v2w(0x104, 0x1410); v2w(0x106, 0x1F1B);
+            v2w(0x10C, 12);
+            v2w(0xFC, f[j].fcp);
+            v2w(0xD4, f[j].wctlc);
+            v2w(0xEC, f[j].ccctl);
+            v2w(0x20, 0x0010);
+            for (i = 0; f[j].nom[i]; i++) nom[i] = f[j].nom[i];
+            nom[i] = 0;
+            if (f[j].ccctl) sc_tolerance(1);
+            sc_modele(nom, "VDP2 8 11");
+            scene++;
+          }
+          v2w(0xD4, 0); v2w(0xEC, 0); v2w(0xFC, 3); v2w(0xF0, 0); v2w(0xF2, 0); v2w(0x10C, 0);
+          for (i = 0x100; i < 0x108; i += 2) v2w(i, 0);
+          for (i = 0xC0; i < 0xD0; i += 2) v2w(i, 0);
+          barres(0, 0, 0);
+        }
         if (!ab && k < 3 && k != 1) {
           // décalage d'adresse en CRAM de RBG0 (CRAOFB, 10.1), en CRAM modes 0, 1 et 2
           int m;
