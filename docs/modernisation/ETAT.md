@@ -536,8 +536,9 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - 5 décembre (suite) : entrelacés simple et double densité (6 scènes) : 1007 vérifications, 743
   conformes ; Kronos ne masque pas le bit 0 des coordonnées verticales des fenêtres en double densité.
 - 5 décembre (suite) : changements en cours d'image (8 scènes, V2-12) : 1015 vérifications, 744 conformes.
-  Kronos ignore un changement de défilement ou de calcul de couleur en cours d'image, et rend toute
-  l'image avec la VRAM de fin d'image (cas visé par RENDU_PAR_BANDES.md).
+  En OpenGL, Kronos ignore un changement de défilement en cours d'image et rend toute l'image avec la
+  VRAM de fin d'image ; le rendu Vulkan (par bandes) est conforme sur ces trois scènes. Les deux rendus
+  ignorent un changement de calcul de couleur en cours d'image.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a

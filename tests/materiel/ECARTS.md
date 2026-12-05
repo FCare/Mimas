@@ -260,10 +260,11 @@ prend effet suit les bords des drapeaux du cœur MiSTer. 1015 vérifications, 74
 - Priorité changée à la ligne 80 : conforme.
 - Décalage de couleur (ligne 30) et CRAM (ligne 112) : seule la ligne du changement diffère, Kronos
   l'applique une ligne plus tard (à rapprocher de son VBLANK qui finit une ligne trop tôt).
-- Défilement X (ligne 100), défilement Y (ligne 50), calcul de couleur (ligne 200) : Kronos ne tient
-  pas compte du changement, toute l'image garde l'ancienne valeur.
-- VRAM (16 noms de motif changés à la ligne 160) : les lignes du bas sont justes, mais les cellules
-  changées s'affichent aussi au-dessus de la ligne 160 : Kronos rend toute l'image avec la VRAM de
-  fin d'image. C'est le cas que vise `docs/modernisation/RENDU_PAR_BANDES.md`.
+- Défilement X (ligne 100), défilement Y (ligne 50) : le rendu OpenGL ne tient pas compte du
+  changement (toute l'image garde l'ancienne valeur) ; le rendu Vulkan est conforme.
+- Calcul de couleur (ligne 200) : les deux rendus gardent l'ancienne valeur.
+- VRAM (16 noms de motif changés à la ligne 160) : en OpenGL, les cellules changées s'affichent
+  aussi au-dessus de la ligne 160 (toute l'image rendue avec la VRAM de fin d'image) ; le rendu
+  Vulkan est conforme (rendu par bandes, `docs/modernisation/RENDU_PAR_BANDES.md`).
 - NBG1 allumé à la ligne 120 : au-dessus, là où NBG0 est transparent, Kronos montre du noir au lieu
   de la couleur du fond (1F64H en fin de VRAM).
