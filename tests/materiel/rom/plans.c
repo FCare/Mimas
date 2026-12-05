@@ -304,12 +304,11 @@ void tests_plans(void) {
     // sc : bits de SCRCTL du plan (1 colonne, 2 X par ligne, 4 Y par ligne, 8 zoom par ligne, 0x10 à 0x30 intervalle)
     static const struct { const char *nom; u8 sc, zmctl, aligne, provisoire; } l[] = {
       {"X PAS 1", 0x02, 0, 0, 0}, {"X PAS 2", 0x12, 0, 0, 0}, {"X PAS 4", 0x22, 0, 0, 0}, {"X PAS 8", 0x32, 0, 0, 0},
-      // Y par ligne : lecture de la note de la figure 5.5 confirmée par le cœur MiSTer (MISTER.md) ; la colonne
-      // de départ du défilement par colonne n'y est pas tranchée (« COLONNES X LIBRE » reste provisoire)
+      // Y par ligne et défilement par colonne : attendus confirmés par le cœur MiSTer simulé
       {"Y PAS 1", 0x04, 0, 0, 0}, {"Y PAS 2", 0x14, 0, 0, 0}, {"Y PAS 4", 0x24, 0, 0, 0}, {"Y PAS 8", 0x34, 0, 0, 0},
       {"X ET Y", 0x06, 0, 0, 0}, {"ZOOM PAS 1", 0x08, 0, 0, 0}, {"ZOOM PAS 4", 0x28, 0, 0, 0},
       {"X Y ZOOM", 0x0E, 0, 0, 0}, {"ZOOM REDUCTION", 0x08, 1, 0, 0},
-      {"COLONNES", 0x01, 0, 1, 0}, {"COLONNES X LIBRE", 0x01, 0, 0, 1}, {"COLONNES ET X", 0x03, 0, 1, 0},
+      {"COLONNES", 0x01, 0, 1, 0}, {"COLONNES X LIBRE", 0x01, 0, 0, 0}, {"COLONNES ET X", 0x03, 0, 1, 0},
     };
     unsigned k;
     for (n = 0; n < 2; n++)

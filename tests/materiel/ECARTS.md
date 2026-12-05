@@ -362,3 +362,6 @@ lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
   rend l'image du modèle sur les 36 scènes.
 - Zoom au quart (`Z Nx ... X400 Y400`, `Z Nx ... X2AB Y7FF`) : MiSTer diffère du modèle sur deux points sur
   huit, quel que soit le placement des quatre accès aux motifs ; à étudier.
+- Défilement vertical par colonne : la simulation tranche, une entrée par cellule du plan, la première pour
+  la cellule en partie visible au bord gauche. Le modèle est aligné (plus de scène provisoire) ; l'écart de
+  Kronos (entrée c + 1) est confirmé.

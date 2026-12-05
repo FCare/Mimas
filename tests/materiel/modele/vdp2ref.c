@@ -242,7 +242,10 @@ static struct point nbg(int n, int x, int y) {
       }
       if ((sc & 1) && !(reg(0x22) & (1u << n))) {   // la mosaïque a priorité sur le défilement par colonne
         unsigned t = (((reg(0x9C) << 16) | reg(0x9E)) & 0x7FFFE) << 1, deux = (reg(0x9A) & 0x0101) == 0x0101;
-        t += ((unsigned)x >> 3) * (deux ? 8 : 4) + (deux && n ? 4 : 0);   // les deux plans : entrées alternées
+        // colonnes alignées sur les cellules du plan (cœur MiSTer, référence prioritaire) : la première entrée
+        // sert à la cellule en partie visible au bord gauche, puis une entrée par cellule ; les deux plans :
+        // entrées alternées
+        t += (((unsigned)x + ((sx >> 8) & 7)) >> 3) * (deux ? 8 : 4) + (deux && n ? 4 : 0);
         sy += ((vram16(t) & 0x7FF) << 8) | (vram16(t + 2) >> 8);
       }
       X = (sx + zx * (unsigned)x) >> 8;
