@@ -154,6 +154,7 @@ bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::str
     api_->set_controller_port_device(0, port_device_[0]);
     api_->set_controller_port_device(1, port_device_[1]);
     if (hw_.context_reset) hw_.context_reset();
+    refresh_timing();
     game_loaded_ = true;
     return true;
   }
@@ -186,6 +187,7 @@ bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::str
   api_->set_controller_port_device(0, port_device_[0]);
   api_->set_controller_port_device(1, port_device_[1]);
   if (hw_.context_reset) hw_.context_reset();
+  refresh_timing();
   game_loaded_ = true;
   return true;
 }
@@ -402,6 +404,15 @@ int16_t LibretroHost::input_state_cb(unsigned port, unsigned device, unsigned in
   const uint16_t b = g_host->buttons_[port];
   if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<int16_t>(b);
   return (b >> id) & 1;
+}
+
+// Le cœur ne démarre la machine qu'à la création du contexte de rendu : c'est là qu'il lit
+// la région du disque. Avant, il annonce toujours 60 images par seconde ; on relit donc la
+// cadence après coup (50 pour un disque PAL), sans toucher à la géométrie déjà retenue.
+void LibretroHost::refresh_timing() {
+  retro_system_av_info now{};
+  api_->get_system_av_info(&now);
+  av_.timing = now.timing;
 }
 
 void LibretroHost::set_port_device(unsigned port, unsigned device) {
