@@ -632,13 +632,15 @@ int main(int argc, char **argv) {
         } else { grad2 = grad1; grad2_ok = grad1_ok; grad1_ok = 0; }
       } else if ((ccctl & 0x0400) && !(ccctl & 0x8000)) {   // gradation demandée : jamais de calcul étendu (12.2)
         // 12.1, calcul étendu (table 12.2, arrondis du cœur MiSTer : moitiés et quarts tronqués) :
-        // la deuxième image se mêle à la troisième si son écran a son bit de calcul (pour un sprite, SPCCEN ;
-        // pour l'écran de ligne, LCCCEN ; jamais pour le fond), et, sous un écran de ligne, la troisième à la
-        // quatrième si l'écran de la troisième a le sien. En CRAM modes 1 et 2, pas de mélange si la
+        // la deuxième image se mêle à la troisième si elle a son bit de calcul (pour l'écran de ligne,
+        // LCCCEN ; jamais pour le fond), et, sous un écran de ligne, la troisième à la quatrième si elle a le sien. En CRAM modes 1 et 2, pas de mélange si la
         // troisième image est en palette.
-        int e2 = pile[1].ecran, e3 = pile[2].ecran;
-        int rt2 = e2 != 5 && (e2 == 7 ? (ccctl >> 5) & 1 : (ccctl >> e2) & 1) && !(cram_mode && palette[2]);
-        int rt3 = e2 == 7 && e3 != 5 && e3 != 7 && ((ccctl >> e3) & 1);
+        // Le bit de calcul de chaque image est celui que l'écran a en ce point (cœur MiSTer, référence
+        // prioritaire : condition des sprites, fonctions spéciales et fenêtre de calcul comprises), pas le
+        // seul bit de CCCTL.
+        int e2 = pile[1].ecran, fen = transparent_par_fenetre(reg(0xD6) >> 8, x, y, sw);
+        int rt2 = e2 != 5 && pile[1].cc && !fen && !(cram_mode && palette[2]);
+        int rt3 = e2 == 7 && pile[2].ecran != 5 && pile[2].cc && !fen;
         if (rt2) {
           unsigned r = 0, q, a2 = pile[1].couleur, a3 = pile[2].couleur, a4 = pile[3].couleur;
           for (q = 0; q < 24; q += 8)

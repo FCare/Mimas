@@ -345,3 +345,17 @@ accès aux motifs, accès aux noms de motif dans une autre banque, motif lu avan
 MiSTer n'affiche pas le plan, Kronos non plus (conformes). 256 couleurs avec un seul accès aux motifs au
 lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
 1073 vérifications, 762 conformes (OpenGL).
+
+### Suite du tri (5 décembre, soir)
+
+- `C ETENDU CONDITION FAUSSE` : réglé. MiSTer prend pour le calcul étendu le bit de calcul que l'image a
+  en ce point (condition des sprites, fonctions spéciales, fenêtre de calcul), pas le seul bit de CCCTL ;
+  le modèle fait de même. Kronos, qui suit le bit de CCCTL (SPCCEN), passe en écart.
+- RBG0 et RBG1 sans table de coefficients : la simulation rend exactement l'image du modèle (`R IDENTITE`,
+  `R1 DESSUS`...), ce qui confirme que le décalage d'un point passé le milieu de l'écran est propre à Kronos.
+- Avec table de coefficients (`K ...`, `R1 COEFFICIENTS`) : la simulation diffère du modèle et de Kronos,
+  qui s'accordent entre eux dans le quart haut gauche ; ce n'est pas que MiSTer ignore la table. Lecture
+  des coefficients dans le cœur à étudier avant de trancher.
+- `P N1 2K C ...`, `P N1 32KC ...` : deux points sur huit faux dans certaines cellules (accès aux motifs en
+  T0, T1, T2, T4) ; NBG0 dans le même réglage est juste. À étudier (règle d'accès du cœur ou banc de
+  simulation).
