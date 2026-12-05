@@ -2518,6 +2518,7 @@ static void vk_draw_rbg_from(int id, int start) {
    des banques écrites depuis le dernier envoi part avec ce calcul. */
 extern u8 vk_rbg_dirty_banks;
 static void vk_band_rbg(int p, int line) {
+  if (vknbg_rbg_active()) return;  /* RBG calculés par le GPU ligne par ligne (vk_nbg.c) */
   const unsigned updates = g_ygl_rbg_updates;
   Vdp2Ram_Updated = vk_rbg_dirty_banks;
   g_ygl_band[0] = (short)line;
@@ -2655,7 +2656,7 @@ LOG_ASYN("===================================\n");
   PREP_T(t1);
   PREP_ADD(0, t0, t1);
 
-  Vdp2DrawRBG0();
+  if (!vknbg_rbg_active()) Vdp2DrawRBG0();
   PREP_T(t2);
   PREP_ADD(1, t1, t2);
   if (!vknbg_active()) {  /* sinon : plans NBG calculés par le GPU (vk_nbg.c) */
@@ -2666,7 +2667,7 @@ LOG_ASYN("===================================\n");
   }
   PREP_T(t3);
   PREP_ADD(2, t2, t3);
-  Vdp2DrawRBG1();
+  if (!vknbg_rbg_active()) Vdp2DrawRBG1();
   PREP_T(t4);
   PREP_ADD(1, t3, t4);
 
@@ -4327,7 +4328,8 @@ static void Vdp2DrawLineColorScreen(Vdp2 *varVdp2Regs)
    de chaque ligne (fil VDP2, HBlankIN), avec les registres, la VRAM et la CRAM de ce
    moment. Mêmes formules que Vdp2DrawBackScreen, Vdp2DrawLineColorScreen et
    Vdp2GenerateWindowInfo, qui lisent tout en fin d'image. */
-static u32 vk_cap_back[512], vk_cap_lncl[512], vk_cap_win[2][512];
+static u32 vk_cap_back[512], vk_cap_lncl[512];
+u32 vk_cap_win[2][512], vk_cap_lcraw[512];  /* aussi lus par vk_nbg.c (RBG) */
 static int vk_cap_rows = 0;  /* rangées d'image relevées depuis la ligne 0 */
 int vk_back_captured = 0;    /* vk_backend.c : le fond de chaque rangée est dans backcolor_buf */
 
@@ -4373,7 +4375,8 @@ static void vk_line_capture(int L) {
       vk_cap_back[p] = ((u32)(0xF8 | NONE) << 24) | ((u32)(((dot & 0x7C00) >> 10) << 3) << 16) |
                        ((u32)(((dot & 0x3E0) >> 5) << 3) << 8) | (u32)((dot & 0x1F) << 3);
     }
-    vk_cap_lncl[p] = Vdp2ColorRamGetLineColor(Vdp2RamReadWord(NULL, Vdp2Ram, lcAddr + ((r->LCTA.part.U & 0x8000) ? 2 * p : 0)), lcAlpha);
+    vk_cap_lcraw[p] = Vdp2RamReadWord(NULL, Vdp2Ram, lcAddr + ((r->LCTA.part.U & 0x8000) ? 2 * p : 0));
+    vk_cap_lncl[p] = Vdp2ColorRamGetLineColor(vk_cap_lcraw[p], lcAlpha);
     vk_cap_win[0][p] = vk_cap_window(p, HShift, r->LWTA0.part.U, r->LWTA0.part.L, r->WPSY0, r->WPEY0, r->WPSX0, r->WPEX0);
     vk_cap_win[1][p] = vk_cap_window(p, HShift, r->LWTA1.part.U, r->LWTA1.part.L, r->WPSY1, r->WPEY1, r->WPSX1, r->WPEX1);
     vk_cap_rows = p + 1;

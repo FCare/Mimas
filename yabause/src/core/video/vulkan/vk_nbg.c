@@ -44,6 +44,7 @@ extern Ygl* _Ygl;
 extern u8* vk_Vdp2RamSnap;          /* VRAM du fil VDP2 (vk_vdp2_snap.c) */
 extern Vdp2 vk_Vdp2LinesSnap[270];  /* registres par ligne du fil VDP2 */
 extern int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);  /* vidcs.c */
+extern u32 vk_cap_win[2][512], vk_cap_lcraw[512];  /* vidcs.c : fenêtres et mot de couleur de ligne relevés par rangée */
 
 #define NBG_ROW 192u                 /* mots par ligne : 144 registres, 4 de drapeaux, 32 de rotation, fenêtres, couleur de ligne */
 #define NBG_LINES 270u
@@ -148,6 +149,84 @@ void vknbg_rec_line(int line) {
   }
   if (rec.nband == 0 || !rec.any || rec.overflow || line >= (int)NBG_LINES) return;
   rec_flush(line);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Paramètres de rotation de chaque ligne (fil VDP2)                          */
+/* ------------------------------------------------------------------------- */
+/* Comme le VDP2 (cœur MiSTer, VDP2.sv, « Rotation parameters ») : la table est relue à chaque
+   ligne ; Xst, Yst et KAy sont des accumulateurs (valeur de la table à la première ligne,
+   puis + DXst, DYst, DKAst à chaque ligne) ; tout est en virgule fixe 16.16 sur 32 bits,
+   chaque produit tronqué à 16 bits de fraction (MultRC). Par jeu de paramètres (A, B), 16
+   mots : Xsp, Ysp, Xp, Yp, dX, dY, kx, ky, KAst, KAy (bas, haut), DKAx. */
+int32_t vk_rot_rows[NBG_LINES][32];
+int vknbg_rbg_active(void) {
+  static int on = -1;
+  if (on < 0) {
+    const char* e = getenv("KRONOS_VDP2_RBG");
+    on = vknbg_active() && !(e && !strcmp(e, "cpu"));
+  }
+  return on;
+}
+static inline uint32_t snap32(uint32_t a) {
+  const u8* m = vk_Vdp2RamSnap;
+  a &= 0x7FFFF;
+  return ((uint32_t)m[a] << 24) | ((uint32_t)m[(a + 1) & 0x7FFFF] << 16) | ((uint32_t)m[(a + 2) & 0x7FFFF] << 8) | m[(a + 3) & 0x7FFFF];
+}
+static inline int32_t sext(uint32_t v, int bits) { return (int32_t)(v << (32 - bits)) >> (32 - bits); }
+static inline int32_t rc_int_frac(uint32_t w, int int_bits) { return (int32_t)(((uint32_t)sext((w >> 16) & ((1u << int_bits) - 1), int_bits) << 16) | (w & 0xFFC0)); }
+static inline int32_t rc_coord(uint32_t w16) { return (int32_t)((uint32_t)sext(w16 & 0x3FFF, 14) << 16); }
+static inline int32_t mult_rc(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * (int64_t)b) >> 16); }
+static struct { int32_t xst, yst; int64_t kay; } rot_acc[2];
+
+void vknbg_rot_line(int L) {
+  if (L <= 0 || L >= (int)NBG_LINES || !vk_Vdp2RamSnap) return;
+  const int row = L - 1;  /* la ligne L de l'émulation affiche la rangée L - 1 */
+  const Vdp2* r = &vk_Vdp2LinesSnap[L];
+  if (!(r->BGON & 0x30)) return;
+  for (int s = 0; s < 2; ++s) {
+    const uint32_t t = ((((uint32_t)(r->RPTA.part.U & 7) << 16) | r->RPTA.part.L) << 1 & 0x7FF7C) + (s ? 0x80 : 0);
+    const int32_t Xst = rc_int_frac(snap32(t), 13), Yst = rc_int_frac(snap32(t + 4), 13), Zst = rc_int_frac(snap32(t + 8), 13);
+    const int32_t DXst = rc_int_frac(snap32(t + 0x0C), 3), DYst = rc_int_frac(snap32(t + 0x10), 3);
+    const int32_t DX = rc_int_frac(snap32(t + 0x14), 3), DY = rc_int_frac(snap32(t + 0x18), 3);
+    const int32_t A = rc_int_frac(snap32(t + 0x1C), 4), B = rc_int_frac(snap32(t + 0x20), 4), C = rc_int_frac(snap32(t + 0x24), 4);
+    const int32_t D = rc_int_frac(snap32(t + 0x28), 4), E = rc_int_frac(snap32(t + 0x2C), 4), F = rc_int_frac(snap32(t + 0x30), 4);
+    const uint32_t pxy = snap32(t + 0x34), pz = snap32(t + 0x38), cxy = snap32(t + 0x3C), cz = snap32(t + 0x40);
+    const int32_t Px = rc_coord(pxy >> 16), Py = rc_coord(pxy), Pz = rc_coord(pz >> 16);
+    const int32_t Cx = rc_coord(cxy >> 16), Cy = rc_coord(cxy), Cz = rc_coord(cz >> 16);
+    const int32_t Mx = rc_int_frac(snap32(t + 0x44), 14), My = rc_int_frac(snap32(t + 0x48), 14);
+    const int32_t kx = sext(snap32(t + 0x4C) & 0xFFFFFF, 24), ky = sext(snap32(t + 0x50) & 0xFFFFFF, 24);
+    const uint32_t KAst = snap32(t + 0x54) & 0xFFFFFFC0;
+    const int32_t DKAst = rc_int_frac(snap32(t + 0x58), 10), DKAx = rc_int_frac(snap32(t + 0x5C), 10);
+    if (row == 0) {
+      rot_acc[s].xst = Xst;
+      rot_acc[s].yst = Yst;
+      rot_acc[s].kay = 0;
+    } else {
+      rot_acc[s].xst = (int32_t)((uint32_t)rot_acc[s].xst + (uint32_t)DXst);
+      rot_acc[s].yst = (int32_t)((uint32_t)rot_acc[s].yst + (uint32_t)DYst);
+      rot_acc[s].kay += DKAst;
+    }
+    const int32_t xs = rot_acc[s].xst, ys = rot_acc[s].yst;
+    int32_t* o = &vk_rot_rows[row][s * 16];
+#define ADD3(a, b, c) ((int32_t)((uint32_t)(a) + (uint32_t)(b) + (uint32_t)(c)))
+#define SUB(a, b) ((int32_t)((uint32_t)(a) - (uint32_t)(b)))
+    o[0] = ADD3(mult_rc(A, SUB(xs, Px)), mult_rc(B, SUB(ys, Py)), mult_rc(C, SUB(Zst, Pz)));
+    o[1] = ADD3(mult_rc(D, SUB(xs, Px)), mult_rc(E, SUB(ys, Py)), mult_rc(F, SUB(Zst, Pz)));
+    o[2] = ADD3(ADD3(Cx, mult_rc(A, SUB(Px, Cx)), mult_rc(B, SUB(Py, Cy))), mult_rc(C, SUB(Pz, Cz)), Mx);
+    o[3] = ADD3(ADD3(Cy, mult_rc(D, SUB(Px, Cx)), mult_rc(E, SUB(Py, Cy))), mult_rc(F, SUB(Pz, Cz)), My);
+    o[4] = ADD3(mult_rc(A, DX), mult_rc(B, DY), 0);
+    o[5] = ADD3(mult_rc(D, DX), mult_rc(E, DY), 0);
+#undef ADD3
+#undef SUB
+    o[6] = kx;
+    o[7] = ky;
+    o[8] = (int32_t)KAst;
+    o[9] = (int32_t)(uint32_t)(rot_acc[s].kay & 0xFFFFFFFF);
+    o[10] = (int32_t)(rot_acc[s].kay >> 32);
+    o[11] = DKAx;
+    o[12] = o[13] = o[14] = o[15] = 0;
+  }
 }
 
 /* ------------------------------------------------------------------------- */
@@ -375,6 +454,189 @@ static const char kNbgBody[] =
     "  o3 = nbg(3u, x, y);\n"
     "}\n";
 
+/* RBG0 et RBG1 (chapitre 6), d'après le cœur MiSTer : coordonnées en 16.16, X = Xp + kx (Xsp + dX x),
+   coefficients par ligne ou par point (6.4), modes de paramètres 0 à 3, hors zone (4.7), bitmap,
+   couleur de ligne tirée des coefficients. Sorties : RBG0, RBG1, puis leurs couleurs de ligne. */
+static const char kRbgBody[] =
+    "layout(location = 0) out vec4 o0;\n"
+    "layout(location = 1) out vec4 o1;\n"
+    "layout(location = 2) out vec4 o2;\n"
+    "layout(location = 3) out vec4 o3;\n"
+    "int RI(uint i) { return int(regs[g_base + i]); }\n"
+    "int mulrc(int a, int b) { int hi; uint lo; imulExtended(a, b, hi, lo); return (hi << 16) | int(lo >> 16); }\n"
+    /* mot de CRAM (15 bits et bit de poids fort) reconstitué depuis la table de couleurs de la ligne */
+    "uint cramw(uint i) {\n"
+    "  vec4 c = texelFetch(s_color, ivec2(int(i & 0x7FFu), g_row), 0);\n"
+    "  return (uint(c.r * 255.0 + 0.5) >> 3) | ((uint(c.g * 255.0 + 0.5) >> 3) << 5) | ((uint(c.b * 255.0 + 0.5) >> 3) << 10) | (c.a > 0.0 ? 0x8000u : 0u);\n"
+    "}\n"
+    "struct Coef { uint tp; uint lcsd; int v; };\n"
+    /* 6.4 : donnée de coefficient du jeu s au point x ; kt : octet de KTCTL du jeu */
+    "Coef coef(uint s, uint x, uint kt) {\n"
+    "  uint b = 152u + s * 16u;\n"
+    "  bool one = (kt & 2u) != 0u;\n"
+    "  bool m3 = ((kt >> 2) & 3u) == 3u;\n"
+    "  uint ramctl = R(0x0Eu);\n"
+    "  bool crkte = (ramctl & 0x8000u) != 0u;\n"
+    "  bool perdot = crkte || (ramctl & 3u) == 1u || ((ramctl >> 2) & 3u) == 1u || ((ramctl >> 4) & 3u) == 1u || ((ramctl >> 6) & 3u) == 1u;\n"
+    /* adresse = KTAOF : KAst + KAy (+ DKAx par point), sur 64 bits */
+    "  uint lo = regs[g_base + b + 9u];\n"
+    "  int hi = RI(b + 10u);\n"
+    "  if (perdot) {\n"
+    "    int ph; uint pl;\n"
+    "    imulExtended(int(x), RI(b + 11u), ph, pl);\n"
+    "    uint l2 = lo + pl;\n"
+    "    hi += ph + (l2 < lo ? 1 : 0);\n"
+    "    lo = l2;\n"
+    "  }\n"
+    "  uint kast = regs[g_base + b + 8u];\n"
+    "  uint l3 = kast + lo;\n"
+    "  uint h3 = ((R(0xB6u) >> (s * 8u)) & 7u) + uint(hi) + (l3 < kast ? 1u : 0u);\n"
+    "  uint offs = ((h3 << 16) | (l3 >> 16)) & 0x7FFFFu;\n"
+    "  uint dw;\n"
+    "  if (crkte) {\n"
+    "    if (one) dw = cramw(0x400u + (offs & 0x3FFu)) << 16;\n"
+    "    else { uint i = 0x400u + ((offs & 0x1FFu) << 1); dw = (cramw(i) << 16) | cramw(i + 1u); }\n"
+    "  } else {\n"
+    "    uint adr = one ? (offs & 0x7FFFFu) * 2u : (offs & 0x3FFFFu) * 4u;\n"
+    "    if (perdot && ((ramctl >> (((adr >> 17) & 3u) * 2u)) & 3u) != 1u) dw = 0u;\n"
+    "    else dw = one ? v16(adr) << 16 : v32(adr);\n"
+    "  }\n"
+    "  Coef c;\n"
+    "  c.tp = dw >> 31;\n"
+    "  c.lcsd = one ? 0u : (dw >> 24) & 0x7Fu;\n"
+    "  if (!m3) c.v = one ? ((int(dw << 1) >> 17) << 6) : (int(dw << 8) >> 8);\n"
+    "  else c.v = one ? ((int(dw << 1) >> 17) << 12) : int(dw << 8);\n"
+    "  return c;\n"
+    "}\n"
+    /* coordonnées affichées (16 bits de partie entière) du jeu s ; renvoie la donnée de coefficient */
+    "Coef rot(uint s, uint x, int xf, out int X, out int Y) {\n"
+    "  uint b = 152u + s * 16u;\n"
+    "  uint kt = (R(0xB4u) >> (s * 8u)) & 0x1Fu;\n"
+    "  int xsp = RI(b) + mulrc(RI(b + 4u), xf), ysp = RI(b + 1u) + mulrc(RI(b + 5u), xf);\n"
+    "  int xp = RI(b + 2u), yp = RI(b + 3u), kx = RI(b + 6u), ky = RI(b + 7u);\n"
+    "  Coef c = Coef(0u, 0u, 0);\n"
+    "  if ((kt & 1u) != 0u) {\n"
+    "    c = coef(s, x, kt);\n"
+    "    uint md = (kt >> 2) & 3u;\n"
+    "    if (md == 0u) { kx = c.v; ky = c.v; }\n"
+    "    else if (md == 1u) kx = c.v;\n"
+    "    else if (md == 2u) ky = c.v;\n"
+    "    else xp = c.v;\n"
+    "  }\n"
+    "  X = (xp + mulrc(kx, xsp)) >> 16;\n"
+    "  Y = (yp + mulrc(ky, ysp)) >> 16;\n"
+    "  return c;\n"
+    "}\n"
+    "bool inwin(uint w, uint x) { return x >= (w & 0xFFFFu) && x <= (w >> 16); }\n"
+    "vec4 g_lncl;\n"
+    "vec4 rbg(uint un, uint x, int xf) {\n"
+    "  g_lncl = vec4(0.0);\n"
+    "  uint bgon = R(0x20u);\n"
+    "  if ((bgon & (un != 0u ? 0x20u : 0x10u)) == 0u) return vec4(0.0);\n"
+    "  uint chctla = R(0x28u), chctlb = R(0x2Au), mz = R(0x22u);\n"
+    /* 4.11 : mosaïque horizontale seulement */
+    "  if ((mz & (un != 0u ? 0x01u : 0x10u)) != 0u) { uint q = x % (((mz >> 8) & 15u) + 1u); x -= q; xf -= int(q) << 16; }\n"
+    /* 6.x : jeu de paramètres. RBG1 : toujours B. RBG0 : A, B, B là où le coefficient de A a son bit de
+       poids fort (mode 2), B dans la zone active de la fenêtre de paramètres (mode 3). */
+    "  uint rpmd = R(0xB0u) & 3u;\n"
+    "  uint s = (un != 0u || rpmd == 1u) ? 1u : 0u;\n"
+    "  if (un == 0u && rpmd == 3u) {\n"
+    "    uint wc = R(0xD6u) & 0xFFu;\n"
+    "    bool h0 = inwin(regs[g_base + 184u], x) != ((wc & 1u) != 0u), h1 = inwin(regs[g_base + 185u], x) != ((wc & 4u) != 0u);\n"
+    "    bool e0 = (wc & 2u) != 0u, e1 = (wc & 8u) != 0u, res;\n"
+    "    if ((wc & 0x80u) != 0u) res = (e0 || e1) && (!e0 || h0) && (!e1 || h1);\n"
+    "    else res = (e0 && h0) || (e1 && h1);\n"
+    "    s = res ? 1u : 0u;\n"
+    "  }\n"
+    "  int X, Y;\n"
+    "  Coef c = rot(s, x, xf, X, Y);\n"
+    "  uint kte = (R(0xB4u) >> (s * 8u)) & 1u;\n"
+    "  if (un == 0u && rpmd == 2u && c.tp != 0u) {\n"
+    "    s = 1u;\n"
+    "    c = rot(1u, x, xf, X, Y);\n"
+    "    kte = (R(0xB4u) >> 8) & 1u;\n"
+    "  }\n"
+    "  if ((c.tp & kte) != 0u) return vec4(0.0);\n"
+    /* couleur de ligne tirée du coefficient (KLCE) */
+    "  if (kte != 0u && ((R(0xB4u) >> (s * 8u)) & 0x10u) != 0u) {\n"
+    "    uint flag = ((R(0x0Eu) >> 12) & 3u) == 1u ? 0x780u : 0x380u;\n"
+    "    uint w = cramw((regs[g_base + 186u] & flag) | c.lcsd);\n"
+    "    g_lncl = vec4(float(w & 0x1Fu) / 31.0, float((w >> 5) & 0x1Fu) / 31.0, float((w >> 10) & 0x1Fu) / 31.0, 0.0);\n"
+    "  }\n"
+    "  uint ux = uint(X) & 0xFFFFu, uy = uint(Y) & 0xFFFFu;\n"
+    "  uint plszr = R(0x3Au) >> (8u + s * 4u);\n"
+    "  uint plsz = plszr & 3u, over = (plszr >> 2) & 3u;\n"
+    "  bool bitmap = un == 0u && (chctlb & 0x0200u) != 0u;\n"
+    "  uint bmsz = (chctlb >> 10) & 1u;\n"
+    /* 4.7 : hors de la zone d'affichage */
+    "  uint mx, my;\n"
+    "  if (over == 3u) { mx = 0xFE00u; my = 0xFE00u; }\n"
+    "  else if (!bitmap) { mx = plsz == 0u ? 0xF800u : 0xF000u; my = plsz >= 2u ? 0xF000u : 0xF800u; }\n"
+    "  else { mx = 0xFE00u; my = bmsz != 0u ? 0xFE00u : 0xFF00u; }\n"
+    "  bool out_ = over != 0u && (((ux & mx) | (uy & my)) != 0u);\n"
+    "  if (out_ && over >= 2u) return vec4(0.0);\n"
+    "  uint colors = un != 0u ? (chctla >> 4) & 7u : (chctlb >> 12) & 7u;\n"
+    "  if (colors > 4u) return vec4(0.0);\n"
+    "  uint prio = (un != 0u ? R(0xF8u) : R(0xFCu)) & 7u;\n"
+    "  if (prio == 0u) return vec4(0.0);\n"
+    "  uint a8 = ((~(un != 0u ? R(0x108u) : R(0x10Cu))) & 0x1Fu) << 3;\n"
+    "  uint tpoff = (bgon >> (un != 0u ? 8u : 12u)) & 1u;\n"
+    "  uint mp = (R(0x3Eu) >> (s * 4u)) & 7u;\n"
+    "  uint spr, scc, adr, idx, pal;\n"
+    "  uint X12 = ux & 0xFFFu, Y12 = uy & 0xFFFu;\n"
+    "  if (bitmap) {\n"
+    "    uint bmpnb = R(0x2Eu);\n"
+    "    adr = mp * 0x20000u;\n"
+    "    idx = (bmsz != 0u ? (Y12 & 511u) : (Y12 & 255u)) * 512u + (X12 & 511u);\n"
+    "    pal = (bmpnb & 7u) << 4;\n"
+    "    spr = (bmpnb >> 5) & 1u; scc = (bmpnb >> 4) & 1u;\n"
+    "  } else {\n"
+    "    uint big = un != 0u ? chctla & 1u : (chctlb >> 8) & 1u;\n"
+    "    uint pncn = R(un != 0u ? 0x30u : 0x38u);\n"
+    "    bool one = (pncn & 0x8000u) != 0u;\n"
+    /* 4.8 : carte de 4 x 4 plans */
+    "    uint mi, ma;\n"
+    "    if (plsz == 0u) mi = (((Y12 >> 9) & 3u) << 2) | ((X12 >> 9) & 3u);\n"
+    "    else if (plsz == 1u) mi = (((Y12 >> 9) & 3u) << 2) | ((X12 >> 10) & 3u);\n"
+    "    else mi = (((Y12 >> 10) & 3u) << 2) | ((X12 >> 10) & 3u);\n"
+    "    uint mr = R((s != 0u ? 0x60u : 0x50u) + (mi >> 1) * 2u);\n"
+    "    mr = (mi & 1u) != 0u ? (mr >> 8) & 0x3Fu : mr & 0x3Fu;\n"
+    "    if (plsz == 0u) ma = (mp << 6) | mr;\n"
+    "    else if (plsz == 1u) ma = (mp << 6) | (mr & 0x3Eu) | ((X12 >> 9) & 1u);\n"
+    "    else ma = (mp << 6) | (mr & 0x3Cu) | (((Y12 >> 9) & 1u) << 1) | ((X12 >> 9) & 1u);\n"
+    "    uint pn;\n"
+    "    if (!one) pn = big != 0u ? (((ma & 0xFFu) << 10) | (((Y12 >> 4) & 31u) << 5) | ((X12 >> 4) & 31u)) * 4u\n"
+    "                             : (((ma & 0x3Fu) << 12) | (((Y12 >> 3) & 63u) << 6) | ((X12 >> 3) & 63u)) * 4u;\n"
+    "    else pn = big != 0u ? (((ma & 0x1FFu) << 10) | (((Y12 >> 4) & 31u) << 5) | ((X12 >> 4) & 31u)) * 2u\n"
+    "                        : (((ma & 0x7Fu) << 12) | (((Y12 >> 3) & 63u) << 6) | ((X12 >> 3) & 63u)) * 2u;\n"
+    "    uint mot, mot2 = 0u, car, hf, vf;\n"
+    "    bool one_ = one;\n"
+    "    if (out_) { mot = R(0xB8u + s * 2u); one_ = true; }   /* motif de dépassement (OVPNR) */\n"
+    "    else { mot = v16(pn); if (!one) mot2 = v16(pn + 2u); }\n"
+    "    pname(pncn | (one_ ? 0x8000u : 0u), big, colors, one_, mot, mot2, car, pal, hf, vf, spr, scc);\n"
+    "    uint pm = big != 0u ? 15u : 7u;\n"
+    "    uint cx = X12 & pm, cy = Y12 & pm;\n"
+    "    if (hf != 0u) cx = pm - cx;\n"
+    "    if (vf != 0u) cy = pm - cy;\n"
+    "    uint cell = big != 0u ? ((cy >> 3) * 2u + (cx >> 3)) : 0u;\n"
+    "    adr = (car * 0x20u) & g_vmask;\n"
+    "    idx = cell * 64u + (cy & 7u) * 8u + (cx & 7u);\n"
+    "  }\n"
+    "  return finish(un != 0u ? 0u : 4u, colors, adr, idx, pal, spr, scc, prio, a8, tpoff, (un != 0u ? R(0xE4u) : R(0xE6u)) & 7u);\n"
+    "}\n"
+    "void main() {\n"
+    "  uint x = uint(gl_FragCoord.x / pc.sx), y = uint(gl_FragCoord.y / pc.sy);\n"
+    "  int xf = pc.sx == 1.0 ? int(x) << 16 : int(floor(gl_FragCoord.x) * 65536.0 / pc.sx);\n"
+    "  g_base = (y >> pc.dbl) * NW;\n"
+    "  g_vmask = (R(0x06u) & 0x8000u) != 0u ? 0xEFFFFu : 0x7FFFFu;\n"
+    "  vec4 cl = texelFetch(s_color_map, ivec2(int(float(y) / pc.hratio), 0), 0);\n"
+    "  g_row = (int(cl.g * 255.0 + 0.5) << 8) | int(cl.r * 255.0 + 0.5);\n"
+    "  o0 = rbg(0u, x, xf);\n"
+    "  o2 = g_lncl;\n"
+    "  o1 = rbg(1u, x, xf);\n"
+    "  o3 = g_lncl;\n"
+    "}\n";
+
 /* ------------------------------------------------------------------------- */
 /* Objets Vulkan                                                              */
 /* ------------------------------------------------------------------------- */
@@ -398,7 +660,15 @@ static struct {
   VkFramebuffer fb_first, fb_next;
   unsigned fb_gen, fb_w, fb_h;
   int have_fb;
+  /* RBG : même passe (quatre cibles : RBG0, RBG1 et leurs couleurs de ligne) */
+  VkPipeline rbg_pipe;
+  KvkImage lncl[2];
+  VkFramebuffer rfb_first, rfb_next;
+  unsigned rfb_w, rfb_h;
+  int have_rfb;
 } N;
+
+VkImageView vknbg_lncl_view(int k) { return N.lncl[k & 1].view; }
 
 static int nbg_buffer(NbgBuffer* b, VkDeviceSize size, VkBufferUsageFlags usage, int host) {
   memset(b, 0, sizeof(*b));
@@ -529,6 +799,14 @@ static int nbg_init(unsigned nframes) {
   if (!N.pass_first || !N.pass_next) return 0;
 
   VkShaderModule vs = kvk_compile_glsl(kNbgVert, VK_SHADER_STAGE_VERTEX_BIT, "plans NBG (sommets)");
+  VkShaderModule rfs = VK_NULL_HANDLE;
+  if (vknbg_rbg_active()) {
+    char* rsrc = (char*)malloc(sizeof(kPlaneCommon) + sizeof(kRbgBody));
+    strcpy(rsrc, kPlaneCommon);
+    strcat(rsrc, kRbgBody);
+    rfs = kvk_compile_glsl(rsrc, VK_SHADER_STAGE_FRAGMENT_BIT, "plans RBG");
+    free(rsrc);
+  }
   char* src = (char*)malloc(sizeof(kPlaneCommon) + sizeof(kNbgBody));
   strcpy(src, kPlaneCommon);
   strcat(src, kNbgBody);
@@ -578,7 +856,12 @@ static int nbg_init(unsigned nframes) {
     gpi.layout = N.layout;
     gpi.renderPass = N.pass_first;
     vkCreateGraphicsPipelines(g_vk.device, VK_NULL_HANDLE, 1, &gpi, NULL, &N.pipe);
+    if (rfs) {
+      st[1].module = rfs;
+      vkCreateGraphicsPipelines(g_vk.device, VK_NULL_HANDLE, 1, &gpi, NULL, &N.rbg_pipe);
+    }
   }
+  if (rfs) vkDestroyShaderModule(g_vk.device, rfs, NULL);
   if (vs) vkDestroyShaderModule(g_vk.device, vs, NULL);
   if (fs) vkDestroyShaderModule(g_vk.device, fs, NULL);
   if (!N.pipe) return 0;
@@ -591,18 +874,23 @@ static int nbg_init(unsigned nframes) {
 static void nbg_drop_fb(void) {
   if (N.fb_first) vkDestroyFramebuffer(g_vk.device, N.fb_first, NULL);
   if (N.fb_next) vkDestroyFramebuffer(g_vk.device, N.fb_next, NULL);
-  N.fb_first = N.fb_next = VK_NULL_HANDLE;
-  N.have_fb = 0;
+  if (N.rfb_first) vkDestroyFramebuffer(g_vk.device, N.rfb_first, NULL);
+  if (N.rfb_next) vkDestroyFramebuffer(g_vk.device, N.rfb_next, NULL);
+  N.fb_first = N.fb_next = N.rfb_first = N.rfb_next = VK_NULL_HANDLE;
+  N.have_fb = N.have_rfb = 0;
 }
 
 /* Les cibles des plans vont être détruites (changement de résolution). */
 void vknbg_targets_lost(void) {
-  if (g_vk.device && N.have_fb) nbg_drop_fb();
+  if (g_vk.device && (N.have_fb || N.have_rfb)) nbg_drop_fb();
 }
 
 void vknbg_deinit(void) {
   if (!g_vk.device) return;
   nbg_drop_fb();
+  kvk_image_destroy(&N.lncl[0]);
+  kvk_image_destroy(&N.lncl[1]);
+  if (N.rbg_pipe) vkDestroyPipeline(g_vk.device, N.rbg_pipe, NULL);
   if (N.pipe) vkDestroyPipeline(g_vk.device, N.pipe, NULL);
   if (N.pass_first) vkDestroyRenderPass(g_vk.device, N.pass_first, NULL);
   if (N.pass_next) vkDestroyRenderPass(g_vk.device, N.pass_next, NULL);
@@ -697,7 +985,9 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
   static uint32_t rows[NBG_LINES * NBG_ROW];
   int nl = yabsys.VBlankLineCount < (int)NBG_LINES ? yabsys.VBlankLineCount : (int)NBG_LINES;
   if (nl < 1) nl = 1;
-  int mask = 0;
+  int mask = 0, rbg_mask = 0;
+  const int rbg_on = vknbg_rbg_active() && N.rbg_pipe && t->rbg[0] && t->rbg[1] && t->rw && t->rh;
+  const int rsh = (_Ygl->rheight > 256) ? 1 : 0;
   /* La rangée r de l'image est affichée pendant la ligne r + 1 de l'émulation (la ligne 0
      précède l'image : 225 lignes relevées pour 224 affichées) : elle prend les registres
      relevés à la fin de la ligne r + 1. Vérifié au banc matériel (changements en cours
@@ -712,8 +1002,18 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
       nbg_flags(r, row + 144);
       memset(row + 148, 0, (NBG_ROW - 148) * 4);
       if ((r->BGON & 0x30) != 0x30) mask |= r->BGON & 0xF;
+      rbg_mask |= r->BGON & 0x30;
+    }
+    if (rbg_on && (r->BGON & 0x30)) {
+      /* paramètres de rotation, fenêtres et mot de l'écran de couleur de ligne de la rangée */
+      const int p = (i << rsh) < 512 ? (i << rsh) : 511;
+      memcpy(row + 152, vk_rot_rows[i], 32 * 4);
+      row[184] = vk_cap_win[0][p];
+      row[185] = vk_cap_win[1][p];
+      row[186] = vk_cap_lcraw[p];
     }
   }
+  if (!rbg_on) rbg_mask = 0;
 
   for (int i = nl; i < (int)NBG_LINES; ++i) memcpy(rows + (size_t)i * NBG_ROW, rows + (size_t)(i - 1) * NBG_ROW, NBG_ROW * 4);
   memcpy(stage, rows, sizeof(rows));
@@ -748,6 +1048,37 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
   struct { uint32_t dbl; float hratio, sx, sy; } push = {(uint32_t)dbl, _Ygl->vdp2hdensity > 0.0f ? _Ygl->vdp2hdensity : 1.0f, 1.0f, 1.0f};
   VkViewport vp = {0.0f, 0.0f, (float)t->w, (float)t->h, 0.0f, 1.0f};
   int first = 1;
+  /* RBG : cibles à la taille de rendu (agrandissement interne), mêmes bandes */
+  int rfirst = 1;
+  if (rbg_mask) {
+    if (!N.lncl[0].image || N.lncl[0].width != t->rw || N.lncl[0].height != t->rh) {
+      vkDeviceWaitIdle(g_vk.device);
+      if (N.rfb_first) vkDestroyFramebuffer(g_vk.device, N.rfb_first, NULL);
+      if (N.rfb_next) vkDestroyFramebuffer(g_vk.device, N.rfb_next, NULL);
+      N.rfb_first = N.rfb_next = VK_NULL_HANDLE;
+      N.have_rfb = 0;
+      for (int k = 0; k < 2; ++k) {
+        kvk_image_destroy(&N.lncl[k]);
+        if (!kvk_image_create(&N.lncl[k], t->rw, t->rh, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT)) rbg_mask = 0;
+      }
+    }
+    if (rbg_mask && !N.have_rfb) {
+      VkImageView av[4] = {t->rbg[0], t->rbg[1], N.lncl[0].view, N.lncl[1].view};
+      VkFramebufferCreateInfo fci = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+      fci.attachmentCount = 4;
+      fci.pAttachments = av;
+      fci.width = t->rw;
+      fci.height = t->rh;
+      fci.layers = 1;
+      fci.renderPass = N.pass_first;
+      vkCreateFramebuffer(g_vk.device, &fci, NULL, &N.rfb_first);
+      fci.renderPass = N.pass_next;
+      vkCreateFramebuffer(g_vk.device, &fci, NULL, &N.rfb_next);
+      N.have_rfb = N.rfb_first && N.rfb_next;
+      if (!N.have_rfb) rbg_mask = 0;
+    }
+  }
+  const float rsx = (float)t->rw / (float)t->w, rsy = (float)t->rh / (float)t->h;
   for (int k = 0; k < rec.nband; ++k) {
     const NbgBand* b = &rec.band[k];
     /* ce qui est écrit avant la fin de la ligne L vaut à partir de la rangée L - 1 */
@@ -804,11 +1135,33 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
       vkCmdDraw(cmd, 3, 1, 0, 0);
       vkCmdEndRenderPass(cmd);
       first = 0;
+      if (rbg_mask) {
+        struct { uint32_t dbl; float hratio, sx, sy; } rpush = {push.dbl, push.hratio, rsx, rsy};
+        int ry0 = (int)((float)y0 * rsy + 0.5f), ry1 = (int)((float)y1 * rsy + 0.5f);
+        if (y1 >= (int)t->h || ry1 > (int)t->rh) ry1 = (int)t->rh;
+        if (ry1 > ry0) {
+          VkViewport rvp = {0.0f, 0.0f, (float)t->rw, (float)t->rh, 0.0f, 1.0f};
+          VkRect2D rsc = {{0, ry0}, {t->rw, (uint32_t)(ry1 - ry0)}};
+          rbi.renderPass = rfirst ? N.pass_first : N.pass_next;
+          rbi.framebuffer = rfirst ? N.rfb_first : N.rfb_next;
+          rbi.renderArea.extent.width = t->rw;
+          rbi.renderArea.extent.height = t->rh;
+          vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+          vkCmdSetViewport(cmd, 0, 1, &rvp);
+          vkCmdSetScissor(cmd, 0, 1, &rsc);
+          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.rbg_pipe);
+          vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.layout, 0, 1, &N.set[frame], 0, NULL);
+          vkCmdPushConstants(cmd, N.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(rpush), &rpush);
+          vkCmdDraw(cmd, 3, 1, 0, 0);
+          vkCmdEndRenderPass(cmd);
+          rfirst = 0;
+        }
+      }
     }
     if (N.need_full) break;
   }
   N.need_full = 0;
-  return first ? -1 : mask;
+  return first ? -1 : (mask | (rfirst ? 0 : rbg_mask));
 }
 
 void vknbg_report(void) {
