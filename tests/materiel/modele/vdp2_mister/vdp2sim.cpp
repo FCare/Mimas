@@ -102,15 +102,15 @@ int main(int argc, char **argv) {
   ecrit(0x180000 + 0x20, be16(O_REGS + 0x20));     // BGON en dernier
   if (std::getenv("VDP2SIM_DEBUG")) std::fprintf(stderr, "TVMD %04X BGON %04X CRAM[1] %04X (attendu %04X %04X %04X)\n", t->DBG_TVMD, t->DBG_BGON, t->DBG_PAL, be16(O_REGS), be16(O_REGS + 0x20), be16(O_CRAM + 2));
   static uint8_t image[704 * 240 * 3];
-  int vbl_old = t->VBL_N, hbl_old = t->HBL_N, images = 0, x = 0, y = -1;
+  int vbl_old = t->VBL_N, hbl_old = t->HBL_N, images = 0, x = 0, y = -1, cible = std::getenv("VDP2SIM_IMAGE") ? std::atoi(std::getenv("VDP2SIM_IMAGE")) : 3;
   long limite = std::getenv("VDP2SIM_CYCLES") ? std::atol(std::getenv("VDP2SIM_CYCLES")) : 20000000L;
   bool fini = false;
   for (long c = 0; c < limite && !fini; c++) {
     horloge();
     if (!t->DCE_R) continue;
     int vbl = t->VBL_N, hbl = t->HBL_N;
-    if (vbl && !vbl_old) { images++; y = -1; if (images == 4) fini = true; }
-    if (images == 3 && vbl) {
+    if (vbl && !vbl_old) { images++; y = -1; if (images == cible + 1) fini = true; }
+    if (images == cible && vbl) {
       if (hbl && !hbl_old) { y++; x = 0; }
       if (hbl && y >= 0 && y < (int)H && x < (int)L) {
         uint8_t *p = image + (y * L + x) * 3;
@@ -118,7 +118,7 @@ int main(int argc, char **argv) {
       }
       if (hbl) x++;
     }
-    if (std::getenv("VDP2SIM_DEBUG") && images == 3) {
+    if (std::getenv("VDP2SIM_DEBUG") && images == cible) {
       static long n, nz, act; n++; if (t->R | t->G | t->B) nz++; if (hbl && vbl) act++;
       if (vbl && !hbl && hbl_old && y < 3) std::fprintf(stderr, "ligne %d : %d points actifs ; points %ld, non noirs %ld, actifs %ld\n", y, x, n, nz, act);
     }

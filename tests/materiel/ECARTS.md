@@ -358,6 +358,11 @@ lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
   qu'il calcule (`RxCTAddr` : KTAOF, KAst, KAy cumulé par ligne, KAx par lecture) est la même que celle
   du modèle, et décaler la ligne ou le point de lecture d'un cran n'explique pas l'écart. Reste à suivre
   l'usage du coefficient lu dans le cœur ; en attendant, l'attendu reste celui du modèle.
+  Trouvé ensuite : dans la simulation, l'accumulateur de ligne KAy du cœur (VDP2.sv, vers 1977) n'est
+  jamais remis à zéro en fin d'image, alors que Xst et Yst le sont au même endroit ; la ligne de table lue
+  avance de 224 entrées par image (entrée 449 + y à la troisième image). Le format des données (CTData)
+  et leur usage (kx, ky) sont les mêmes que dans le modèle. Anomalie du cœur ou de mon banc de
+  simulation : à confirmer sur un vrai MiSTer avant d'en faire un attendu.
 - `P N1 2K C ...`, `P N1 32KC ...` : MiSTer ne sert pas un accès aux motifs de NBG1 placé en T4 (deux points
   sur huit faux) ; essai fait sur la simulation : tout placement qui contient T4 échoue, T3, T5, T6 ou T7
   réussissent, et NBG0 accepte T4. Les scènes placent maintenant le quatrième accès en T7 et la simulation
