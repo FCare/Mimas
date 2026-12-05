@@ -1744,6 +1744,74 @@ static INLINE void cacheLineWrite(u8 *l, u32 byte, u32 val, int size) {
   else T2WriteLong(l, byte & ~3u, val);
 }
 
+// Le cache contient aussi des instructions (8.1) : le code décodé par l'interpréteur pour une
+// ligne en cache reflète le contenu de la ligne, pour une ligne absente celui de la mémoire.
+// Quand une ligne entre ou sort du cache, ce qui est décodé pour elle est oublié pour ce
+// processeur (sh2int.c).
+extern void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr);
+static INLINE u32 cacheLineAddr(SH2_struct *context, u32 line, int way) {
+  return (context->cacheTagArray[line][way] << 10) | (line << 4);
+}
+
+// Défaut de cache : choisit la voie (8.4.5), la remplit par quatre lectures de mots longs,
+// celui qui contient l'adresse demandée en dernier (8.4.1). Rend la voie.
+static int cacheFill(SH2_struct *context, u8 *memory, u32 addr) {
+  const u32 line = CACHE_LINE(addr);
+  int way, i;
+  SH2BusWait(context);
+  SH2BusQuarters(context, busMiss[sh2MemKind[(addr >> 16) & 0xFFF]]);
+  context->cacheMisses++;
+  way = getLRU(context, line);
+  if ((context->cacheValid[line] >> way) & 1) SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way));
+  context->cacheTagArray[line][way] = CACHE_TAG(addr);
+  context->cacheValid[line] |= (u8)(1 << way);
+  UpdateLRU(context, line, way);
+  for (i = 1; i <= 4; i++) {
+    const u32 a = (addr & ~0xFu) | (((addr & 0xC) + 4 * (u32)i) & 0xC);
+    T2WriteLong(context->cacheData[line][way], a & 0xC, ReadLongList[(a >> 16) & 0xFFF](context, memory, a));
+  }
+  return way;
+}
+
+// La ligne qui contient l'adresse est-elle dans le cache de ce processeur ?
+int SH2CacheHasLine(SH2_struct *context, u32 addr) {
+  return cacheFind(context, CACHE_LINE(addr), CACHE_TAG(addr)) >= 0;
+}
+
+// Mot d'instruction lu dans le cache, sans effet (le décodage relit ce que SH2CacheFetch vient
+// d'amener) ; 0 si la ligne n'est pas là.
+int SH2CacheLineWord(SH2_struct *context, u32 addr, u16 *op) {
+  const int way = cacheFind(context, CACHE_LINE(addr), CACHE_TAG(addr));
+  if (way < 0) return 0;
+  *op = T2ReadWord(context->cacheData[CACHE_LINE(addr)][way], addr & 0xE);
+  return 1;
+}
+
+// Lecture d'instruction en zone cachée, cache émulé et allumé : un accès par mot long lu
+// (deux instructions) ou par cible de saut. Succès : LRU ; défaut : remplissage, sauf bit ID
+// (8.2) où le mot est lu sur le bus sans remplacement.
+void SH2CacheFetch(SH2_struct *context, u32 pc) {
+  const u32 line = CACHE_LINE(pc);
+  int way;
+  if (((pc & 2) == 0) || (pc != context->fetchNext)) {
+    way = cacheFind(context, line, CACHE_TAG(pc));
+    if (way >= 0) UpdateLRU(context, line, way);
+    else if (context->onchip.CCR & 0x02) SH2BusRead(context, sh2MemKind[(pc >> 16) & 0xFFF], 4);
+    else cacheFill(context, *(MemoryBuffer[(pc >> 16) & 0xFFF]), pc);
+  }
+  context->fetchNext = pc + 2;
+}
+
+// Toutes les lignes valides changent de rôle (purge, cache allumé ou éteint) : le code décodé
+// qui leur correspond est oublié.
+static void cacheAllLinesChanged(SH2_struct *ctx) {
+  u32 line;
+  int way;
+  for (line = 0; line < 64; line++)
+    for (way = 0; way < 4; way++)
+      if ((ctx->cacheValid[line] >> way) & 1) SH2KronosCodeLineChanged(ctx, cacheLineAddr(ctx, line, way));
+}
+
 // Lecture en zone cachée, cache allumé (8.4.1).
 static u32 CacheRead(SH2_struct *context, u8 *memory, u32 addr, int size) {
   const u32 line = CACHE_LINE(addr), tag = CACHE_TAG(addr), byte = addr & 0xF;
@@ -1772,21 +1840,8 @@ static u32 CacheRead(SH2_struct *context, u8 *memory, u32 addr, int size) {
     if (size == 2) return ReadWordList[(addr >> 16) & 0xFFF](context, memory, addr);
     return ReadLongList[(addr >> 16) & 0xFFF](context, memory, addr);
   }
-  SH2BusWait(context);
-  SH2BusQuarters(context, busMiss[sh2MemKind[(addr >> 16) & 0xFFF]]);
-  context->cacheMisses++;
-  way = getLRU(context, line);
-  context->cacheTagArray[line][way] = tag;
-  context->cacheValid[line] |= (u8)(1 << way);
-  UpdateLRU(context, line, way);
-  // quatre lectures de mots longs, celui qui contient l'adresse demandée en dernier
-  for (i = 1; i <= 4; i++) {
-    const u32 a = (addr & ~0xFu) | (((addr & 0xC) + 4 * (u32)i) & 0xC);
-    T2WriteLong(context->cacheData[line][way], a & 0xC, ReadLongList[(a >> 16) & 0xFFF](context, memory, a));
-  }
-  // À REVOIR à l'étape « instructions dans le cache » : le code décodé de cette ligne est
-  // oublié, comme le faisait l'ancien CacheFetch.
-  SH2WriteNotify(context, (addr & (~0xF)), 4);
+  way = cacheFill(context, memory, addr);
+  (void)i; (void)tag;
   return cacheLineRead(context->cacheData[line][way], byte, size);
 }
 u8 CacheReadByte(SH2_struct *context, u8 *memory, u32 addr) { return (u8)CacheRead(context, memory, addr, 1); }
@@ -1813,6 +1868,7 @@ void CacheWriteLong(SH2_struct *context, u8 *mem, u32 addr, u32 val) { CacheWrit
 
 // Purge totale (bit CP de CCR, 8.4.6) : bits de validité et LRU à zéro.
 void InvalidateCache(SH2_struct *ctx) {
+  cacheAllLinesChanged(ctx);
   memset(ctx->cacheLRU, 0, sizeof(ctx->cacheLRU));
   memset(ctx->cacheValid, 0, sizeof(ctx->cacheValid));
 }
@@ -1825,11 +1881,13 @@ void enableCache(SH2_struct *context) {
   if (!context->cacheCE && SH2CacheStateHook) SH2CacheStateHook(context);
   context->cacheCE = 1;
   if (yabsys.usecache == 0) return;
+  if (!context->cacheOn) cacheAllLinesChanged(context);
   context->cacheOn = 1;
 }
 void disableCache(SH2_struct *context) {
   if (context->cacheCE && SH2CacheStateHook) SH2CacheStateHook(context);
   context->cacheCE = 0;
+  if (context->cacheOn) cacheAllLinesChanged(context);
   context->cacheOn = 0;
 }
 
@@ -1838,7 +1896,7 @@ void disableCache(SH2_struct *context) {
 void CacheInvalidate(SH2_struct *context, u32 addr) {
   const u32 line = CACHE_LINE(addr);
   const int way = cacheFind(context, line, CACHE_TAG(addr));
-  if (way >= 0) context->cacheValid[line] &= (u8)~(1 << way);
+  if (way >= 0) { SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way)); context->cacheValid[line] &= (u8)~(1 << way); }
   context->cycles += 2;
 }
 
@@ -1858,6 +1916,8 @@ void FASTCALL AddressArrayWriteLong(SH2_struct *context, u32 addr, u32 val) {
   const u32 line = CACHE_LINE(addr);
   const int way = (context->onchip.CCR >> 6) & 0x3;
   context->cacheLRU[line] = (val >> 4) & 0x3F;
+  if ((context->cacheValid[line] >> way) & 1) SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way));
+  if (addr & 0x4) SH2KronosCodeLineChanged(context, (CACHE_TAG(addr) << 10) | (line << 4));
   context->cacheTagArray[line][way] = CACHE_TAG(addr);
   if (addr & 0x4) context->cacheValid[line] |= (u8)(1 << way);
   else context->cacheValid[line] &= (u8)~(1 << way);
@@ -2182,7 +2242,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
                   *dmac->CHCR |= 0x2;
                   *dmac->CHCRM |= 0x2;
                   SH2EvaluateInterrupt(context);
-                  if (context->cacheOn == 0) SH2WriteNotify(context, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
+                  SH2WriteNotify(NULL, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
                   return;
                }
             }
@@ -2203,7 +2263,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
                   *dmac->CHCR |= 0x2;
                   *dmac->CHCRM |= 0x2;
                   SH2EvaluateInterrupt(context);
-                  if (context->cacheOn == 0) SH2WriteNotify(context, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
+                  SH2WriteNotify(NULL, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
                   return;
                }
             }
@@ -2225,7 +2285,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
                   *dmac->CHCR |= 0x2;
                   *dmac->CHCRM |= 0x2;
                   SH2EvaluateInterrupt(context);
-                  if (context->cacheOn == 0) SH2WriteNotify(context, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
+                  SH2WriteNotify(NULL, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
                   return;
                }
             }
@@ -2247,13 +2307,13 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
                *dmac->CHCR |= 0x2;
                *dmac->CHCRM |= 0x2;
                SH2EvaluateInterrupt(context);
-               if (context->cacheOn == 0) SH2WriteNotify(context, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
+               SH2WriteNotify(NULL, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
                return;
              }
            }
            break;
       }
-      if (context->cacheOn == 0) SH2WriteNotify(context, destInc<0?*dmac->DAR:*dmac->DAR-i*destInc,i*abs(destInc));
+      SH2WriteNotify(NULL, destInc<0?*dmac->DAR:*dmac->DAR-i*destInc,i*abs(destInc));
    }
 
 }
@@ -2642,8 +2702,7 @@ static u32 FASTCALL SH2MemoryBreakpointReadLong(SH2_struct *sh, u8* mem, u32 add
 
 static void FASTCALL SH2MemoryBreakpointWriteByte(SH2_struct *sh, u8* mem, u32 addr, u8 val) {
    int i;
-   SH2WriteNotify(MSH2, addr, 1);
-   SH2WriteNotify(SSH2, addr, 1);
+   SH2WriteNotify(NULL, addr, 1);
    for (i = 0; i < sh->bp.nummemorybreakpoints; i++)
    {
       if (sh->bp.memorybreakpoint[i].addr == (addr & 0x0FFFFFFF))
@@ -2685,8 +2744,7 @@ static void FASTCALL SH2MemoryBreakpointWriteByte(SH2_struct *sh, u8* mem, u32 a
 
 static void FASTCALL SH2MemoryBreakpointWriteWord(SH2_struct *sh, u8* mem, u32 addr, u16 val) {
    int i;
-    SH2WriteNotify(MSH2, addr, 2);
-    SH2WriteNotify(SSH2, addr, 2);
+    SH2WriteNotify(NULL, addr, 2);
    for (i = 0; i < sh->bp.nummemorybreakpoints; i++)
    {
       if (sh->bp.memorybreakpoint[i].addr == (addr & 0x0FFFFFFF))
@@ -2728,8 +2786,7 @@ static void FASTCALL SH2MemoryBreakpointWriteWord(SH2_struct *sh, u8* mem, u32 a
 
 static void FASTCALL SH2MemoryBreakpointWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
    int i;
-   SH2WriteNotify(MSH2, addr, 4);
-   SH2WriteNotify(SSH2, addr, 4);
+   SH2WriteNotify(NULL, addr, 4);
    for (i = 0; i < sh->bp.nummemorybreakpoints; i++)
    {
       if (sh->bp.memorybreakpoint[i].addr == (addr & 0x0FFFFFFF))

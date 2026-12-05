@@ -1030,18 +1030,19 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     u8 *entry = NULL;
     u32 id;
     context->doNotInterrupt = 0;
-    /* Cache éteint, chaque instruction coûte sa lecture sur le bus (SH2FetchCost) : le code
-       natif ne la compte pas, l'interpréteur s'en charge. Le code natif sort dès que l'état
+    /* Cache éteint, chaque instruction coûte sa lecture sur le bus (SH2FetchCost) ; cache
+       émulé allumé, elle passe par le cache (SH2CacheFetch). Le code natif ne fait ni l'un ni
+       l'autre : l'interpréteur s'en charge. Le code natif sort dès que l'état
        du cache change (SH2CacheStateHook). Les blocs ne sont compilés que dans des zones de
        même coût de lecture (BIOS, RAM basse, RAM haute) : un saut lié d'un bloc à l'autre ne
        peut pas mener du natif permis au natif interdit. */
-    if (!context->cacheCE && sh2FetchQ[(pc >> 16) & 0xFFF] != 0) {
+    if (((!context->cacheCE || (pc >> 29) != 0) && sh2FetchQ[(pc >> 16) & 0xFFF] != 0) || context->cacheOn) {
       d->resBlk = NULL;
       d->link = NULL;
       d->fromNative = 0;
       d->seqPC = pc + 2;
       SH2DynStat.interpreted++;
-      SH2FetchCost(context, pc);
+      SH2InstrFetch(context, pc);
       id = cacheId[(pc >> 20) & 0xFFF];
       cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
       continue;

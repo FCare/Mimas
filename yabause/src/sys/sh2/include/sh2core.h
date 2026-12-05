@@ -530,6 +530,7 @@ typedef struct SH2_struct_s
     u8 busQ;
     u32 busUntil;
     u32 cacheMisses;
+    u32 fetchNext;      // adresse de l'instruction suivante attendue (lecture d'instruction par le cache)
 //ENd debug
 } SH2_struct;
 
@@ -613,7 +614,10 @@ static INLINE void SH2BusWait(SH2_struct *sh) {   // attend la fin de l'écritur
 void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur le bus
 void SH2BusWrite(SH2_struct *sh, int kind, int size);  // écriture (toujours sur le bus)
 void SH2BusHit(SH2_struct *sh);                         // lecture servie par le cache
-extern u8 sh2MemKind[0x1000];                          // genre de mémoire par tranche de 64 Ko (memory.c)
+extern u8 sh2MemKind[0x1000];
+int SH2CacheHasLine(SH2_struct *context, u32 addr);
+int SH2CacheLineWord(SH2_struct *context, u32 addr, u16 *op);
+void SH2CacheFetch(SH2_struct *context, u32 pc);                          // genre de mémoire par tranche de 64 Ko (memory.c)
 
 void SH2TimersFrameEnd(SH2_struct *context);
 void FASTCALL SH2TestExec(SH2_struct *context, u32 cycles);

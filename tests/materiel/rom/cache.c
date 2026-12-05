@@ -47,7 +47,20 @@ __asm__(
   "  mov.b r1,@r5\n"
   "  rts\n"
   "  nop\n"
+  ".balign 1024\n"
+  ".global _cp_appel\n"          // appelle le code en r4 cache allumé (CCR en r5, valeur en r6)
+  "_cp_appel:\n"
+  "  sts.l pr,@-r15\n"
+  "  mov.b r6,@r5\n"
+  "  jsr @r4\n"
+  "  nop\n"
+  "  mov #0,r1\n"
+  "  mov.b r1,@r5\n"
+  "  lds.l @r15+,pr\n"
+  "  rts\n"
+  "  nop\n"
   ".text\n");
+u32 cp_appel(u32 adresse, u32 ccr, u32 marche);
 
 static u32 etiquette(u32 a) { return (a >> 10) & 0x7FFFF; }
 static void purge(void) { REG8(CCR) = 0x00; REG8(CCR) = 0x10; REG8(CCR) = 0x00; }
@@ -167,6 +180,28 @@ void tests_cache(void) {
   cp_lit(A(2), CCR, 0x09);
   bm_verifie("DEUX VOIES : 3E DEFAUT VOIE 3", 3, voie(A(2)));
   bm_verifie("DEUX VOIES : VOIE 2 GARDEE", 2, voie(A(1)));
+
+  // Le cache contient aussi les instructions (8.1) : un code modifié en mémoire derrière le
+  // cache continue de s'exécuter tel qu'il est dans le cache, jusqu'à la purge (8.5.3).
+  bm_ref("SH7604 8.1");
+  {
+    const u32 code = 0x060C0000u + (0x20u << 4);            // entrée 0x20 : pas celle des données
+    REG32(HORS(code)) = 0xE001000Bu;                        // mov #1,r0 ; rts
+    REG32(HORS(code) + 4) = 0x00090009u;                    // nop (créneau) ; nop
+    purge();
+    bm_verifie("CODE : PREMIERE EXECUTION", 1, cp_appel(code, CCR, 0x01));
+    REG32(HORS(code)) = 0xE002000Bu;                        // mov #2 écrit en mémoire, hors cache
+    bm_verifie("CODE MODIFIE HORS CACHE : ANCIEN", 1, cp_appel(code, CCR, 0x01));
+    purge();
+    bm_verifie("CODE APRES PURGE : NOUVEAU", 2, cp_appel(code, CCR, 0x01));
+    cp_ecrit(code, CCR, 0x01, 0xE003000Bu);                 // écrit par la zone cachée : la ligne suit
+    bm_verifie("CODE ECRIT PAR LE CACHE : NOUVEAU", 3, cp_appel(code, CCR, 0x01));
+    REG32(HORS(code)) = 0xE004000Bu;
+    REG32(0x40000000u | code) = 0;                          // purge associative de la ligne
+    bm_verifie("CODE APRES PURGE ASSOC. : NOUVEAU", 4, cp_appel(code, CCR, 0x01));
+    REG32(HORS(code)) = 0xE005000Bu;
+    bm_verifie("CODE, CACHE ETEINT : MEMOIRE", 5, cp_appel(code, CCR, 0x00));
+  }
 
   purge();
 }

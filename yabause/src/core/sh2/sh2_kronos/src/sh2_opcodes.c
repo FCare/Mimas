@@ -81,7 +81,7 @@ static INLINE int SH2isPCRewrite(u16 op)
 // regs.PC to its destination - 2, so that the PC += 2 of the slot instruction lands on it.
 static void SH2delay(SH2_struct * sh, u32 addr)
 {
-   if (!sh->cacheCE) SH2FetchCost(sh, addr);
+   SH2InstrFetch(sh, addr);
    sh->isDelayed = addr;
    sh->instruction = krfetchlist[(addr >> 20) & 0xFFF](sh, addr);
    if (SH2isPCRewrite(sh->instruction))
@@ -95,7 +95,7 @@ static void SH2delay(SH2_struct * sh, u32 addr)
 // does the fetch itself).
 void SH2KronosDelaySlotExec(SH2_struct * sh, u32 addr, u32 op)
 {
-   if (!sh->cacheCE) SH2FetchCost(sh, addr);
+   SH2InstrFetch(sh, addr);
    sh->isDelayed = addr;
    sh->instruction = (u16)op;
    if (SH2isPCRewrite(sh->instruction))
@@ -861,7 +861,7 @@ static void SH2ldcsr(SH2_struct * sh, u32 m)
    sh->regs.PC += 2;
    sh->cycles++;
    //execute the next
-   if (!sh->cacheCE) SH2FetchCost(sh, sh->regs.PC);
+   SH2InstrFetch(sh, sh->regs.PC);
    sh->instruction = krfetchlist[(sh->regs.PC >> 20) & 0xFFF](sh, sh->regs.PC);
    SH2ExecCb(sh);
    opcodeTable[sh->instruction](sh);

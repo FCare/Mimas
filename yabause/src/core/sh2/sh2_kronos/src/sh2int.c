@@ -538,7 +538,7 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
     //Not sure it has a functionnal effect anyway
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
     u32 id = cacheId[(context->regs.PC >> 20) & 0xFFF];
-    if (!context->cacheCE) SH2FetchCost(context, context->regs.PC);
+    SH2InstrFetch(context, context->regs.PC);
     cacheCode[context->isslave][id][(context->regs.PC >> 1) & cacheMask[id]](context);
   }
   context->target_cycles = 0;
@@ -555,7 +555,7 @@ FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2r
     memcpy(oldRegs, &context->regs, sizeof(sh2regs_struct));
     int id = (context->regs.PC >> 20) & 0xFFF;
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
-    if (!context->cacheCE) SH2FetchCost(context, context->regs.PC);
+    SH2InstrFetch(context, context->regs.PC);
     u16 opcode = krfetchlist[id](context, context->regs.PC);
     if(context->isBlocked == 0) opcodeTable[opcode](context);
     if(context->isBlocked != 0) {
@@ -1012,6 +1012,15 @@ static void checkCodePages(void) {
 }
 #endif
 
+/* Une écriture en mémoire ne change pas ce qu'un processeur exécute depuis son cache : pour un
+   processeur au cache émulé allumé dont le cache contient la ligne écrite, le code décodé est
+   gardé, sauf si c'est lui qui a écrit par la zone cachée (sa ligne a alors été mise à jour,
+   8.4.2). Une écriture par la zone sans cache ne met pas la ligne à jour (8.4.3). */
+static int keepCached[2];
+static INLINE int keepLine(int cpu, u32 a) {
+  return keepCached[cpu] && SH2CacheHasLine(cpu ? SSH2 : MSH2, a);
+}
+
 static void notify(u32 start, u32 length) {
   u32 i = 0;
   int hit = 0;
@@ -1032,7 +1041,7 @@ static void notify(u32 start, u32 length) {
     hit = 1;
     for (int cpu = 0; cpu < 2; cpu++) {
       opcode_func *p = &cacheCode[cpu][cid][idx];
-      if ((*p != outOfInt) && (*p != decode)) {
+      if ((*p != outOfInt) && (*p != decode) && !keepLine(cpu, a)) {
         const opcode_func old = *p;
         *p = decode;
         codePages[cpu][cid][page]--;
@@ -1050,11 +1059,29 @@ static void notify(u32 start, u32 length) {
 /* Une écriture en mémoire invalide le code décodé des deux processeurs. Les adresses avec
    et sans cache (0x0 et 0x2 en tête) désignent les mêmes entrées : un seul passage.
    `context` ne sert pas : l'appelant (SH2WriteNotify) n'appelle qu'une fois. */
+/* Une ligne entre dans le cache de ce processeur ou en sort (sh2core.c) : ce qui a été décodé
+   pour ses 16 octets est oublié. */
+void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr) {
+  const int cpu = context->isslave;
+  int k;
+  for (k = 0; k < 16; k += 2) {
+    const u32 a = (addr & ~0xFu) + (u32)k;
+    const int cid = cacheId[(a >> 20) & 0xFFF];
+    const u32 idx = (a >> 1) & cacheMask[cid];
+    const opcode_func f = cacheCode[cpu][cid][idx];
+    if (cid != 8 && f != outOfInt && f != decode) cacheSet(cpu, cid, idx, decode);
+  }
+}
+
 void SH2KronosWriteNotify(SH2_struct *context, u32 start, u32 length){
   int id = start>>29;
   if((id == 0x0) || (id == 0x1)) {
     //in case of standard access
+    // context : le processeur qui écrit (NULL pour un DMA)
+    keepCached[0] = MSH2 && MSH2->cacheOn && !((context == MSH2) && (id == 0));
+    keepCached[1] = SSH2 && SSH2->cacheOn && !((context == SSH2) && (id == 0));
     notify(start & 0x1FFFFFFF, length);
+    keepCached[0] = keepCached[1] = 0;
   }
   else {
     if (id == 0x6) {

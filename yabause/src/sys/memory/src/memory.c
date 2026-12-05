@@ -640,8 +640,7 @@ static void FillMemoryArea(unsigned short start, unsigned short end,
 //////////////////////////////////////////////////////////////////////////////
 
 /* Zones de la partition 000 dont les accès passent par le cache du SH-2 quand il est allumé
-   (index : bits 27 à 16 de l'adresse). PROVISOIRE : BIOS, RAM basse et RAM haute seulement ;
-   le manuel (8.3) dit toute la partition. */
+   (index : bits 27 à 16 de l'adresse). Toute la partition, comme le dit le manuel (8.3). */
 static u8 sh2CachedArea[0x1000];
 u8 sh2MemKind[0x1000];   // genre de mémoire pour les temps d'accès (sh2core.h)
 extern u8 sh2FetchQ[0x1000];
@@ -649,9 +648,7 @@ extern u8 sh2FetchQ[0x1000];
 void MappedMemoryInit()
 {
    { int a; memset(sh2CachedArea, 0, sizeof(sh2CachedArea));
-     for (a = 0x00; a < 0x10; a++) sh2CachedArea[a] = 1;   // BIOS
-     for (a = 0x20; a < 0x30; a++) sh2CachedArea[a] = 1;
-     for (a = 0x600; a < 0x800; a++) sh2CachedArea[a] = 1;
+     for (a = 0; a < 0x1000; a++) sh2CachedArea[a] = 1;   // toute la partition 000 (8.3)
      /* temps d'accès (sh2core.c) et coût d'une lecture d'instruction cache éteint, en quarts
         de cycle (sh2int.c) : CACHE_SH2.md. PROVISOIRE : les autres zones ne coûtent rien de plus. */
      memset(sh2MemKind, 0, sizeof(sh2MemKind)); memset(sh2FetchQ, 0, 0x1000);
@@ -938,6 +935,10 @@ u16 FASTCALL SH2MappedMemoryFetchWord(SH2_struct *context, u32 addr)
          return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       case 0x0:
          ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) {
+            u16 op;
+            if (SH2CacheLineWord(context, addr, &op)) return op;   // ligne en cache : son contenu
+         }
          return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       default:
          return SH2MappedMemoryReadWord(context, addr);
@@ -1063,8 +1064,7 @@ LOG("Unhandled SH2 Long R %x %d\n", addr,(addr >> 29));
 
 void FASTCALL DMAMappedMemoryWriteByte(u32 addr, u8 val)
 {
-  SH2WriteNotify(MSH2, addr, 1);
-  SH2WriteNotify(SSH2, addr, 1);
+  SH2WriteNotify(NULL, addr, 1);
     WriteByteList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
@@ -1133,8 +1133,7 @@ LOG("Unhandled Byte W %x\n", addr);
 
 void FASTCALL DMAMappedMemoryWriteWord(u32 addr, u16 val)
 {
-  SH2WriteNotify(MSH2, addr, 2);
-  SH2WriteNotify(SSH2, addr, 2);
+  SH2WriteNotify(NULL, addr, 2);
   WriteWordList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
@@ -1205,8 +1204,7 @@ LOG("Unhandled Word W %x\n", addr);
 
 void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val)
 {
-  SH2WriteNotify(MSH2, addr, 4);
-  SH2WriteNotify(SSH2, addr, 4);
+  SH2WriteNotify(NULL, addr, 4);
   WriteLongList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 

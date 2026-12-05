@@ -21,6 +21,13 @@ static INLINE void SH2FetchCost(SH2_struct *sh, u32 pc) {
   const u32 q = sh2FetchQ[(pc >> 16) & 0xFFF];
   if (q) { SH2BusWait(sh); SH2BusQuarters(sh, q); }
 }
+/* Lecture d'une instruction, avant son exécution : sur le bus quand le cache est éteint ou que
+   le PC est hors de la zone cachée ; par le cache quand le cache émulé est allumé ; rien sinon
+   (cache allumé sans émulation : toujours un succès). */
+static INLINE void SH2InstrFetch(SH2_struct *sh, u32 pc) {
+  if (!sh->cacheCE || (pc >> 29) != 0) SH2FetchCost(sh, pc);
+  else if (sh->cacheOn) SH2CacheFetch(sh, pc);
+}
 
 
 #endif
