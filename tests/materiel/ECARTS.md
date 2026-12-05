@@ -360,8 +360,10 @@ lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
   sur huit faux) ; essai fait sur la simulation : tout placement qui contient T4 échoue, T3, T5, T6 ou T7
   réussissent, et NBG0 accepte T4. Les scènes placent maintenant le quatrième accès en T7 et la simulation
   rend l'image du modèle sur les 36 scènes.
-- Zoom au quart (`Z Nx ... X400 Y400`, `Z Nx ... X2AB Y7FF`) : MiSTer diffère du modèle sur deux points sur
-  huit, quel que soit le placement des quatre accès aux motifs ; à étudier.
+- Zoom au quart (`Z Nx ... X400 Y400`, `Z Nx ... X2AB Y7FF`) : quand le défilement n'est pas aligné, 8 points
+  d'écran couvrent 5 cellules du plan et le VDP2 n'en lit que 4 ; MiSTer affiche alors deux points sur huit
+  tirés d'une autre cellule, quel que soit le placement des accès. Ces scènes prennent leur attendu de la
+  simulation (`sc_modele_sim`).
 - Défilement vertical par colonne : la simulation tranche, une entrée par cellule du plan, la première pour
   la cellule en partie visible au bord gauche. Le modèle est aligné (plus de scène provisoire) ; l'écart de
   Kronos (entrée c + 1) est confirmé.
