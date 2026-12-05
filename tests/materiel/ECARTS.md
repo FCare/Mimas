@@ -510,3 +510,11 @@ reste à confirmer dans Kronos avant d'en conclure que le tracé lui-même est f
 Moniteur exclusif (HRESO 4 à 7, 480 lignes) : MiSTer a ces temps, mais ni le modèle ni la capture de
 la simulation ne les gèrent encore ; Kronos ne les annonce pas au frontal. Bordure (BDCLMD) : hors de la
 zone capturée par kronos-run et par la simulation, non testable par capture.
+
+### VDP1 en mode rotation et 8 bits (5 décembre, nuit)
+
+Quatre scènes (`V1 ROTATION ...` avec TVMR = 3, tampon de 512 x 512 points de 8 bits ; `V1 8 BITS
+DEFORMES 256C` avec TVMR = 1), attendu du VDP1 de MiSTer simulé, comparaison sur les mots bruts du
+tampon relu par le processeur. Kronos en écart sur les quatre (tampon vide sur une grande partie en
+rotation, contenu hors de la zone de MiSTer en 8 bits). PROVISOIRE : la disposition du tampon de 8 bits
+vue par le processeur n'est pas décrite en détail par le manuel ; à revoir avant de corriger Kronos.

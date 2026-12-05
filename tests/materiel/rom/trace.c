@@ -41,11 +41,13 @@ static volatile u16 *commande(u16 ctrl) {
 
 // Début de liste : découpes, origine locale, fond de 16 bandes (bit 15 à 1 ou à 0, pour les calculs
 // qui dépendent du fond).
+static u16 fbcr_entrelace;                                // DIE et DIL (double entrelacement), 0 d'habitude
+static u16 tvmr_mode;                                     // TVMR (8 bits, rotation), 0 d'habitude
 static void debut_liste(int ux0, int uy0, int ux1, int uy1, int ox, int oy) {
   volatile u16 *c;
   int i;
   n_cmd = 0;
-  c = commande(9); c[10] = 319; c[11] = 223;
+  c = commande(9); c[10] = (u16)(tvmr_mode ? 511 : 319); c[11] = (u16)(tvmr_mode == 3 ? 511 : tvmr_mode ? 255 : 223);
   c = commande(8); c[6] = (u16)ux0; c[7] = (u16)uy0; c[10] = (u16)ux1; c[11] = (u16)uy1;
   c = commande(10); c[6] = 0; c[7] = 0;
   for (i = 0; i < 16; i++) {
@@ -99,14 +101,14 @@ static void figure(int genre, u16 pmod, int x0, int y0, int x1, int y1) {
 }
 
 // Range l'état, trace, range le tampon d'après, annonce la scène.
-static u16 fbcr_entrelace;                                // DIE et DIL (double entrelacement), 0 d'habitude
 static void scene(const char *nom) {
   u32 i;
   commande(0x8000);
   REG32(BM_ETAT) = 0;
-  REG16(BM_ETAT + 4) = 0;                                 // TVMR
+  REG16(BM_ETAT + 4) = tvmr_mode;                         // TVMR
   REG16(BM_ETAT + 6) = (u16)(3 | fbcr_entrelace);         // FBCR
   FBCR_ = fbcr_entrelace;
+  TVMR_ = tvmr_mode;
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x2000 + i) = REG32(VRAM1 + i);
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x42000 + i) = REG32(TAMPON + i);
   PTMR_ = 1;
@@ -114,6 +116,7 @@ static void scene(const char *nom) {
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x82000 + i) = REG32(TAMPON + i);
   REG32(BM_ETAT) = 0x4B425631;                            // "KBV1"
   if (fbcr_entrelace) FBCR_ = 0;
+  if (tvmr_mode) TVMR_ = 0;
   sc_modele_vdp1(nom, "VDP1 6");
   REG32(BM_ETAT) = 0;
 }
@@ -221,6 +224,21 @@ void tests_trace(void) {
       fbcr_entrelace = e[k].fbcr;
       scene(e[k].nom);
       fbcr_entrelace = 0;
+    }
+  }
+  // mode rotation (TVMR = 3 : tampon de 512 x 512 points de 8 bits) et 8 bits seul (TVMR = 1) ; la
+  // comparaison porte sur les mots bruts du tampon
+  {
+    static const struct { const char *nom; u8 genre, n; u16 pmod, tvmr; } r[] = {
+      {"V1 ROTATION POLYGONES", 2, 6, 0x00C0, 3}, {"V1 ROTATION DEFORMES 256C", 3, 5, 0x0020, 3},
+      {"V1 ROTATION LIGNES", 0, 16, 0x00C0, 3}, {"V1 8 BITS DEFORMES 256C", 3, 5, 0x0020, 1},
+    };
+    for (k = 0; k < sizeof r / sizeof r[0]; k++) {
+      tvmr_mode = r[k].tvmr;
+      debut_liste(0, 0, 511, r[k].tvmr == 3 ? 511 : 255, 0, 0);
+      for (i = 0; i < r[k].n; i++) figure(r[k].genre, r[k].pmod, 0, 0, 500, r[k].tvmr == 3 ? 500 : 250);
+      scene(r[k].nom);
+      tvmr_mode = 0;
     }
   }
 

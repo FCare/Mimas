@@ -44,7 +44,7 @@ Copies locales : `~/workspace/saturnVulkan-refs/bancs`.
 | EDSR en tracé automatique (PTMR = 2) sur trois images (ticket 1466) ; origine locale conservée entre listes (1036) ; calculs de couleur sur palette (474, 557) ; MSB ON avec maillage (957) | V, Z | fait |
 | LOPR, COPR en cours de tracé, arrêt forcé (ENDR) | V, T | fait |
 | Temps de tracé, dépassement d'une image, interruption de fin de tracé | T | fait en partie : 9 scènes de durée (provisoires, attendu du VDP1 de MiSTer simulé), interruption de fin (IST) ; reste la lecture du tampon pendant un tracé |
-| Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | 8 bits en haute résolution et double entrelacement (5 scènes, attendu de MiSTer) faits ; restent rotation 512 x 512, HDTV |
+| Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | 8 bits en haute résolution, double entrelacement (5 scènes), rotation 512 x 512 et 8 bits (4 scènes), attendu de MiSTer ; reste HDTV |
 | Bit 15 des points écrits en demi-luminance, Gouraud, demi-transparence | Z | non tranché par le manuel : à relever sur console |
 | Valeurs limites : coordonnées -1024 et 1023, origine locale à ±1000, sprites 8 × 1, 8 × 255, 504 × 1, découpes d'un point, coin (511, 255) du tampon | Z | fait |
 | Pré-découpe (Pclp), tailles interdites (0), coordonnées hors de -1024..1023 | Z | à faire (le manuel les interdit : relevés sans verdict) |
@@ -153,7 +153,7 @@ refus est la liste de ce qui reste.
 | V2-12 | Temps : registres, VRAM et CRAM changés en cours d'image (interruptions de ligne) | fait au début des lignes (12 scènes, jusqu'à huit changements par image, lignes repérées par HBLANK) ; restent les changements au milieu d'une ligne et par interruption du SCU |
 | V1-1 | VDP1 en mode normal 16 bits, figures sur les axes | fait |
 | V1-2 | Modèle de tracé du VDP1 sur l'hôte : obliques, polygones et sprites déformés quelconques, agrandissement et réduction, HSS, Gouraud interpolé, pré-découpe | fait (35 scènes au hasard, `rom/trace.c`) : l'attendu est le VDP1 du cœur MiSTer simulé par Verilator (`modele/vdp1_mister`, Docker), adapté au manuel sur le code transparent RVB ; provisoire jusqu'à des mesures sur console |
-| V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | fait en partie : 8 bits en haute résolution (3 relectures, 10 scènes d'affichage), double entrelacement (5 scènes) ; restent le mode rotation 512 x 512 et le mode HDTV |
+| V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | fait en partie : 8 bits en haute résolution (3 relectures, 10 scènes d'affichage), double entrelacement (5 scènes), rotation 512 x 512 et 8 bits (4 scènes) ; reste le mode HDTV |
 | V1-4 | Modes manuels d'effacement et de changement, VBE, arrêt forcé, LOPR, COPR en cours de tracé | fait (14 vérifications, toutes conformes) ; reste « image tracée à N visible à N + 1 » (capture) |
 | V1-5 | Durées de tracé, interruption de fin, accès du processeur pendant le tracé | commencé : 9 scènes de durée (provisoires, attendu du VDP1 de MiSTer simulé), rythme du FRT ; interruption de fin (IST) faite ; écriture en VRAM pendant le tracé faite ; reste la lecture du tampon pendant le tracé (dépend des temps) |
 
