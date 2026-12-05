@@ -1,5 +1,30 @@
 # Passage du rendu à Vulkan
 
+## OpenGL retiré (5 décembre 2026)
+
+Le rendu OpenGL n'existe plus : cœur, hôte libretro, `kronos-run` et interface autonome ne
+connaissent que Vulkan. Tout le rendu est dans `yabause/src/core/video/vulkan` :
+
+| Fichiers | Rôle |
+|---|---|
+| `vidcs.c`, `vidshared.c`, `yglcache.c`, `ygl_quads.c`, `ygl_state.c` | préparation des plans du VDP2 par le processeur (cellules, fenêtres, lignes), atlas, listes de quadrilatères, état `_Ygl` |
+| `vdp1_compute.c`, `rbg_compute.cpp` | découpage des commandes du VDP1, choix des programmes compute VDP1 et RBG |
+| `vk_core.c`, `vk_backend.c`, `vk_vdp1.c`, `vk_rbg.c` | socle Vulkan : images, transferts, passes des plans, composition, sortie, compute VDP1 et RBG |
+| `vk_vdp2_snap.c`, `vk_vdp1_fil.c` | fils VDP2 et VDP1 et leurs messageries ; `vk_snap_names.h`, `vk_live_*.h` : la préparation lit la copie de l'état VDP2 du fil, le reste l'état vivant |
+| `vdp2_compose_glsl.c`, `output_glsl.c`, `vdp1_prog_compute*.h`, `*_shader.h` | texte GLSL (compilé en SPIR-V par glslang à l'exécution) |
+
+Il n'y a plus de seconde compilation ni de renommage `vk_*` des symboles : `vidcs.c` et les
+autres sont compilés une fois. `ygl.h` garde quelques types `GLuint`, `GLint`... (simples
+`typedef`) pour les structures héritées. Supprimés : `commongl.c`, `yglcs.c`,
+`ogl_shader.c` et `common_glshader.c` (sauf leur texte GLSL et leurs fonctions de pur calcul),
+`upscale_shader.c`, `vidogl.c`, `renderer.c`, glsm et glsym de libretro-common, le contexte
+OpenGL de `libretro.c`, EGL dans `kronos-run`, le chemin OpenGL de l'interface (`--gl`,
+`renderer=` dans `kronos.ini`), `Makefile.common` et `jni/` (le Makefile appelle CMake).
+Vérifié : huit jeux de référence identiques sur 6000 images avant et après, banc matériel
+identique à sa référence.
+
+Ce qui suit est l'historique du portage (les chemins `opengl/...` n'existent plus).
+
 ## Recensement du rendu OpenGL actuel (4 décembre 2026)
 
 Tout le rendu vit dans `yabause/src/core/video/opengl` : environ 16 800 lignes, dont

@@ -2,14 +2,13 @@
 # Lance une liste de jeux (un nom de fichier redump sans .zip par ligne), six à la fois.
 # usage : frontend/test/jeux.sh <liste> <dossier de sortie> [images, défaut 6000]
 # Sorties : j<n>.log, captures j<n>.<image>.ppm toutes les 2000 images, empreintes.txt, planche.png.
-# Variables : RENDU=vulkan (défaut) ou opengl ; les KRONOS_* de l'environnement passent au cœur.
+# Variables : les KRONOS_* de l'environnement passent au cœur.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 LISTE="${1:?liste}"; OUT="${2:?dossier}"; FRAMES="${3:-6000}"
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
 BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
 export KRONOS_RTC="${KRONOS_RTC:-915148800}"
-RENDU_OPT="--vulkan"; [ "${RENDU:-vulkan}" = "opengl" ] && RENDU_OPT=""
 mkdir -p "$OUT"
 ulimit -v 6000000   # garde-fou mémoire par exécution
 # Une seule campagne lourde à la fois sur la machine (plusieurs copies de travail) : on
@@ -31,7 +30,7 @@ i=0
 while IFS= read -r g; do
   [ -z "$g" ] && continue
   i=$((i + 1))
-  ( timeout 900 "$OUT/bin/kronos-run" --quiet $RENDU_OPT --core "$OUT/bin/kronos_libretro.so" \
+  ( timeout 900 "$OUT/bin/kronos-run" --quiet --core "$OUT/bin/kronos_libretro.so" \
       --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" --frames "$FRAMES" --tap-start 300 \
       --screenshot "$OUT/j$i" --screenshot-every 2000 > "$OUT/j$i.log" 2>&1 || true
     echo "$g" >> "$OUT/j$i.log" ) &

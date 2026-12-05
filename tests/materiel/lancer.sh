@@ -1,7 +1,8 @@
 #!/bin/bash
 # Construit le disque de test et le fait tourner dans Kronos.
 #
-#   tests/materiel/lancer.sh [--enregistrer] [--vulkan] [racine des sources]
+#   tests/materiel/lancer.sh [--enregistrer] [racine des sources]
+#   (--vulkan est accepté et sans effet : le rendu Vulkan est le seul)
 #
 # Le banc réussit si les résultats sont ceux de la référence enregistrée
 # (reference/resultats-<rendu>.tsv) : les écarts connus de Kronos avec la doc y figurent, on
@@ -12,10 +13,9 @@
 set -uo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
-enregistrer=0; rendu=opengl; opt=""
+enregistrer=0; rendu=vulkan; opt=""
 while [ "${1:-}" = "--enregistrer" ] || [ "${1:-}" = "--vulkan" ]; do
   [ "$1" = "--enregistrer" ] && enregistrer=1
-  [ "$1" = "--vulkan" ] && { rendu=vulkan; opt="--vulkan"; }
   shift
 done
 racine="$(cd "${1:-$depot}" && pwd)"

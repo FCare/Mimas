@@ -16,8 +16,7 @@ description: Reprendre la modernisation de Kronos (Vulkan, cycles, rendu par lig
 
 1. Non-régression sur le tableau des jeux de `ETAT.md` : `frontend/test/reference.sh`
    (empreintes comparées à `docs/modernisation/empreintes-reference.txt`), et
-   `frontend/test/determinisme.sh` (deux exécutions identiques). Pour le rendu Vulkan :
-   `RENDU=vulkan` devant ces scripts.
+   `frontend/test/determinisme.sh` (deux exécutions identiques).
 2. Mettre à jour `ETAT.md` (et `PLAN.md` si une décision change).
 3. Commit local. **Jamais de push vers GitHub** ; vers `caronboulme` seulement sur demande.
 
@@ -26,7 +25,7 @@ description: Reprendre la modernisation de Kronos (Vulkan, cycles, rendu par lig
 `tests/materiel` (lire son `LISEZMOI.md`) : un disque de test Saturn qui vérifie les capacités
 documentées de la machine contre les manuels Sega, au lieu de chercher les défauts dans des jeux.
 
-1. `tests/materiel/lancer.sh` (et `--vulkan`) après tout changement du matériel émulé : il
+1. `tests/materiel/lancer.sh` après tout changement du matériel émulé : il
    réussit si les résultats sont ceux de `tests/materiel/reference`. Après une correction
    voulue : `--enregistrer`, et mettre à jour `tests/materiel/ECARTS.md`.
 2. Ajouter une tranche : un fichier `rom/<puce>.c` appelé depuis `principal()` dans

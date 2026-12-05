@@ -14,12 +14,9 @@ target_include_directories(libretro_host PUBLIC ${LIBRETRO_INCLUDE} ${CMAKE_CURR
 target_link_libraries(libretro_host PUBLIC ${CMAKE_DL_LIBS} Vulkan::Vulkan)
 target_compile_options(libretro_host PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 
-find_library(EGL_LIB EGL)
-if(EGL_LIB)
-  add_executable(kronos-run test/kronos_run.cpp)
-  target_link_libraries(kronos-run PRIVATE libretro_host ${EGL_LIB} Vulkan::Vulkan)
-  target_compile_options(kronos-run PRIVATE -Wall -Wextra)
-endif()
+add_executable(kronos-run test/kronos_run.cpp)
+target_link_libraries(kronos-run PRIVATE libretro_host Vulkan::Vulkan)
+target_compile_options(kronos-run PRIVATE -Wall -Wextra)
 
 if(KRONOS_BUILD_APP)
   include(FetchContent)
@@ -35,14 +32,13 @@ if(KRONOS_BUILD_APP)
   add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp ${imgui_SOURCE_DIR}/imgui_draw.cpp ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp)
   target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
   target_link_libraries(imgui PUBLIC SDL3::SDL3-static Vulkan::Vulkan)
 
   add_executable(kronos app/main.cpp app/settings.cpp app/vk_display.cpp app/input.cpp app/input_ui.cpp)
-  find_package(OpenGL REQUIRED)
-  target_link_libraries(kronos PRIVATE libretro_host imgui OpenGL::GL)
+  target_link_libraries(kronos PRIVATE libretro_host imgui)
   target_compile_options(kronos PRIVATE -Wall -Wextra)
 
   # Test des manettes sans fenêtre ni matériel (manettes virtuelles de SDL).

@@ -11,9 +11,6 @@ BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
 # Horloge de la Saturn fixée (1er janvier 1999) : sinon elle suit l'heure réelle et deux
 # exécutions ne démarrent pas à la même date.
 export KRONOS_RTC="${KRONOS_RTC:-915148800}"
-# Rendu : RENDU=vulkan pour le rendu Vulkan.
-RENDU_OPT=""
-[ "${RENDU:-}" = "vulkan" ] && RENDU_OPT="--vulkan"
 GAMES=(
   "NiGHTS into Dreams. (USA, Brazil)"
   "Daytona USA (USA)"
@@ -49,7 +46,7 @@ RUN="$OUT/bin/kronos-run"
 i=0
 for g in "${GAMES[@]}"; do
   i=$((i + 1))
-  ( "$RUN" --quiet $RENDU_OPT --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
+  ( "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
       --frames "$FRAMES" --tap-start 300 --screenshot "$OUT/j$i" --screenshot-every 1000 > "$OUT/j$i.log" 2>&1 || true
     echo "$g" >> "$OUT/j$i.log" ) &
 done

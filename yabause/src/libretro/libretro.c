@@ -31,11 +31,7 @@
 
 #include "m68kcore.h"
 #include "vidcs.h"
-#ifdef HAVE_VULKAN
-#include "vidvk.h"
 #include "vk_core.h"
-#endif
-#include "renderer.h"
 #include "ygl.h"
 #include "sh2int_kronos.h"
 #include "sh2dyn.h"
@@ -122,7 +118,7 @@ static retro_input_state_t input_state_cb;
 static retro_environment_t environ_cb;
 static retro_audio_sample_batch_t audio_batch_cb;
 
-extern struct retro_hw_render_callback hw_render;
+static struct retro_hw_render_callback hw_render;
 
 #define RETRO_DEVICE_3DPAD RETRO_DEVICE_ANALOG
 #define RETRO_DEVICE_WHEEL RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0)
@@ -682,9 +678,6 @@ SoundInterface_struct *SNDCoreList[] = {
 
 VideoInterface_struct *VIDCoreList[] = {
     &VIDCS,
-#ifdef HAVE_VULKAN
-    &VIDVK,
-#endif
     NULL
 };
 
@@ -725,20 +718,8 @@ void YuiErrorMsg(const char *string)
 
 static int first_ctx_reset = 1;
 
-int YuiUseOGLOnThisThread()
-{
-  return glsm_ctl(GLSM_CTL_STATE_BIND, NULL);
-}
 
-int YuiRevokeOGLOnThisThread()
-{
-  return glsm_ctl(GLSM_CTL_STATE_UNBIND, NULL);
-}
 
-int YuiGetFB(void)
-{
-  return hw_render.get_current_framebuffer();
-}
 
 void retro_reinit_av_info(void)
 {
@@ -747,19 +728,15 @@ void retro_reinit_av_info(void)
     environ_cb(RETRO_ENVIRONMENT_SET_GEOMETRY, &av_info);
 }
 
-#ifdef HAVE_VULKAN
 extern void vk_output_size(int* w, int* h);
-#endif
 void YuiSwapBuffers(void)
 {
    int prev_game_width = game_width;
    int prev_game_height = game_height;
    game_width = _Ygl->width;
    game_height = _Ygl->height;
-#ifdef HAVE_VULKAN
    /* en Vulkan, l'image présentée peut être agrandie (hq4x, xBRZ) */
-   if (g_renderer_vulkan) vk_output_size(&game_width, &game_height);
-#endif
+   vk_output_size(&game_width, &game_height);
    if (resolution_need_update || (prev_game_width != game_width) || (prev_game_height != game_height)) {
      retro_reinit_av_info();
    }
@@ -792,61 +769,9 @@ static void init_cheevos(void)
    environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &cheevos_supported);
 }
 
-static void context_reset(void)
-{
-   glsm_ctl(GLSM_CTL_STATE_CONTEXT_RESET, NULL);
-   glsm_ctl(GLSM_CTL_STATE_SETUP, NULL);
-   if (first_ctx_reset == 1)
-   {
-      first_ctx_reset = 0;
-      YabauseInit(&yinit);
-      init_cheevos();
-      apply_video_format(0);
-      OSDChangeCore(OSDCORE_DUMMY);
-   }
-   else
-   {
-      if (VIDCore) VIDCore->Init();
-      retro_reinit_av_info();
-   }
-   if (VIDCore) VIDCore->Resize(0, 0, window_width, window_height, 0);
-   game_width = _Ygl->width;
-   game_height = _Ygl->height;
-   set_variable_visibility();
-   // Resolution is now known, let's tell retroarch to refresh geometry
-   resolution_need_update = true;
-   rendering_started = true;
-}
 
-static void context_destroy(void)
-{
-   if (VIDCore) VIDCore->DeInit();
-   rendering_started = false;
-   glsm_ctl(GLSM_CTL_STATE_CONTEXT_DESTROY, NULL);
-}
 
-static bool try_init_context(u32 context_type)
-{
-   glsm_ctx_params_t params = {0};
-   params.context_reset = context_reset;
-   params.context_destroy = context_destroy;
-   params.environ_cb = environ_cb;
-   params.stencil = true;
-   params.context_type = context_type;
-   switch (context_type)
-   {
-      case RETRO_HW_CONTEXT_OPENGL_CORE:
-         // minimum requirements to run is opengl 4.3 (RA will try to use highest version available anyway)
-         params.major = 4;
-         params.minor = 3;
-         if (glsm_ctl(GLSM_CTL_STATE_CONTEXT_INIT, &params))
-            return true;
-         break;
-   }
-   return false;
-}
 
-#ifdef HAVE_VULKAN
 /* --- Contexte Vulkan (docs/modernisation/VULKAN.md) --- */
 
 static void vk_context_reset(void)
@@ -905,30 +830,18 @@ static bool try_init_vulkan(void)
    if (!environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER, &hw_render))
       return false;
    environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void *)&negotiation);
-   g_renderer_vulkan = 1;
    log_cb(RETRO_LOG_INFO, "Rendu Vulkan\n");
    return true;
 }
-#endif
 
 static bool init_hw_context()
 {
-   u32 preferred_context;
-   bool found_context = false;
-   if (!environ_cb(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER, &preferred_context))
-      preferred_context = RETRO_HW_CONTEXT_DUMMY;
-   g_renderer_vulkan = 0;
-   // Le frontal préfère Vulkan (pilote vidéo Vulkan de RetroArch, interface autonome) : rendu Vulkan.
-#ifdef HAVE_VULKAN
-   if (preferred_context == RETRO_HW_CONTEXT_VULKAN && try_init_vulkan())
+   /* Le rendu ne se fait qu'en Vulkan : le frontal doit fournir un contexte Vulkan
+      (pilote vidéo Vulkan de RetroArch, interface autonome, kronos-run). */
+   if (try_init_vulkan())
       return true;
-#endif
-   // always requests a gl core context, because mesa will always fail giving a gl compat context above 3.0
-   //if (preferred_context == RETRO_HW_CONTEXT_OPENGL || preferred_context == RETRO_HW_CONTEXT_OPENGL_CORE || preferred_context == RETRO_HW_CONTEXT_DUMMY)
-      found_context = try_init_context(RETRO_HW_CONTEXT_OPENGL_CORE);
-   if (!found_context)
-      log_cb(RETRO_LOG_ERROR, "Failed retrieving a glcore 4.3 context, make sure your GPU has the minimum requirements and RetroArch is set properly\n");
-   return found_context;
+   log_cb(RETRO_LOG_ERROR, "Kronos demande un contexte Vulkan : choisir le pilote vidéo Vulkan du frontal\n");
+   return false;
 }
 
 /************************************
@@ -1680,11 +1593,7 @@ bool retro_load_game_common()
    if (!init_hw_context())
       return false;
 
-#ifdef HAVE_VULKAN
-   yinit.vidcoretype             = g_renderer_vulkan ? VIDCORE_VK : VIDCORE_CS;
-#else
    yinit.vidcoretype             = VIDCORE_CS;
-#endif
    yinit.percoretype             = PERCORE_LIBRETRO;
    yinit.sh2coretype             = 8;
    /* Cœur SH-2 par défaut : le recompilateur dynamique (sh2dyn.c), même comportement que

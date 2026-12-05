@@ -1,7 +1,7 @@
 # Écarts de Kronos relevés par le banc matériel
 
 État au 4 décembre 2026 (nuit) : 433 vérifications, 335 conformes, 98 écarts. Les résultats
-sont les mêmes en OpenGL et en Vulkan. Détail dans le rapport de `lancer.sh` ; pour une scène,
+sont ceux du rendu Vulkan, le seul depuis le retrait d'OpenGL. Détail dans le rapport de `lancer.sh` ; pour une scène,
 `banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart.
 
 | Tranche | Vérifications | Écarts |

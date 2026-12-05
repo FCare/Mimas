@@ -23,186 +23,16 @@
 extern "C" {
 #endif
 
-#if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
-
-#if defined(__LIBRETRO__)
-    #if defined(__APPLE__)
-        #include <OpenGL/gl3.h>
-        #define GL_TEXTURE_FETCH_BARRIER_BIT      0x00000008
-        #define GL_TEXTURE_UPDATE_BARRIER_BIT     0x00000100
-        #define GL_FRAMEBUFFER_BARRIER_BIT        0x00000400
-    #endif
-    #include <glsym/glsym.h>
-    #include <glsm/glsm.h>
-#elif defined(__ANDROID__)
-    #include <GLES3/gl3.h>
-    #include <GLES3/gl3ext.h>
-    #include <EGL/egl.h>
-
-
-#define GL_GEOMETRY_SHADER                0x8DD9
-
-#define GL_ARB_tessellation_shader
-
-#ifdef GL_ARB_tessellation_shader
-#define GL_PATCHES                        0x000E
-#define GL_PATCH_VERTICES                 0x8E72
-#define GL_PATCH_DEFAULT_INNER_LEVEL      0x8E73
-#define GL_PATCH_DEFAULT_OUTER_LEVEL      0x8E74
-#define GL_TESS_CONTROL_OUTPUT_VERTICES   0x8E75
-#define GL_TESS_GEN_MODE                  0x8E76
-#define GL_TESS_GEN_SPACING               0x8E77
-#define GL_TESS_GEN_VERTEX_ORDER          0x8E78
-#define GL_TESS_GEN_POINT_MODE            0x8E79
-/* reuse GL_TRIANGLES */
-/* reuse GL_QUADS */
-#define GL_ISOLINES                       0x8E7A
-/* reuse GL_EQUAL */
-#define GL_FRACTIONAL_ODD                 0x8E7B
-#define GL_FRACTIONAL_EVEN                0x8E7C
-/* reuse GL_CCW */
-/* reuse GL_CW */
-#define GL_MAX_PATCH_VERTICES             0x8E7D
-#define GL_MAX_TESS_GEN_LEVEL             0x8E7E
-#define GL_MAX_TESS_CONTROL_UNIFORM_COMPONENTS 0x8E7F
-#define GL_MAX_TESS_EVALUATION_UNIFORM_COMPONENTS 0x8E80
-#define GL_MAX_TESS_CONTROL_TEXTURE_IMAGE_UNITS 0x8E81
-#define GL_MAX_TESS_EVALUATION_TEXTURE_IMAGE_UNITS 0x8E82
-#define GL_MAX_TESS_CONTROL_OUTPUT_COMPONENTS 0x8E83
-#define GL_MAX_TESS_PATCH_COMPONENTS      0x8E84
-#define GL_MAX_TESS_CONTROL_TOTAL_OUTPUT_COMPONENTS 0x8E85
-#define GL_MAX_TESS_EVALUATION_OUTPUT_COMPONENTS 0x8E86
-#define GL_MAX_TESS_CONTROL_UNIFORM_BLOCKS 0x8E89
-#define GL_MAX_TESS_EVALUATION_UNIFORM_BLOCKS 0x8E8A
-#define GL_MAX_TESS_CONTROL_INPUT_COMPONENTS 0x886C
-#define GL_MAX_TESS_EVALUATION_INPUT_COMPONENTS 0x886D
-#define GL_MAX_COMBINED_TESS_CONTROL_UNIFORM_COMPONENTS 0x8E1E
-#define GL_MAX_COMBINED_TESS_EVALUATION_UNIFORM_COMPONENTS 0x8E1F
-#define GL_UNIFORM_BLOCK_REFERENCED_BY_TESS_CONTROL_SHADER 0x84F0
-#define GL_UNIFORM_BLOCK_REFERENCED_BY_TESS_EVALUATION_SHADER 0x84F1
-#define GL_TESS_EVALUATION_SHADER         0x8E87
-#define GL_TESS_CONTROL_SHADER            0x8E88
-#endif
-
-typedef void(*PFNGLPATCHPARAMETERIPROC) (GLenum pname, GLint value);
-extern PFNGLPATCHPARAMETERIPROC glPatchParameteri;
-
-#define GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT 0x00000001
-#define GL_ELEMENT_ARRAY_BARRIER_BIT      0x00000002
-#define GL_UNIFORM_BARRIER_BIT            0x00000004
-#define GL_TEXTURE_FETCH_BARRIER_BIT      0x00000008
-#define GL_SHADER_IMAGE_ACCESS_BARRIER_BIT 0x00000020
-#define GL_COMMAND_BARRIER_BIT            0x00000040
-#define GL_PIXEL_BUFFER_BARRIER_BIT       0x00000080
-#define GL_TEXTURE_UPDATE_BARRIER_BIT     0x00000100
-#define GL_BUFFER_UPDATE_BARRIER_BIT      0x00000200
-#define GL_FRAMEBUFFER_BARRIER_BIT        0x00000400
-#define GL_TRANSFORM_FEEDBACK_BARRIER_BIT 0x00000800
-#define GL_ATOMIC_COUNTER_BARRIER_BIT     0x00001000
-#define GL_ALL_BARRIER_BITS               0xFFFFFFFF
-
-typedef void (* PFNGLMEMORYBARRIERPROC) (GLbitfield barriers);
-extern PFNGLMEMORYBARRIERPROC glMemoryBarrier;
-
-#elif defined(_WIN32)
-
-#include <windows.h>
-  #if defined(_USEGLEW_)
-    #include <GL/glew.h>
-    #include <GL/gl.h>
-    #include "glext.h"
-#else
-    #include <GL/gl.h>
-    #include "glext.h"
-    extern PFNGLACTIVETEXTUREPROC glActiveTexture;
-#endif
-
-#elif defined(IOS)
-#include <OpenGLES/ES3/gl.h>
-#include <OpenGLES/ES3/glext.h>
-
-#define GL_GEOMETRY_SHADER                0x8DD9
-
-#ifndef GL_ARB_tessellation_shader
-#define GL_PATCHES                        0x000E
-#define GL_PATCH_VERTICES                 0x8E72
-#define GL_PATCH_DEFAULT_INNER_LEVEL      0x8E73
-#define GL_PATCH_DEFAULT_OUTER_LEVEL      0x8E74
-#define GL_TESS_CONTROL_OUTPUT_VERTICES   0x8E75
-#define GL_TESS_GEN_MODE                  0x8E76
-#define GL_TESS_GEN_SPACING               0x8E77
-#define GL_TESS_GEN_VERTEX_ORDER          0x8E78
-#define GL_TESS_GEN_POINT_MODE            0x8E79
-/* reuse GL_TRIANGLES */
-/* reuse GL_QUADS */
-#define GL_ISOLINES                       0x8E7A
-/* reuse GL_EQUAL */
-#define GL_FRACTIONAL_ODD                 0x8E7B
-#define GL_FRACTIONAL_EVEN                0x8E7C
-/* reuse GL_CCW */
-/* reuse GL_CW */
-#define GL_MAX_PATCH_VERTICES             0x8E7D
-#define GL_MAX_TESS_GEN_LEVEL             0x8E7E
-#define GL_MAX_TESS_CONTROL_UNIFORM_COMPONENTS 0x8E7F
-#define GL_MAX_TESS_EVALUATION_UNIFORM_COMPONENTS 0x8E80
-#define GL_MAX_TESS_CONTROL_TEXTURE_IMAGE_UNITS 0x8E81
-#define GL_MAX_TESS_EVALUATION_TEXTURE_IMAGE_UNITS 0x8E82
-#define GL_MAX_TESS_CONTROL_OUTPUT_COMPONENTS 0x8E83
-#define GL_MAX_TESS_PATCH_COMPONENTS      0x8E84
-#define GL_MAX_TESS_CONTROL_TOTAL_OUTPUT_COMPONENTS 0x8E85
-#define GL_MAX_TESS_EVALUATION_OUTPUT_COMPONENTS 0x8E86
-#define GL_MAX_TESS_CONTROL_UNIFORM_BLOCKS 0x8E89
-#define GL_MAX_TESS_EVALUATION_UNIFORM_BLOCKS 0x8E8A
-#define GL_MAX_TESS_CONTROL_INPUT_COMPONENTS 0x886C
-#define GL_MAX_TESS_EVALUATION_INPUT_COMPONENTS 0x886D
-#define GL_MAX_COMBINED_TESS_CONTROL_UNIFORM_COMPONENTS 0x8E1E
-#define GL_MAX_COMBINED_TESS_EVALUATION_UNIFORM_COMPONENTS 0x8E1F
-#define GL_UNIFORM_BLOCK_REFERENCED_BY_TESS_CONTROL_SHADER 0x84F0
-#define GL_UNIFORM_BLOCK_REFERENCED_BY_TESS_EVALUATION_SHADER 0x84F1
-#define GL_TESS_EVALUATION_SHADER         0x8E87
-#define GL_TESS_CONTROL_SHADER            0x8E88
-#endif
-
-typedef void(*PFNGLPATCHPARAMETERIPROC) (GLenum pname, GLint value);
-extern PFNGLPATCHPARAMETERIPROC glPatchParameteri;
-
-#define GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT 0x00000001
-#define GL_ELEMENT_ARRAY_BARRIER_BIT      0x00000002
-#define GL_UNIFORM_BARRIER_BIT            0x00000004
-#define GL_TEXTURE_FETCH_BARRIER_BIT      0x00000008
-#define GL_SHADER_IMAGE_ACCESS_BARRIER_BIT 0x00000020
-#define GL_COMMAND_BARRIER_BIT            0x00000040
-#define GL_PIXEL_BUFFER_BARRIER_BIT       0x00000080
-#define GL_TEXTURE_UPDATE_BARRIER_BIT     0x00000100
-#define GL_BUFFER_UPDATE_BARRIER_BIT      0x00000200
-#define GL_FRAMEBUFFER_BARRIER_BIT        0x00000400
-#define GL_TRANSFORM_FEEDBACK_BARRIER_BIT 0x00000800
-#define GL_ATOMIC_COUNTER_BARRIER_BIT     0x00001000
-#define GL_ALL_BARRIER_BITS               0xFFFFFFFF
-
-typedef void (* PFNGLMEMORYBARRIERPROC) (GLbitfield barriers);
-extern PFNGLMEMORYBARRIERPROC glMemoryBarrier;
-
-#elif  defined(__APPLE__)
-    #include <OpenGL/gl.h>
-    #include <OpenGL/gl3.h>
-
-#else // Linux?
-#if defined(_USEGLEW_)
-    #define GL_GLEXT_PROTOTYPES 1
-    #define GLX_GLXEXT_PROTOTYPES 1
-    #include <GL/glew.h>
-#endif
-    #if defined(_OGL3_)
-        #include <GL/gl.h>
-    #endif
-    #if defined(_OGLES3_)
-        #include <GLES3/gl3.h>
-    #endif
-    #if defined(_OGLES31_)
-        #include <GLES3/gl31.h>
-    #endif
-#endif
+/* Types et constantes repris d'OpenGL, gardés pour les structures et le texte GLSL
+   partagés : le rendu ne se fait plus qu'en Vulkan. */
+typedef unsigned int GLuint;
+typedef int GLint;
+typedef int GLsizei;
+typedef unsigned int GLenum;
+typedef float GLfloat;
+typedef char GLchar;
+typedef unsigned char GLubyte;
+typedef void* GLsync;
 
 #include <stdarg.h>
 #include <string.h>
@@ -751,7 +581,7 @@ int YglUpscaleFramebuffer(u32 srcTexture, u32 targetFbo, float w, float h, float
 u32 * YglGetLineColorScreenPointer();
 void YglSetLineColorScreen(u32 * pbuf, int size);
 
-void gl_syncVDP2ColorLine(int line);
+void syncVDP2ColorLine(int line);
 
 //To be removed
 void vdp1_write_gl();
@@ -777,7 +607,7 @@ int Ygl_cleanupNormal(void * p, YglTextureManager *tm);
 int YglSetupWindow(YglProgram * prg);
 void Vdp2GenerateWindowInfo(Vdp2 *varVdp2Regs);
 
-void gl_clearVDP1Framebuffer(int frame);
+void clearVDP1Framebuffer(int frame);
 
 int VIDCSEraseWriteVdp1(int id);
 void VIDCSFrameChangeVdp1();
@@ -790,68 +620,10 @@ extern GLuint RBGGenerator_getLnclTexture( int id );
 extern void RBGGenerator_onFinish();
 
 // Keep a way to switch to gles shaders for embedded devices
-#if defined(_OGLES3_) || defined(_OGLES31_)
-#define SHADER_VERSION "#version 310 es \n"
-#define SHADER_VERSION_TESS "#version 310 es \n#extension GL_ANDROID_extension_pack_es31a : enable \n"
-#define SHADER_VERSION_COMPUTE "#version 310 es \n"
-
-#else
 #define SHADER_VERSION "#version 330 core \n"
 #define SHADER_VERSION_TESS "#version 420 core \n"
 #define SHADER_VERSION_COMPUTE "#version 430 core \n"
-#endif
 
-#if !defined(__APPLE__) && !defined(__ANDROID__) && !defined(_USEGLEW_) && !defined(_OGLES3_) && !defined(_OGLES31_) && !defined(__LIBRETRO__)
-
-extern GLuint (STDCALL *glCreateProgram)(void);
-extern GLuint (STDCALL *glCreateShader)(GLenum);
-extern void (STDCALL *glShaderSource)(GLuint,GLsizei,const GLchar **,const GLint *);
-extern void (STDCALL *glCompileShader)(GLuint);
-extern void (STDCALL *glAttachShader)(GLuint,GLuint);
-extern void (STDCALL *glLinkProgram)(GLuint);
-extern void (STDCALL *glUseProgram)(GLuint);
-extern GLint (STDCALL *glGetUniformLocation)(GLuint,const GLchar *);
-extern void (STDCALL *glUniform1i)(GLint,GLint);
-extern void (STDCALL *glGetShaderInfoLog)(GLuint,GLsizei,GLsizei *,GLchar *);
-extern void (STDCALL *glVertexAttribPointer)(GLuint index,GLint size, GLenum type, GLboolean normalized, GLsizei stride,const void *pointer);
-extern void (STDCALL *glBindAttribLocation)( GLuint program, GLuint index, const GLchar * name);
-extern void (STDCALL *glGetProgramiv)( GLuint    program, GLenum pname, GLint * params);
-extern void (STDCALL *glGetShaderiv)(GLuint shader,GLenum pname,GLint *    params);
-extern GLint (STDCALL *glGetAttribLocation)(GLuint program,const GLchar *    name);
-
-extern void (STDCALL *glEnableVertexAttribArray)(GLuint index);
-extern void (STDCALL *glDisableVertexAttribArray)(GLuint index);
-
-
-//GL_ARB_framebuffer_object
-extern PFNGLISRENDERBUFFERPROC glIsRenderbuffer;
-extern PFNGLBINDRENDERBUFFERPROC glBindRenderbuffer;
-extern PFNGLDELETERENDERBUFFERSPROC glDeleteRenderbuffers;
-extern PFNGLGENRENDERBUFFERSPROC glGenRenderbuffers;
-extern PFNGLRENDERBUFFERSTORAGEPROC glRenderbufferStorage;
-extern PFNGLGETRENDERBUFFERPARAMETERIVPROC glGetRenderbufferParameteriv;
-extern PFNGLISFRAMEBUFFERPROC glIsFramebuffer;
-extern PFNGLBINDFRAMEBUFFERPROC glBindFramebuffer;
-extern PFNGLDELETEFRAMEBUFFERSPROC glDeleteFramebuffers;
-extern PFNGLGENFRAMEBUFFERSPROC glGenFramebuffers;
-extern PFNGLCHECKFRAMEBUFFERSTATUSPROC glCheckFramebufferStatus;
-extern PFNGLFRAMEBUFFERTEXTURE1DPROC glFramebufferTexture1D;
-extern PFNGLFRAMEBUFFERTEXTURE2DPROC glFramebufferTexture2D;
-extern PFNGLFRAMEBUFFERTEXTURE3DPROC glFramebufferTexture3D;
-extern PFNGLFRAMEBUFFERRENDERBUFFERPROC glFramebufferRenderbuffer;
-extern PFNGLGETFRAMEBUFFERATTACHMENTPARAMETERIVPROC glGetFramebufferAttachmentParameteriv;
-extern PFNGLGENERATEMIPMAPPROC glGenerateMipmap;
-extern PFNGLBLITFRAMEBUFFERPROC glBlitFramebuffer;
-extern PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC glRenderbufferStorageMultisample;
-extern PFNGLFRAMEBUFFERTEXTURELAYERPROC glFramebufferTextureLayer;
-
-extern PFNGLUNIFORM4FPROC glUniform4f;
-extern PFNGLUNIFORM1FPROC glUniform1f;
-extern PFNGLUNIFORMMATRIX4FVPROC glUniformMatrix4fv;
-
-
-
-#endif // !defined(__APPLE__) && !defined(__ANDROID__) && !defined(_USEGLEW_)
 
 /*
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
@@ -905,7 +677,6 @@ INLINE u32 VDP2COLOR(int id, u32 alpha, u32 priority, u32 cc_on, u32 cramindex) 
 
 #endif // YGL_H
 
-#endif // defined(HAVE_LIBGL) || defined(__ANDROID__)
 
 #ifdef __cplusplus
 }

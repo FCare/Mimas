@@ -4,7 +4,7 @@
     écritures VRAM/CRAM, fin de chaque ligne visible (HBlankIN, registres de la ligne) et
     fin d'image (VBlankIN). Le fil VDP2 tient sa copie de la VRAM, de la CRAM et des
     registres par ligne à jour en rejouant ces messages ; dans la seconde compilation de
-    vidcs.c, vk_rename.h renvoie Vdp2Ram, Vdp2ColorRam, Vdp2Lines, Vdp2Regs,
+    vidcs.c, vk_snap_names.h renvoie Vdp2Ram, Vdp2ColorRam, Vdp2Lines, Vdp2Regs,
     cell_scroll_data, Vdp2External, Vdp2Ram_Updated et Vdp2RamIsUpdated vers cette copie.
 
     Rendu par bandes (docs/modernisation/RENDU_PAR_BANDES.md) : dès la fin de la ligne 0,
@@ -16,7 +16,7 @@
     KRONOS_VDP2_BANDES=0 : tout préparer en fin d'image (comportement d'avant, référence).
     KRONOS_VDP2_SYNC=1 : messages traités dans le fil principal.
 
-    Ce fichier n'inclut pas vk_rename.h : il voit l'état vivant. */
+    Ce fichier n'inclut pas vk_snap_names.h : il voit l'état vivant. */
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -43,7 +43,7 @@ Vdp2External_struct vk_Vdp2ExternalSnap;  /* cycles d'accès VRAM, interrupteurs
 u8 vk_Vdp2RamIsUpdatedSnap(void) { return vk_Vdp2Ram_UpdatedSnap; }
 
 /* ------------------------------------------------------------------------- */
-/* Pages de VRAM lues par chaque plan pendant sa préparation (vk_rename.h renvoie  */
+/* Pages de VRAM lues par chaque plan pendant sa préparation (vk_snap_names.h renvoie  */
 /* Vdp2RamRead* de vidcs.c ici).                                                  */
 /* ------------------------------------------------------------------------- */
 /* trk_hi[p][page] : 1 + dernière ligne d'écran pour laquelle le plan p a lu la page (0 : pas

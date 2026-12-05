@@ -122,7 +122,6 @@ static inline unsigned long long tm_now(void) { struct timespec t; clock_gettime
 static inline unsigned long long tm_cpu_now(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
 void YabauseTimingReport(void) {
   extern unsigned long long g_tm_vdp1_ns, g_tm_vdp2_ns, g_tm_compose_ns;
-#ifdef HAVE_VULKAN
   extern unsigned long long g_tm_prep_wait_ns, g_tm_rbg_flush_ns, g_tm_prep_run_ns;
   if (tm_on > 0) YuiMsg("[temps] fil VDP2 : préparation %.2f s, attente du fil %.2f s, calculs RBG rejoués %.2f s\n",
                         g_tm_prep_run_ns / 1e9, g_tm_prep_wait_ns / 1e9, g_tm_rbg_flush_ns / 1e9);
@@ -137,7 +136,6 @@ void YabauseTimingReport(void) {
   if (tm_on > 0) YuiMsg("[temps] fil VDP2 : temps processeur de la préparation %.2f s\n", g_tm_prep_cpu_ns / 1e9);
   if (tm_on > 0) YuiMsg("[temps] préparation : fenêtres+fond+couleur de ligne %.2f s, RBG %.2f s, NBG %.2f s\n",
                         g_tm_prep_part_ns[0] / 1e9, g_tm_prep_part_ns[1] / 1e9, g_tm_prep_part_ns[2] / 1e9);
-#endif
   if (tm_on > 0) YuiMsg("[temps] dont VDP1 (commandes) %.2f s, VDP2 (préparation des plans) %.2f s, fin de tracé VDP2 + composition %.2f s\n",
                         g_tm_vdp1_ns / 1e9, g_tm_vdp2_ns / 1e9, g_tm_compose_ns / 1e9);
   if (tm_on > 0) YuiMsg("[temps] événements VDP %.2f s, SH-2+SCU %.2f s, son %.2f s, SMPC+CD %.2f s, fin d'image %.2f s\n",
@@ -489,7 +487,6 @@ TRACE_EMULATOR("YabauseInit");
    }
 
 // Fix : Enum doesn't exist without those defines
-#if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
    // Settings
    VideoSetSetting(VDP_SETTING_FILTERMODE,init->video_filter_type);
    VideoSetSetting(VDP_SETTING_UPSCALMODE,init->video_upscale_type);
@@ -498,7 +495,6 @@ TRACE_EMULATOR("YabauseInit");
    VideoSetSetting(VDP_SETTING_WIREFRAME, init->wireframe_mode);
    VideoSetSetting(VDP_SETTING_MESH_MODE, init->meshmode);
    VideoSetSetting(VDP_SETTING_BANDING_MODE, init->bandingmode);
-#endif
 
    // Initialize input core
    if (PerInit(init->percoretype) != 0)

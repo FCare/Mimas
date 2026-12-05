@@ -507,6 +507,20 @@ change n'est pas forcément une régression : comparer les planches.
     console** (colonne d'ordinaire hors de l'écran visible d'un téléviseur). Nouvelle
     empreinte NiGHTS AEEFCB57CFEB2330.
 
+- **OpenGL retiré** (5 décembre 2026, demande de Francois ; détail en tête de `VULKAN.md`).
+  Le cœur ne demande plus qu'un contexte Vulkan (`RETRO_HW_CONTEXT_VULKAN`) ; sans lui il
+  refuse de démarrer avec un message. `kronos-run` et l'interface n'ont plus d'option de
+  rendu (`--vulkan` est accepté et sans effet). Le cœur et les frontaux ne sont plus liés à
+  libGL ni à EGL.
+  - Vérifié : huit jeux de référence identiques sur 6000 images avant et après ; banc
+    matériel identique à sa référence (477 vérifications).
+  - Build : `yabause/src/libretro/Makefile` ne fait plus qu'appeler CMake ; `Makefile.common`
+    et `jni/` (Android.mk, qui ne compilait plus) sont supprimés. À FAIRE : build Android par
+    CMake et le NDK ; recette du buildbot libretro si le cœur y retourne.
+  - Perdu : la capture de l'interface sans fenêtre (`SDL_VIDEO_DRIVER=offscreen --gl`), le
+    pilote offscreen de SDL ne faisant pas de Vulkan. `kronos-run` reste le test sans fenêtre.
+  - Les notes plus haut qui comparent à OpenGL sont de l'historique.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

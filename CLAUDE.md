@@ -32,10 +32,9 @@ en anglais et on suit son style.
 - **Provisoire** : un comportement non confirmé sur le matériel porte `PROVISOIRE` ou `À FAIRE`
   en commentaire et une ligne dans `ETAT.md`.
 - **Documents** : à chaque étape, mettre à jour `ETAT.md`, et `PLAN.md` si une décision change.
-- **Rendu Vulkan** : ne pas réécrire la logique d'OpenGL ; garder un seul source compilé deux
-  fois et n'isoler que les appels au rendu (`#ifdef KRONOS_VK_BUILD`, fonctions de socle).
-  Après chaque changement, vérifier l'empreinte OpenGL (VF2, 1500 images) et comparer les
-  images Vulkan aux images OpenGL au point près.
+- **Rendu** : Vulkan seul (OpenGL retiré le 5 décembre 2026). Après chaque changement du
+  rendu, les images doivent rester identiques au point près (`frontend/test/reference.sh`,
+  `frontend/test/jeux.sh`), sauf correction voulue, montrée à Francois avant/après.
 
 ## Commandes
 
@@ -48,7 +47,6 @@ build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so -
   --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900   # test sans fenêtre
 build/frontend/test-manettes                           # manettes de l'interface (branchement à chaud, correspondance, saisie) sur des manettes virtuelles, sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
-build/frontend/kronos-run --vulkan ...                 # même test avec le rendu Vulkan (comparer aux images OpenGL)
 tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (1 min 30) : interpréteur et dynarec, à relancer après tout changement de l'un ou de l'autre
 frontend/test/sh2-dynarec.sh "<jeu>" [images]        # dynarec SH-2 (cœur par défaut) contre l'interpréteur (KRONOS_SH2=interp) : traces par image et temps
 tests/sh2/arm64.sh                                    # le banc sur ARM64, sous qemu dans Docker
@@ -56,10 +54,10 @@ tests/scu-dsp/lancer.sh [--mister] [copie]           # banc du DSP de la SCU (3 
 tests/scu/lancer.sh [--mister] [copie]               # banc de la SCU (2 s) : registres, interruptions, minuteries, DMA contre la SCU de MiSTer simulée ; à relancer après tout changement de scu.c
 tests/scsp-dsp/lancer.sh [copie]                     # banc du DSP du SCSP (20 s) : Kronos contre le DSP de Mednafen
 tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 s, 3 min la première fois) : Musashi contre FX68K de MiSTer simulé ; à relancer après tout changement de Musashi
-tests/materiel/lancer.sh [--vulkan] [copie]           # banc matériel (1 min 30) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
+tests/materiel/lancer.sh [copie]           # banc matériel (1 min 30) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
 
-# Build libretro historique (RetroArch, buildbot), à garder synchronisé avec yabause/src/libretro/CMakeLists.txt
-make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
+# Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
+make -C yabause/src/libretro
 ```
 
 ## Plan du code
@@ -67,10 +65,9 @@ make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
 | Dossier | Contenu |
 |---|---|
 | `yabause/src/sys` | matériel émulé : SH-2, SCU, SCSP, SMPC, VDP1, VDP2, mémoire, BIOS |
-| `yabause/src/core` | cœurs interchangeables (SH-2 Kronos, 68000 Musashi, rendu OpenGL compute, CD libretro) |
+| `yabause/src/core` | cœurs interchangeables (SH-2 Kronos, 68000 Musashi, rendu Vulkan, CD libretro) |
 | `yabause/src/ctrl` | boucle de la machine (`yabause.c`), ST-V, fils d'exécution |
-| `yabause/src/core/video/vulkan` | rendu Vulkan : `vidcs.c`, `vdp1_compute.c`, `rbg_compute.cpp` compilés une seconde fois (renommage `vk_rename.h`) au-dessus de `vk_backend.c`, `vk_vdp1.c`, `vk_rbg.c` (voir `docs/modernisation/VULKAN.md`) |
-| `yabause/src/core/video/common` | partie commune OpenGL/Vulkan (quadrilatères, crochets `g_ygl_backend`) |
+| `yabause/src/core/video/vulkan` | tout le rendu : préparation des plans (`vidcs.c`, `vdp1_compute.c`, `rbg_compute.cpp`, `ygl_quads.c`, `ygl_state.c`), socle Vulkan (`vk_backend.c`, `vk_vdp1.c`, `vk_rbg.c`), fils VDP1 et VDP2 (`vk_vdp1_fil.c`, `vk_vdp2_snap.c`), texte GLSL (`*_glsl.c`, `*_shader.h`) ; voir `docs/modernisation/VULKAN.md` |
 | `yabause/src/libretro` | interface libretro (`libretro.c`), build CMake et Makefile |
 | `frontend/host` | hôte libretro commun |
 | `frontend/app` | interface autonome (SDL3 + Dear ImGui) |

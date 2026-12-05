@@ -1,7 +1,7 @@
 /*  Socle de rendu Vulkan pour la seconde compilation de vidcs.c (vidcs_vk.c).
 
     Implémente, avec les mêmes noms que commongl.c / yglcs.c / vdp1_compute.c
-    (renommés en vk_* par vk_rename.h), ce dont le tracé des plans a besoin :
+    (renommés en vk_* par vk_snap_names.h), ce dont le tracé des plans a besoin :
     atlas de textures en mémoire processeur, tampons par ligne, niveaux de
     quadrilatères, puis le rendu final d'une image.
 
@@ -18,7 +18,7 @@
     Pas encore porté : VDP1 (tampon vide), RBG, agrandissement interne, filtres
     de sortie. Voir docs/modernisation/VULKAN.md.
 */
-#include "vk_rename.h"
+#include "vk_snap_names.h"
 #include "vk_live_names.h"  /* état VDP2 vivant (composition, VDP1) */
 
 #include <math.h>
@@ -74,10 +74,10 @@ extern int WinS_mode[enBGMAX + 1];
 
 YglTextureManager* YglTM_vdp2 = NULL;
 
-void vk_clearVDP1Framebuffer(int frame);
-u32* vk_getVDP1WriteFramebuffer(int frame);
-void vk_updateVdp1DrawingFBMem(int frame);
-void vk_YglGenerate(void);
+void clearVDP1Framebuffer(int frame);
+u32* getVDP1WriteFramebuffer(int frame);
+void updateVdp1DrawingFBMem(int frame);
+void YglGenerate(void);
 static void vdp1_ensure(void);
 static u32* vdp1_framebuffer(int frame);
 
@@ -1035,7 +1035,7 @@ static int vk_program_change(YglLevel* level, int prgid) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* Socle : mêmes noms que commongl.c (renommés vk_* par vk_rename.h)          */
+/* Socle : mêmes noms que commongl.c (renommés vk_* par vk_snap_names.h)          */
 /* ------------------------------------------------------------------------- */
 
 int YglInit(int width, int height, unsigned int depth) {
@@ -1106,11 +1106,11 @@ int VIDCSGenFrameBuffer(void) {
     for (int i = 0; i < 0x20000; i++) saved[j][i] = (T1ReadLong((u8*)buf, i * 4) & 0xFFFF);
     _Ygl->vdp1fb_read_buf[j] = NULL;
   }
-  vk_YglGenerate();
+  YglGenerate();
   for (int j = 0; j < 2; j++) {
-    u32* buf = vk_getVDP1WriteFramebuffer(j);
+    u32* buf = getVDP1WriteFramebuffer(j);
     for (int i = 0; i < 0x20000; i++) buf[i] = (saved[j][i] & 0xFFFF) | 0xFF000000;
-    vk_updateVdp1DrawingFBMem(j);
+    updateVdp1DrawingFBMem(j);
     _Ygl->vdp1IsNotEmpty[j] = -1;
     _Ygl->FBDirty[j] = 1;
   }
@@ -1758,7 +1758,7 @@ void VIDCSFrameChangeVdp1(void) {
   if (_Ygl->shallVdp1Erase[_Ygl->readframe] != 0) {
     _Ygl->shallVdp1Erase[_Ygl->readframe] = 0;
     VIDCSEraseWriteVdp1(_Ygl->readframe);
-    vk_clearVDP1Framebuffer(_Ygl->readframe);
+    clearVDP1Framebuffer(_Ygl->readframe);
   }
   VIDCSRenderVDP1();
   current_drawframe = _Ygl->drawframe;
@@ -1775,7 +1775,7 @@ static u32* vdp1_framebuffer(int frame) {
   if (_Ygl->shallVdp1Erase[frame] != 0) {
     _Ygl->shallVdp1Erase[frame] = 0;
     VIDCSEraseWriteVdp1(frame);
-    vk_clearVDP1Framebuffer(frame);
+    clearVDP1Framebuffer(frame);
   }
   if (_Ygl->vdp1fb_read_buf[frame] == NULL) {
     vdp1_ensure();
@@ -1784,9 +1784,9 @@ static u32* vdp1_framebuffer(int frame) {
   return _Ygl->vdp1fb_read_buf[frame];
 }
 
-u32* vk_getVDP1ReadFramebuffer(void) { return vdp1_framebuffer(_Ygl->drawframe); }
+u32* getVDP1ReadFramebuffer(void) { return vdp1_framebuffer(_Ygl->drawframe); }
 
-u32* vk_getVDP1WriteFramebuffer(int frame) {
+u32* getVDP1WriteFramebuffer(int frame) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (_Ygl->vdp1fb_write_buf[frame] == NULL) {
     vdp1_ensure();
@@ -1795,13 +1795,13 @@ u32* vk_getVDP1WriteFramebuffer(int frame) {
   return _Ygl->vdp1fb_write_buf[frame];
 }
 
-void vk_syncVdp1FBBuffer(u32 addr) {
+void syncVdp1FBBuffer(u32 addr) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (_Ygl->vdp1fb_read_buf[_Ygl->drawframe] != NULL && _Ygl->vdp1fb_write_buf[_Ygl->drawframe] != NULL)
     _Ygl->vdp1fb_read_buf[_Ygl->drawframe][addr] = _Ygl->vdp1fb_write_buf[_Ygl->drawframe][addr];
 }
 
-void vk_updateVdp1DrawingFBMem(int frame) {
+void updateVdp1DrawingFBMem(int frame) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (_Ygl->vdp1fb_write_buf[frame] != NULL) {
     vk1_upload_access(frame, g_vdp1_write[frame & 1]);
@@ -1809,18 +1809,18 @@ void vk_updateVdp1DrawingFBMem(int frame) {
   }
 }
 
-void vk_clearVDP1Framebuffer(int frame) {
+void clearVDP1Framebuffer(int frame) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   _Ygl->vdp1fb_read_buf[frame] = NULL;
   if (_Ygl->FBDirty[frame] != 0) {
-    u32* buf = vk_getVDP1WriteFramebuffer(frame);
+    u32* buf = getVDP1WriteFramebuffer(frame);
     memset(buf, 0, 512 * 256 * 4);
-    vk_updateVdp1DrawingFBMem(frame);
+    updateVdp1DrawingFBMem(frame);
     _Ygl->FBDirty[frame] = 0;
   }
 }
 
-void vk_YglGenerate(void) {
+void YglGenerate(void) {
   g_vdp1_w = g_vdp1_h = 0;
   _Ygl->vdp1fb_write_buf[0] = _Ygl->vdp1fb_write_buf[1] = NULL;
   vdp1_ensure();

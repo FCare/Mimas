@@ -20,7 +20,7 @@ if [ -z "${KRONOS_SANS_VERROU:-}" ]; then
   flock 9
 fi
 run() { # $1 : interp ou dynarec ; $2 : fichier de trace ou vide
-  KRONOS_SH2="$1" KRONOS_SH2_TRACE="$2" "$W/kronos-run" --vulkan --core "$W/kronos_libretro.so" \
+  KRONOS_SH2="$1" KRONOS_SH2_TRACE="$2" "$W/kronos-run" --core "$W/kronos_libretro.so" \
     --bios "$R/Sega Saturn BIOS v1.01 (multinorm).bin" --disc "$R/Sega - Saturn - redump/$G.zip" --frames "$F" --tap-start 300 2>&1
 }
 echo "== $G, $F images"

@@ -12,7 +12,7 @@
     visible du processeur, une tranche par lot. Une barrière mémoire précède
     chaque répartition, comme les glMemoryBarrier d'OpenGL.
 */
-#include "vk_rename.h"
+#include "vk_snap_names.h"
 #include "vk_live_names.h"  /* état VDP2 vivant (composition, VDP1) */
 
 #include <stdlib.h>

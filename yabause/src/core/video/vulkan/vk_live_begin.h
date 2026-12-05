@@ -1,6 +1,5 @@
 /* Début d'une zone de vidcs.c qui lit l'état VDP2 vivant (tracé VDP1, composition) :
    annule, dans la seconde compilation (Vulkan), le renvoi vers la copie figée. */
-#ifdef KRONOS_VK_BUILD
 #pragma push_macro("Vdp2Ram")
 #pragma push_macro("Vdp2ColorRam")
 #pragma push_macro("Vdp2Regs")
@@ -19,4 +18,3 @@ extern Vdp2* Vdp2Regs;
 extern Vdp2 Vdp2Lines[270];
 extern struct CellScrollData cell_scroll_data[270];
 extern Vdp2External_struct Vdp2External;
-#endif

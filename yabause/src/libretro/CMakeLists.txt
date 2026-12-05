@@ -1,8 +1,6 @@
 # Cœur libretro de Kronos (kronos_libretro.so), construit par CMake.
 #
-# Même liste de sources et mêmes options que Makefile/Makefile.common, gardés pour
-# les chaînes de construction libretro (buildbot, Android.mk). Une source ajoutée
-# d'un côté doit l'être de l'autre.
+# Seul build du cœur : le Makefile de ce dossier ne fait qu'appeler CMake.
 cmake_minimum_required(VERSION 3.20)
 project(kronos_libretro C CXX)
 
@@ -55,21 +53,10 @@ set(SOURCES
   ${SRC}/core/sh2/sh2_kronos/src/sh2int.c
   ${SRC}/core/sh2/sh2_kronos/src/sh2dyn.c
   ${SRC}/core/sh2/sh2_kronos/src/sh2_opcodes.c
-  ${SRC}/core/video/opengl/core/src/vidogl.c
-  ${SRC}/core/video/opengl/core/src/yglcache.c
-  ${SRC}/core/video/opengl/compute_shader/src/vidcs.c
-  ${SRC}/core/video/opengl/common/src/commongl.c
-  ${SRC}/core/video/opengl/common/src/ogl_shader.c
-  ${SRC}/core/video/opengl/compute_shader/src/yglcs.c
-  ${SRC}/core/video/opengl/common/src/upscale_shader.c
   ${SRC}/core/sound/dummy/snddummy.c
   ${SRC}/sys/vdp1/src/vdp1.c
-  ${SRC}/core/video/opengl/compute_shader/src/vdp1_compute.c
   ${SRC}/sys/vdp2/src/vdp2.c
-  ${SRC}/core/video/opengl/common/src/common_glshader.c
-  ${SRC}/core/video/opengl/common/src/vidshared.c
   ${SRC}/ctrl/src/yabause.c
-  ${SRC}/core/video/opengl/common/src/rbg_compute.cpp
   ${SRC}/core/m68k/musashi/m68kcpu.c
   ${SRC}/core/m68k/m68kmusashi.c
   ${SRC}/ctrl/threads/thr-linux.c
@@ -86,10 +73,6 @@ set(SOURCES
   ${RETRO}/time/rtime.c
   ${RETRO}/string/stdstring.c
   ${RETRO}/rthreads/rthreads.c
-  ${RETRO}/glsm/glsm.c
-  ${RETRO}/glsym/rglgen.c
-  ${RETRO}/glsym/glsym_gl.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/glsym_private.c
   ${CMAKE_CURRENT_SOURCE_DIR}/libretro.c
   ${CHDR}/src/chd.c
   ${CHDR}/src/bitstream.c
@@ -117,7 +100,6 @@ set(SOURCES
 )
 
 # Rendu Vulkan : volk (chargement des fonctions) et glslang (GLSL vers SPIR-V à l'exécution).
-# Le Makefile libretro construit pour l'instant sans Vulkan (HAVE_VULKAN absent). À FAIRE.
 include(FetchContent)
 set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
 set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
@@ -137,18 +119,21 @@ foreach(t glslang glslang-default-resource-limits SPIRV MachineIndependent Gener
 endforeach()
 
 list(APPEND SOURCES
-  ${SRC}/core/video/renderer.c
-  ${SRC}/core/video/common/ygl_quads.c
   ${SRC}/core/video/vulkan/vk_core.c
-  ${SRC}/core/video/vulkan/vidvk.c
-  ${SRC}/core/video/vulkan/vidcs_vk.c
   ${SRC}/core/video/vulkan/vk_backend.c
-  ${SRC}/core/video/vulkan/vdp1_compute_vk.c
   ${SRC}/core/video/vulkan/vk_vdp1.c
-  ${SRC}/core/video/vulkan/rbg_compute_vk.cpp
   ${SRC}/core/video/vulkan/vk_rbg.c
   ${SRC}/core/video/vulkan/vk_vdp2_snap.c
-  ${SRC}/core/video/vulkan/vk_vdp1_fil.c)
+  ${SRC}/core/video/vulkan/vk_vdp1_fil.c
+  ${SRC}/core/video/vulkan/vidcs.c
+  ${SRC}/core/video/vulkan/vdp1_compute.c
+  ${SRC}/core/video/vulkan/rbg_compute.cpp
+  ${SRC}/core/video/vulkan/vidshared.c
+  ${SRC}/core/video/vulkan/yglcache.c
+  ${SRC}/core/video/vulkan/ygl_quads.c
+  ${SRC}/core/video/vulkan/ygl_state.c
+  ${SRC}/core/video/vulkan/vdp2_compose_glsl.c
+  ${SRC}/core/video/vulkan/output_glsl.c)
 
 add_library(kronos_libretro MODULE ${SOURCES})
 target_link_libraries(kronos_libretro PRIVATE volk glslang glslang-default-resource-limits)
@@ -157,9 +142,7 @@ target_include_directories(kronos_libretro PRIVATE
   ${MUSASHI_GEN} ${CMAKE_CURRENT_SOURCE_DIR} ${SRC}
   ${SRC}/sys/bios/include ${SRC}/sys/vdp1/include ${SRC}/sys/vdp2/include ${SRC}/sys/sh2/include
   ${SRC}/sys/memory/include ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
-  ${SRC}/core/video/opengl/core/include ${SRC}/core/video/opengl/compute_shader/include
-  ${SRC}/core/video/opengl/common/include ${SRC}/core/video/soft ${SRC}/core/sh2/sh2_kronos/include
-  ${SRC}/core/video ${SRC}/core/video/vulkan ${SRC}/core/video/common
+  ${SRC}/core/sh2/sh2_kronos/include ${SRC}/core/video ${SRC}/core/video/vulkan
   ${SRC}/core/peripheral/common ${SRC}/core/net ${SRC}/core/net/linux ${SRC}/core/m68k ${SRC}/core/osd/include
   ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads ${SRC}/ctrl/threads/linux
   ${RETRO}/include ${MUSASHI} ${CHDR}/src ${LZMA}/C ${CHDR}/deps/crypto ${FLAC}/include ${FLAC}/src/libFLAC/include ${ZLIB})
@@ -167,10 +150,10 @@ target_include_directories(kronos_libretro PRIVATE
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
                 OUTPUT_VARIABLE KRONOS_GIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
 target_compile_definitions(kronos_libretro PRIVATE
-  __LIBRETRO__ HAVE_LIBGL VERSION="2.7.0" HAVE_LROUND _7ZIP_ST FLAC__HAS_OGG=0 FLAC__NO_DLL NO_CLI
+  __LIBRETRO__ VERSION="2.7.0" HAVE_LROUND _7ZIP_ST FLAC__HAS_OGG=0 FLAC__NO_DLL NO_CLI
   HAVE_BUILTIN_BSWAP16=1 HAVE_BUILTIN_BSWAP32=1 HAVE_C99_VARIADIC_MACROS=1 HAVE_FLOORF=1 HAVE_GETTIMEOFDAY=1
-  HAVE_STDINT_H=1 HAVE_SYS_TIME_H=1 IMPROVED_SAVESTATES HAVE_GLSYM_PRIVATE CELL_ASYNC=1 HAVE_THREADS=1 USE_CACHE=1
-  _OGL3_ ARCH_IS_LINUX=1 HAVE_SYS_PARAM_H HAVE_VULKAN GIT_VERSION=" ${KRONOS_GIT}")
+  HAVE_STDINT_H=1 HAVE_SYS_TIME_H=1 IMPROVED_SAVESTATES CELL_ASYNC=1 HAVE_THREADS=1 USE_CACHE=1
+  ARCH_IS_LINUX=1 HAVE_SYS_PARAM_H GIT_VERSION=" ${KRONOS_GIT}")
 target_compile_options(kronos_libretro PRIVATE -ffast-math -funroll-loops
   $<$<CONFIG:Release>:-O3> $<$<CONFIG:RelWithDebInfo>:-O3>
   $<$<COMPILE_LANGUAGE:C>:-Wno-implicit-function-declaration -Wno-incompatible-pointer-types -Wno-int-conversion>)
@@ -178,6 +161,5 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i.86")
   target_compile_options(kronos_libretro PRIVATE -msse -mfpmath=sse)
 endif()
 target_link_options(kronos_libretro PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/link.T)
-find_package(OpenGL REQUIRED)
 find_package(Threads REQUIRED)
-target_link_libraries(kronos_libretro PRIVATE OpenGL::GL Threads::Threads m atomic)
+target_link_libraries(kronos_libretro PRIVATE Threads::Threads m atomic)
