@@ -581,7 +581,7 @@ VDP1_UPSCALE_DRAW_UNIFORMS
 "    default:\n"
 "      break;\n"
 "   }\n"
-"   if (nbEnd > 2) return x;"
+"   if (nbEnd >= 2) return x;"
 "  }\n"
 " return 1024;\n"
 "}\n"

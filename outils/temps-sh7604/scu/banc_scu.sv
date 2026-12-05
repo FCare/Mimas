@@ -77,7 +77,8 @@ module banc_scu (
   wire ATIM0_N, ATIM1_N, ATIM2_N, ECBURST, ECRFS;
 
   assign CPU_WAIT_N = SCU_WAIT_N & EXT_WAIT_N;
-  wire [31:0] DI = (!CS1_N || !CS2_N) ? SCU_DO : MEM_DI;
+  // zones du SCU, et lecture du vecteur d'interruption (le SCU le place sur CDO pendant IVECF)
+  wire [31:0] DI = (!CS1_N || !CS2_N || !IVECF_N) ? SCU_DO : MEM_DI;
 
   SH7604 #(.UBC_DISABLE(1), .SCI_DISABLE(1), .BUS_AREA_TIMIMG(4'b0111), .BUS_SIZE_BYTE_DISABLE(1)) MSH (
     .CLK(CLK), .RST_N(RST_N), .CE_R(CE_R), .CE_F(CE_F), .EN(1'b1),

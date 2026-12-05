@@ -871,6 +871,151 @@ static void limites(void) {
   trace_verifie("DECOUPE UTIL UN POINT EXT");
 }
 
+// Cas tirés des tickets de FCare/Kronos (le numéro est dans le nom de la vérification).
+// Attend le début de l'affichage de l'image suivante (fin du retour de trame) : les
+// changements de tampon sont alors faits, et on est loin du suivant.
+static void image_suivante(void) {
+  attente_vblank();
+  while (REG16(0x25F80004) & 8) {}
+}
+
+static void tickets(void) {
+  const u16 F = RVB(0, 31, 10), T = RVB(31, 1, 20), C = RVB(9, 9, 9), E = 0x8010;
+  int x, y;
+  bm_section("VDP1 TICKETS KRONOS");
+
+  // #691 (Powerslave) : deux polygones demi-transparents de suite sur les mêmes points se
+  // cumulent. Le manuel ne dit pas ce que vaut le bit 15 après le premier ; je le suppose à 1
+  // (celui de la couleur écrite), sans quoi le second remplacerait au lieu de mélanger.
+  bm_ref("VDP1 6 COLOR");
+  debut(F);
+  rectangle(ECD | SPD | 3, T, 4, 3, 20, 12);
+  rectangle(ECD | SPD | 3, T, 4, 3, 20, 12);
+  att_rect(4, 3, 20, 12, moyenne(T, moyenne(T, F)));
+  masque = 0x7FFF;
+  bm_provisoire();
+  trace_verifie("T691 DEMI TRANSP CUMULEE");
+
+  // #474 (Sonic Z-treme), #557 (Sokko Seitokai) : les calculs de couleur s'appliquent aussi à
+  // un code de palette, traité comme trois champs de cinq bits (manuel corrigé p. 90 et 93 :
+  // le calcul est exécuté, c'est le résultat à l'écran qui dépend de l'ordre de la CRAM).
+  bm_ref("VDP1 6 COLOR");
+  for (y = 0; y < 8; y++)
+    for (x = 0; x < 16; x++) tex8[y][x] = (u8)(1 + ((x + y * 3) % 14));
+  charge4(16, 8);
+  table_gouraud(RVB(24, 16, 8));
+  debut(0);
+  sprite(NORMAL, MODE(0) | 4, 0x1230, 16, 6, 5, 4);
+  for (y = 0; y < 6; y++)
+    for (x = 0; x < 16; x++) att_point(5 + x, 4 + y, gouraud((u16)(0x1230 | tex8[y][x]), RVB(24, 16, 8)));
+  masque = 0x7FFF;
+  trace_verifie("T474 GOURAUD SUR PALETTE");
+
+  debut(0);
+  rectangle(ECD | SPD | 2, 0x1236, 4, 3, 20, 12);
+  att_rect(4, 3, 20, 12, demi(0x1236));
+  masque = 0x7FFF;
+  trace_verifie("T557 DEMI LUM SUR PALETTE");
+
+  // #957 (J. League Go Go Goal) : MSB ON avec maillage, le bit 15 n'est mis que sur les points
+  // du maillage (6, « MSB ON »). Demander en plus le calcul « ombre », que le manuel
+  // déconseille, ne change rien sur la console d'après le ticket : provisoire.
+  bm_ref("VDP1 6 MSB ON");
+  debut(0x1234);
+  rectangle(ECD | SPD | MSBON | MESH, 0xFFFF, 4, 3, 20, 12);
+  for (y = 3; y <= 12; y++)
+    for (x = 4; x <= 20; x++)
+      if (!((zx + x + zy + y) & 1)) att_point(x, y, 0x9234);
+  trace_verifie("T957 MSB ON AVEC MAILLAGE");
+
+  debut(0x1234);
+  rectangle(ECD | SPD | MSBON | 1, 0xFFFF, 4, 3, 20, 12);
+  att_rect(4, 3, 20, 12, 0x9234);
+  bm_provisoire();
+  trace_verifie("T957 MSB ON ET OMBRE");
+
+  // #1036 (Darklight Conflict) : l'origine locale posée par une liste vaut encore pour la
+  // suivante. Le manuel ne parle d'aucune remise à zéro : provisoire.
+  bm_ref("VDP1 7.3");
+  debut(0);
+  coordonnees_locales(zx + 5, zy + 7);
+  trace();
+  n_cmd = 0;
+  rectangle(ECD | SPD, 0xFFFF, 0, 0, 3, 2);
+  att_rect(5, 7, 8, 9, 0xFFFF);
+  bm_provisoire();
+  trace_verifie("T1036 ORIGINE CONSERVEE");
+
+  // #1327, #1351, #1363 : l'effacement ne touche que la zone donnée par EWLR et EWRR (4.4).
+  // Mode 1 cycle : ce qui est tracé à l'image N est effacé pendant son affichage à l'image
+  // N + 1, et redevient lisible à l'image N + 2.
+  bm_ref("VDP1 4.4");
+  attente_vblank();
+  FBCR = 0;
+  attente_vblank();
+  attente_vblank();
+  EWDR = E;
+  clip_x = 511; clip_y = 255;
+
+  EWLR = 0; EWRR = (44 << 9) | 223;             // de (0, 0) à (351, 223)
+  image_suivante();
+  debut(C);
+  trace();
+  image_suivante(); image_suivante();
+  att_rect(0, 0, ZL - 1, ZH - 1, E);
+  verifie("EFFACEMENT DANS LA ZONE");
+
+  zx = 400;                                      // au-delà de X3 = 351
+  image_suivante();
+  debut(C);
+  trace();
+  image_suivante(); image_suivante();
+  verifie("T1327 HORS ZONE NON EFFACE");
+  zx = 16;
+
+  EWLR = (3 << 9) | 20; EWRR = (5 << 9) | 30;    // de (24, 20) à (39, 30)
+  image_suivante();
+  debut(C);
+  trace();
+  image_suivante(); image_suivante();
+  for (y = 20; y <= 30; y++)
+    for (x = 24; x <= 39; x++) att_point(x - zx, y - zy, E);
+  verifie("T1351 ZONE PARTIELLE");
+
+  // X1 >= X3 : l'effacement se réduit à un point en (X1, Y1) en mode normal (4.4)
+  EWLR = 0; EWRR = 0;
+  image_suivante();
+  debut(C);
+  rectangle(ECD | SPD, C, -zx, -zy, -zx, -zy);       // un point de la même couleur en (0, 0) de l'écran
+  trace();
+  image_suivante(); image_suivante();
+  verifie("T1363 EWLR EWRR A 0");
+  bm_verifie("T1363 POINT 0 0 EFFACE", E, REG16(TAMPON));
+
+  // #1466 (Virtual On) : EDSR en tracé automatique (PTMR = 2, mode 1 cycle). BEF dit si la fin
+  // de liste a été lue à l'image précédente, CEF si elle l'a été à celle-ci (4.6).
+  bm_ref("VDP1 4.6");
+  debut(0);
+  commande(FIN);
+  PTMR = 2;
+  image_suivante(); image_suivante(); image_suivante();
+  for (x = 0; x < 20000; x++)
+    if (EDSR & 2) break;
+  bm_verifie("T1466 EDSR TRACE AUTO", 3, EDSR & 3);
+  PTMR = 0;                                      // plus de tracé : les deux bits retombent en deux images
+  image_suivante();
+  bm_verifie("T1466 EDSR UNE IMAGE APRES", 1, EDSR & 3);
+  image_suivante();
+  bm_verifie("T1466 EDSR DEUX IMAGES APRES", 0, EDSR & 3);
+
+  EWDR = 0; EWLR = 0; EWRR = (40 << 9) | 223;
+  clip_x = 319; clip_y = 223;
+  attente_vblank();
+  FBCR = 3;                                      // retour au mode manuel
+  attente_vblank();
+  attente_vblank();
+}
+
 void tests_vdp1(void) {
   // Mise en place : TV normale, mode manuel avec un changement de tampon (4.2), puis le
   // tampon de tracé ne bouge plus.
@@ -892,6 +1037,7 @@ void tests_vdp1(void) {
   sprites();
   enchainement();
   limites();
+  tickets();
 
   bm_section("VDP1 FIN DE TRACE");
   bm_ref("VDP1 4.6");

@@ -10,7 +10,7 @@ Le SH-2 a son propre banc (`tests/sh2`), qui n'a pas besoin de l'émulateur enti
 ## Lancer
 
 ```bash
-tests/materiel/lancer.sh                 # construit le disque, le lance (50 s), compare à la référence
+tests/materiel/lancer.sh                 # construit le disque, le lance (1 min 30), compare à la référence
 tests/materiel/lancer.sh --vulkan        # même chose avec le rendu Vulkan
 tests/materiel/lancer.sh --enregistrer   # après une correction voulue de l'émulateur
 tests/materiel/lancer.sh <copie>         # sur une autre copie des sources (elle doit avoir kronos-run --banc)
@@ -63,9 +63,17 @@ Trois sortes de vérification :
 
 ## Règles d'écriture d'un test
 
-- La doc de Sega fait foi (manuels dans `~/workspace/saturnVulkan-refs/sega-docs`, PDF et
-  texte extrait, téléchargés de techdocs.exodusemulator.com). Chaque vérification porte la
-  section du manuel (`bm_ref`). Aucun émulateur n'est une source de vérité.
+- La doc de Sega fait foi, **dans sa version corrigée** pour le VDP1 et le VDP2 (« Kronos Team
+  Fixes » v1.0 de Fafling et Benjamin Siskoo, fil segaxtreme 25072) :
+  `~/workspace/saturnVulkan-refs/sega-docs/corrigee`. Les autres manuels (SCU, SMPC, SCSP,
+  CD) n'ont pas de version corrigée : traductions d'origine de techdocs.exodusemulator.com,
+  dans `~/workspace/saturnVulkan-refs/sega-docs`. Les numéros de section sont les mêmes dans
+  les deux versions. `outils/doc_pages_diff.py` montre ce que la version corrigée change sur
+  une page : à consulter avant d'écrire un attendu sur une page marquée KTF.
+  Chaque vérification porte la section du manuel (`bm_ref`). Aucun émulateur n'est une source
+  de vérité.
+- Les tickets de FCare/Kronos sont une source de cas, pas de vérité : une règle tirée d'un
+  ticket est vérifiée dans le manuel, et la vérification porte le numéro du ticket.
 - Ne vérifier que ce que le manuel fixe sans ambiguïté. Quand il ne décrit pas un détail
   (échantillonnage d'une texture agrandie, tracé d'une oblique quelconque), choisir une figure
   qui ne dépend pas de ce détail (texture unie, figure alignée sur les axes).
@@ -79,11 +87,16 @@ Trois sortes de vérification :
 | Fichier | Rôle |
 |---|---|
 | `COUVERTURE.md` | plan de couverture : ce qui est testé, ce qui reste, par quelle méthode |
+| `ECARTS.md` | écarts de Kronos relevés par le banc |
+| `TICKETS.md` | suivi des tickets de FCare/Kronos : couverts, à écrire, hors de portée |
 | `rom/banc.h`, `rom/banc.c` | socle : affichage de texte, bloc de résultats, enchaînement des tranches |
 | `rom/vdp1.c` | tranche VDP1 : tampon de tracé relu, valeurs limites |
 | `rom/scenes.c` | scènes : fenêtres du VDP2, sprites du VDP1 dans le VDP2, priorités, décalages, calcul de couleur |
 | `rom/crt0.s`, `rom/lien.ld` | démarrage et édition de liens (chargement en 0x06004000) |
 | `ip/ip.s` | zone système du disque |
 | `construire.sh`, `lancer.sh` | construction du disque, lancement et comparaison |
-| `outils/rapport.py` | lecture du bloc de résultats |
+| `outils/rapport.py` | lecture du bloc de résultats, comparaison des scènes |
+| `outils/tickets_yss.py` | tire les réglages de fenêtres des sauvegardes d'état jointes aux tickets et écrit `rom/tickets.h` |
+| `outils/doc_pages_diff.py` | différences entre la doc d'origine et la doc corrigée, page par page |
+| `rom/tickets.h` | réglages de fenêtres relevés dans les tickets (fichier produit) |
 | `reference/` | résultats enregistrés, par rendu |

@@ -10,6 +10,7 @@
 // Les plans sont unis (un motif plein répété) : l'image attendue ne dépend alors que de ce
 // que la scène vérifie (fenêtres, priorités, mélange), pas du rendu des motifs.
 #include "banc.h"
+#include "tickets.h"
 
 #define VDP2 0x25F80000
 #define VRAM2 0x25E00000
@@ -520,6 +521,200 @@ static void calcul_sprites(void) {
   R2(0xEC) = 0;
 }
 
+// ================== cas tirés des tickets de FCare/Kronos =================================
+// Réglages de fenêtres relevés dans les sauvegardes d'état jointes aux tickets (rom/tickets.h,
+// produit par outils/tickets_yss.py) : positions, tables par ligne et réglage de chaque écran
+// tels que les jeux les posent, rejoués sur les plans unis. Seule la résolution normale est
+// retenue. Le manuel ne dit rien d'une coordonnée qui sort de l'écran (ticket 1330) : ces
+// scènes-là sont provisoires, le modèle compare les valeurs telles quelles.
+static void decimal(char *d, unsigned v, int chiffres) {
+  while (chiffres--) { d[chiffres] = (char)('0' + v % 10); v /= 10; }
+}
+
+static void tickets_fenetres(void) {
+  unsigned i;
+  int n, y, passe;
+  scene_registres();
+  // Passe 0 : jeux sans fenêtre de sprites (SPWINEN = 0). Le bit 15 du tampon y serait une
+  // ombre (chapitre 14) : le tampon ne porte que la bande visible. Passe 1 : jeux avec
+  // SPWINEN = 1, tampon avec la zone à bit 15.
+  for (passe = 0; passe < 2; passe++) {
+  sp_debut();
+  sp_rect(0, 0x0101, sv_x0, sv_y0, sv_x1, sv_y1);
+  if (passe) sp_rect(0x8000, 0, sw_x0, sw_y0, sw_x1, sw_y1);
+  sp_presente();
+  for (i = 0; i < sizeof tickets / sizeof tickets[0]; i++) {
+    char nom[28] = "T0000 FENETRES 00";
+    int hors = 0, sw = 0;
+    for (n = 0; n < 5; n++) sw |= tickets[i].r[n] & 0x20;
+    if (tickets[i].spwinen != passe) continue;
+    if (sw && !tickets[i].spwinen) continue;     // fenêtre de sprites demandée sans SPWINEN : indéfini
+    decimal(nom + 1, tickets[i].ticket, 4);
+    decimal(nom + 15, i, 2);
+    sc_debut(nom, "VDP2 8");
+    for (n = 0; n < 2; n++) {
+      int t = tickets[i].table[n];
+      w[n] = (struct fenetre){tickets[i].wp[n * 4], tickets[i].wp[n * 4 + 1], tickets[i].wp[n * 4 + 2], tickets[i].wp[n * 4 + 3], t >= 0};
+      if ((w[n].sx >> 1) >= 352 || (w[n].ex >> 1) >= 352 || w[n].sy >= 256 || w[n].ey >= 256) hors = 1;
+      if (t >= 0)
+        for (y = 0; y < H; y++) {
+          table_lignes[n][y][0] = ticket_tables[t].lignes[y][0];
+          table_lignes[n][y][1] = ticket_tables[t].lignes[y][1];
+          if (((table_lignes[n][y][0] & 0x3FF) >> 1) >= 352 || ((table_lignes[n][y][1] & 0x3FF) >> 1) >= 352) hors = 1;
+        }
+    }
+    pose_fenetres();
+    R2(0xE0) = (u16)(0x0003 | (tickets[i].spwinen << 4));
+    pose_reglages(tickets[i].r);
+    attendu_fenetres(tickets[i].r, 15);
+    sc->provisoire = (u32)hors;
+    sc_capture();
+  }
+  }
+  w[0] = w[1] = (struct fenetre){0, 0, 0, 0, 0};
+  pose_fenetres();
+}
+
+// Ombres (chapitre 14). Tickets 902 (ombre normale), 614 (ombre MSB), 701 (ombre sur le fond).
+// L'ombre rend le point de sprite transparent et divise par deux la luminosité de l'image
+// qui se trouve dessous, si l'écran concerné l'accepte (SDCTL).
+static void ombres(void) {
+  static const struct { const char *nom; u16 spctl, valeur, sdctl, bgon; u16 attendu; int provisoire; } cas[] = {
+    // type 0 : onze bits de couleur, ombre normale = 7FE
+    {"T902 OMBRE NORMALE SUR NBG0", 0x0000, 0x07FE, 0x0001, 1, 0x000F, 0},
+    {"T701 OMBRE NORMALE SUR FOND", 0x0000, 0x07FE, 0x0020, 0, 0x1000, 0},
+    {"T701 OMBRE MSB SUR FOND", 0x0003, 0x8000, 0x0120, 0, 0x1000, 0},
+    {"OMBRE NORMALE REFUSEE", 0x0000, 0x07FE, 0x0000, 1, 0x001F, 1},
+    // type 3 : bit 15 = ombre. Seul à 1 : ombre transparente (il faut TPSDSL) ; avec une couleur : ombre du sprite
+    {"T614 OMBRE MSB TRANSPARENTE", 0x0003, 0x8000, 0x0101, 1, 0x000F, 0},
+    {"OMBRE MSB SANS TPSDSL", 0x0003, 0x8000, 0x0001, 1, 0x001F, 0},
+    {"T614 OMBRE MSB SUR SPRITE", 0x0003, 0x8101, 0x0101, 1, 0x3DEF, 0},
+  };
+  unsigned i;
+  int x, y;
+  scene_registres();
+  for (i = 0; i < sizeof cas / sizeof cas[0]; i++) {
+    sp_debut();
+    sp_rect(0, cas[i].valeur, 0, 0, 159, H - 1);
+    sp_presente();
+    sc_debut(cas[i].nom, "VDP2 14");
+    R2(0x20) = cas[i].bgon;
+    R2(0xE0) = cas[i].spctl;
+    R2(0xE2) = cas[i].sdctl;
+    for (y = 0; y < H; y++)
+      for (x = 0; x < L; x++) sc_point(x < 160 ? cas[i].attendu : cas[i].bgon ? c_plan[0] : C_FOND);
+    sc->provisoire = (u32)cas[i].provisoire;
+    sc_capture();
+  }
+  R2(0xE2) = 0;
+}
+
+// Ticket 690 : le décalage de couleur s'applique au résultat du calcul de couleur, avec le
+// décalage (A ou B) de l'écran qui est l'image du dessus (chapitre 13).
+static void decalage_apres_calcul(void) {
+  int x, y, c;
+  scene_registres();
+  R2(0x20) = 0x0001;
+  sp_debut();
+  sp_rect(0, 0x0101, 0, 0, 159, H - 1);          // type 0, bits CC à 0 : rapport du registre 0
+  sp_presente();
+  REG16(CRAM + 0x101 * 2) = (16 << 10) | (16 << 5) | 16;
+  R2(0xE0) = 0x2000;                             // condition « priorité >= 0 »
+  R2(0xEC) = 0x0040;                             // calcul de couleur sur les sprites
+  R2(0x100) = 15;                                // 16 parts du sprite pour 16 de NBG0
+  R2(0x110) = 0x0041;                            // décalage sur les sprites et sur NBG0
+  R2(0x112) = 0x0001;                            // sprites : décalage A ; NBG0 : décalage B
+  R2(0x114) = 0; R2(0x116) = 64; R2(0x118) = 0;              // A : vert + 8 (sur 5 bits)
+  R2(0x11A) = (u16)(-128) & 0x1FF; R2(0x11C) = 0; R2(0x11E) = 64;   // B : rouge - 16, bleu + 8
+  sc_debut("T690 DECALAGE APRES CALCUL", "VDP2 13");
+  sc->tolerance = 1;
+  for (y = 0; y < H; y++)
+    for (x = 0; x < L; x++) {
+      u16 v = 0;
+      if (x >= 160) { sc_point((u16)((8 << 10) | 15)); continue; }   // NBG0 seul : (31,0,0) + B
+      for (c = 0; c < 15; c += 5) {
+        int m = (16 * 16 + ((c_plan[0] >> c) & 31) * 16) / 32;        // mélange d'abord
+        if (c == 5) m += 8;                                           // puis décalage A (image du dessus : sprite)
+        v |= (u16)((m > 31 ? 31 : m) << c);
+      }
+      sc_point(v);
+    }
+  sc_capture();
+  R2(0xEC) = 0; R2(0x110) = 0;
+  REG16(CRAM + 0x101 * 2) = C_SPRITE;
+}
+
+// Fenêtre de calcul de couleur (8.2) : dans sa zone active le calcul de couleur n'est PAS fait.
+// Tickets 568, 1002 (inversion corrigée en janvier 2022).
+static void fenetre_calcul(void) {
+  int zone, cible, x, y, c;
+  scene_registres();
+  R2(0x20) = 0x0003;                             // NBG0 devant NBG1
+  sp_debut();
+  sp_rect(0, 0x0101, 200, 0, 299, H - 1);
+  sp_presente();
+  w[0] = (struct fenetre){60 * 2, 40, 239 * 2, 179, 0};
+  pose_fenetres();
+  R2(0x108) = 15;                                // NBG0 : 16 pour 16
+  R2(0x100) = 15;                                // sprites, registre 0 : 16 pour 16
+  for (cible = 0; cible < 2; cible++)
+    for (zone = 0; zone < 2; zone++) {
+      sc_debut(cible ? (zone ? "T568 FEN CALCUL SPRITE EXT" : "T568 FEN CALCUL SPRITE INT")
+                     : (zone ? "T568 FEN CALCUL NBG0 EXT" : "T568 FEN CALCUL NBG0 INT"), "VDP2 8.2");
+      R2(0xEC) = cible ? 0x0040 : 0x0001;        // calcul de couleur sur les sprites ou sur NBG0
+      R2(0xE0) = 0x2000;                         // sprites : condition toujours vraie
+      R2(0xD6) = (u16)((2 | zone) << 8);         // fenêtre de calcul : W0, intérieur ou extérieur actif
+      sc->tolerance = 1;
+      for (y = 0; y < H; y++)
+        for (x = 0; x < L; x++) {
+          int dans_w = x >= 60 && x <= 239 && y >= 40 && y <= 179;
+          int actif = zone ? !dans_w : dans_w;   // zone active : pas de calcul
+          int sprite = x >= 200 && x <= 299;
+          u16 dessus = sprite ? C_SPRITE : c_plan[0], dessous = sprite ? c_plan[0] : c_plan[1], v = 0;
+          if (actif || (cible ? !sprite : sprite)) { sc_point(dessus); continue; }
+          for (c = 0; c < 15; c += 5) v |= (u16)(((((dessus >> c) & 31) + ((dessous >> c) & 31)) * 16 / 32) << c);
+          sc_point(v);
+        }
+      sc_capture();
+    }
+  R2(0xEC) = 0; R2(0xD6) = 0;
+  w[0] = (struct fenetre){0, 0, 0, 0, 0};
+  pose_fenetres();
+}
+
+// Comportements relevés sur console dans les tickets, que le manuel ne décrit pas : provisoires.
+static void observations_tickets(void) {
+  int t, x, y;
+  scene_registres();
+  R2(0x20) = 0x0001;
+  // #643 (Fire Pro Gaiden), #667, puis Mystaria : en tampon RVB et palette mêlés, un point
+  // 8000 (noir RVB) est transparent avec les types de sprites 2 à 7 et noir avec les types 0 et 1.
+  sp_debut();
+  sp_rect(0, 0x8000, 0, 0, 159, H - 1);
+  sp_presente();
+  for (t = 1; t <= 3; t += 2) {
+    sc_debut(t == 1 ? "T643 8000 MELE TYPE 1" : "T643 8000 MELE TYPE 3", "TICKET 643");
+    R2(0xE0) = (u16)(0x0020 | t);
+    for (y = 0; y < H; y++)
+      for (x = 0; x < L; x++) sc_point(x < 160 && t == 1 ? 0 : c_plan[0]);
+    sc->provisoire = 1;
+    sc_capture();
+  }
+  // #908 (Kunoichi Torimonochou) : type de sprite 8 bits avec un tampon de 16 bits, le VDP2
+  // ne regarde que les 8 bits bas de chaque point.
+  sp_debut();
+  sp_rect(0, 0x8000, 0, 0, 159, H - 1);          // octet bas nul : transparent
+  sp_rect(0, 0x8091, 160, 0, 319, H - 1);        // octet bas 91 : couleur 0x91
+  sp_presente();
+  REG16(CRAM + 0x91 * 2) = 0x7FE0;
+  sc_debut("T908 TYPE F TAMPON 16 BITS", "TICKET 908");
+  R2(0xE0) = 0x000F;
+  for (y = 0; y < H; y++)
+    for (x = 0; x < L; x++) sc_point(x < 160 ? c_plan[0] : 0x7FE0);
+  sc->provisoire = 1;
+  sc_capture();
+}
+
 void tests_scenes(void) {
   plans_unis();
   attente_vblank();
@@ -531,6 +726,11 @@ void tests_scenes(void) {
   priorites();
   melange();
   calcul_sprites();
+  ombres();
+  decalage_apres_calcul();
+  fenetre_calcul();
+  observations_tickets();
+  tickets_fenetres();
   sp_debut();
   sp_presente();
   console_registres();
