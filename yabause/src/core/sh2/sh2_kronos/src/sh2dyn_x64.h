@@ -203,6 +203,9 @@ static void be_ram_store(int size) {
 
 static void be_dyn_inc(int off) { EB(0x41); EB(0xFF); EB(0x45); EB(off); }  /* inc dword [r13 + off] */
 
+/* jump when the emulated cache is off (cacheOn == 0) */
+static patch_t be_jz_cacheoff(void) { EB(0x80); x64_ctx(7, OFF_CACHEON); EB(0); EB(0x0F); EB(0x84); ED(0); return E - 4; }
+
 /* Exit stubs. */
 static void x64_dyn_sti(int off, u32 imm) { EB(0x41); EB(0xC7); EB(0x45); EB(off); ED(imm); }
 static void x64_dyn_st_rax(int off) { EB(0x49); EB(0x89); EB(0x45); EB(off); }

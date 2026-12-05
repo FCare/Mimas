@@ -55,6 +55,7 @@ int SH2KronosInterpreterInit(void);
 void SH2KronosInterpreterDeInit(void);
 /* From sh2_opcodes.c. */
 void SH2KronosDelaySlotExec(SH2_struct *sh, u32 addr, u32 op);
+void SH2KronosDelaySlotExecNoFetch(SH2_struct *sh, u32 addr, u32 op);
 
 /* From sh2dyn.c. Called by sh2int.c when an entry covered by a compiled block changes. */
 void SH2DynCacheWrite(int cpu, int zone, u32 idx, opcode_func old, opcode_func nw);

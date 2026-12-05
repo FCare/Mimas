@@ -1875,12 +1875,11 @@ void InvalidateCache(SH2_struct *ctx) {
 
 // Bit CE de CCR. Chaque processeur a son cache ; l'éteindre ne le vide pas (8.2).
 extern void (*SH2CacheStateHook)(SH2_struct *context);   // le dynarec suit l'état du cache (sh2int.c)
-// Sans l'option « cache émulé », le bit CE décide quand même des temps d'accès : le cache est
-// alors supposé contenir tout ce qu'on lui demande (un succès à chaque lecture).
+// Le cache est toujours émulé (demande de Francois, 5 décembre 2026) : l'option libretro
+// « kronos_usecache » n'a plus d'effet.
 void enableCache(SH2_struct *context) {
   if (!context->cacheCE && SH2CacheStateHook) SH2CacheStateHook(context);
   context->cacheCE = 1;
-  if (yabsys.usecache == 0) return;
   if (!context->cacheOn) cacheAllLinesChanged(context);
   context->cacheOn = 1;
 }

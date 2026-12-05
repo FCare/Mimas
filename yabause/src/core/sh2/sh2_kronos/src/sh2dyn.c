@@ -126,6 +126,7 @@ typedef struct {
 #define OFF_ABUS ((u32)offsetof(SH2_struct, isAccessingCPUBUS))
 #define OFF_CACHEON ((u32)offsetof(SH2_struct, cacheOn))
 #define OFF_BUSQ ((u32)offsetof(SH2_struct, busQ))
+#define OFF_FETCHNEXT ((u32)offsetof(SH2_struct, fetchNext))
 #define OFF_BUSUNTIL ((u32)offsetof(SH2_struct, busUntil))
 
 static Dyn *dyn[2];
@@ -585,6 +586,7 @@ enum {
 };
 
 static u8 scratch[512];
+static u8 isTarget[MAX_INSTR];
 
 static int kindOf(u16 op) {
   int cyc, dni, ok;
@@ -740,17 +742,30 @@ static void emitTail(int tail) {
    holds destination - 2 and the cycles of the branch are counted. Like SH2delay, the slot
    is fetched through the memory path; if it is no longer the instruction that was compiled,
    C code runs it and the block is left through the dispatcher. */
+/* Cache émulé allumé : lecture d'instruction par le cache (SH2CacheFetch, même règle que
+   l'interpréteur : un accès par mot long ou après un saut, d'après fetchNext). Émis devant
+   chaque instruction de mot pair, devant le créneau de retard et devant les instructions qui
+   peuvent être atteintes par un saut (début de bloc, cible d'un saut interne) ; pour une
+   instruction de mot impair atteinte en séquence, l'interpréteur ne ferait rien. */
+static void emitFetch(u32 pc) {
+  patch_t p = be_jz_cacheoff();
+  be_movi(T1, pc);
+  ccall((void *)SH2CacheFetch, 0);
+  be_bind(p, E);
+}
+
 static void emitDelay(u32 slotpc, u16 slotop, int dynDest, int tail, int *dni) {
   const u32 pc = tr.pc;
   int cyc;
   patch_t pok;
+  emitFetch(slotpc);
   be_movi(T1, slotpc);
   be_cyc_store(); be_sr_store(); be_call((void *)krfetchlist[(slotpc >> 20) & 0xFFF]); tr.hadCall = 1;
   be_zext16(T0, T0);
   be_setcci(T3, T0, slotop, CC_EQ);
   pok = be_jnz(T3);
   be_mov(T2, T0); be_movi(T1, slotpc);
-  be_call((void *)SH2KronosDelaySlotExec); be_cyc_load(); be_sr_load();
+  be_call((void *)SH2KronosDelaySlotExecNoFetch); be_cyc_load(); be_sr_load();
   emitTail(tail);
   addFix(be_jmp(), FX_DYN, 0, 0);
   be_bind(pok, E);
@@ -766,10 +781,11 @@ static void emitDelay(u32 slotpc, u16 slotop, int dynDest, int tail, int *dni) {
 
 /* Delay slot always run by C code (instruction not translated, or illegal in a slot). */
 static void emitDelayC(u32 slotpc, int tail) {
+  emitFetch(slotpc);
   be_movi(T1, slotpc);
   be_cyc_store(); be_sr_store(); be_call((void *)krfetchlist[(slotpc >> 20) & 0xFFF]); tr.hadCall = 1;
   be_zext16(T2, T0); be_movi(T1, slotpc);
-  be_call((void *)SH2KronosDelaySlotExec); be_cyc_load(); be_sr_load();
+  be_call((void *)SH2KronosDelaySlotExecNoFetch); be_cyc_load(); be_sr_load();
   emitTail(tail);
 }
 
@@ -959,9 +975,22 @@ static Block *compileBlock(SH2_struct *ctx, u32 pc) {
       if (!readsMem) tr.waitLoop = -1;   /* writes, or registers only: not a wait on memory */
     }
   }
+  /* instructions atteintes par un saut : début du bloc, cibles des branchements internes */
+  memset(isTarget, 0, sizeof(isTarget));
+  isTarget[0] = 1;
+  for (i = 0; i < n; i++) {
+    u32 dest = 0;
+    int k = kinds[i];
+    if (k == K_BT || k == K_BF || k == K_BTS || k == K_BFS) dest = pc + 2u * (u32)i + 4 + ((u32)(s32)(s8)ops[i] << 1);
+    else if (k == K_BRA || k == K_BSR) { u32 d = ops[i] & 0xFFF; if (d & 0x800) d |= 0xFFFFF000u; dest = pc + 2u * (u32)i + 4 + (d << 1); }
+    else continue;
+    if (dest >= pc && ((dest - pc) >> 1) < (u32)n && !(dest & 1)) isTarget[(dest - pc) >> 1] = 1;
+  }
   for (i = 0; i < n; i++) {
     b->off[i] = (u32)(E - b->code);
     tr.i = i; tr.pc = pc + 2u * (u32)i;
+    if (((tr.pc & 2) == 0) || isTarget[i]) emitFetch(tr.pc);
+    else be_sti(OFF_FETCHNEXT, tr.pc + 2);   /* ce que ferait SH2CacheFetch : aucun accès, fetchNext suit */
     if ((ops[i] & 0xF0FF) == 0x4010 && i + 1 < n && kinds[i + 1] == K_BF && (ops[i + 1] & 0xFF) == 0xFD)
       emitCountdown(OFF_R((ops[i] >> 8) & 15));
     translate(ops[i], kinds[i]);
@@ -1032,13 +1061,13 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     u8 *entry = NULL;
     u32 id;
     context->doNotInterrupt = 0;
-    /* Cache éteint, chaque instruction coûte sa lecture sur le bus (SH2FetchCost) ; cache
-       émulé allumé, elle passe par le cache (SH2CacheFetch). Le code natif ne fait ni l'un ni
-       l'autre : l'interpréteur s'en charge. Le code natif sort dès que l'état
+    /* Cache éteint, chaque instruction coûte sa lecture sur le bus (SH2FetchCost) : le code
+       natif ne la compte pas, l'interpréteur s'en charge. Cache allumé, le code natif lit ses
+       instructions par le cache comme l'interpréteur (emitFetch). Le code natif sort dès que l'état
        du cache change (SH2CacheStateHook). Les blocs ne sont compilés que dans des zones de
        même coût de lecture (BIOS, RAM basse, RAM haute) : un saut lié d'un bloc à l'autre ne
        peut pas mener du natif permis au natif interdit. */
-    if (((!context->cacheCE || (pc >> 29) != 0) && sh2FetchQ[(pc >> 16) & 0xFFF] != 0) || context->cacheOn) {
+    if ((!context->cacheCE || (pc >> 29) != 0) && sh2FetchQ[(pc >> 16) & 0xFFF] != 0) {
       d->resBlk = NULL;
       d->link = NULL;
       d->fromNative = 0;
@@ -1081,6 +1110,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     d->fromNative = 0;
     d->seqPC = pc + 2;
     SH2DynStat.interpreted++;
+    SH2InstrFetch(context, pc);   /* comme la boucle de l'interpréteur */
     id = cacheId[(pc >> 20) & 0xFFF];
     cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
   }

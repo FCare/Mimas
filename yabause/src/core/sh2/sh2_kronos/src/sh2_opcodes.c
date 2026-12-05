@@ -93,6 +93,18 @@ static void SH2delay(SH2_struct * sh, u32 addr)
 
 // Same as SH2delay once the slot instruction has been fetched (used by the dynarec, which
 // does the fetch itself).
+// Same, the instruction fetch already counted by the caller (dynarec with the emulated cache).
+void SH2KronosDelaySlotExecNoFetch(SH2_struct * sh, u32 addr, u32 op)
+{
+   sh->isDelayed = addr;
+   sh->instruction = (u16)op;
+   if (SH2isPCRewrite(sh->instruction))
+      SH2illegalException(sh, 6, sh->regs.PC + 2);
+   else
+      opcodeTable[sh->instruction](sh);
+   sh->isDelayed = 0;
+}
+
 void SH2KronosDelaySlotExec(SH2_struct * sh, u32 addr, u32 op)
 {
    SH2InstrFetch(sh, addr);
