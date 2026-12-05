@@ -12,10 +12,10 @@ def remplace(a, b):
     if a not in s:
         sys.exit("adapte.py : motif absent : " + a[:60])
     s = s.replace(a, b, 1)
-# manuel VDP1 (Color Mode, table des codes transparents) : en mode RVB le code transparent est 0000H ;
-# le cœur MiSTer rend transparent tout point dont le bit 15 est à 0. Le manuel prime.
-remplace("default: begin C = DATA; TP = ~DATA[15]; EC = (DATA == 16'h7FFF); end",
-         "default: begin C = DATA; TP = ~|DATA; EC = (DATA == 16'h7FFF); end")
+# Code transparent en mode RVB : le manuel dit 0000H, mais MiSTer (bit 15 à 0) et Mednafen (bits 15
+# et 14 à 0) s'accordent pour ne jamais tracer un point dont le bit 15 est nul ; on garde MiSTer
+# (décision de Francois : Mednafen et MiSTer d'accord l'emportent sur la doc). Le code de fin
+# (MiSTer : 7FFFH ; Mednafen : bit 15 à 0 et bit 14 à 1) reste une question ouverte.
 open(os.path.join(sys.argv[2], "VDP1_pkg.sv"), "w").write(s)
 s = open(os.path.join(sys.argv[1], "VDP1.sv")).read()
 remplace("input      [ 7: 0] DBG_EXT\n",

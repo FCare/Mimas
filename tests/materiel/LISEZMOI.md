@@ -81,8 +81,9 @@ Trois sortes de vérification :
   Chaque vérification porte la section du manuel (`bm_ref`).
 - Décision de Francois (5 décembre 2026) : les sources de vérité sont la doc Sega (corrigée),
   Mednafen (`src/ss`) et le code du cœur MiSTer Saturn. Les mesures sur console sont réservées,
-  bien plus tard, aux bugs les plus difficiles. Ce que dit chaque source est noté dans `MISTER.md` ;
-  quand elles divergent, la scène reste provisoire et le désaccord est écrit.
+  bien plus tard, aux bugs les plus difficiles. Ordre quand elles divergent : Mednafen d'abord, puis
+  MiSTer, puis la doc ; si Mednafen et MiSTer sont d'accord, ils l'emportent sur la doc. Ce que dit
+  chaque source est noté dans `MISTER.md`.
 - Les tickets de FCare/Kronos sont une source de cas, pas de vérité : une règle tirée d'un
   ticket est vérifiée dans le manuel, et la vérification porte le numéro du ticket.
 - Ne vérifier que ce que le manuel fixe sans ambiguïté. Quand il ne décrit pas un détail
