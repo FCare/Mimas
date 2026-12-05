@@ -193,7 +193,7 @@ static patch_t be_header(u32 *word) {
 
 /* Direct read of the high work RAM: address in T1 (see sh2dyn_x64.h). */
 static void be_ram_check(patch_t p[3]) {
-  EI(0x53000000u | (10 << 16) | (31 << 10) | (1 << 5) | A_S0);   /* lsr w9, w1, #10 */
+  EI(0x53000000u | (25 << 16) | (31 << 10) | (1 << 5) | A_S0);   /* lsr w9, w1, #25 */
   EI(0xB9400000u | (23 << 5) | A_S1);                              /* ldr w10, [x23] (hwKey) */
   a64_cmp(A_S0, A_S1);
   EI(0x54000001u); p[0] = E - 4;                                   /* b.ne */
@@ -204,6 +204,12 @@ static void be_ram_check(patch_t p[3]) {
   EI(0x35000000u | A_S0); p[2] = E - 4;                            /* cbnz w9 */
 }
 static void be_ram_load(int size) {
+  /* coût d'un succès de cache (SH2BusHit) */
+  a64_mem(A_LDRB, 0, A_S0, A_CTX, OFF_BUSQ);
+  a64_addi(A_S0, A_S0, 2);
+  EI(0x0B400000u | (A_S0 << 16) | (2 << 10) | (A_CYC << 5) | A_CYC);   /* add w21, w21, w9, lsr #2 */
+  a64_movi(A_S1, 3); a64_rrr(A_AND, A_S0, A_S0, A_S1);
+  a64_mem(A_STRB, 0, A_S0, A_CTX, OFF_BUSQ);
   a64_movi(A_S1, size == 4 ? 0xFFFFCu : size == 2 ? 0xFFFFEu : 0xFFFFFu);
   a64_rrr(A_AND, A_S0, 1, A_S1);
   if (size == 1) { a64_movi(A_S1, 1); a64_rrr(A_EOR, A_S0, A_S0, A_S1); }   /* bytes are swapped in a word */
@@ -228,6 +234,13 @@ static int be_ram_wcheck(int size, patch_t p[5]) {
   return n;
 }
 static void be_ram_store(int size) {
+  /* écriture cache allumé (SH2BusWrite) */
+  a64_mem(A_LDR, 2, A_S0, A_CTX, OFF_BUSUNTIL);
+  EI(0x6B000000u | (A_CYC << 16) | (A_S0 << 5) | A_S0);            /* subs w9, w9, w21 */
+  EI(0x54000000u | (2 << 5) | 0xD);                                /* b.le +2 */
+  a64_rrr(A_ADD, A_CYC, A_CYC, A_S0);
+  a64_addi(A_S0, A_CYC, 4);
+  a64_mem(A_STR, 2, A_S0, A_CTX, OFF_BUSUNTIL);
   a64_movi(A_S1, 0xFFFFFu);
   a64_rrr(A_AND, A_S0, 1, A_S1);
   if (size == 1) { a64_movi(A_S1, 1); a64_rrr(A_EOR, A_S0, A_S0, A_S1); }

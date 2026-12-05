@@ -125,6 +125,8 @@ typedef struct {
 #define OFF_BD ((u32)offsetof(SH2_struct, branchDepth))
 #define OFF_ABUS ((u32)offsetof(SH2_struct, isAccessingCPUBUS))
 #define OFF_CACHEON ((u32)offsetof(SH2_struct, cacheOn))
+#define OFF_BUSQ ((u32)offsetof(SH2_struct, busQ))
+#define OFF_BUSUNTIL ((u32)offsetof(SH2_struct, busUntil))
 
 static Dyn *dyn[2];
 static u8 *arena, *arenaStart; /* arenaStart: after the trampolines */

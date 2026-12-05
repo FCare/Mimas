@@ -317,11 +317,8 @@ static void FASTCALL UnhandledMemoryWriteLong(SH2_struct *context, UNUSED u8* me
 
 static u32 lastHWRamBankCol = 0;
 
-/* Lecture directe de la RAM haute par le code du dynarec (sh2dyn.c). SH2DynMem.hwKey vaut
-   (adresse >> 10) pour la rangée de RAM haute du dernier accès, tant que les gestionnaires
-   de la zone 0x060 sont ceux d'origine (pas de cache émulé ni de point d'arrêt mémoire) :
-   un accès à une adresse de même clé ne fait que lire ou écrire la valeur (pour une
-   écriture, il faut en plus que la page ne contienne pas de code décodé : SH2DynMem.hwCode). */
+/* Accès directs du dynarec à la RAM haute : voir SH2DynMemRefresh. Pour une écriture, il faut
+   en plus que la page ne contienne pas de code décodé (SH2DynMem.hwCode). */
 static int hwDirect = 0;
 #define HW_BANK_SET(rowBank) do { lastHWRamBankCol = (rowBank); } while (0)
 void SH2DynMemRefresh(void);
@@ -604,10 +601,11 @@ void SH2DynMemRefresh(void)
           (CacheWriteWordList[i] != HighWramMemoryWriteWord) || (CacheWriteLongList[i] != HighWramMemoryWriteLong) ||
           (MemoryBuffer[i] != &HighWram)) hwDirect = 0;
    SH2DynMem.hwBase = HighWram;
-   /* À FAIRE : les accès directs du dynarec à la RAM haute sont coupés depuis le modèle de
-      coût des accès (CACHE_SH2.md) ; à rétablir pour un succès de cache. */
-   SH2DynMem.hwKey = 0xFFFFFFFFu;
-   (void)hwDirect;
+   /* Accès directs du dynarec à la RAM haute (zone cachée 0x06000000-0x07FFFFFF : adresse >> 25
+      vaut 3), quand les gestionnaires sont ceux d'origine. Le code produit compte le même coût
+      qu'ici (succès de cache sans émulation, écriture qui occupe le bus) et ne s'en sert que
+      cache émulé éteint et bus déjà marqué occupé. */
+   SH2DynMem.hwKey = (hwDirect && (HighWram != NULL)) ? 3u : 0xFFFFFFFFu;
 }
 
 static void FillMemoryArea(unsigned short start, unsigned short end,
