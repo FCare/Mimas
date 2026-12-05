@@ -528,14 +528,18 @@ le processeur du son est un 68000.
   livrée au même instant, le fil son étant plus chargé).
   - PROVISOIRE : le cœur MiSTer n'est pas encore simulé pour ce DSP (seule la disposition des
     champs de l'instruction a été confrontée, identique à Mednafen).
-- **SCU, DMA et interruptions** : à faire. Constats à la lecture de `scu.c` contre `SCU.sv` et
-  Mednafen : transferts par unités de 2 ou 4 octets seulement (pas de compte ni d'adresse non
-  alignés), registres d'adresse jamais mis à jour après un DMA (bits RUP et WUP), pas
-  d'interruption de DMA illégal, DSTP sans effet, registres relus sans masque, les trois
-  niveaux avancent en même temps. `SCU.sv` entière se compile sous Verilator (recette dans
-  `tests/scu-dsp/mister/adapte.py` et son en-tête) ; le modèle avec ses bus est monté par le
-  fil de l'ordonnanceur (`outils/temps-sh7604`), à réutiliser ici : programme SH-2 de test
-  exécuté par le SH7604 simulé, mêmes essais passés à Kronos par le banc matériel.
+- **SCU (registres, interruptions, minuteries, DMA)** : corrigée d'après la SCU du cœur MiSTer
+  simulée avec son SH7604 (banc `tests/scu`, 1 944 scripts joués des deux côtés ; 799 en écart
+  avant, aucun après). Interruptions : IST = en attente, une seule présentée à la fois, IMS à
+  BFFFH à la prise. DMA : moteur repris de Mednafen avec ses tables dressées cas par cas
+  (transferts non alignés, RUP, WUP, mode indirect, DMA illégal), bus comme MiSTer.
+  Minuteries comme MiSTer. Sauvegardes de la SCU en version 7 (état du moteur de DMA).
+  - **À confirmer par Francois** : hors des cas courants (source ou destination non alignée,
+    pas d'écriture de 2 vers la RAM haute, adresse d'écriture finale, bus B vers bus A), la SCU
+    de MiSTer ne finit pas le transfert ou diffère de Mednafen ; c'est Mednafen qui est retenu
+    (376 scripts), contre l'ordre habituel des références. Détail dans `tests/scu/LISEZMOI.md`.
+  - PROVISOIRE : durée des DMA et arrêt du SH-2 pendant un transfert (découpage par tranches
+    d'origine) ; DMA du DSP à travers la SCU ; DSTP ; priorité entre niveaux de DMA.
 
 ## Banc de test matériel (branche `banc-materiel`, 4 décembre 2026)
 

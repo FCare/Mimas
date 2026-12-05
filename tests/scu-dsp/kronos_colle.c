@@ -27,6 +27,7 @@ u32 FASTCALL DMAMappedMemoryReadLong(u32 addr) { return j_lit(&jr, addr, 4); }
 u16 FASTCALL DMAMappedMemoryReadWord(u32 addr) { return (u16)j_lit(&jr, addr, 2); }
 void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val) { j_ecrit(&jr, addr, 4, val); }
 void FASTCALL DMAMappedMemoryWriteWord(u32 addr, u16 val) { j_ecrit(&jr, addr, 2, val); }
+void FASTCALL DMAMappedMemoryWriteByte(u32 addr, u8 val) { j_ecrit(&jr, addr, 1, val); }
 void SH2IntcSetIrl(SH2_struct *sh, u8 irl, u8 vec) { (void)sh; (void)irl; if (vec == 0x45) irq_dsp = 1; }
 void SH2WriteNotify(SH2_struct *sh, u32 a, u32 n) { (void)sh; (void)a; (void)n; }
 void SH2SetCPUConcurrency(SH2_struct *sh, u8 m) { (void)sh; (void)m; }

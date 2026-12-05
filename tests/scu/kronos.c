@@ -21,6 +21,9 @@ static SH2_struct faux_sh2;
 static u8 hwram[0x100000];
 static int masque, attente_niveau = -1, attente_vecteur, en_vblank;
 static u32 journal[4096]; static u32 njournal;
+/* Durées du programme de la simulation, en cycles du SH-2 : un tour de la boucle d'attente,
+   une commande de script (mesurées sur la simulation, voir LISEZMOI.md). */
+static u32 cyc_unite = 40, cyc_op = 30;
 
 /* Les cibles du banc de simulation : bus A, chaque mot de 16 bits est une fonction de son
    adresse ; bus B, toujours 5678H ; RAM haute sur le bus C. */
@@ -37,6 +40,7 @@ u32 FASTCALL DMAMappedMemoryReadLong(u32 a) { return (u32)lit16(a) << 16 | lit16
 u16 FASTCALL DMAMappedMemoryReadWord(u32 a) { return lit16(a); }
 void FASTCALL DMAMappedMemoryWriteLong(u32 a, u32 v) { ecrit16(a, (u16)(v >> 16)); ecrit16(a + 2, (u16)v); }
 void FASTCALL DMAMappedMemoryWriteWord(u32 a, u16 v) { ecrit16(a, v); }
+void FASTCALL DMAMappedMemoryWriteByte(u32 a, u8 v) { if (en_ram_haute(a)) hwram[a & 0xFFFFF] = v; }
 void SH2IntcSetIrl(SH2_struct *sh, u8 irl, u8 vec) { (void)sh; attente_niveau = irl; attente_vecteur = vec; }
 void SH2WriteNotify(SH2_struct *sh, u32 a, u32 n) { (void)sh; (void)a; (void)n; }
 void SH2SetCPUConcurrency(SH2_struct *sh, u8 m) { (void)sh; (void)m; }
@@ -60,6 +64,8 @@ static void interruptions(void) {
 }
 
 int main(int argc, char **argv) {
+  if (getenv("BANC_CYC_UNITE")) cyc_unite = (u32)atoi(getenv("BANC_CYC_UNITE"));
+  if (getenv("BANC_CYC_OP")) cyc_op = (u32)atoi(getenv("BANC_CYC_OP"));
   FILE *fs, *fr; u32 nmots; long n = 0;
   if (argc < 3) { fprintf(stderr, "usage : kronos <scripts.bin> <resultats.bin>\n"); return 2; }
   fs = fopen(argv[1], "rb"); fr = fopen(argv[2], "wb");
@@ -80,7 +86,7 @@ int main(int argc, char **argv) {
         case OP_LIT_REG: if (nres < 4096) res[nres++] = ScuReadLong(&faux_sh2, NULL, arg); break;
         case OP_ECRIT_MEM: { const u32 a = s[i++], v = s[i++]; ecrit16(a, (u16)(v >> 16)); ecrit16(a + 2, (u16)v); break; }
         case OP_LIT_MEM: { const u32 a = s[i++]; if (nres < 4096) res[nres++] = (u32)lit16(a) << 16 | lit16(a + 2); break; }
-        case OP_ATTEND: { u32 k; for (k = 0; k < arg; k += 4) { ScuExec(32); interruptions(); } break; }
+        case OP_ATTEND: { u32 k; for (k = 0; k < arg; k += 4) { ScuExec(4 * cyc_unite); interruptions(); } break; }
         case OP_LIGNE:
           switch (arg) {
             /* La ligne de suppression verticale est un niveau : seul un changement compte. */
@@ -95,7 +101,7 @@ int main(int argc, char **argv) {
           break;
         case OP_MASQUE: masque = (int)arg; break;
       }
-      ScuExec(8);
+      ScuExec(cyc_op);
       interruptions();
     }
     fwrite(&nres, 4, 1, fr); fwrite(res, 4, nres, fr);

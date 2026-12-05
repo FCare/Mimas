@@ -22,3 +22,10 @@ done
 gcc -O2 -w "${defs[@]}" "${incs[@]}" -I"$ici" -c "$ici/kronos.c" -o "$sortie/kronos.o"
 gcc -o "$sortie/kronos" "$sortie/kronos.o" "${objs[@]}"
 echo "construit dans $sortie"
+
+# Second avis : le moteur de DMA de Mednafen (facultatif, si ses sources sont là).
+mednafen="${MEDNAFEN:-$HOME/workspace/mednafen-git/src/ss}"
+if [ -f "$mednafen/scu.inc" ]; then
+  python3 -I "$ici/mednafen/adapte.py" "$mednafen" "$sortie"
+  g++ -O2 -w -I"$sortie" -I"$mednafen" -I"$ici/mednafen" "$ici/mednafen/colle.cpp" -o "$sortie/mednafen"
+fi
