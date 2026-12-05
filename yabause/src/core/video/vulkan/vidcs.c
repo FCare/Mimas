@@ -36,6 +36,7 @@
 #include "ygl.h"
 #include "yui.h"
 #include "vdp1_compute.h"
+#include "vk_nbg.h"
 
 /* Rendu par bandes (Vulkan) : ligne d'écran la plus basse servie par la lecture VRAM en
    cours (vk_vdp2_snap.c, suivi des pages lues par plan). vk_trk_row_y : position (repère
@@ -107,7 +108,7 @@ static void FASTCALL Vdp2DrawBitmapCoordinateInc(Vdp2Ctrl *ctrl);
 static void FASTCALL Vdp2DrawBitmapLineScroll(Vdp2Ctrl *ctrl, int width, int height);
 static void Vdp2DrawMapPerLine(Vdp2Ctrl *ctrl);
 static void Vdp2DrawMapTest(Vdp2Ctrl *ctrl, int delayed);
-static int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);
+int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);
 static int sameVDP2Reg(int id, Vdp2 *a, Vdp2 *b);
 
 static void Vdp2GenLineinfo(vdp2draw_struct *info);
@@ -2463,6 +2464,7 @@ extern u8 Vdp2Ram_Updated;
 /* Fil VDP2 : prépare le plan NBGp pour les lignes [line, fin) avec l'état courant. */
 static void vk_band_plane(int p, int line) {
   static void (*const draw[4])(Vdp2*) = {Vdp2DrawNBG0, Vdp2DrawNBG1, Vdp2DrawNBG2, Vdp2DrawNBG3};
+  if (vknbg_active()) return;  /* plans NBG calculés par le GPU (vk_nbg.c) */
   g_ygl_band[0] = (short)line;
   g_ygl_band[1] = YGL_BAND_ALL;
   vk_trk_begin(p);
@@ -2647,10 +2649,12 @@ LOG_ASYN("===================================\n");
   Vdp2DrawRBG0();
   PREP_T(t2);
   PREP_ADD(1, t1, t2);
-  Vdp2DrawNBG3(&Vdp2Lines[VDP2_DRAW_LINE]);
-  Vdp2DrawNBG2(&Vdp2Lines[VDP2_DRAW_LINE]);
-  Vdp2DrawNBG1(&Vdp2Lines[VDP2_DRAW_LINE]);
-  Vdp2DrawNBG0(&Vdp2Lines[VDP2_DRAW_LINE]);
+  if (!vknbg_active()) {  /* sinon : plans NBG calculés par le GPU (vk_nbg.c) */
+    Vdp2DrawNBG3(&Vdp2Lines[VDP2_DRAW_LINE]);
+    Vdp2DrawNBG2(&Vdp2Lines[VDP2_DRAW_LINE]);
+    Vdp2DrawNBG1(&Vdp2Lines[VDP2_DRAW_LINE]);
+    Vdp2DrawNBG0(&Vdp2Lines[VDP2_DRAW_LINE]);
+  }
   PREP_T(t3);
   PREP_ADD(2, t2, t3);
   Vdp2DrawRBG1();
@@ -4311,7 +4315,7 @@ static void Vdp2DrawLineColorScreen(Vdp2 *varVdp2Regs)
 
 //////////////////////////////////////////////////////////////////////////////
 
-static int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access) {
+int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access) {
   if (_Ygl->rwidth >= 640) {
     //if (char_access < ptn_access) {
     //  return -1;

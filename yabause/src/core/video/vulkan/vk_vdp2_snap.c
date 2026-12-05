@@ -27,6 +27,7 @@
 #include "vdp2.h"
 #include "yui.h"
 #include "yabause.h"
+#include "vk_nbg.h"
 
 extern u8 Vdp2Ram_Updated;
 
@@ -172,6 +173,7 @@ static void apply_write(const V2Msg* m) {
   /* Coupe les plans qui liront encore cette page pour une ligne >= c_next_line. Une valeur
      inchangée ne coupe rien. */
   if (same) return;
+  vknbg_rec_write(m->addr, m->size);  /* plans NBG sur GPU : bloc à renvoyer */
   const int line = c_next_line < max_lines() ? c_next_line : max_lines() - 1;
   Vdp2* lr = &vk_Vdp2LinesSnap[line >= 0 ? line : 0];
   const int bank = Vdp2GetBank(lr, m->addr) & 3;
@@ -268,8 +270,10 @@ static int process(const V2Msg* m) {
         memcpy(&vk_Vdp2ExternalSnap, &ext_start, sizeof(ext_start));
         c_in_frame = 1;
         c_pending = 0;
+        vknbg_rec_line(0);
         if (bands_on && cb_start) cb_start();
       } else if (L < max_lines()) {
+        vknbg_rec_line(L);
         c_pending |= set_lines_from(L);
         if (c_in_frame && bands_on && c_pending && cb_cut) cb_cut(c_pending, L);
         c_pending = 0;
@@ -400,6 +404,7 @@ static void v2_line(int line) {
       /* tout ce qui est en file est déjà dans la mémoire vivante */
       ring_tail = ring_head = 0;
       memcpy(vk_Vdp2RamSnap, Vdp2Ram, 0x100000);
+      vknbg_rec_all();
       memcpy(vk_Vdp2ColorRamSnap, Vdp2ColorRam, 0x1000);
       g_vdp2_msg_resync = 0;
       ring_overflow = 0;

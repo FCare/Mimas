@@ -123,6 +123,7 @@ list(APPEND SOURCES
   ${SRC}/core/video/vulkan/vk_backend.c
   ${SRC}/core/video/vulkan/vk_vdp1.c
   ${SRC}/core/video/vulkan/vk_rbg.c
+  ${SRC}/core/video/vulkan/vk_nbg.c
   ${SRC}/core/video/vulkan/vk_vdp2_snap.c
   ${SRC}/core/video/vulkan/vk_vdp1_fil.c
   ${SRC}/core/video/vulkan/vidcs.c

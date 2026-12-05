@@ -37,6 +37,7 @@
 #include "vdp1_compute.h"
 #include "vk_vdp1.h"
 #include "vk_rbg.h"
+#include "vk_nbg.h"
 extern void vk_vdp1_sync(void);
 /* Filtres d'agrandissement et lignes de balayage d'OpenGL (déclarations Vulkan par
    upscale_shader_decl.h, sous KRONOS_VK_BUILD). */
@@ -156,7 +157,7 @@ static struct {
   KvkImage layer[SPRITE];
   VkRenderPass layer_pass;
   VkFramebuffer layer_fb[SPRITE];
-  unsigned layer_w, layer_h;
+  unsigned layer_w, layer_h, layer_gen;
   VkDescriptorSetLayout layer_set_layout;
   VkPipelineLayout layer_layout;
   VkPipeline pipe_normal, pipe_cram;
@@ -673,6 +674,8 @@ static int ensure_targets(unsigned lw, unsigned lh, unsigned ow, unsigned oh) {
   if (R.layer[0].image && R.layer_w == lw && R.layer_h == lh && R.out_w == ow && R.out_h == oh) return 1;
   if (getenv("KRONOS_VK_TRACE")) YuiMsg("[vulkan] cibles %ux%u, sortie %ux%u\n", lw, lh, ow, oh);
   vkDeviceWaitIdle(g_vk.device);
+  vknbg_targets_lost();
+  R.layer_gen++;
   for (int i = 0; i < SPRITE; ++i) {
     if (R.layer_fb[i]) vkDestroyFramebuffer(g_vk.device, R.layer_fb[i], NULL);
     R.layer_fb[i] = VK_NULL_HANDLE;
@@ -943,6 +946,7 @@ static void vk_render_deinit(void) {
   vkrbg_deinit();
   vk1_deinit();
   vkDeviceWaitIdle(g_vk.device);
+  vknbg_deinit();
   VkDevice d = g_vk.device;
   for (int i = 0; i < SPRITE; ++i) {
     if (R.layer_fb[i]) vkDestroyFramebuffer(d, R.layer_fb[i], NULL);
@@ -1527,8 +1531,22 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                               vkrbg_view(k) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     int drawScreen[enBGMAX] = {0};
     size_t voff = 0;
+    /* Plans NBG calculés par le GPU, ligne par ligne (vk_nbg.c) ; sinon -1 : quadrilatères
+       préparés par le processeur. */
+    int nbg_mask = -1;
+    if (vknbg_active()) {
+      VkNbgTargets nt = {{R.layer[NBG0].view, R.layer[NBG1].view, R.layer[NBG2].view, R.layer[NBG3].view},
+                         R.layer[NBG0].width, R.layer[NBG0].height, R.layer_gen, R.cram.view, R.cmap.view, R.sampler};
+      nbg_mask = vknbg_render(cmd, (unsigned)(fr - R.frame), R.nframes, &nt);
+    }
     for (int i = 0; i < SPRITE; i++) {
-      drawScreen[i] = draw_screen(cmd, fr, i, &voff);
+      if (nbg_mask >= 0 && i <= NBG3) {
+        drawScreen[i] = (nbg_mask >> i) & 1;
+        YglLevel* lv = &_Ygl->vdp2levels[i];
+        for (int j = 0; j < lv->prgcount; ++j) lv->prg[j].currentQuad = 0;
+        lv->prgcurrent = 0;
+      } else
+        drawScreen[i] = draw_screen(cmd, fr, i, &voff);
       if ((Vdp2External.disptoggle & (1 << i)) == 0) drawScreen[i] = 0;
     }
 
