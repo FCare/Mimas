@@ -27,9 +27,9 @@ static void vide_sprites(void) {
   volatile u16 *c = (volatile u16 *)0x25C00000;
   int i;
   for (i = 0; i < 16; i++) c[i] = 0;
-  c[0] = 9; c[10] = 319; c[11] = 223;            // découpe système
+  c[0] = 9; c[10] = 511; c[11] = 255;            // découpe système : tout le tampon (352 et 704 points le montrent au-delà de 320)
   for (i = 16; i < 32; i++) c[i] = 0;
-  c[16] = 4; c[18] = 0x00C0; c[24] = 319; c[26] = 319; c[27] = 223; c[29] = 223;   // polygone 0000 plein écran
+  c[16] = 4; c[18] = 0x00C0; c[24] = 511; c[26] = 511; c[27] = 255; c[29] = 255;   // polygone 0000 sur tout le tampon
   c[32] = 0x8000;
   REG16(0x25D00004) = 1;
   for (i = 0; i < 2000000; i++)
@@ -889,6 +889,55 @@ void tests_plans(void) {
   v2w(0x20, 1);
   sc_modele("B N0 2K CRAM MODE 0", "VDP2 4.10");
   scene++;
+
+  // ---- modes d'écran (3.1, TVMD) : 352, 640 et 704 points, 240 lignes. Deux plans à contenu,
+  // accès VRAM aux temps T0 et T1 seulement (les seuls avec T2 et T3 en haute résolution), sprites
+  // vides ; fenêtre W0 dont les coordonnées horizontales comptent en points de haute résolution (8.1).
+  {
+    static const struct { const char *nom; u16 tvmd; u8 fen; } m[] = {
+      {"E 352X224", 0x8001, 0}, {"E 320X240", 0x8010, 0}, {"E 352X240", 0x8011, 0},
+      {"E 640X224", 0x8002, 0}, {"E 704X224", 0x8003, 0}, {"E 704X240", 0x8013, 0},
+      {"E 352X240 FENETRE", 0x8011, 1}, {"E 704X224 FENETRE", 0x8003, 1}, {"E 640X240 FENETRE", 0x8012, 1},
+      {"E 320X224 FENETRE", 0x8000, 1},
+    };
+    unsigned k;
+    vide_sprites();
+    for (k = 0; k < sizeof m / sizeof m[0]; k++) {
+      int haute = (m[k].tvmd & 2) != 0;
+      v2w(0x20, 0);
+      pose_cram(0);
+      remplit_plan(PLAN_A, 0, 0, 0, 1);
+      remplit_plan(PLAN_B, 0, 0, 0, 1);
+      v2w(0x18, 0x01FF); v2w(0x1A, 0xFFFF);                      // B0 : noms de motif de NBG0 en T0, NBG1 en T1
+      v2w(0x14, 0x45FF); v2w(0x16, 0xFFFF);                      // A1 : leurs motifs
+      v2w(0x28, 0); v2w(0x2A, 0);
+      v2w(0x30, 0x8004); v2w(0x32, 0x8004);
+      v2w(0x3A, 0); v2w(0x3C, 0);
+      v2w(0x40, (u16)((PLAN_A / 0x2000) * 0x0101)); v2w(0x42, (u16)((PLAN_A / 0x2000) * 0x0101));
+      v2w(0x44, (u16)((PLAN_B / 0x2000) * 0x0101)); v2w(0x46, (u16)((PLAN_B / 0x2000) * 0x0101));
+      v2w(0x70, (u16)(hasard() & 0x7FF)); v2w(0x72, 0); v2w(0x74, (u16)(hasard() & 0x7FF)); v2w(0x76, 0);
+      v2w(0x80, (u16)(hasard() & 0x7FF)); v2w(0x82, 0); v2w(0x84, (u16)(hasard() & 0x7FF)); v2w(0x86, 0);
+      v2w(0x78, 1); v2w(0x7A, 0); v2w(0x7C, 1); v2w(0x7E, 0);
+      v2w(0x88, 1); v2w(0x8A, 0); v2w(0x8C, 1); v2w(0x8E, 0);
+      v2w(0xF8, 0x0405);
+      if (m[k].fen) {
+        v2w(0xC0, haute ? 211 : 211 * 2); v2w(0xC2, 37);
+        v2w(0xC4, haute ? 523 : 271 * 2 + 1); v2w(0xC6, 201);
+        v2w(0xD0, 0x0002);                                       // NBG0 transparent dans W0
+      }
+      v2w(0x00, m[k].tvmd);
+      v2w(0x20, 0x0003);
+      for (i = 0; m[k].nom[i]; i++) nom[i] = m[k].nom[i];
+      nom[i] = 0;
+      sc_modele(nom, "VDP2 3.1");
+      scene++;
+      v2w(0x00, 0x8000);
+      v2w(0xD0, 0);
+      for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
+    }
+    v2w(0x20, 0);
+    v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
+  }
 
   // remise en état pour l'écran de résultats
   v2w(0x20, 0);

@@ -6,7 +6,7 @@
 // L'état est celui que le programme de test range en mémoire de travail basse avant chaque
 // scène « à modèle » (tests/materiel/rom/banc.h, BM_ETAT) : les registres tels qu'il les a
 // écrits, la CRAM et la VRAM relues, et le contenu du tampon de sprites présenté.
-// Le modèle rend l'image que le manuel annonce pour cet état, en 320 x 224.
+// Le modèle rend l'image que le manuel annonce pour cet état, à la taille que fixe TVMD.
 //
 // Il ne couvre qu'une partie du VDP2 ; tout réglage qu'il ne sait pas traiter le fait sortir
 // avec le code 2 et le nom de ce réglage, plutôt que de rendre une image fausse.
@@ -24,7 +24,8 @@
 // décalage de couleur (13), ombres normale et MSB (14), RBG0 en cellules avec les paramètres
 // de rotation A ou B, tables de coefficients en VRAM, modes de paramètres 0 à 3 (chapitre 6),
 // RBG0 en bitmap, RBG1 (6.2), sprites de types 8 à F et RVB et palette mêlés (9.1), écran de
-// couleur de ligne inséré (7.1, 11.3), fond par ligne (7.2), gradation (12.2). Pour RBG0 le manuel donne les
+// couleur de ligne inséré (7.1, 11.3), fond par ligne (7.2), gradation (12.2), modes d'écran de 320,
+// 352, 640 et 704 points sur 224 ou 240 lignes non entrelacés (3.1). Pour RBG0 le manuel donne les
 // formules mais pas la précision des calculs intermédiaires : le modèle n'accepte que les
 // paramètres dont tous les produits tombent juste sur 10 bits de fraction.
 #include <stdint.h>
@@ -32,8 +33,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define L 320
-#define H 224
+// taille de l'image : TVMD (3.1), 320 ou 352 points (normal), 640 ou 704 (haute résolution) ; 224 ou 240 lignes
+static int L = 320, H = 224, haute;
+#define LMAX 704
+#define HMAX 256
 enum { O_REGS = 4, O_CRAM = 0x200, O_TAMPON = 0x2000, O_VRAM = 0x42000, TAILLE = 0xC2000 };
 
 static uint8_t e[TAILLE];
@@ -50,7 +53,12 @@ static unsigned cram(unsigned i) {
   i &= mode == 1 ? 0x7FF : 0x3FF;
   return rvb15((e[O_CRAM + i * 2] << 8) | e[O_CRAM + i * 2 + 1]);
 }
-static unsigned tampon(int x, int y) { unsigned p = O_TAMPON + (y * 512 + x) * 2; return (e[p] << 8) | e[p + 1]; }
+static unsigned tampon(int x, int y) {
+  unsigned p;
+  if (haute) return e[O_TAMPON + y * 1024 + x];   // haute résolution : tampon de 1024 x 256 points de 8 bits (VDP1, TVM)
+  p = O_TAMPON + (y * 512 + x) * 2;
+  return (e[p] << 8) | e[p + 1];
+}
 
 static void hors_modele(const char *quoi) {
   fprintf(stderr, "hors du modèle : %s\n", quoi);
@@ -67,7 +75,7 @@ static int dans_fenetre(int n, int x, int y) {
     sx = vram16(a) & 0x3FF;
     ex = vram16(a + 2) & 0x3FF;
   }
-  sx >>= 1; ex >>= 1;                       // mode normal : le bit 0 est sans effet (table 8.1)
+  if (!haute) { sx >>= 1; ex >>= 1; }       // mode normal : le bit 0 est sans effet (table 8.1)
   return sx <= ex && (unsigned)x >= sx && (unsigned)x <= ex;
 }
 static int transparent_par_fenetre(unsigned r, int x, int y, int bit_sw) {
@@ -427,6 +435,10 @@ static struct point sprite(int x, int y, int *bit_sw, int *ombre) {
   unsigned a_msb = type >= 2 && type < 8;                              // types dont le bit 15 sert à l'ombre ou à la fenêtre
   *bit_sw = 0;
   *ombre = 0;
+  if (haute && type < 8) {
+    if (v) hors_modele("sprite de 16 bits en haute résolution");
+    return p;
+  }
   if (type > 7) {
     // Le tampon du VDP1 reste ici sur 16 bits : seul l'octet bas est lu (selon le cœur MiSTer, le manuel
     // ne décrit ces types qu'avec un tampon de 8 bits).
@@ -496,14 +508,28 @@ static unsigned somme(unsigned a, unsigned b) {
 int main(int argc, char **argv) {
   FILE *f;
   int x, y, n;
-  static uint8_t image[L * H * 3];
+  static uint8_t image[LMAX * HMAX * 3];
   if (argc < 3 || !(f = fopen(argv[1], "rb")) || fread(e, 1, TAILLE, f) != TAILLE || memcmp(e, "KBE1", 4)) {
     fprintf(stderr, "usage : vdp2ref <état de scène> <image.ppm>\n");
     return 1;
   }
   fclose(f);
   // réglages que ce modèle ne traite pas
-  if ((reg(0x00) & 0x00F7) != 0) hors_modele("mode d'écran autre que 320 x 224 non entrelacé");
+  {
+    // 3.1, TVMD : HRESO (bits 2-0), VRESO (5-4), LSMD (7-6). Les modes « moniteur exclusif »,
+    // 256 lignes (PAL) et entrelacés ne sont pas modélisés.
+    static const int largeurs[4] = {320, 352, 640, 704};
+    unsigned tvmd = reg(0x00);
+    if (tvmd & 4) hors_modele("mode moniteur exclusif");
+    if (((tvmd >> 4) & 3) >= 2) hors_modele("256 lignes (PAL)");
+    if (tvmd & 0xC0) hors_modele("mode entrelacé");
+    L = largeurs[tvmd & 3];
+    H = ((tvmd >> 4) & 3) ? 240 : 224;
+    haute = (tvmd & 2) != 0;
+    if (haute && (reg(0x20) & 0x30)) hors_modele("RBG0 ou RBG1 en haute résolution");
+    if (haute && (reg(0xEC) & 0x8420)) hors_modele("calcul étendu, gradation ou écran de ligne en haute résolution (12.1, 12.2)");
+    if (haute && reg(0xE8)) hors_modele("écran de ligne en haute résolution");
+  }
   if ((reg(0x0E) & 0x3000) == 0x3000) hors_modele("CRAM mode 3");
   if ((reg(0xEC) & 0x8000) && (reg(0xE8) & 0x3F)) hors_modele("gradation et écran de ligne ensemble (interdit, 11.3)");
   if ((reg(0xEC) & 0x8000) && (((reg(0xEC) >> 12) & 7) == 3 || ((reg(0xEC) >> 12) & 7) == 7)) hors_modele("gradation sur un écran inexistant");
@@ -622,7 +648,7 @@ int main(int argc, char **argv) {
     }
   if (!(f = fopen(argv[2], "wb"))) return 1;
   fprintf(f, "P6\n%d %d\n255\n", L, H);
-  fwrite(image, 1, sizeof image, f);
+  fwrite(image, 1, (size_t)(L * H * 3), f);
   fclose(f);
   return 0;
 }
