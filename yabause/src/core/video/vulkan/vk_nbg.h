@@ -8,6 +8,16 @@
 /* 1 : plans NBG calculés par le GPU ; 0 (KRONOS_VDP2_NBG=cpu) : cellules tracées par le processeur. */
 int vknbg_active(void);
 
+/* Registres d'affichage identiques (les compteurs HCNT, VCNT et l'état TVSTAT, qui changent à
+   chaque ligne, ne comptent pas). */
+#include <stddef.h>
+#include <string.h>
+#include "vdp2.h"
+static inline int vk_regs_same(const Vdp2* a, const Vdp2* b) {
+  return a->TVMD == b->TVMD && a->EXTEN == b->EXTEN && a->VRSIZE == b->VRSIZE &&
+         !memcmp(&a->RAMCTL, &b->RAMCTL, sizeof(Vdp2) - offsetof(Vdp2, RAMCTL));
+}
+
 /* Fil VDP2 : suivi des écritures en VRAM (vk_vdp2_snap.c). */
 void vknbg_rec_write(u32 addr, int size);
 void vknbg_rec_all(void);

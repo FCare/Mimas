@@ -678,15 +678,21 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
   }
 
   /* Registres et drapeaux de chaque ligne */
+  /* table montée en mémoire ordinaire puis copiée d'un bloc : on ne relit jamais la mémoire
+     partagée avec la carte (très lente en lecture) */
   u8* stage = (u8*)N.stage[frame].mapped;
-  uint32_t* rows = (uint32_t*)stage;
+  static uint32_t rows[NBG_LINES * NBG_ROW];
   int nl = yabsys.VBlankLineCount < (int)NBG_LINES ? yabsys.VBlankLineCount : (int)NBG_LINES;
   if (nl < 1) nl = 1;
   int mask = 0;
+  /* La rangée r de l'image est affichée pendant la ligne r + 1 de l'émulation (la ligne 0
+     précède l'image : 225 lignes relevées pour 224 affichées) : elle prend les registres
+     relevés à la fin de la ligne r + 1. Vérifié au banc matériel (changements en cours
+     d'image, attendus du cœur MiSTer). */
   for (int i = 0; i < nl; ++i) {
     uint32_t* row = rows + (size_t)i * NBG_ROW;
-    const Vdp2* r = &vk_Vdp2LinesSnap[i];
-    if (i > 0 && !memcmp(r, r - 1, sizeof(Vdp2))) {
+    const Vdp2* r = &vk_Vdp2LinesSnap[i + 1 < nl ? i + 1 : nl - 1];
+    if (i > 0 && i + 1 < nl && vk_regs_same(r, r - 1)) {
       memcpy(row, row - NBG_ROW, NBG_ROW * 4);
     } else {
       vk_nbg_pack_regs(r, row);
@@ -697,6 +703,7 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
   }
 
   for (int i = nl; i < (int)NBG_LINES; ++i) memcpy(rows + (size_t)i * NBG_ROW, rows + (size_t)(i - 1) * NBG_ROW, NBG_ROW * 4);
+  memcpy(stage, rows, sizeof(rows));
 
   { /* KRONOS_NBG_TRACE=N : registres des plans à l'image N (lignes 0 et 200) */
     static int at = -2; static unsigned fr_ = 0;
@@ -730,7 +737,9 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
   int first = 1;
   for (int k = 0; k < rec.nband; ++k) {
     const NbgBand* b = &rec.band[k];
-    int y0 = b->line << dbl, y1 = (k + 1 < rec.nband ? rec.band[k + 1].line : nl) << dbl;
+    /* ce qui est écrit avant la fin de la ligne L vaut à partir de la rangée L - 1 */
+    int y0 = (b->line > 0 ? b->line - 1 : 0) << dbl;
+    int y1 = (k + 1 < rec.nband ? (rec.band[k + 1].line > 0 ? rec.band[k + 1].line - 1 : 0) : nl) << dbl;
     if (k + 1 == rec.nband || y1 > (int)t->h) y1 = (int)t->h;
     if (y0 > (int)t->h) y0 = (int)t->h;
     const int full = N.need_full && k == 0;

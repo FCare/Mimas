@@ -2303,7 +2303,9 @@ void VIDCSReadColorOffset(void) {
 
   u32 * linebuf = YglGetPerlineBuf();
   for (int line = 0; line < _Ygl->rheight; line++) {
-    Vdp2 * lVdp2Regs = &Vdp2Lines[line >> line_shift];
+    /* rangée de l'image : registres de la ligne suivante de l'émulation (voir vk_nbg.c) */
+    const int nl_ = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
+    Vdp2 * lVdp2Regs = &Vdp2Lines[((line >> line_shift) + 1 < nl_) ? (line >> line_shift) + 1 : (nl_ > 0 ? nl_ - 1 : 0)];
     int b_cor = lVdp2Regs->COBR & 0xFF;
     int b_cog = lVdp2Regs->COBG & 0xFF;
     int b_cob = lVdp2Regs->COBB & 0xFF;
@@ -4352,8 +4354,9 @@ static void vk_line_capture(int L) {
   else scrAddr = (((r->BKTAU & 0x3) << 16) | r->BKTAL) * 2;
   const u32 lcAddr = (r->LCTA.all & 0x7FFFF) << 1;
   const u8 lcAlpha = ((~r->CCRLB & 0x1F) << 3) | NONE;
-  if (L == 0) vk_cap_rows = 0;
-  for (int p = L << sh; p < ((L + 1) << sh) && p < 512; ++p) {
+  /* la ligne L de l'émulation affiche la rangée L - 1 de l'image (voir vk_nbg.c) */
+  if (L == 0) { vk_cap_rows = 0; return; }
+  for (int p = (L - 1) << sh; p < (L << sh) && p < 512; ++p) {
     int dot;
     if ((r->BKTAU & 0x8000) != 0) {
       vdp2draw_struct info = {0};

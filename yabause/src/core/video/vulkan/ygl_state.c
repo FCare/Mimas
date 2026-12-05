@@ -11,6 +11,7 @@
 #include "vidshared.h"
 #include "debug.h"
 #include "error.h"
+#include "yabause.h"
 #include "vdp1_compute.h"
 #include "ygl_backend.h"
 
@@ -180,7 +181,9 @@ int YglFillVdp2Reg(void) {
   int size = sizeof(char);
   int step = (_Ygl->interlace == DOUBLE_INTERLACE)?2:1;
   for (int i = 0; i<_Ygl->rheight; i++) {
-    Vdp2 *varVdp2Regs = &Vdp2Lines[i/step];
+    /* rangée i/step de l'image : registres de la ligne i/step + 1 (voir vk_nbg.c) */
+    const int nl_ = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
+    Vdp2 *varVdp2Regs = &Vdp2Lines[(i/step + 1 < nl_) ? i/step + 1 : (nl_ > 0 ? nl_ - 1 : 0)];
     u8 bufline[NB_VDP2_REG*4] = {0};
     updateColorOffset(varVdp2Regs);
 

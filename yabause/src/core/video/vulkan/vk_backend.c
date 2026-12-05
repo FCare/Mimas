@@ -1275,7 +1275,9 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs, i
     if ((uint32_t)_Ygl->colorRamIndexFull[i] > cram_rows) cram_rows = (uint32_t)_Ygl->colorRamIndexFull[i];
   cram_rows = cram_rows >= 511 ? 512 : cram_rows + 1;
   memcpy(up + UP_CRAM, _Ygl->cram_tex_buf, (size_t)2048 * cram_rows * 4);
-  memcpy(up + UP_CMAP, _Ygl->colorRamIndexFull, 512 * 4);
+  /* rangée r : CRAM en place au début de la ligne r + 1 de l'émulation (voir vk_nbg.c) */
+  memcpy(up + UP_CMAP, _Ygl->colorRamIndexFull + 1, 511 * 4);
+  memcpy(up + UP_CMAP + 511 * 4, _Ygl->colorRamIndexFull + 511, 4);
   _Ygl->ColorRamNeedSync = 0;
   YabThreadUnLock(_Ygl->crammutex);
   /* décalage de couleur par ligne, couleur de ligne */
@@ -1657,11 +1659,13 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
       int nl = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
       static int strips_on = -1;
       if (strips_on < 0) { const char* e = getenv("KRONOS_VDP2_COMPOSE"); strips_on = !(e && !strcmp(e, "image")); }
-      if (nl < 1 || !strips_on) nl = 1;
+      /* rangée r de l'image : registres de la ligne r + 1 de l'émulation (voir vk_nbg.c) */
+      nl = nl > 1 ? nl - 1 : 1;
+      if (!strips_on) nl = 1;
       ComposeState tmp;
       for (int line = 0; line < nl; ++line) {
-        Vdp2* lr = line == 0 ? varVdp2Regs : &Vdp2Lines[line];
-        if (line > 1 && !memcmp(lr, lr - 1, sizeof(Vdp2))) continue;
+        Vdp2* lr = strips_on ? &Vdp2Lines[line + 1 < yabsys.VBlankLineCount ? line + 1 : line] : varVdp2Regs;
+        if (line > 0 && vk_regs_same(lr, lr - 1)) continue;
         compose_state(&tmp, lr, drawScreen, prio_layer);
         if (ncs > 0 && tmp.prog == cst[ncs - 1].prog && !memcmp(&tmp.u, &cst[ncs - 1].u, sizeof(tmp.u))) continue;
         if (ncs == KVK_STRIPS) break;  /* garde-fou : la dernière bande va jusqu'en bas */
