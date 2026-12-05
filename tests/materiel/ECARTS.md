@@ -170,3 +170,32 @@ demandent des plans à contenu, 137 hors de portée d'un test matériel.
   affiché (couleur 0 de la palette), sauf si seul le bit 15 est à 1. Kronos affiche 8000h en type 0
   (MiSTer : transparent) et rend transparent un point « bit 15 + priorité, couleur 0 » en type 3
   (MiSTer : affiché, assombri). Scènes « C COULEUR 0 » et « C OMBRE MSB », provisoires.
+
+## RBG1, RBG0 en bitmap, écran de couleur de ligne, fond par ligne, gradation (5 décembre)
+
+62 scènes et 2 relectures ajoutées : 958 vérifications, 727 conformes.
+
+- **RBG1** (24 scènes `R1 ...`) : le modèle est exact dans le quart haut gauche sur toutes les
+  scènes, et les blocs du reste de l'image se retrouvent dans le modèle un point à gauche ou au
+  dessus : c'est le décalage central déjà relevé sur RBG0. Deux autres écarts :
+  - `R1 MOSAIQUE` : avec la mosaïque de NBG0 en service (N0MZE, que RBG1 reprend), Kronos
+    n'affiche plus RBG1 du tout ; l'image est celle du modèle sans RBG1.
+  - `R1 CALCUL DE COULEUR` : conforme au cran d'arrondi près une fois la tolérance mise.
+- **RBG0 en bitmap** (18 scènes `RB ...`) : sorties du quart haut gauche, écarts déjà connus
+  (décalage central, 2048 couleurs noires, 16 M décalées de +1/+2, bord de la zone 512 exclu).
+  Nouveau : les palettes 4 à 7 de BMPNB, en CRAM mode 0, lisent la moitié haute de la CRAM.
+- **CRAM mode 0, moitié haute** (`CRAM MODE 0 MOITIE HAUTE` et `MOITIE BASSE`, nouvelles relectures) :
+  la figure 3.10 dit que les deux moitiés portent les mêmes couleurs ; le cœur MiSTer écrit les
+  deux à chaque écriture en mode 0 (`VDP2.sv` 3561-3563). Kronos n'écrit que la moitié visée, et
+  lit la moitié haute pour un indice de 400H ou plus (bitmap de RBG0, table de couleur de ligne,
+  `LC BIT 10 IGNORE`), là où la figure 7.3 et 10 disent que le bit de poids fort est ignoré.
+- **Écran de couleur de ligne** (`LC ...`) : insertion sous l'image du dessus, une couleur ou
+  une par ligne, rapport par le dessus ou le dessous, addition, sous les sprites : conforme.
+  Calcul étendu avec écran de ligne (`LC ETENDU`, `LC ETENDU 3E SANS CC`) : le manuel (table 12.2,
+  figure 12.3) et le cœur MiSTer mêlent la couleur de ligne à la troisième image (2:2:0) et à la
+  quatrième (2:1:1) selon LCCCEN ; Kronos ne fait jamais ce mélange (vérifié : son image est celle du
+  modèle sans calcul étendu sous l'écran de ligne).
+- **Fond par ligne** (`LC FOND ...`) : conforme.
+- **Gradation** (`G ...`, provisoires) : conforme sauf aux bords gauches de l'écran désigné (bord de
+  l'écran, bord d'une barre de sprites qui le recouvre) ; le manuel ne dit pas ce qui sert à
+  gauche du bord, le modèle suit le cœur MiSTer (le point lui-même), Kronos fait autrement.

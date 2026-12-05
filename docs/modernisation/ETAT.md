@@ -523,6 +523,10 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   15 scènes). 896 vérifications, 714 conformes. PROVISOIRE : types 8 à F lus sur l'octet bas d'un
   tampon 16 bits (attendu MiSTer) ; rapport avec SPCCCS = 3 (le bulletin SOA-7 et MiSTer divergent) ;
   point de couleur 0 avec d'autres bits à 1 (manuel muet).
+- 5 décembre (suite) : RBG1, RBG0 en bitmap, écran de couleur de ligne, fond par ligne, gradation
+  (62 scènes) : 958 vérifications, 727 conformes. Nouveaux écarts de Kronos : CRAM mode 0 sans recopie
+  dans la moitié haute, pas de calcul étendu sous l'écran de ligne, RBG1 absent avec la mosaïque.
+  PROVISOIRE : bord gauche de la gradation (attendu MiSTer). `lancer.sh` passe à 60 000 images.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a

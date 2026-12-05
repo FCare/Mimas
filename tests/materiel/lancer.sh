@@ -26,7 +26,7 @@ BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multin
 rm -f "$sortie/$rendu".scene-*
 flock "$HOME/.cache/kronos-campagne.lock" "$racine/build/frontend/kronos-run" --quiet $opt \
   --core "$racine/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" \
-  --disc "$sortie/banc.iso" --frames 40000 --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
+  --disc "$sortie/banc.iso" --frames 60000 --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
 python3 "$ici/outils/rapport.py" "$sortie/$rendu.bin" --releves --scenes "$sortie/$rendu" --modele "$sortie/vdp2ref" --tsv "$sortie/$rendu.tsv" > "$sortie/rapport-$rendu.txt"
 code=$?
 grep -E "ECART|relevé " "$sortie/rapport-$rendu.txt" | grep -v "^[A-Z0-9 ]* : zone"

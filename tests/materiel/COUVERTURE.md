@@ -81,7 +81,7 @@ contenu, avec le même procédé.
 | Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | S | à faire |
 | Calcul de couleur des sprites par rapport (bits CC, condition SPCCCS) | S | fait (2 scènes, tolérance d'un cran : le manuel ne donne pas l'arrondi) |
 | Calcul de couleur étendu en CRAM mode 0 sans écran de ligne (tickets 771, 812) | S | fait (4 scènes) |
-| Calcul de couleur : addition, par plan, par point, autres conditions ; écran de ligne ; étendu avec écran de ligne et en CRAM modes 1 et 2 | S | à faire |
+| Calcul de couleur : addition, par plan, par point, autres conditions ; écran de ligne ; étendu avec écran de ligne et en CRAM modes 1 et 2 | M | fait en CRAM mode 0 (écran de ligne, étendu avec écran de ligne, gradation) ; reste l'étendu en CRAM modes 1 et 2 |
 | Décalage de couleur A sur les sprites, valeurs moyennes et extrêmes (+255, -256) | S | fait (2 scènes) |
 | Décalage de couleur appliqué après le calcul de couleur, A et B selon l'écran du dessus (ticket 690) | S | fait |
 | Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | S | à faire |
@@ -143,10 +143,10 @@ refus est la liste de ce qui reste.
 | V2-2 | NBG en 2048 et 32 768 couleurs ; bitmaps (tailles, profondeurs jusqu'à 16 M) ; CRAM modes 1 et 2 | fait (reste : cellules en 16 M, décalages d'adresse CRAM non nuls) |
 | V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | fait (76 scènes) ; 60 écarts, tous expliqués dans ECARTS.md |
 | V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | fait (33 scènes, 15 écarts expliqués) |
-| V2-5 | Calcul de couleur dans le modèle (rapport, addition, par le dessus ou le dessous, étendu, fenêtre de calcul), décalage de couleur, ombres, croisés avec trois plans à contenu et des sprites | fait (26 scènes, 4 écarts) ; restent gradation, écran de ligne, fond par ligne |
+| V2-5 | Calcul de couleur dans le modèle (rapport, addition, par le dessus ou le dessous, étendu, fenêtre de calcul), décalage de couleur, ombres, croisés avec trois plans à contenu et des sprites | fait (26 scènes, 4 écarts) ; gradation, écran de ligne et fond par ligne faits le 5 décembre (17 scènes) |
 | V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale, calcul par le bit de CRAM | fait en cellules (11 scènes, 7 écarts de quelques cellules) ; reste en bitmap (bits de BMPNA) |
 | V2-7 | Sprites : types 8 à F, RVB et palette mêlés dans le modèle, conditions de calcul de couleur | fait côté VDP2 (15 scènes) ; reste le vrai tampon 8 bits du VDP1 (V1-3) |
-| V2-8 | RBG0 et RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres, 16 plans | première partie faite : RBG0 en cellules, paramètres A et B, transformations exactes, dépassements, tailles de plan (27 scènes). Deuxième partie faite : tables de coefficients, modes 2 et 3 (15 scènes). Restent : coefficients en CRAM, motif de dépassement, bitmap, RBG1, transformations quelconques |
+| V2-8 | RBG0 et RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres, 16 plans | première partie faite : RBG0 en cellules, paramètres A et B, transformations exactes, dépassements, tailles de plan (27 scènes). Deuxième partie faite : tables de coefficients, modes 2 et 3 (15 scènes). RBG1 (24 scènes) et RBG0 en bitmap (18 scènes) faits. Restent : coefficients en CRAM, couleur de ligne tirée des coefficients, motif de dépassement, transformations quelconques |
 | V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | à faire (kronos-run doit capturer ces tailles) |
 | V2-10 | Cycles d'accès VRAM : plans éteints ou dégradés quand les accès manquent | à faire |
 | V2-11 | Registres lus : TVSTAT, HCNT, VCNT, verrouillage externe | à faire |

@@ -22,7 +22,9 @@
 // par rapport ou par addition, rapport pris dessus ou dessous, calcul étendu, fenêtre de
 // calcul (chapitre 12), fonctions spéciales de priorité (11.2) et de calcul de couleur (12.3),
 // décalage de couleur (13), ombres normale et MSB (14), RBG0 en cellules avec les paramètres
-// de rotation A ou B, tables de coefficients en VRAM, modes de paramètres 0 à 3 (chapitre 6). Pour RBG0 le manuel donne les
+// de rotation A ou B, tables de coefficients en VRAM, modes de paramètres 0 à 3 (chapitre 6),
+// RBG0 en bitmap, RBG1 (6.2), sprites de types 8 à F et RVB et palette mêlés (9.1), écran de
+// couleur de ligne inséré (7.1, 11.3), fond par ligne (7.2), gradation (12.2). Pour RBG0 le manuel donne les
 // formules mais pas la précision des calculs intermédiaires : le modèle n'accepte que les
 // paramètres dont tous les produits tombent juste sur 10 bits de fraction.
 #include <stdint.h>
@@ -333,14 +335,21 @@ static void rot_coord(int jeu, int x, int y, long long *Xi, long long *Yi, int *
   *Yi = (exact(ky * (ysp + ddy * x), 16) + yp) >> 10;
 }
 
-static struct point rbg0(int x, int y, int sw) {
-  struct point p = {0, 0, 0, 0, 0, 0, 4, 0, 0};
-  unsigned bgon = reg(0x20), chctlb = reg(0x2A), mode = reg(0xB0) & 3, b, plsz, over, grand, couleurs, largeur, hauteur, carte, spr = 0, scc = 0;
+// RBG0 (un = 0) ou RBG1 (un = 1). RBG1 (6.2) : toujours le jeu de paramètres B, en cellules, et il prend
+// les registres de NBG0 (caractères, nom de motif, transparence, mosaïque, priorité, calcul de couleur,
+// décalage de couleur, fenêtres, fonctions spéciales), et sa place dans l'ordre des écrans (table 11.1).
+static struct point rbg(int un, int x, int y, int sw) {
+  struct point p = {0, 0, 0, 0, 0, 0, un ? 0 : 4, 0, 0};
+  unsigned bgon = reg(0x20), chctlb = reg(0x2A), mode = un ? 1 : reg(0xB0) & 3, b, plsz, over, grand, couleurs, largeur, hauteur, carte, spr = 0, scc = 0;
   long long Xi, Yi;
   int jeu, msb;
-  if (!(bgon & 0x10)) return p;
-  if (chctlb & 0x0200) hors_modele("RBG0 en bitmap");
-  if (reg(0x22) & 0x10) x -= x % (int)(((reg(0x22) >> 8) & 15) + 1);     // mosaïque : horizontale seulement pour RBG0 (4.11)
+  if (!(bgon & (un ? 0x20 : 0x10))) return p;
+  if (un) {
+    if (!(bgon & 0x10)) hors_modele("RBG1 sans RBG0 (interdit, 6.2)");
+    if ((reg(0xB0) & 3) != 0) hors_modele("RBG1 avec un mode de paramètres autre que 0 (interdit, 6.4)");
+    if (reg(0x28) & 0x0002) hors_modele("RBG1 en bitmap (le manuel ne le prévoit pas)");
+  }
+  if (reg(0x22) & (un ? 0x01 : 0x10)) x -= x % (int)(((reg(0x22) >> 8) & 15) + 1);   // mosaïque : horizontale seulement (4.11)
   // 6.x, mode de paramètres : 0 = A, 1 = B, 2 = B là où le bit de poids fort du coefficient de A vaut 1,
   // 3 = B dans la zone active de la fenêtre de paramètres (8.2)
   jeu = mode == 1;
@@ -353,6 +362,29 @@ static struct point rbg0(int x, int y, int sw) {
   if (msb) return p;                                                      // table 6.4 : point rendu transparent (par le coefficient du jeu affiché)
   b = jeu ? 8 : 0;
   mode = (unsigned)jeu;
+  if (!un && (chctlb & 0x0200)) {
+    // RBG0 en bitmap (4.10, 4.7) : 512 points sur 256 ou 512 (R0BMSZ), début = décalage de carte du jeu
+    // (RAMP ou RBMP) x 20000H, palette et bits spéciaux dans BMPNB. Hors de la zone : répétition à la
+    // taille du bitmap (0), transparent (2), zone 0 <= X, Y <= 512 bornes comprises (3).
+    unsigned bh = (chctlb & 0x0400) ? 512 : 256, base = ((reg(0x3E) >> (jeu ? 4 : 0)) & 7) * 0x20000, bm = reg(0x2E);
+    over = (reg(0x3A) >> (10 + b / 2)) & 3;
+    if (over == 1) hors_modele("RBG0 en bitmap avec le motif de dépassement (interdit, 4.7)");
+    if (over == 3) { if (Xi < 0 || Xi > 512 || Yi < 0 || Yi > 512) return p; }
+    else if (over == 2) { if (Xi < 0 || Xi >= 512 || Yi < 0 || Yi >= (long long)bh) return p; }
+    Xi = ((Xi % 512) + 512) % 512;
+    Yi = ((Yi % (long long)bh) + bh) % bh;
+    couleurs = (chctlb >> 12) & 7;
+    if (couleurs > 4) hors_modele("nombre de couleurs interdit");
+    p.priorite = reg(0xFC) & 7;
+    p.cc = (reg(0xEC) >> 4) & 1;
+    p.rapport = reg(0x10C) & 31;
+    point_de(&p, couleurs, base, (unsigned)(Yi * 512 + Xi), (bm & 7) << 4, bgon & 0x1000);
+    if (!p.visible) return p;
+    if (!p.rvb) p.couleur += (reg(0xE6) & 7) << 8;
+    speciales(&p, 4, (bm >> 5) & 1, (bm >> 4) & 1);
+    p.visible = p.priorite != 0;
+    return p;
+  }
   // carte de 4 x 4 plans (4.8), taille de plan et traitement hors de la zone (PLSZ)
   plsz = (reg(0x3A) >> (8 + b / 2)) & 3;
   over = (reg(0x3A) >> (10 + b / 2)) & 3;
@@ -369,16 +401,16 @@ static struct point rbg0(int x, int y, int sw) {
     unsigned plan = (unsigned)(Yi / hauteur) * 4 + (unsigned)(Xi / largeur), r = reg((mode ? 0x60 : 0x50) + (plan >> 1) * 2);
     carte = ((plan & 1) ? (r >> 8) & 0x3F : r & 0x3F) | (((reg(0x3E) >> (mode ? 4 : 0)) & 7) << 6);
   }
-  grand = (chctlb >> 8) & 1;
-  couleurs = (chctlb >> 12) & 7;
+  grand = un ? reg(0x28) & 1 : (chctlb >> 8) & 1;
+  couleurs = un ? (reg(0x28) >> 4) & 7 : (chctlb >> 12) & 7;
   if (couleurs > 4) hors_modele("nombre de couleurs interdit");
-  p.priorite = reg(0xFC) & 7;
-  p.cc = (reg(0xEC) >> 4) & 1;
-  p.rapport = reg(0x10C) & 31;
-  dans_plan(&p, carte, plsz, (unsigned)(Xi % largeur), (unsigned)(Yi % hauteur), reg(0x38), grand, couleurs, bgon & 0x1000, &spr, &scc);
+  p.priorite = un ? reg(0xF8) & 7 : reg(0xFC) & 7;
+  p.cc = (reg(0xEC) >> (un ? 0 : 4)) & 1;
+  p.rapport = un ? reg(0x108) & 31 : reg(0x10C) & 31;
+  dans_plan(&p, carte, plsz, (unsigned)(Xi % largeur), (unsigned)(Yi % hauteur), reg(un ? 0x30 : 0x38), grand, couleurs, bgon & (un ? 0x100 : 0x1000), &spr, &scc);
   if (!p.visible) return p;
-  if (!p.rvb) p.couleur += (reg(0xE6) & 7) << 8;   // CRAOFB : RBG0
-  speciales(&p, 4, spr, scc);
+  if (!p.rvb) p.couleur += (un ? reg(0xE4) & 7 : reg(0xE6) & 7) << 8;   // CRAOFA (NBG0) pour RBG1, CRAOFB pour RBG0
+  speciales(&p, un ? 0 : 4, spr, scc);
   p.visible = p.priorite != 0;
   return p;
 }
@@ -473,38 +505,86 @@ int main(int argc, char **argv) {
   // réglages que ce modèle ne traite pas
   if ((reg(0x00) & 0x00F7) != 0) hors_modele("mode d'écran autre que 320 x 224 non entrelacé");
   if ((reg(0x0E) & 0x3000) == 0x3000) hors_modele("CRAM mode 3");
-  if (reg(0x20) & 0x0020) hors_modele("RBG1");
-  if (reg(0xE8)) hors_modele("écran de ligne");
-  if (reg(0xEC) & 0x8000) hors_modele("gradation");
-  if (reg(0xEC) & 0x0020) hors_modele("calcul de couleur de l'écran de ligne");
-  if (reg(0xAC) & 0x8000) hors_modele("fond par ligne");
+  if ((reg(0xEC) & 0x8000) && (reg(0xE8) & 0x3F)) hors_modele("gradation et écran de ligne ensemble (interdit, 11.3)");
+  if ((reg(0xEC) & 0x8000) && (((reg(0xEC) >> 12) & 7) == 3 || ((reg(0xEC) >> 12) & 7) == 7)) hors_modele("gradation sur un écran inexistant");
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++) {
       int sw, ombre, nb = 0, i, j;
-      struct point pile[7], r0, s = sprite(x, y, &sw, &ombre), fond = {1, 0, 0, 1, 0, 0, 5, 0, 0};
-      unsigned c, ccctl = reg(0xEC);
+      struct point pile[9], r0, s = sprite(x, y, &sw, &ombre), fond = {1, 0, 0, 1, 0, 0, 5, 0, 0};
+      unsigned c, ccctl = reg(0xEC), cram_mode = (reg(0x0E) >> 12) & 3;
+      int palette[9];
+      static unsigned grad1, grad2;   // gradation : couleur de l'écran désigné aux deux points précédents
+      static int grad1_ok, grad2_ok;
       // écrans visibles en ce point, fenêtres de transparence appliquées, rangés par priorité ;
       // à priorité égale : sprite, puis NBG0 à NBG3 (table 11.1)
       if (s.visible && !transparent_par_fenetre(reg(0xD4) >> 8, x, y, sw)) pile[nb++] = s;
-      r0 = rbg0(x, y, sw);                             // à priorité égale RBG0 passe après les sprites, avant NBG0
+      r0 = rbg(0, x, y, sw);                           // à priorité égale RBG0 passe après les sprites, avant NBG0
       if (r0.visible && !transparent_par_fenetre(reg(0xD4) & 0xFF, x, y, sw)) pile[nb++] = r0;
       for (n = 0; n < 4; n++) {
-        struct point p = nbg(n, x, y);
+        // RBG1 prend la place de NBG0 ; les NBG ne s'affichent plus (6.2), le modèle refuse de les combiner
+        struct point p = (n == 0 && (reg(0x20) & 0x20)) ? rbg(1, x, y, sw) : nbg(n, x, y);
+        if ((reg(0x20) & 0x20) && (reg(0x20) & 0x0F)) hors_modele("RBG1 avec un NBG en service (interdit, 4.1)");
         unsigned r = (reg(n < 2 ? 0xD0 : 0xD2) >> ((n & 1) * 8)) & 0xFF;
         if (p.visible && !transparent_par_fenetre(r, x, y, sw)) pile[nb++] = p;
       }
       for (i = 1; i < nb; i++)
         for (j = i; j > 0 && pile[j].priorite > pile[j - 1].priorite; j--) { struct point t = pile[j]; pile[j] = pile[j - 1]; pile[j - 1] = t; }
-      fond.couleur = rvb15(vram16((((reg(0xAC) & 7) << 16) | reg(0xAE)) << 1));   // écran de fond (BKTA)
+      // 7.2 : écran de fond (BKTA), une couleur ou une par ligne (BKCLMD)
+      fond.couleur = rvb15(vram16(((((reg(0xAC) & 7) << 16) | reg(0xAE)) << 1) + ((reg(0xAC) & 0x8000) ? (unsigned)y * 2 : 0)));
       fond.rapport = (reg(0x10E) >> 8) & 31;
       pile[nb++] = fond;
-      for (i = 0; i < nb; i++)
+      // 11.3 : écran de couleur de ligne inséré en deuxième image sous l'image du dessus si l'écran de
+      // celle-ci a son bit de LNCLEN (ecran : 0 à 3 NBG, 4 RBG0, 6 sprites) ; table de LCTA, une couleur
+      // ou une par ligne (LCCLMD) ; rapport LCCCRT ; calcul étendu selon LCCCEN (12.1)
+      {
+        int e0 = pile[0].ecran, b = e0 == 6 ? 5 : e0;
+        if (e0 != 5 && !(ccctl & 0x8000) && ((reg(0xE8) >> b) & 1)) {
+          struct point lc = {1, 0, 0, 0, 0, 0, 7, 0, 0x100};
+          unsigned t = ((((reg(0xA8) & 7) << 16) | reg(0xAA)) << 1) + ((reg(0xA8) & 0x8000) ? (unsigned)y * 2 : 0);
+          lc.couleur = vram16(t) & 0x7FF;                    // la CRAM ignore le bit de poids fort en modes 0 et 2
+          lc.cc = (ccctl >> 5) & 1;
+          lc.rapport = reg(0x10E) & 31;
+          for (i = nb; i > 1; i--) pile[i] = pile[i - 1];
+          pile[1] = lc;
+          nb++;
+        }
+      }
+      while (nb < 4) pile[nb++] = fond;                      // en dessous du fond : encore le fond (cœur MiSTer)
+      for (i = 0; i < nb; i++) {
+        palette[i] = !pile[i].rvb;
         if (!pile[i].rvb) { pile[i].couleur = cram(pile[i].couleur); pile[i].rvb = 1; }
-      // 12.1, calcul étendu : la deuxième image devient la moyenne des deuxième et troisième si
-      // l'écran de la deuxième a son bit de calcul (pour un sprite, seul SPCCEN compte), sauf gradation
-      if ((ccctl & 0x0400) && !(ccctl & 0x8000) && nb >= 3) {
-        int e2 = pile[1].ecran;
-        if (e2 != 5 && ((ccctl >> e2) & 1)) pile[1].couleur = melange(pile[1].couleur, pile[2].couleur, 16, 16);
+      }
+      // 12.2, gradation (CRAM mode 0 seulement) : là où l'écran désigné (BOKN) est la première ou la
+      // deuxième image, la deuxième image devient (2 points à gauche + 1 point à gauche + 2 x ce point) / 4
+      // de cet écran. Le manuel ne dit pas ce qui sert à gauche du bord : le cœur MiSTer reprend alors le
+      // point lui-même (PROVISOIRE), et fait chaque quart tronqué.
+      if (x == 0) grad1_ok = grad2_ok = 0;
+      if ((ccctl & 0x8000) && cram_mode == 0) {
+        static const int ecran_de[8] = {6, 4, 0, -1, 1, 2, 3, -1};
+        int g = ecran_de[(ccctl >> 12) & 7], k = pile[0].ecran == g ? 0 : pile[1].ecran == g ? 1 : -1;
+        if (k >= 0) {
+          unsigned cur = pile[k].couleur, p1 = grad1_ok ? grad1 : cur, p2 = grad2_ok ? grad2 : cur, r = 0, q;
+          for (q = 0; q < 24; q += 8)
+            r |= ((((cur >> q) & 255) >> 1) + (((p1 >> q) & 255) >> 2) + (((p2 >> q) & 255) >> 2)) << q;
+          if (k == 0) { pile[1] = pile[0]; }
+          pile[1].couleur = r;
+          grad2 = grad1; grad2_ok = grad1_ok; grad1 = cur; grad1_ok = 1;
+        } else { grad2 = grad1; grad2_ok = grad1_ok; grad1_ok = 0; }
+      } else if ((ccctl & 0x0400) && !(ccctl & 0x8000)) {   // gradation demandée : jamais de calcul étendu (12.2)
+        // 12.1, calcul étendu (table 12.2, arrondis du cœur MiSTer : moitiés et quarts tronqués) :
+        // la deuxième image se mêle à la troisième si son écran a son bit de calcul (pour un sprite, SPCCEN ;
+        // pour l'écran de ligne, LCCCEN ; jamais pour le fond), et, sous un écran de ligne, la troisième à la
+        // quatrième si l'écran de la troisième a le sien. En CRAM modes 1 et 2, pas de mélange si la
+        // troisième image est en palette.
+        int e2 = pile[1].ecran, e3 = pile[2].ecran;
+        int rt2 = e2 != 5 && (e2 == 7 ? (ccctl >> 5) & 1 : (ccctl >> e2) & 1) && !(cram_mode && palette[2]);
+        int rt3 = e2 == 7 && e3 != 5 && e3 != 7 && ((ccctl >> e3) & 1);
+        if (rt2) {
+          unsigned r = 0, q, a2 = pile[1].couleur, a3 = pile[2].couleur, a4 = pile[3].couleur;
+          for (q = 0; q < 24; q += 8)
+            r |= ((((a2 >> q) & 255) >> 1) + (rt3 ? (((a3 >> q) & 255) >> 2) + (((a4 >> q) & 255) >> 2) : ((a3 >> q) & 255) >> 1)) << q;
+          pile[1].couleur = r;
+        }
       }
       c = pile[0].couleur;
       // calcul de couleur : décidé par l'image du dessus (12.1), sauf dans la zone active de la fenêtre de calcul (8.2)

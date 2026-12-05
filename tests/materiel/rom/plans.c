@@ -87,6 +87,7 @@ static void pose_cram(int mode) {
 // Remplit un plan de noms de motif au hasard, dans le format demandé.
 //   mots : 0 = un mot avec retournements (10 bits de numéro), 1 = un mot sans retournement
 //   (12 bits), 2 = deux mots.
+static int motifs_b0;      // 1 : motifs en B0 (numéros 0x2000 à 0x2FFF), pour RBG1
 static void remplit_plan(u32 adr, int mots, int grand, int couleurs, int pages) {
   u32 n = (u32)pages * (grand ? 32 * 32 : 64 * 64), i;
   for (i = 0; i < n; i++) {
@@ -94,11 +95,11 @@ static void remplit_plan(u32 adr, int mots, int grand, int couleurs, int pages) 
     if (mots == 2) {
       u32 palette = couleurs ? ((h >> 8) & 3) << 4 : (h >> 8) & 0x3F;
       REG16(VRAM2 + adr + i * 4) = (u16)(((h & 3) << 14) | (((h >> 28) & 3) << 12) | palette);   // retournements, priorité et calcul spéciaux
-      REG16(VRAM2 + adr + i * 4 + 2) = (u16)(0x1000 + ((h >> 16) % 0xFF0));
+      REG16(VRAM2 + adr + i * 4 + 2) = (u16)((motifs_b0 ? 0x2000 : 0x1000) + ((h >> 16) % 0xFF0));
     } else if (mots == 0) {
       REG16(VRAM2 + adr + i * 2) = (u16)((((h >> 8) & (couleurs ? 3 : 15)) << 12) | ((h & 3) << 10) | ((h >> 16) & (grand ? 0x3F8 : 0x3FF)));
     } else {
-      u32 num = grand ? 0x400 + ((h >> 16) % 0x3F8) : (h >> 16) % 0xFF0;
+      u32 num = grand ? (motifs_b0 ? 0x800 : 0x400) + ((h >> 16) % 0x3F8) : (h >> 16) % 0xFF0;
       REG16(VRAM2 + adr + i * 2) = (u16)((((h >> 8) & (couleurs ? 3 : 15)) << 12) | num);
     }
   }
@@ -145,9 +146,18 @@ void tests_plans(void) {
   static const u8 tailles[3] = {0, 1, 3};
   u32 i;
   int n, couleurs, mots, grand, t, scene = 0;
-  char nom[28];
+  char nom[40];                                 // les noms de scène tiennent en 27 caractères (bm_entree)
 
   bm_section("PLANS A CONTENU");
+  // 3.10 (figure 3.10) : en CRAM mode 0, la moitié haute porte les mêmes couleurs que la basse ; le cœur
+  // MiSTer écrit les deux moitiés à chaque écriture et lit l'une ou l'autre selon le bit 11 de l'adresse.
+  bm_ref("VDP2 3.10");
+  v2w(0x0E, 0x0300);
+  REG16(CRAM + 0x800) = 0x1234; REG16(CRAM) = 0x5A5A;
+  bm_verifie("CRAM MODE 0 MOITIE HAUTE", 0x5A5A, REG16(CRAM + 0x800));
+  REG16(CRAM + 0xFFE) = 0x2468;
+  bm_verifie("CRAM MODE 0 MOITIE BASSE", 0x2468, REG16(CRAM + 0x7FE));
+  mode_cram = -1;
   vide_sprites();
   v2w(0x20, 0);
   for (i = 0; i < 0x20000; i += 4) REG32(VRAM2 + MOTIFS + i) = hasard();
@@ -359,33 +369,47 @@ void tests_plans(void) {
   // de priorité 0 à 3 (6, 4, 2, 6) et les rapports 0 à 7. L'arrondi des mélanges n'est pas
   // donné par le manuel : un cran de tolérance.
   {
-    static const struct { const char *nom; u16 ccctl, spctl, wctld, clofen, sdctl; u8 tampon, provisoire; } c[] = {
-      {"C RAPPORT N0", 0x0001, 0, 0, 0, 0, 0, 0}, {"C RAPPORT N0 N1 N2", 0x0007, 0, 0, 0, 0, 0, 0},
-      {"C PAR LE DESSOUS", 0x0207, 0, 0, 0, 0, 0, 0}, {"C ADDITION", 0x0107, 0, 0, 0, 0, 0, 0},
-      {"C SPRITES PRIO <= 4", 0x0040, 0x0400, 0, 0, 0, 0, 0}, {"C SPRITES PRIO = 6", 0x0040, 0x1600, 0, 0, 0, 0, 0},
-      {"C SPRITES PRIO >= 4", 0x0040, 0x2400, 0, 0, 0, 0, 0}, {"C SPRITES ET PLANS", 0x0047, 0x2000, 0, 0, 0, 0, 0},
-      {"C DESSOUS AVEC SPRITES", 0x0247, 0x2000, 0, 0, 0, 0, 0}, {"C ADDITION AVEC SPRITES", 0x0147, 0x2000, 0, 0, 0, 0, 0},
-      {"C FENETRE INTERIEUR", 0x0047, 0x2000, 0x0200, 0, 0, 0, 0}, {"C FENETRE EXTERIEUR", 0x0047, 0x2000, 0x0300, 0, 0, 0, 0},
-      {"C ETENDU", 0x0447, 0x2000, 0, 0, 0, 0, 0}, {"C ETENDU SANS NBG1", 0x0445, 0x2000, 0, 0, 0, 0, 0},
-      {"C ETENDU SANS SPRITES", 0x0407, 0x2000, 0, 0, 0, 0, 0}, {"C ETENDU PAR LE DESSOUS", 0x0647, 0x2000, 0, 0, 0, 0, 0},
-      {"C ETENDU CONDITION FAUSSE", 0x0447, 0x1700, 0, 0, 0, 0, 0},
-      {"C DECALAGE", 0, 0, 0, 0x006F, 0, 0, 0}, {"C DECALAGE ET CALCUL", 0x0047, 0x2000, 0, 0x006F, 0, 0, 0},
-      {"C DECALAGE SPRITES SEULS", 0x0047, 0x2000, 0, 0x0040, 0, 0, 0},
-      {"C OMBRE NORMALE PARTOUT", 0, 0, 0, 0, 0x003F, 1, 0}, {"C OMBRE NORMALE NBG0", 0, 0, 0, 0, 0x0001, 1, 0},
-      {"C OMBRE NORMALE FOND", 0, 0, 0, 0, 0x0020, 1, 0}, {"C OMBRE NORMALE ET CALCUL", 0x0007, 0, 0, 0, 0x003F, 1, 1},
-      {"C OMBRE MSB", 0, 0x0003, 0, 0, 0x013F, 2, 1}, {"C OMBRE MSB SANS TPSDSL", 0, 0x0003, 0, 0, 0x003F, 2, 1},
+    // lnclen : LNCLEN ; lignes : 1 couleur de ligne par ligne (LCCLMD), 2 fond par ligne (BKCLMD),
+    // 4 adresses de CRAM de la table de ligne sur 11 bits (le bit 10 doit être ignoré en mode 0, figure 7.3)
+    static const struct { const char *nom; u16 ccctl, spctl, wctld, clofen, sdctl; u8 tampon, provisoire, lnclen, lignes; } c[] = {
+      {"C RAPPORT N0", 0x0001, 0, 0, 0, 0, 0, 0, 0, 0}, {"C RAPPORT N0 N1 N2", 0x0007, 0, 0, 0, 0, 0, 0, 0, 0},
+      {"C PAR LE DESSOUS", 0x0207, 0, 0, 0, 0, 0, 0, 0, 0}, {"C ADDITION", 0x0107, 0, 0, 0, 0, 0, 0, 0, 0},
+      {"C SPRITES PRIO <= 4", 0x0040, 0x0400, 0, 0, 0, 0, 0, 0, 0}, {"C SPRITES PRIO = 6", 0x0040, 0x1600, 0, 0, 0, 0, 0, 0, 0},
+      {"C SPRITES PRIO >= 4", 0x0040, 0x2400, 0, 0, 0, 0, 0, 0, 0}, {"C SPRITES ET PLANS", 0x0047, 0x2000, 0, 0, 0, 0, 0, 0, 0},
+      {"C DESSOUS AVEC SPRITES", 0x0247, 0x2000, 0, 0, 0, 0, 0, 0, 0}, {"C ADDITION AVEC SPRITES", 0x0147, 0x2000, 0, 0, 0, 0, 0, 0, 0},
+      {"C FENETRE INTERIEUR", 0x0047, 0x2000, 0x0200, 0, 0, 0, 0, 0, 0}, {"C FENETRE EXTERIEUR", 0x0047, 0x2000, 0x0300, 0, 0, 0, 0, 0, 0},
+      {"C ETENDU", 0x0447, 0x2000, 0, 0, 0, 0, 0, 0, 0}, {"C ETENDU SANS NBG1", 0x0445, 0x2000, 0, 0, 0, 0, 0, 0, 0},
+      {"C ETENDU SANS SPRITES", 0x0407, 0x2000, 0, 0, 0, 0, 0, 0, 0}, {"C ETENDU PAR LE DESSOUS", 0x0647, 0x2000, 0, 0, 0, 0, 0, 0, 0},
+      {"C ETENDU CONDITION FAUSSE", 0x0447, 0x1700, 0, 0, 0, 0, 0, 0, 0},
+      {"C DECALAGE", 0, 0, 0, 0x006F, 0, 0, 0, 0, 0}, {"C DECALAGE ET CALCUL", 0x0047, 0x2000, 0, 0x006F, 0, 0, 0, 0, 0},
+      {"C DECALAGE SPRITES SEULS", 0x0047, 0x2000, 0, 0x0040, 0, 0, 0, 0, 0},
+      {"C OMBRE NORMALE PARTOUT", 0, 0, 0, 0, 0x003F, 1, 0, 0, 0}, {"C OMBRE NORMALE NBG0", 0, 0, 0, 0, 0x0001, 1, 0, 0, 0},
+      {"C OMBRE NORMALE FOND", 0, 0, 0, 0, 0x0020, 1, 0, 0, 0}, {"C OMBRE NORMALE ET CALCUL", 0x0007, 0, 0, 0, 0x003F, 1, 1, 0, 0},
+      {"C OMBRE MSB", 0, 0x0003, 0, 0, 0x013F, 2, 1, 0, 0}, {"C OMBRE MSB SANS TPSDSL", 0, 0x0003, 0, 0, 0x003F, 2, 1, 0, 0},
       // sprites RVB et palette mêlés (9.1, SPCLMD) : les points RVB prennent les registres 0
-      {"C MELES", 0, 0x0020, 0, 0, 0, 3, 0}, {"C MELES ET CALCUL", 0x0047, 0x2020, 0, 0, 0, 3, 0},
-      {"C MELES CALCUL PRIO = 6", 0x0040, 0x1620, 0, 0x0040, 0, 3, 0},
+      {"C MELES", 0, 0x0020, 0, 0, 0, 3, 0, 0, 0}, {"C MELES ET CALCUL", 0x0047, 0x2020, 0, 0, 0, 3, 0, 0, 0},
+      {"C MELES CALCUL PRIO = 6", 0x0040, 0x1620, 0, 0x0040, 0, 3, 0, 0, 0},
       // types 8 à F (9.1) : octet bas du tampon, avec calcul de couleur et ombre normale
-      {"C TYPE 8", 0x0047, 0x2008, 0, 0, 0x003F, 4, 1}, {"C TYPE 9", 0x0047, 0x2009, 0, 0, 0x003F, 4, 1},
-      {"C TYPE A", 0x0047, 0x200A, 0, 0, 0x003F, 4, 1}, {"C TYPE B", 0x0047, 0x200B, 0, 0, 0x003F, 4, 1},
-      {"C TYPE C", 0x0047, 0x200C, 0, 0, 0x003F, 4, 1}, {"C TYPE D", 0x0047, 0x200D, 0, 0, 0x003F, 4, 1},
-      {"C TYPE E", 0x0047, 0x200E, 0, 0, 0x003F, 4, 1}, {"C TYPE F", 0x0047, 0x200F, 0, 0, 0x003F, 4, 1},
+      {"C TYPE 8", 0x0047, 0x2008, 0, 0, 0x003F, 4, 1, 0, 0}, {"C TYPE 9", 0x0047, 0x2009, 0, 0, 0x003F, 4, 1, 0, 0},
+      {"C TYPE A", 0x0047, 0x200A, 0, 0, 0x003F, 4, 1, 0, 0}, {"C TYPE B", 0x0047, 0x200B, 0, 0, 0x003F, 4, 1, 0, 0},
+      {"C TYPE C", 0x0047, 0x200C, 0, 0, 0x003F, 4, 1, 0, 0}, {"C TYPE D", 0x0047, 0x200D, 0, 0, 0x003F, 4, 1, 0, 0},
+      {"C TYPE E", 0x0047, 0x200E, 0, 0, 0x003F, 4, 1, 0, 0}, {"C TYPE F", 0x0047, 0x200F, 0, 0, 0x003F, 4, 1, 0, 0},
       // point de couleur 0 dont les bits de priorité ou de rapport ne sont pas nuls : le manuel ne tranche pas
-      {"C COULEUR 0 TYPE 0", 0, 0x0000, 0, 0, 0, 5, 1}, {"C COULEUR 0 TYPE 5", 0, 0x0005, 0, 0, 0, 5, 1},
+      {"C COULEUR 0 TYPE 0", 0, 0x0000, 0, 0, 0, 5, 1, 0, 0}, {"C COULEUR 0 TYPE 5", 0, 0x0005, 0, 0, 0, 5, 1, 0, 0},
       // condition « bit de poids fort de la couleur » (9.2, bulletin SOA-7) ; la CRAM reçoit des bits 15
-      {"C SPRITES BIT DE CRAM", 0x0040, 0x3000, 0, 0, 0, 0, 1}, {"C MELES BIT DE CRAM", 0x0040, 0x3020, 0, 0, 0, 3, 1},
+      {"C SPRITES BIT DE CRAM", 0x0040, 0x3000, 0, 0, 0, 0, 1, 0, 0}, {"C MELES BIT DE CRAM", 0x0040, 0x3020, 0, 0, 0, 3, 1, 0, 0},
+      // écran de couleur de ligne (7.1, 11.3) et fond par ligne (7.2)
+      {"LC UNIE", 0x0007, 0, 0, 0, 0, 0, 0, 0x01, 0}, {"LC PAR LIGNE", 0x0007, 0, 0, 0, 0, 0, 0, 0x07, 1},
+      {"LC PAR LE DESSOUS", 0x0207, 0, 0, 0, 0, 0, 0, 0x07, 1}, {"LC ADDITION", 0x0107, 0, 0, 0, 0, 0, 0, 0x07, 1},
+      {"LC SOUS SPRITES", 0x0047, 0x2000, 0, 0, 0, 0, 0, 0x20, 1}, {"LC NBG1 SEUL", 0x0007, 0, 0, 0, 0, 0, 0, 0x02, 1},
+      {"LC ETENDU", 0x0427, 0, 0, 0, 0, 0, 0, 0x07, 1}, {"LC ETENDU SANS LCCCEN", 0x0407, 0, 0, 0, 0, 0, 0, 0x07, 1},
+      {"LC ETENDU 3E SANS CC", 0x0425, 0, 0, 0, 0, 0, 0, 0x07, 1},
+      {"LC BIT 10 IGNORE", 0x0007, 0, 0, 0, 0, 0, 0, 0x07, 5},
+      {"LC FOND PAR LIGNE", 0, 0, 0, 0, 0, 0, 0, 0, 2}, {"LC FOND PAR LIGNE ET CALCUL", 0x0007, 0, 0, 0, 0, 0, 0, 0, 2},
+      // gradation (12.2) : bord gauche selon le cœur MiSTer
+      {"G GRADATION NBG0", 0xA001, 0, 0, 0, 0, 0, 1, 0, 0}, {"G GRADATION NBG1", 0xC003, 0, 0, 0, 0, 0, 1, 0, 0},
+      {"G GRADATION SPRITES", 0x8040, 0x2000, 0, 0, 0, 0, 1, 0, 0}, {"G GRADATION NBG2 SANS CC", 0xD000, 0, 0, 0, 0, 0, 1, 0, 0},
+      {"G GRADATION ET ETENDU", 0xA401, 0, 0, 0, 0, 0, 1, 0, 0}, {"G GRADATION PAR LE DESSOUS", 0xA201, 0, 0, 0, 0, 0, 1, 0, 0},
     };
     static const u16 barres_cc[8] = {0x0200, 0x4A01, 0x9202, 0xDA03, 0x2204, 0x6A05, 0xB206, 0xFA07};   // priorité k & 3, rapport k
     static const u16 barres_on[8] = {0x07FE, 0x47FE, 0x87FE, 0xC7FE, 0x0210, 0x4211, 0x8212, 0xC213};   // ombre normale, puis sprites
@@ -427,7 +451,18 @@ void tests_plans(void) {
       v2w(0x114, 40); v2w(0x116, (u16)(-56) & 0x1FF); v2w(0x118, 255);
       v2w(0x11A, (u16)(-256) & 0x1FF); v2w(0x11C, 24); v2w(0x11E, (u16)(-8) & 0x1FF);
       v2w(0xEC, c[k].ccctl);
-      v2w(0x20, 0x0007);
+      if (c[k].lnclen || c[k].lignes)
+        for (i = 0; i < 224; i++) { REG16(VRAM2 + 0x60000 + i * 2) = (u16)(hasard() & ((c[k].lignes & 4) ? 0x7FF : 0x3FF)); REG16(VRAM2 + 0x61000 + i * 2) = (u16)hasard(); }
+      v2w(0xE8, c[k].lnclen);
+      v2w(0xA8, (u16)(0x0003 | ((c[k].lignes & 1) ? 0x8000 : 0))); v2w(0xAA, 0);         // LCTA : 0x60000
+      v2w(0xAC, (c[k].lignes & 2) ? 0x8003 : 0x0003); v2w(0xAE, (c[k].lignes & 2) ? 0x0800 : 0xFFFF);   // BKTA : 0x61000 par ligne
+      v2w(0x10E, 0x0811);                                                               // fond 8, ligne 17
+      {
+        // gradation : l'écran désigné doit être sans point transparent (12.2) ; pour les sprites, les bords
+        // des barres restent (bord gauche : PROVISOIRE)
+        static const u16 tp[8] = {0, 0, 0x0100, 0, 0x0200, 0x0400, 0, 0};
+        v2w(0x20, (c[k].ccctl & 0x8000) ? (u16)(0x0007 | tp[(c[k].ccctl >> 12) & 7]) : 0x0007);
+      }
       for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
       nom[i] = 0;
       if (c[k].provisoire) sc_provisoire();
@@ -436,6 +471,7 @@ void tests_plans(void) {
       scene++;
     }
     v2w(0x20, 0);
+    v2w(0xE8, 0); v2w(0xA8, 0); v2w(0xAA, 0); v2w(0xAC, 0x0003); v2w(0xAE, 0xFFFF);
     v2w(0xEC, 0); v2w(0xE0, 0); v2w(0xE2, 0); v2w(0xD6, 0); v2w(0x110, 0); v2w(0x112, 0);
     for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
     for (i = 0x100; i < 0x110; i += 2) v2w(i, 0);
@@ -640,6 +676,151 @@ void tests_plans(void) {
       }
       v2w(0xB4, 0); v2w(0xB6, 0); v2w(0xD6, 0);
       for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
+    }
+    // ---- RBG1 (6.2) : toujours le jeu B, registres de NBG0 ; RBG0 garde le jeu A. Banques fixées par
+    // le manuel : noms de motif de RBG1 en B1, ses motifs en B0 ; RBG0 a ses noms de motif en A0 et ses
+    // motifs en A1. Une table de coefficients lue par ligne peut aller dans n'importe quelle banque (A0 ici).
+    {
+      // a, b : transformations de r[] pour RBG0 et RBG1 ; f1 : format de RBG1 (-1 : celui de la transformation) ;
+      // opt : 1 table de coefficients de B (deux mots), 2 table d'un mot avec bits de transparence,
+      // 4 fenêtre W0 sur RBG1, 8 calcul de couleur de RBG1, 16 mosaïque, 32 décalage de couleur
+      static const struct { const char *nom; u8 a, b; signed char f1; u8 p0, p1, opt; } c[] = {
+        {"R1 DESSUS", 1, 0, -1, 2, 3, 0}, {"R1 DESSOUS", 14, 6, -1, 3, 2, 0},
+        {"R1 PRIORITE EGALE", 13, 7, -1, 3, 3, 0}, {"R1 DEMI TOUR", 0, 7, -1, 2, 4, 0},
+        {"R1 REDUCTION 2", 1, 3, -1, 2, 4, 0}, {"R1 AGRANDI 2 ET 4", 1, 4, -1, 2, 4, 0},
+        {"R1 CISAILLEMENT", 1, 9, -1, 2, 4, 0}, {"R1 CENTRE ET VUE", 1, 10, -1, 2, 4, 0},
+        {"R1 ECRAN TOURNE", 1, 8, -1, 2, 4, 0}, {"R1 ZST ET C F", 1, 11, -1, 2, 4, 0},
+        {"R1 HORS ZONE TRANSPARENT", 1, 14, -1, 3, 5, 0}, {"R1 ZONE 512", 1, 15, -1, 3, 5, 0},
+        {"R1 PLAN 2X1", 1, 16, -1, 2, 4, 0}, {"R1 PLAN 2X2", 1, 17, -1, 2, 4, 0},
+        {"R1 PLAN 2X2 HORS ZONE", 1, 18, -1, 2, 4, 0}, {"R1 MOTIFS 2X2", 1, 19, -1, 2, 4, 0},
+        {"R1 2 MOTS 256 COULEURS", 1, 1, 1, 2, 4, 0}, {"R1 RBG0 PLAN 2X2", 17, 1, -1, 4, 2, 0},
+        {"R1 COEFFICIENTS", 1, 0, -1, 2, 4, 1}, {"R1 COEFFICIENTS TRANSPARENT", 1, 0, -1, 2, 4, 2},
+        {"R1 FENETRE", 1, 1, -1, 2, 4, 4}, {"R1 CALCUL DE COULEUR", 1, 1, -1, 2, 4, 8},
+        {"R1 MOSAIQUE", 1, 6, -1, 2, 4, 16}, {"R1 DECALAGE", 1, 1, -1, 2, 4, 32},
+      };
+      static const s32 puissances[8] = {K / 2, K, 2 * K, K / 4, K, K, 2 * K, K / 2};
+      for (i = 0; i < 0x20000; i += 4) REG32(VRAM2 + 0x40000 + i) = hasard();   // motifs de RBG1 en B0
+      for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+        int jeu;
+        v2w(0x20, 0);
+        pose_cram(0);
+        v2w(0x0E, 0x030E);                                       // RAMCTL : A0 noms de motif, A1 motifs (RBG0) ; B0 et B1 à 00
+        for (jeu = 0; jeu < 2; jeu++) {
+          const struct rot *q = &r[jeu ? c[k].b : c[k].a];
+          u32 t = VRAM2 + 0x1F000 + (jeu ? 0x80 : 0), plan = jeu ? 0x60000 : 0, page, carte;
+          int fmt = jeu ? (c[k].f1 >= 0 ? c[k].f1 : q->format) : 0;
+          int mots = fmt == 1 ? 2 : fmt == 2 ? 1 : 0, grand = fmt == 2, couleurs = fmt == 1;
+          const s32 *v = &q->xst;
+          motifs_b0 = jeu;
+          remplit_plan(plan, mots, grand, couleurs, q->plsz == 0 ? 1 : q->plsz == 1 ? 2 : 4);
+          for (i = 0; i < 0x80; i += 4) REG32(t + i) = 0;
+          for (i = 0; i < 13; i++) { REG16(t + i * 4) = (u16)(v[i] >> 10); REG16(t + i * 4 + 2) = (u16)(v[i] << 6); }
+          REG16(t + 0x34) = (u16)q->px; REG16(t + 0x36) = (u16)q->py; REG16(t + 0x38) = (u16)q->pz;
+          REG16(t + 0x3C) = (u16)q->cx; REG16(t + 0x3E) = (u16)q->cy; REG16(t + 0x40) = (u16)q->cz;
+          REG16(t + 0x44) = (u16)(q->mx >> 10); REG16(t + 0x46) = (u16)(q->mx << 6);
+          REG16(t + 0x48) = (u16)(q->my >> 10); REG16(t + 0x4A) = (u16)(q->my << 6);
+          REG16(t + 0x4C) = (u16)(q->kx >> 16); REG16(t + 0x4E) = (u16)q->kx;
+          REG16(t + 0x50) = (u16)(q->ky >> 16); REG16(t + 0x52) = (u16)q->ky;
+          if (jeu && (c[k].opt & 3)) {                           // table par ligne en 0x18000, dKAst = 1
+            REG16(t + 0x54) = (u16)((c[k].opt & 2) ? 0xC000 : 0x6000);
+            REG16(t + 0x58) = 1;
+          }
+          page = mots == 2 ? (grand ? 0x1000 : 0x4000) : (grand ? 0x800 : 0x2000);
+          carte = plan / page;
+          for (i = 0; i < 16; i += 2) v2w((jeu ? 0x60 : 0x50) + i, (u16)((carte & 0x3F) * 0x0101));
+          if (jeu) {
+            v2w(0x3E, (u16)(((carte >> 6) & 7) << 4));
+            v2w(0x28, (u16)(grand | (couleurs << 4)));             // CHCTLA (NBG0) : RBG1
+            v2w(0x30, mots == 2 ? 0 : (u16)(mots == 1 ? (grand ? 0xC000 : 0xC008) : 0x8008));   // PNCN0 : motifs dès 0x2000
+            v2w(0x3A, (u16)(((q->plsz | (q->over << 2)) << 12) | (r[c[k].a].plsz | (r[c[k].a].over << 2)) << 8));
+          } else {
+            v2w(0x2A, 0);                                        // CHCTLB : RBG0, un mot, 16 couleurs
+            v2w(0x38, 0x8004);
+          }
+        }
+        motifs_b0 = 0;
+        if (c[k].opt & 3) {
+          int un_mot = (c[k].opt >> 1) & 1;
+          for (i = 0; i < 256; i++) {
+            u32 h = hasard(), m = (un_mot && (h & 7) == 0) ? 1 : 0, w = (u32)puissances[(h >> 8) & 7];
+            if (un_mot) REG16(VRAM2 + 0x18000 + i * 2) = (u16)((m << 15) | (w >> 6));
+            else REG32(VRAM2 + 0x18000 + i * 4) = w;
+          }
+        }
+        v2w(0xBC, 0x0000); v2w(0xBE, 0xF800);
+        v2w(0xB0, 0); v2w(0xB2, 0);
+        v2w(0xB4, (c[k].opt & 3) ? (u16)(((c[k].opt & 2) ? 0x03 : 0x01) << 8) : 0);
+        v2w(0xB6, 0);
+        v2w(0xC0, 60 * 2); v2w(0xC2, 30); v2w(0xC4, 259 * 2); v2w(0xC6, 149);
+        v2w(0xD0, (c[k].opt & 4) ? 0x0002 : 0);
+        v2w(0xEC, (c[k].opt & 8) ? 0x0001 : 0); v2w(0x108, 12);
+        v2w(0x22, (c[k].opt & 16) ? 0x0301 : 0);
+        v2w(0x110, (c[k].opt & 32) ? 0x0001 : 0); v2w(0x112, 0);
+        v2w(0x114, 40); v2w(0x116, (u16)(-56) & 0x1FF); v2w(0x118, 255);
+        v2w(0xF8, c[k].p1); v2w(0xFC, c[k].p0);
+        v2w(0x20, (u16)(0x0030 | ((k & 2) ? 0x0100 : 0)));        // transparence de RBG1 coupée une fois sur deux
+        for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
+        nom[i] = 0;
+        if (c[k].opt & 8) sc_tolerance(1);                       // arrondi du mélange non documenté
+        sc_modele(nom, "VDP2 6.2");
+        scene++;
+      }
+      v2w(0x20, 0);
+      v2w(0xB4, 0); v2w(0xD0, 0); v2w(0xEC, 0); v2w(0x108, 0); v2w(0x22, 0); v2w(0x110, 0);
+      for (i = 0x114; i < 0x11A; i += 2) v2w(i, 0);
+      for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
+      v2w(0x28, 0); v2w(0x30, 0); v2w(0xF8, 0);
+    }
+    // ---- RBG0 en bitmap (4.10, 4.7) : toute la VRAM est du bruit, déclarée en motifs (RDBS = 11) ;
+    // la table de paramètres passe en 0x7F000, dans le bitmap s'il est grand (le modèle lit la même VRAM).
+    {
+      // a : transformation de r[] ; f : couleurs (0 à 4) ; t : R0BMSZ ; m : décalage de carte ; opt : 1 jeu B, 2 bits spéciaux
+      static const struct { const char *nom; u8 a, f, t, m, opt; } c[] = {
+        {"RB 16C 512X256", 1, 0, 0, 1, 0}, {"RB 16C 512X512 DEMI TOUR", 7, 0, 1, 2, 0},
+        {"RB 256C 512X256 QUART", 6, 1, 0, 3, 0}, {"RB 256C 512X512", 1, 1, 1, 0, 0},
+        {"RB 2048C 512X256", 3, 2, 0, 1, 0}, {"RB 2048C 512X512", 1, 2, 1, 2, 0},
+        {"RB 32KC 512X256", 1, 3, 0, 0, 0}, {"RB 32KC 512X512 REDUIT", 3, 3, 1, 1, 0},
+        {"RB 16MC 512X256", 1, 4, 0, 0, 0}, {"RB 16MC 512X512 AGRANDI", 4, 4, 1, 2, 0},
+        {"RB HORS ZONE TRANSPARENT", 14, 1, 0, 1, 0}, {"RB HORS ZONE 512X512", 14, 0, 1, 1, 0},
+        {"RB ZONE 512 HAUTEUR 256", 15, 1, 0, 1, 0}, {"RB ZONE 512", 15, 0, 1, 3, 0},
+        {"RB CENTRE ET VUE", 10, 1, 1, 0, 0}, {"RB CISAILLEMENT", 9, 0, 0, 2, 0},
+        {"RB JEU B", 7, 1, 0, 2, 1}, {"RB BITS SPECIAUX", 1, 0, 0, 1, 2},
+      };
+      for (i = 0; i < 0x80000; i += 4) REG32(VRAM2 + i) = hasard();
+      for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+        const struct rot *q = &r[c[k].a];
+        int jeu = c[k].opt & 1;
+        u32 t = VRAM2 + 0x7F000 + (jeu ? 0x80 : 0);
+        const s32 *v = &q->xst;
+        v2w(0x20, 0);
+        pose_cram(c[k].f == 2 ? 1 : 0);
+        v2w(0x0E, (u16)(((c[k].f == 2) ? 0x1300 : 0x0300) | 0xFF));    // RAMCTL : quatre banques en motifs ; 2048 couleurs : CRAM mode 1
+        for (i = 0; i < 0x80; i += 4) REG32(t + i) = 0;
+        for (i = 0; i < 13; i++) { REG16(t + i * 4) = (u16)(v[i] >> 10); REG16(t + i * 4 + 2) = (u16)(v[i] << 6); }
+        REG16(t + 0x34) = (u16)q->px; REG16(t + 0x36) = (u16)q->py; REG16(t + 0x38) = (u16)q->pz;
+        REG16(t + 0x3C) = (u16)q->cx; REG16(t + 0x3E) = (u16)q->cy; REG16(t + 0x40) = (u16)q->cz;
+        REG16(t + 0x44) = (u16)(q->mx >> 10); REG16(t + 0x46) = (u16)(q->mx << 6);
+        REG16(t + 0x48) = (u16)(q->my >> 10); REG16(t + 0x4A) = (u16)(q->my << 6);
+        REG16(t + 0x4C) = (u16)(q->kx >> 16); REG16(t + 0x4E) = (u16)q->kx;
+        REG16(t + 0x50) = (u16)(q->ky >> 16); REG16(t + 0x52) = (u16)q->ky;
+        v2w(0xBC, 0x0003); v2w(0xBE, 0xF800);                    // RPTA : 0x7F000 / 2
+        v2w(0xB0, (u16)jeu); v2w(0xB2, 0); v2w(0xB4, 0); v2w(0xB6, 0);
+        v2w(0x2A, (u16)(0x0200 | (c[k].t << 10) | (c[k].f << 12)));   // CHCTLB : RBG0 en bitmap
+        v2w(0x2E, (u16)((hasard() & 7) | ((c[k].opt & 2) ? 0x30 : 0)));   // BMPNB : palette, priorité et calcul spéciaux
+        v2w(0x3A, (u16)((q->over << 2) << (jeu ? 12 : 8)));
+        v2w(0x3E, (u16)(c[k].m << (jeu ? 4 : 0)));
+        v2w(0xEA, (c[k].opt & 2) ? 0x0100 : 0);                  // SFPRMD : RBG0 par point de bitmap
+        v2w(0xFC, (c[k].opt & 2) ? 2 : 3);
+        v2w(0x20, (u16)(0x0010 | ((k & 1) ? 0x1000 : 0)));
+        for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
+        nom[i] = 0;
+        sc_modele(nom, "VDP2 4.10");
+        scene++;
+      }
+      v2w(0x20, 0);
+      v2w(0x2E, 0); v2w(0xEA, 0); v2w(0xBC, 0); v2w(0xBE, 0);
+      v2w(0x0E, 0x0300);
+      mode_cram = -1;
     }
     v2w(0x20, 0);
     v2w(0xB0, 0); v2w(0x2A, 0); v2w(0x38, 0); v2w(0x3A, 0); v2w(0x3E, 0); v2w(0xFC, 0);
