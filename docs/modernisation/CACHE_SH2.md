@@ -280,3 +280,11 @@ lecture d'instruction en RAM basse sont déduits par proportion).
 Non traité : les bus A et B (cartouche, CD, VDP, SCSP), dont l'attente vient du SCU ; et les
 attentes propres à la mémoire de la carte MiSTer (DWAIT, MEM_WAIT_N), qui n'existent pas sur
 la Saturn.
+
+Vérifié avec les derniers coûts (5 décembre 2026) : banc `tests/sh2` identique
+(interpréteur et dynarec, x86-64 et ARM64 sous qemu) ; banc matériel identique à sa
+référence (357 vérifications, dont 44 sur le cache, toutes conformes) ; traces dynarec =
+interpréteur sur Virtua Fighter 2, Sega Rally, Guardian Heroes, Burning Rangers et Astal
+(cache émulé) ; huit jeux de référence aux mêmes écrans sur 6000 images ; 36 jeux de test
+aux mêmes écrans (25 images finales identiques à la passe précédente, 11 décalées dans le
+temps). Mass Destruction toujours sans son introduction (à reprendre, décision de Francois).

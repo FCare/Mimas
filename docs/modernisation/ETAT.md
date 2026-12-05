@@ -511,3 +511,12 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   identique, traces dynarec = interpréteur, huit jeux de référence aux mêmes écrans.
   RÉGRESSION connue : Mass Destruction saute son introduction (arrive à son écran titre).
   PROVISOIRE : BIOS, RAM basse et bus A/B sans attente externe ; instructions toujours en cache.
+
+- **Cache du SH-2 réaligné sur le manuel SH7604** (branche `ordonnanceur`, 5 décembre 2026,
+  détail dans `CACHE_SH2.md`) : structure conforme (bits V, quatre voies, tableau de données
+  commun, par processeur), toute la partition 0x0, instructions dans le cache (code exécuté
+  depuis la ligne en cache), temps d'accès de MiSTer y compris l'attente de DCC.sv sur BIOS et
+  RAM basse, accès directs du dynarec avec ces coûts. 44 vérifications du cache dans le banc
+  matériel, toutes conformes. Cache émulé (`kronos_usecache`) toujours désactivé par défaut ;
+  avec lui le dynarec laisse l'interpréteur exécuter (plus lent). PROVISOIRE : bus A et B sans
+  attente, quelques coûts déduits par proportion, état du cache et du bus hors des sauvegardes.
