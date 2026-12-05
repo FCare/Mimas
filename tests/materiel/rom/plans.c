@@ -633,7 +633,8 @@ void tests_plans(void) {
     // U : 1,0 en virgule fixe à 10 bits ; K : 1,0 pour kx et ky (16 bits de fraction)
 #define U 1024
 #define K 65536
-    struct rot { const char *nom; s32 xst, yst, zst, dxst, dyst, dx, dy, A, B, C, D, E, F; s16 px, py, pz, cx, cy, cz; s32 mx, my, kx, ky; u8 over, plsz, format; };
+    struct rot { const char *nom; s32 xst, yst, zst, dxst, dyst, dx, dy, A, B, C, D, E, F; s16 px, py, pz, cx, cy, cz; s32 mx, my, kx, ky; u8 over, plsz, format, sim; };
+    // sim : attendu du VDP2 de MiSTer simulé (fonctions que le modèle ne couvre pas)
     // format : 0 = un mot 16 couleurs, 1 = deux mots 256 couleurs, 2 = un mot sans retournement, motifs 2 x 2, 16 couleurs
     static const struct rot r[] = {
       {"R IDENTITE", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 0, 0, K, K, 0, 0, 0},
@@ -656,6 +657,13 @@ void tests_plans(void) {
       {"R PLAN 2X2", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 900 * U, 900 * U, K, K, 0, 3, 1},
       {"R PLAN 2X2 HORS ZONE", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 3990 * U, -90 * U, K, K, 2, 3, 0},
       {"R MOTIFS 2X2", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 55 * U, 66 * U, K, K, 0, 0, 2},
+      // motif de dépassement (OVPNRA et OVPNRB, 4.7) hors de la zone de la carte
+      {"R MOTIF DE DEPASSEMENT", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, -100 * U, 1990 * U, K, K, 1, 0, 0, 1},
+      {"R DEPASSEMENT 2X2 256C", 0, 0, 0, 0, U, U, 0, U, 0, 0, 0, U, 0, 0, 0, 0, 0, 0, 0, 3990 * U, -90 * U, K, K, 1, 3, 1, 1},
+      // angles quelconques : produits qui ne tombent pas juste, précision du cœur MiSTer
+      {"R ANGLE 30", 0, 0, 0, 0, U, U, 0, 887, -512, 0, 512, 887, 0, 0, 0, 0, 160, 112, 0, 50 * U, 60 * U, K, K, 0, 0, 0, 1},
+      {"R ANGLE 200 ECHELLE", 0, 0, 0, 0, U, U, 0, -962, 350, 0, -350, -962, 0, 0, 0, 0, 160, 112, 0, 700 * U, 500 * U, 3 * K / 2, 3 * K / 4, 0, 3, 1, 1},
+      {"R PERSPECTIVE", 0, 0, 100 * U, 0, U, U, 0, U, 0, 300, 0, U, -200, 0, 0, 20, 160, 112, 0, 0, 0, K, K, 0, 0, 0, 1},
     };
     unsigned k;
     int ab;
@@ -699,7 +707,9 @@ void tests_plans(void) {
         for (i = 0; q->nom[i]; i++) nom[i] = q->nom[i];
         if (ab) { nom[i++] = ' '; nom[i++] = 'B'; }
         nom[i] = 0;
-        sc_modele(nom, "VDP2 6");
+        v2w(0xB8, (u16)hasard()); v2w(0xBA, (u16)hasard());   // motifs de dépassement : seuls servent avec over = 1
+        if (q->sim) sc_modele_sim(nom, "VDP2 6");
+        else sc_modele(nom, "VDP2 6");
         scene++;
         if (!ab && k < 3 && k != 1) {
           // décalage d'adresse en CRAM de RBG0 (CRAOFB, 10.1), en CRAM modes 0, 1 et 2

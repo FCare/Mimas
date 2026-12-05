@@ -468,3 +468,14 @@ du VDP2 de MiSTer simulé. Le modèle donne la même image sur cinq ; sur la six
 2 x 2) il diffère sur une cellule dont les données débordent de A1 dans B0, où MiSTer lit autre chose
 (hors du manuel). Kronos rend les bons motifs mais avec le biais connu des couleurs sur 24 bits (+1 ou
 +2 par composante) : écart sur les six.
+
+### RBG0 : motif de dépassement et angles quelconques (5 décembre, nuit)
+
+Attendu du VDP2 de MiSTer simulé (le modèle ne couvre pas ces fonctions).
+- Angles quelconques (`R ANGLE 30`, `R ANGLE 200 ECHELLE`, `R PERSPECTIVE` et sa variante B) : Kronos
+  est conforme sur toute la moitié gauche ; seul reste son décalage connu d'un point passé x = 160.
+  Sa précision de calcul des coordonnées tournées est donc celle de MiSTer sur ces cas.
+- Motif de dépassement (`R MOTIF DE DEPASSEMENT`, `R DEPASSEMENT 2X2 256C` et B) : hors de la carte,
+  MiSTer affiche le motif désigné par OVPNRA/OVPNRB, lu comme un nom de motif sur un mot (avec les bits
+  de PNCR), même quand les noms de motif du plan sont sur deux mots. Kronos ne l'affiche pas comme
+  MiSTer : écart sur toute la zone hors carte, sur tout l'écran pour la scène en deux mots.
