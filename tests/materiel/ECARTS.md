@@ -206,6 +206,7 @@ demandent des plans à contenu, 137 hors de portée d'un test matériel.
 résolution) : 968 vérifications, 732 conformes. 352, 640 et 704 points en 224 lignes sont conformes,
 fenêtre comprise. En 240 lignes, Kronos montre sur les lignes 227 à 229 des points dont la couleur
 n'est dans aucune entrée de la CRAM (des sprites RVB, le banc laissant SPCTL en RVB et palette
-mêlés), alors que le tampon de sprites relu par le programme est vide sur ces lignes. Cause non
-cherchée dans Kronos. Restent à couvrir : entrelacés, 256 lignes (PAL), modes moniteur exclusif,
+mêlés), alors que le tampon de sprites relu par le programme est vide sur ces lignes. Rendu OpenGL
+seulement : le rendu Vulkan est conforme sur ces cinq scènes, seul cas où les deux rendus n'ont pas
+le même verdict. Cause non cherchée dans Kronos. Restent à couvrir : entrelacés, 256 lignes (PAL), modes moniteur exclusif,
 bordure (BDCLMD).
