@@ -25,7 +25,7 @@
 // de rotation A ou B, tables de coefficients en VRAM, modes de paramètres 0 à 3 (chapitre 6),
 // RBG0 en bitmap, RBG1 (6.2), sprites de types 8 à F et RVB et palette mêlés (9.1), écran de
 // couleur de ligne inséré (7.1, 11.3), fond par ligne (7.2), gradation (12.2), modes d'écran de 320,
-// 352, 640 et 704 points sur 224 ou 240 lignes non entrelacés (3.1). Pour RBG0 le manuel donne les
+// 352, 640 et 704 points sur 224 ou 240 lignes, non entrelacés, entrelacés simples ou en double densité (2.1, 3.1). Pour RBG0 le manuel donne les
 // formules mais pas la précision des calculs intermédiaires : le modèle n'accepte que les
 // paramètres dont tous les produits tombent juste sur 10 bits de fraction.
 #include <stdint.h>
@@ -34,9 +34,9 @@
 #include <string.h>
 
 // taille de l'image : TVMD (3.1), 320 ou 352 points (normal), 640 ou 704 (haute résolution) ; 224 ou 240 lignes
-static int L = 320, H = 224, haute;
+static int L = 320, H = 224, haute, double_densite;
 #define LMAX 704
-#define HMAX 256
+#define HMAX 512
 enum { O_REGS = 4, O_CRAM = 0x200, O_TAMPON = 0x2000, O_VRAM = 0x42000, TAILLE = 0xC2000 };
 
 static uint8_t e[TAILLE];
@@ -55,6 +55,11 @@ static unsigned cram(unsigned i) {
 }
 static unsigned tampon(int x, int y) {
   unsigned p;
+  if (double_densite) {                          // tampon d'une seule trame : seul un tampon vide est modélisé
+    p = O_TAMPON + ((y >> 1) * 512 + x) * 2;
+    if (e[p] | e[p + 1]) { fprintf(stderr, "hors du modèle : sprites en double densité\n"); exit(2); }
+    return 0;
+  }
   if (haute) return e[O_TAMPON + y * 1024 + x];   // haute résolution : tampon de 1024 x 256 points de 8 bits (VDP1, TVM)
   p = O_TAMPON + (y * 512 + x) * 2;
   return (e[p] << 8) | e[p + 1];
@@ -69,7 +74,8 @@ static void hors_modele(const char *quoi) {
 static int dans_fenetre(int n, int x, int y) {
   unsigned sx = reg(0xC0 + n * 8) & 0x3FF, sy = reg(0xC2 + n * 8) & 0x1FF, ex = reg(0xC4 + n * 8) & 0x3FF, ey = reg(0xC6 + n * 8) & 0x1FF;
   unsigned lw = (reg(0xD8 + n * 4) << 16) | reg(0xDA + n * 4);
-  if (sy > ey || (unsigned)y < sy || (unsigned)y > ey) return 0;
+  if (double_densite) { sy >>= 1; ey >>= 1; }   // table 8.2 : en double densité, le bit 0 est sans effet
+  if (sy > ey || (unsigned)(double_densite ? y >> 1 : y) < sy || (unsigned)(double_densite ? y >> 1 : y) > ey) return 0;
   if (lw & 0x80000000) {
     unsigned a = ((lw & 0x7FFFE) << 1) + (unsigned)y * 4;
     sx = vram16(a) & 0x3FF;
@@ -522,9 +528,18 @@ int main(int argc, char **argv) {
     unsigned tvmd = reg(0x00);
     if (tvmd & 4) hors_modele("mode moniteur exclusif");
     if (((tvmd >> 4) & 3) >= 2) hors_modele("256 lignes (PAL)");
-    if (tvmd & 0xC0) hors_modele("mode entrelacé");
+    // Entrelacé simple (LSMD = 2) : la même image dans les deux trames (2.1), rendue comme le mode non
+    // entrelacé. Double densité (LSMD = 3) : deux fois plus de lignes, chacune une ligne du plan ; bit 0
+    // des coordonnées verticales des fenêtres sans effet (table 8.2). Pas modélisés en entrelacé :
+    // mosaïque, tables par ligne de l'entrelacé simple, rotation, sprites non vides en double densité.
+    if ((tvmd & 0xC0) == 0x40) hors_modele("LSMD = 1 (interdit)");
+    double_densite = (tvmd & 0xC0) == 0xC0;
+    if ((tvmd & 0x80) && (reg(0x22) & 0x1F)) hors_modele("mosaïque en entrelacé");
+    if ((tvmd & 0x80) && (reg(0x20) & 0x30)) hors_modele("rotation en entrelacé");
+    if ((tvmd & 0xC0) == 0x80 && ((reg(0x9A) & 0x3F3F) || (reg(0xD8) & 0x8000) || (reg(0xDC) & 0x8000) || (reg(0xA8) & 0x8000) || (reg(0xAC) & 0x8000)))
+      hors_modele("tables par ligne en entrelacé simple");
     L = largeurs[tvmd & 3];
-    H = ((tvmd >> 4) & 3) ? 240 : 224;
+    H = (((tvmd >> 4) & 3) ? 240 : 224) * (double_densite ? 2 : 1);
     haute = (tvmd & 2) != 0;
     if (haute && (reg(0x20) & 0x30)) hors_modele("RBG0 ou RBG1 en haute résolution");
     if (haute && (reg(0xEC) & 0x8420)) hors_modele("calcul étendu, gradation ou écran de ligne en haute résolution (12.1, 12.2)");

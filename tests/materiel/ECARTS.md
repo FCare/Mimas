@@ -239,3 +239,13 @@ bordure (BDCLMD).
   VBLANK à 225 au lieu de 224, en sort à 105H (261) et monte jusqu'à 106H pendant l'affichage. Le cœur
   MiSTer compte de 0 à ECH puis saute à 1E6H jusqu'à 1FFH (263 lignes) ; ces valeurs et les bords
   exacts des drapeaux ne viennent que de MiSTer, d'où les verdicts provisoires.
+
+## Entrelacés (5 décembre)
+
+6 scènes `E ... ENTRELACE ...` : 1007 vérifications, 743 conformes. Entrelacé simple (même image dans
+les deux trames) et double densité (448 ou 480 lignes, chaque ligne une ligne du plan) : conformes,
+y compris en 704 points. Deux écarts :
+- `E ENTRELACE DOUBLE FENETRE` : en double densité, le bit 0 des coordonnées verticales des fenêtres
+  est sans effet (table 8.2) ; avec un début à 37 la fenêtre commence donc à la ligne 36. Kronos la
+  fait commencer à 37.
+- `E ENTRELACE DOUBLE 240` : les lignes fantômes du mode 240 lignes (OpenGL), ici aux lignes 454 à 459.

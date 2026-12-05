@@ -933,6 +933,9 @@ void tests_plans(void) {
       {"E 640X224", 0x8002, 0}, {"E 704X224", 0x8003, 0}, {"E 704X240", 0x8013, 0},
       {"E 352X240 FENETRE", 0x8011, 1}, {"E 704X224 FENETRE", 0x8003, 1}, {"E 640X240 FENETRE", 0x8012, 1},
       {"E 320X224 FENETRE", 0x8000, 1},
+      // entrelacés (2.1) : simple = même image dans les deux trames ; double densité = 448 ou 480 lignes
+      {"E ENTRELACE SIMPLE", 0x8080, 0}, {"E ENTRELACE DOUBLE", 0x80C0, 0}, {"E 704 ENTRELACE DOUBLE", 0x80C3, 0},
+      {"E ENTRELACE DOUBLE 240", 0x80D0, 0}, {"E ENTRELACE DOUBLE FENETRE", 0x80C0, 1}, {"E 640 ENTRELACE SIMPLE FEN", 0x8082, 1},
     };
     unsigned k;
     vide_sprites();

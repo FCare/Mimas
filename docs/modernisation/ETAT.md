@@ -533,6 +533,8 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   n'affiche le tampon où le manuel le place.
 - 5 décembre (suite) : registres lus (TVSTAT, HCNT, VCNT) : 1001 vérifications, 739 conformes. Kronos :
   HCNT toujours à 0, pas de HBLANK pendant le retour vertical, compteur V différent de MiSTer.
+- 5 décembre (suite) : entrelacés simple et double densité (6 scènes) : 1007 vérifications, 743
+  conformes ; Kronos ne masque pas le bit 0 des coordonnées verticales des fenêtres en double densité.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a
