@@ -520,8 +520,22 @@ le processeur du son est un 68000.
   change (durées d'instructions), à faire écouter par Francois. `kronos-run --son` donne
   l'empreinte du son.
   - Non couvert : erreurs d'adresse (Musashi est compilé sans), interruptions, STOP, trace.
-- **À faire** : DMA et interruptions de la SCU (simuler `SCU.sv` entière, ce qui fixera aussi
-  le DMA du DSP), DSP du SCSP.
+- **DSP du SCSP** : trois écarts corrigés (bit NOFL lu au bit 15 au lieu du bit 8, programme
+  arrêté au dernier pas non nul au lieu des 128 pas, adresse mémoire sur 18 bits au lieu de
+  19). Banc `tests/scsp-dsp` contre le DSP de Mednafen : aucun écart sur 100 000 programmes
+  (2 994 essais sur 3 000 différaient avant). Images de Sega Rally identiques toutes les 250
+  images sur 4 250 ; l'empreinte de fin de passe de ce jeu change (la dernière image n'est pas
+  livrée au même instant, le fil son étant plus chargé).
+  - PROVISOIRE : le cœur MiSTer n'est pas encore simulé pour ce DSP (seule la disposition des
+    champs de l'instruction a été confrontée, identique à Mednafen).
+- **SCU, DMA et interruptions** : à faire. Constats à la lecture de `scu.c` contre `SCU.sv` et
+  Mednafen : transferts par unités de 2 ou 4 octets seulement (pas de compte ni d'adresse non
+  alignés), registres d'adresse jamais mis à jour après un DMA (bits RUP et WUP), pas
+  d'interruption de DMA illégal, DSTP sans effet, registres relus sans masque, les trois
+  niveaux avancent en même temps. `SCU.sv` entière se compile sous Verilator (recette dans
+  `tests/scu-dsp/mister/adapte.py` et son en-tête) ; le modèle avec ses bus est monté par le
+  fil de l'ordonnanceur (`outils/temps-sh7604`), à réutiliser ici : programme SH-2 de test
+  exécuté par le SH7604 simulé, mêmes essais passés à Kronos par le banc matériel.
 
 ## Banc de test matériel (branche `banc-materiel`, 4 décembre 2026)
 
