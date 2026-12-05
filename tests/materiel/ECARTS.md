@@ -369,3 +369,14 @@ lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
 - Défilement vertical par colonne : la simulation tranche, une entrée par cellule du plan, la première pour
   la cellule en partie visible au bord gauche. Le modèle est aligné (plus de scène provisoire) ; l'écart de
   Kronos (entrée c + 1) est confirmé.
+
+## Durées de tracé du VDP1 (V1-5, 5 décembre, nuit)
+
+9 scènes `D ...` : la durée entre l'ordre de tracé et CEF, mesurée au compteur libre du SH-2 (FRT) et
+rapportée au nombre de tics d'une image mesuré à côté, contre la durée que donne le VDP1 du cœur MiSTer
+simulé. Provisoires : le banc de simulation sert la VRAM et le tampon sans attente (durée du cœur réel
+peut-être plus longue), et la mesure dépend du FRT de l'émulateur.
+- `FRT TICS PAR IMAGE A 1 %` : le FRT de Kronos compte de 320 000 à 390 000 tics par image selon les
+  passes au lieu de 56 150 (φ/8 : 449 204 φ par image NTSC de 224 lignes) ; écart.
+- Kronos met de 2,3 à 5,5 fois plus longtemps que la simulation : 4,6 images au lieu de 0,83 pour quatre
+  polygones plein écran, 0,84 au lieu de 0,20 pour 60 lignes.

@@ -551,6 +551,9 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - 5 décembre (soir) : VDP2 de MiSTer simulé (`tests/materiel/modele/vdp2_mister`), identique au modèle
   du manuel sur 463 scènes sur 552 ; 9 scènes de cycles VRAM (V2-10). 1073 vérifications, 762 conformes.
   À traiter : les 83 scènes où MiSTer et le modèle divergent (liste dans ECARTS.md).
+- 5 décembre (nuit) : divergences MiSTer/modèle triées (calcul étendu, colonnes, accès T4 de NBG1, zoom au
+  quart ; coefficients encore ouverts) ; V1-5 commencé : FRT de Kronos environ 6 fois trop rapide, tracés
+  du VDP1 2 à 5 fois plus lents que le VDP1 de MiSTer simulé (provisoire). 1083 vérifications.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a

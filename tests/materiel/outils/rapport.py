@@ -94,6 +94,16 @@ def comparer_scenes(prefixe, modele=None):
                 if m.returncode != 0:
                     r["detail"] = m.stderr.strip() or "échec du modèle du VDP1"
                     continue
+                if etat[0x10:0x14] == b"DUR1":
+                    # scène de durée (V1-5) : durée mesurée (tics du FRT / tics par image) contre cycles du VDP1
+                    # simulé / cycles par image ; écart admis : 10 %
+                    mesure, image = struct.unpack(">II", etat[0x14:0x1C])
+                    cycles = int(m.stdout.split()[1]) if m.stdout.startswith("cycles") else 0
+                    mesure_i = mesure / image if image else 0.0       # en images
+                    attendu_i = cycles / 898408.0                      # 263 lignes de 3416 cycles
+                    r["ecarts"] = 0 if attendu_i and abs(mesure_i - attendu_i) <= 0.1 * attendu_i else 1
+                    r["detail"] = "" if r["ecarts"] == 0 else "durée mesurée %.3f image, attendu %.3f (%d cycles du VDP1)" % (mesure_i, attendu_i, cycles)
+                    continue
                 _, _, pm = lire_ppm(base + ".modele.ppm")
                 ecarts, premier, x0, y0, x1, y1, quart = 0, None, 320, 224, -1, -1, 0
                 image = bytearray(320 * 224 * 3)

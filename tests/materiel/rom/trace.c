@@ -115,6 +115,46 @@ static void scene(const char *nom) {
   REG32(BM_ETAT) = 0;
 }
 
+// Durée d'un tracé (V1-5), mesurée au compteur libre du SH-2 maître (FRT, φ/8) entre l'ordre de tracé et
+// CEF ; le compteur de 16 bits est relu en boucle pour cumuler ses tours, et la durée est rapportée au
+// nombre de tics d'une image mesuré à côté (le rythme du FRT est vérifié à part). L'attendu est la durée
+// que donne le VDP1 du cœur MiSTer simulé, en images (898 408 cycles de l'horloge du système par image).
+#define FRC_H REG8(0xFFFFFE12)
+#define FRC_L REG8(0xFFFFFE13)
+#define TCR_ REG8(0xFFFFFE16)
+static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
+static u32 tics_image;                                    // tics du FRT par image, mesurés : les durées sont rapportées à l'image
+static void scene_duree(const char *nom) {
+  u32 i, total = 0;
+  u16 avant, t;
+  commande(0x8000);
+  REG32(BM_ETAT) = 0;
+  REG16(BM_ETAT + 4) = 0;
+  REG16(BM_ETAT + 6) = 3;
+  for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x2000 + i) = REG32(VRAM1 + i);
+  for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x42000 + i) = REG32(TAMPON + i);
+  TCR_ = 0;                                               // φ/8
+  avant = frc();
+  PTMR_ = 1;
+  for (i = 0; i < 8000000; i++) {
+    t = frc();
+    total += (u16)(t - avant);
+    avant = t;
+    if (EDSR_ & 2) break;
+  }
+  for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x82000 + i) = REG32(TAMPON + i);
+  REG32(BM_ETAT + 0x10) = 0x44555231;                     // "DUR1" : scène de durée
+  REG32(BM_ETAT + 0x14) = total;
+  REG32(BM_ETAT + 0x18) = tics_image;
+  REG32(BM_ETAT) = 0x4B425631;
+  // PROVISOIRE : le banc de simulation sert la VRAM et le tampon sans attente, la durée du cœur réel peut
+  // être plus longue ; et la mesure dépend du FRT de l'émulateur, dont le rythme est vérifié à part
+  sc_provisoire();
+  sc_modele_vdp1(nom, "VDP1 DUREE");
+  REG32(BM_ETAT) = 0;
+  REG32(BM_ETAT + 0x10) = 0;
+}
+
 void tests_trace(void) {
   // genre, mode de tracé (CMDPMOD), nombre de figures, zone des sommets
   static const struct { const char *nom; u8 genre, n; u16 pmod; s16 x0, y0, x1, y1; } s[] = {
@@ -164,5 +204,48 @@ void tests_trace(void) {
     else debut_liste(0, 0, 319, 223, 0, 0);
     for (i = 0; i < s[k].n; i++) figure(s[k].genre, s[k].pmod, s[k].x0, s[k].y0, s[k].x1, s[k].y1);
     scene(s[k].nom);
+  }
+
+  // durées de tracé (V1-5)
+  {
+    static const struct { const char *nom; u8 genre, n; u16 pmod; s16 x0, y0, x1, y1; } d[] = {
+      {"D POLYGONES PLEIN ECRAN", 9, 4, 0x00C0, 0, 0, 0, 0}, {"D PETITS POLYGONES", 2, 60, 0x00C0, 100, 60, 140, 90},
+      {"D POLYGONES DEMI TRANSP", 9, 4, 0x00C3, 0, 0, 0, 0}, {"D POLYGONES GOURAUD", 9, 4, 0x00C4, 0, 0, 0, 0},
+      {"D LIGNES", 0, 60, 0x00C0, 0, 0, 319, 223}, {"D SPRITES NORMAUX", 6, 30, 0x0028, 0, 0, 250, 160},
+      {"D AGRANDIS", 4, 10, 0x0028, 0, 0, 319, 223}, {"D DEFORMES", 3, 10, 0x0028, 0, 0, 319, 223},
+      {"D DEFORMES 16 COULEURS", 3, 10, 0x0000, 0, 0, 319, 223},
+    };
+    unsigned k2;
+    bm_section("VDP1 DUREES");
+    {
+      // relevé : tics du compteur libre par image (attendu vers 56 000 à φ = 26,87 MHz)
+      u32 tot = 0, j;
+      u16 av, tt;
+      TCR_ = 0;
+      while (!(REG16(0x25F80004) & 8)) {}
+      while (REG16(0x25F80004) & 8) {}
+      av = frc();
+      for (j = 0; j < 2; j++) {
+        while (!(REG16(0x25F80004) & 8)) { tt = frc(); tot += (u16)(tt - av); av = tt; }
+        while (REG16(0x25F80004) & 8) { tt = frc(); tot += (u16)(tt - av); av = tt; }
+      }
+      // une image NTSC de 224 lignes = 263 lignes de 427 points de 4 φ = 449 204 φ, soit 56 150 tics à φ/8
+      bm_ref("SH2 FRT");
+      bm_verifie("FRT TICS PAR IMAGE A 1 %", 1, (u32)(tot / 2 >= 55589 && tot / 2 <= 56712));
+      bm_releve("FRT TICS PAR IMAGE", tot / 2);
+      tics_image = tot / 2;
+    }
+    for (k2 = 0; k2 < sizeof d / sizeof d[0]; k2++) {
+      debut_liste(0, 0, 319, 223, 0, 0);
+      for (i = 0; i < d[k2].n; i++) {
+        if (d[k2].genre == 9) {                           // polygone plein écran
+          volatile u16 *c = commande(4);
+          c[2] = d[k2].pmod; c[3] = (u16)(hasard() | 0x8000);
+          c[6] = 0; c[7] = 0; c[8] = 319; c[9] = 0; c[10] = 319; c[11] = 223; c[12] = 0; c[13] = 223;
+          c[14] = (u16)((TABLES + (hasard() & 0xFF) * 8) / 8);
+        } else figure(d[k2].genre, d[k2].pmod, d[k2].x0, d[k2].y0, d[k2].x1, d[k2].y1);
+      }
+      scene_duree(d[k2].nom);
+    }
   }
 }

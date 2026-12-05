@@ -7,7 +7,8 @@
 // les 256 premiers Ko de la VRAM du VDP1 (liste de commandes, textures, tables) ; en 42000H le
 // tampon de tracé avant le tracé ; en 82000H le tampon relu après (ignoré ici). Le simulateur part
 // du tampon d'avant, lance le tracé et le laisse finir ; l'image écrite (512 x 256) porte dans
-// chaque point le mot du tampon : octet haut en rouge, octet bas en vert.
+// chaque point le mot du tampon : octet haut en rouge, octet bas en vert. Sur la sortie standard :
+// « cycles N », la durée du tracé en cycles de l'horloge du système (53,69 MHz en 320 points).
 #include "VVDP1.h"
 #include "verilated.h"
 #include <cstdio>
@@ -65,6 +66,7 @@ int main(int argc, char **argv) {
     if (c > 200 && !t->IRQ_N && fin < 0) fin = c + 64;   // CEF à 1 : on laisse finir les dernières écritures
     if (fin >= 0 && c >= fin) break;
   }
+  if (fin >= 0) std::printf("cycles %ld\n", fin - 64 - 100);   // de l'ordre de tracé à CEF, en cycles de l'horloge du système
   if (fin < 0) { std::fprintf(stderr, "vdp1ref : tracé non terminé (%ld lectures de VRAM, %ld écritures)\n", n_rd, n_wr); return 3; }
   if (!(f = std::fopen(argv[2], "wb"))) return 1;
   std::fprintf(f, "P6\n512 256\n255\n");
