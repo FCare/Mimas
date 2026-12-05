@@ -40,8 +40,14 @@ if(KRONOS_BUILD_APP)
   target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
   target_link_libraries(imgui PUBLIC SDL3::SDL3-static Vulkan::Vulkan)
 
-  add_executable(kronos app/main.cpp app/settings.cpp app/vk_display.cpp)
+  add_executable(kronos app/main.cpp app/settings.cpp app/vk_display.cpp app/input.cpp app/input_ui.cpp)
   find_package(OpenGL REQUIRED)
   target_link_libraries(kronos PRIVATE libretro_host imgui OpenGL::GL)
   target_compile_options(kronos PRIVATE -Wall -Wextra)
+
+  # Test des manettes sans fenêtre ni matériel (manettes virtuelles de SDL).
+  add_executable(test-manettes test/test_manettes.cpp app/input.cpp)
+  target_include_directories(test-manettes PRIVATE ${LIBRETRO_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(test-manettes PRIVATE SDL3::SDL3-static)
+  target_compile_options(test-manettes PRIVATE -Wall -Wextra)
 endif()

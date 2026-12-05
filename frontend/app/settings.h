@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "input.h"
+
 namespace kronos {
 
 struct Settings {
@@ -21,6 +23,7 @@ struct Settings {
   // filtre de sortie (kronos_video_filter_type : 0 aucun, 3 adaptatif, 5 bob, 6 lignes de balayage).
   std::string upscale_filter = "none";
   std::string output_filter = "0";
+  InputConfig input;  // manettes et clavier (clés « input.* »)
 
   static std::string config_dir();
   void load();

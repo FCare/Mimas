@@ -33,6 +33,7 @@ void Settings::load() {
     else if (key == "upscale_filter") upscale_filter = value;
     else if (key == "output_filter") output_filter = value;
     else if (key == "renderer") renderer = value == "opengl" ? "opengl" : "vulkan";
+    else input.set(key, value);
   }
 }
 
@@ -44,6 +45,7 @@ void Settings::save() const {
       << "\nshow_fps=" << (show_fps ? 1 : 0) << "\nrenderer=" << renderer
       << "\nupscale_filter=" << upscale_filter << "\noutput_filter=" << output_filter << "\n";
   for (const auto& r : recent) out << "recent=" << r << "\n";
+  input.write(out);
 }
 
 void Settings::add_recent(const std::string& path) {

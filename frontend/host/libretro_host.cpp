@@ -151,8 +151,8 @@ bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::str
       if (error) *error = "le cœur n'a pas demandé de contexte Vulkan";
       return false;
     }
-    api_->set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
-    api_->set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+    api_->set_controller_port_device(0, port_device_[0]);
+    api_->set_controller_port_device(1, port_device_[1]);
     if (hw_.context_reset) hw_.context_reset();
     game_loaded_ = true;
     return true;
@@ -183,8 +183,8 @@ bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::str
   api_->get_system_av_info(&av_);
   create_framebuffer();
   // Manette numérique standard sur les deux ports (sans quoi le cœur ignore les boutons).
-  api_->set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
-  api_->set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+  api_->set_controller_port_device(0, port_device_[0]);
+  api_->set_controller_port_device(1, port_device_[1]);
   if (hw_.context_reset) hw_.context_reset();
   game_loaded_ = true;
   return true;
@@ -390,11 +390,24 @@ size_t LibretroHost::audio_batch_cb(const int16_t* data, size_t frames) {
 
 void LibretroHost::input_poll_cb() {}
 
-int16_t LibretroHost::input_state_cb(unsigned port, unsigned device, unsigned, unsigned id) {
-  if (port > 1 || (device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD) return 0;
+int16_t LibretroHost::input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
+  if (port > 1) return 0;
+  if ((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG) {
+    const int16_t* a = g_host->analog_[port];
+    if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT) return id == RETRO_DEVICE_ID_ANALOG_X ? a[0] : id == RETRO_DEVICE_ID_ANALOG_Y ? a[1] : 0;
+    if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return id == RETRO_DEVICE_ID_JOYPAD_L2 ? a[2] : id == RETRO_DEVICE_ID_JOYPAD_R2 ? a[3] : 0;
+    return 0;
+  }
+  if ((device & RETRO_DEVICE_MASK) != RETRO_DEVICE_JOYPAD) return 0;
   const uint16_t b = g_host->buttons_[port];
   if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<int16_t>(b);
   return (b >> id) & 1;
+}
+
+void LibretroHost::set_port_device(unsigned port, unsigned device) {
+  if (port > 1 || port_device_[port] == device) return;
+  port_device_[port] = device;
+  if (game_loaded_) api_->set_controller_port_device(port, device);
 }
 
 }  // namespace kronos

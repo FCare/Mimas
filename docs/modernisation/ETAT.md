@@ -29,6 +29,22 @@ Dernière mise à jour : 4 décembre 2026.
   cœur), glisser-déposer d'un disque, clavier et manettes, son par flux SDL. Réglages dans
   `~/.config/kronos/kronos.ini` ; le BIOS est lié (pas copié) dans `~/.config/kronos/system`.
   Vérifié sur Sega Rally (capture après 1500 images).
+  - **Manettes** (`frontend/app/input.{h,cpp}`, fenêtre `input_ui.cpp`, 5 décembre 2026) :
+    manettes reconnues par l'API gamepad de SDL, branchées et débranchées à chaud (message dans
+    la barre de menus). Une manette en place garde son port quand l'autre est débranchée ; on
+    peut choisir la manette de chaque joueur (retenue par son identifiant SDL) ou « aucune ».
+    Réglages > Manettes et clavier : pour chaque bouton Saturn, deux commandes de manette
+    (bouton ou demi-axe) et une touche, saisies en les actionnant ; le nom du bouton s'allume
+    quand il est tenu. Périphérique par port : manette numérique, manette 3D (stick gauche et
+    gâchettes analogiques, zone morte réglable) ou rien ; l'hôte sait maintenant servir
+    `RETRO_DEVICE_ANALOG` et changer de périphérique en cours de jeu. Tout est dans
+    `kronos.ini` (clés `input.*`) ; un `gamecontrollerdb.txt` posé dans `~/.config/kronos`
+    est chargé au démarrage pour les manettes que SDL ne connaît pas. `kronos --manettes`
+    ouvre la fenêtre au démarrage.
+    Test sans fenêtre ni matériel : `test-manettes` (manettes virtuelles de SDL, 43
+    vérifications). **Non vérifié** : aucune vraie manette n'était branchée sur la machine ;
+    la manette 3D n'a pas été essayée dans un jeu qui s'en sert (Nights), seul le démarrage
+    de VF2 avec ce périphérique a été lancé.
   - Pas de synchronisation verticale : sur ce bureau, une fenêtre non visible bloquait
     l'échange d'images plusieurs secondes. Le rythme vient de l'horloge (`SDL_DelayPrecise`).
   - Repli sur X11 quand la session Wayland n'annonce aucun écran à SDL.
