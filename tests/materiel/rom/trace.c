@@ -107,7 +107,10 @@ static void scene(const char *nom) {
   REG32(BM_ETAT) = 0;
   REG16(BM_ETAT + 4) = tvmr_mode;                         // TVMR
   REG16(BM_ETAT + 6) = (u16)(3 | fbcr_entrelace);         // FBCR
-  FBCR_ = fbcr_entrelace;
+  // Le VDP1 reste en mode manuel (FCM = 1) : avec FCM = 0 le tampon changerait à chaque image, donc
+  // pendant la relecture. DIE et DIL s'écrivent avec FCM = FCT = 1 : un changement manuel, attendu
+  // (deux retours verticaux) avant de ranger le tampon « avant ».
+  if (fbcr_entrelace) { attente_vblank(); FBCR_ = (u16)(3 | fbcr_entrelace); attente_vblank(); attente_vblank(); }
   TVMR_ = tvmr_mode;
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x2000 + i) = REG32(VRAM1 + i);
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x42000 + i) = REG32(TAMPON + i);
@@ -115,7 +118,7 @@ static void scene(const char *nom) {
   for (i = 0; i < 8000000; i++) if (EDSR_ & 2) break;
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x82000 + i) = REG32(TAMPON + i);
   REG32(BM_ETAT) = 0x4B425631;                            // "KBV1"
-  if (fbcr_entrelace) FBCR_ = 0;
+  if (fbcr_entrelace) { attente_vblank(); FBCR_ = 3; attente_vblank(); attente_vblank(); }
   if (tvmr_mode) TVMR_ = 0;
   sc_modele_vdp1(nom, "VDP1 6");
   REG32(BM_ETAT) = 0;
