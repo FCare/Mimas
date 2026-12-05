@@ -1023,6 +1023,97 @@ static void tickets(void) {
   attente_vblank();
 }
 
+// ---- changement de tampon, effacement, arrêt forcé (V1-4 ; manuel VDP1 4.2, 4.5 à 4.8) ------------
+#define TVSTAT_1 REG16(0x25F80004)
+static void apres_vblank_out(void) { while (!(TVSTAT_1 & 8)) {} while (TVSTAT_1 & 8) {} }
+static u16 sonde(void) { return REG16(TAMPON + (100 * 512 + 100) * 2); }
+static void carre(u16 c) {
+  n_cmd = 0;
+  decoupe_systeme(319, 223);
+  decoupe_utilisateur(0, 0, 319, 223);
+  coordonnees_locales(0, 0);
+  rectangle(ECD | SPD, c, 90, 90, 110, 110);
+  trace();
+}
+// FBCR s'écrit juste après la fin du retour vertical (4.2) ; le changement a lieu au changement
+// d'image suivant : on attend deux retours verticaux.
+static void fbcr(u16 v) { apres_vblank_out(); FBCR = v; attente_vblank(); attente_vblank(); }
+
+static void changement(void) {
+  int i;
+  u16 c;
+  bm_section("VDP1 CHANGEMENT ET ARRET");
+  bm_ref("VDP1 4.2");
+  EWLR = 0; EWRR = (40 << 9) | 223;
+  carre(RVB(31, 0, 0));                           // tampon P
+  fbcr(3);
+  carre(RVB(0, 31, 0));                           // tampon Q
+  fbcr(3);
+  bm_verifie("CHANGEMENT RETOUR AU 1ER", RVB(31, 0, 0), sonde());
+  fbcr(3);
+  bm_verifie("CHANGEMENT RETOUR AU 2E", RVB(0, 31, 0), sonde());
+  // effacement manuel (FCM = 1, FCT = 0) : le tampon affiché (P) est effacé, pas celui de tracé (Q)
+  EWDR = RVB(0, 0, 31);
+  fbcr(2);
+  bm_verifie("EFFACEMENT GARDE LE TRACE", RVB(0, 31, 0), sonde());
+  fbcr(3);
+  bm_verifie("EFFACEMENT DE L AFFICHE", RVB(0, 0, 31), sonde());
+  // effacement et changement par VBE (TVMR bit 3), posés juste après l'entrée du retour vertical :
+  // le tampon affiché (Q) est effacé pendant le retour vertical puis devient celui de tracé
+  EWDR = RVB(31, 31, 0);
+  attente_vblank();
+  TVMR = 8;
+  FBCR = 3;
+  apres_vblank_out();
+  TVMR = 0;
+  attente_vblank();
+  bm_verifie("VBE EFFACE PUIS CHANGE", RVB(31, 31, 0), sonde());
+  fbcr(3);
+  bm_verifie("VBE N EFFACE QU UN TAMPON", RVB(0, 0, 31), sonde());
+  EWDR = 0;
+
+  // tracé long : 40 polygones plein écran, puis un carré sur la sonde
+  bm_ref("VDP1 4.6");
+  n_cmd = 0;
+  decoupe_systeme(319, 223);
+  decoupe_utilisateur(0, 0, 319, 223);
+  coordonnees_locales(0, 0);
+  for (i = 0; i < 40; i++) rectangle(ECD | SPD, (u16)(RVB(i & 31, 8, 8)), 0, 0, 319, 223);
+  rectangle(ECD | SPD, RVB(1, 2, 3), 90, 90, 110, 110);
+  commande(FIN);
+  PTMR = 1;
+  c = EDSR;
+  bm_verifie("CEF PENDANT UN LONG TRACE", 0, (u32)((c >> 1) & 1));
+  bm_ref("VDP1 4.8");
+  bm_verifie("COPR AVANT LA FIN", 1, (u32)(COPR < (u16)((n_cmd - 1) * 4)));
+  for (i = 0; i < 4000000; i++) if (EDSR & 2) break;
+  bm_ref("VDP1 4.6");
+  bm_verifie("CEF A LA FIN DU LONG TRACE", 1, (u32)((EDSR >> 1) & 1));
+  bm_verifie("LONG TRACE COMPLET", RVB(1, 2, 3), sonde());
+  fbcr(3);
+  bm_ref("VDP1 4.7");
+  bm_verifie("LOPR APRES CHANGEMENT", (u32)((n_cmd - 1) * 4), LOPR);
+  bm_verifie("BEF APRES CHANGEMENT", 1, EDSR & 1);
+  fbcr(3);
+
+  // arrêt forcé (ENDR, 4.5) juste après le départ : la dernière commande n'est pas tracée et CEF reste à 0
+  bm_ref("VDP1 4.5");
+  carre(RVB(0, 0, 0));
+  n_cmd = 0;
+  decoupe_systeme(319, 223);
+  decoupe_utilisateur(0, 0, 319, 223);
+  coordonnees_locales(0, 0);
+  for (i = 0; i < 40; i++) rectangle(ECD | SPD, RVB(8, 8, i & 31), 0, 0, 319, 223);
+  rectangle(ECD | SPD, RVB(3, 2, 1), 90, 90, 110, 110);
+  commande(FIN);
+  PTMR = 1;
+  ENDR = 0;
+  for (i = 0; i < 200000; i++) {}
+  bm_verifie("ARRET FORCE SANS CEF", 0, (u32)((EDSR >> 1) & 1));
+  bm_verifie("ARRET FORCE AVANT LA FIN", 1, (u32)(sonde() != RVB(3, 2, 1)));
+  PTMR = 0;
+}
+
 void tests_vdp1(void) {
   // Mise en place : TV normale, mode manuel avec un changement de tampon (4.2), puis le
   // tampon de tracé ne bouge plus.
@@ -1045,6 +1136,7 @@ void tests_vdp1(void) {
   enchainement();
   limites();
   tickets();
+  changement();
 
   bm_section("VDP1 FIN DE TRACE");
   bm_ref("VDP1 4.6");

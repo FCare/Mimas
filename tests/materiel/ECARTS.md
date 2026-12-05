@@ -268,3 +268,11 @@ prend effet suit les bords des drapeaux du cœur MiSTer. 1015 vérifications, 74
   Vulkan est conforme (rendu par bandes, `docs/modernisation/RENDU_PAR_BANDES.md`).
 - NBG1 allumé à la ligne 120 : au-dessus, là où NBG0 est transparent, Kronos montre du noir au lieu
   de la couleur du fond (1F64H en fin de VRAM).
+
+## VDP1 : changement de tampon, effacement, arrêt forcé (V1-4, 5 décembre)
+
+14 vérifications (`changement()` dans `rom/vdp1.c`) : changement manuel aller et retour sans
+effacement, effacement manuel du seul tampon affiché, effacement et changement par VBE, CEF à 0
+pendant un long tracé puis à 1, COPR avant la fin, LOPR et BEF après le changement, arrêt forcé par
+ENDR (CEF reste à 0, la dernière commande n'est pas tracée) : toutes conformes.
+1029 vérifications, 758 conformes.

@@ -40,9 +40,9 @@ Copies locales : `~/workspace/saturnVulkan-refs/bancs`.
 | Agrandissement et réduction avec texture non unie, HSS, obliques quelconques, déformés quelconques | Z | à faire, même réserve |
 | Les 16 points de zoom, codes interdits | Z | à faire |
 | Zone d'effacement en mode 1 cycle : dans la zone, hors zone, zone partielle, EWLR = EWRR = 0 (tickets 1327, 1351, 1363) ; demi-transparence cumulée (ticket 691) | Z | fait |
-| Changement de tampon : modes manuels (effacer, changer, effacer et changer), VBE, image tracée à N visible à N + 1 | Z | à faire |
+| Changement de tampon : modes manuels (effacer, changer, effacer et changer), VBE, image tracée à N visible à N + 1 | V | fait par relecture, sauf la visibilité à N + 1 |
 | EDSR en tracé automatique (PTMR = 2) sur trois images (ticket 1466) ; origine locale conservée entre listes (1036) ; calculs de couleur sur palette (474, 557) ; MSB ON avec maillage (957) | V, Z | fait |
-| LOPR, COPR en cours de tracé, arrêt forcé (ENDR) | V, T | à faire |
+| LOPR, COPR en cours de tracé, arrêt forcé (ENDR) | V, T | fait |
 | Temps de tracé, dépassement d'une image, interruption de fin de tracé | T | à faire |
 | Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | à faire |
 | Bit 15 des points écrits en demi-luminance, Gouraud, demi-transparence | Z | non tranché par le manuel : à relever sur console |
@@ -154,7 +154,7 @@ refus est la liste de ce qui reste.
 | V1-1 | VDP1 en mode normal 16 bits, figures sur les axes | fait |
 | V1-2 | Modèle de tracé du VDP1 sur l'hôte : obliques, polygones et sprites déformés quelconques, agrandissement et réduction, HSS, Gouraud interpolé, pré-découpe. Le manuel donne le principe, pas toujours l'arrondi : mesures sur console à prévoir | à faire |
 | V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | fait en partie : 8 bits en haute résolution (3 relectures, 10 scènes d'affichage) ; restent le mode rotation 512 x 512, le mode HDTV, le double entrelacement |
-| V1-4 | Modes manuels d'effacement et de changement, VBE, arrêt forcé, LOPR, COPR en cours de tracé | à faire |
+| V1-4 | Modes manuels d'effacement et de changement, VBE, arrêt forcé, LOPR, COPR en cours de tracé | fait (14 vérifications, toutes conformes) ; reste « image tracée à N visible à N + 1 » (capture) |
 | V1-5 | Durées de tracé, interruption de fin, accès du processeur pendant le tracé | à faire |
 
 Les tranches V2-1 à V2-8 et V1-2 à V1-4 ne dépendent que du manuel et du banc. V2-9 demande

@@ -539,6 +539,8 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   En OpenGL, Kronos ignore un changement de défilement en cours d'image et rend toute l'image avec la
   VRAM de fin d'image ; le rendu Vulkan (par bandes) est conforme sur ces trois scènes. Les deux rendus
   ignorent un changement de calcul de couleur en cours d'image.
+- 5 décembre (suite) : VDP1 V1-4 (changement et effacement manuels, VBE, ENDR, LOPR, COPR) : 14
+  vérifications conformes. 1029 vérifications, 758 conformes (OpenGL).
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a
