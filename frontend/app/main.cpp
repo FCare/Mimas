@@ -122,7 +122,6 @@ struct App {
       return;
     }
     game_path = path;
-    if (std::getenv("KRONOS_TRACE")) std::fprintf(stderr, "[interface] cadence du cœur : %.2f images par seconde\n", host->av_info().timing.fps);
     settings.add_recent(path);
     settings.last_dir = fs::path(path).parent_path().string();
     settings.save();

@@ -72,6 +72,13 @@ static int upscale_filter = 0;  /* UP_NONE, UP_HQ4X, UP_4XBRZ, UP_6XBRZ */
 
 static int g_skipframe = 0;
 static int g_videoformattype = -1;
+/* Norme vidéo : la zone du disque décide (Europe = PAL, 50 images par seconde), sauf si
+   l'option kronos_videoformattype force une norme. L'option est prise au démarrage et à
+   chaque redémarrage de la machine, jamais en cours de partie. */
+static int applied_videoformattype = -1; /* valeur de l'option en vigueur */
+static int announced_pal = -1;           /* norme de la dernière cadence donnée au frontal */
+static void apply_video_format(int redetect);
+static void sync_video_format(void);
 static int g_usecache = 0;
 static int resolution_mode = RES_ORIGINAL;
 static int initial_resolution_mode = 0;
@@ -794,8 +801,7 @@ static void context_reset(void)
       first_ctx_reset = 0;
       YabauseInit(&yinit);
       init_cheevos();
-      if (g_videoformattype != -1)
-         YabauseSetVideoFormat(g_videoformattype);
+      apply_video_format(0);
       OSDChangeCore(OSDCORE_DUMMY);
    }
    else
@@ -856,8 +862,7 @@ static void vk_context_reset(void)
       first_ctx_reset = 0;
       YabauseInit(&yinit);
       init_cheevos();
-      if (g_videoformattype != -1)
-         YabauseSetVideoFormat(g_videoformattype);
+      apply_video_format(0);
       OSDChangeCore(OSDCORE_DUMMY);
    }
    else
@@ -1260,6 +1265,7 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
    int base_height = (force_downsampling && rendering_started ? _Ygl->rheight : game_height);
 
    info->timing.fps            = (retro_get_region() == RETRO_REGION_NTSC ? 60.0f : 50.0f);
+   announced_pal               = (retro_get_region() == RETRO_REGION_PAL);
    info->timing.sample_rate    = SAMPLERATE;
    info->geometry.base_width   = base_width;
    info->geometry.base_height  = base_height;
@@ -1856,11 +1862,44 @@ void retro_unload_game(void)
 
 unsigned retro_get_region(void)
 {
-   if (g_videoformattype == VIDEOFORMATTYPE_NTSC)
-      return RETRO_REGION_NTSC;
+   /* Machine démarrée : la norme réellement émulée. Avant (le disque n'est pas encore lu),
+      seule l'option peut renseigner. */
+   if (first_ctx_reset == 0)
+      return yabsys.IsPal == 1 ? RETRO_REGION_PAL : RETRO_REGION_NTSC;
    if (g_videoformattype == VIDEOFORMATTYPE_PAL)
       return RETRO_REGION_PAL;
-   return yabsys.IsPal == 1 ? RETRO_REGION_PAL : RETRO_REGION_NTSC;
+   return RETRO_REGION_NTSC;
+}
+
+/* Au démarrage et au redémarrage de la machine : prend l'option en compte. Avec redetect,
+   une option revenue sur « auto » rend la main à la zone du disque. */
+static void apply_video_format(int redetect)
+{
+   int previous = applied_videoformattype;
+   applied_videoformattype = g_videoformattype;
+   if (applied_videoformattype != -1)
+      YabauseSetVideoFormat(applied_videoformattype);
+   else if (redetect && previous != -1)
+      YabauseSetVideoFormat(Cs2GetRegionID() >= 0xA ? VIDEOFORMATTYPE_PAL : VIDEOFORMATTYPE_NTSC);
+}
+
+/* Avant chaque image : garde la norme forcée (un changement de disque remet celle du
+   disque) et prévient le frontal quand la cadence change (démarrage, changement de disque,
+   redémarrage, état chargé). Le frontal a lu la cadence avant que la machine démarre,
+   donc avant que la zone du disque soit connue. */
+static void sync_video_format(void)
+{
+   int pal;
+   if (first_ctx_reset != 0) return;
+   if (applied_videoformattype != -1 && (yabsys.IsPal == 1) != (applied_videoformattype == VIDEOFORMATTYPE_PAL))
+      YabauseSetVideoFormat(applied_videoformattype);
+   pal = (yabsys.IsPal == 1);
+   if (pal != announced_pal)
+   {
+      struct retro_system_av_info av_info;
+      retro_get_system_av_info(&av_info);
+      environ_cb(RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO, &av_info);
+   }
 }
 
 unsigned retro_api_version(void)
@@ -1890,6 +1929,7 @@ void retro_deinit(void)
 void retro_reset(void)
 {
    YabauseResetNoLoad();
+   apply_video_format(1);
 }
 
 void retro_run(void)
@@ -1930,14 +1970,14 @@ void retro_run(void)
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_WIREFRAME, wireframe_mode);
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_FILTERMODE, video_filter_type);
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_UPSCALMODE, upscale_filter);
-      // changing video format on the fly is causing issues
-      //if (g_videoformattype != -1)
-      //   YabauseSetVideoFormat(g_videoformattype);
+      // changing video format on the fly is causing issues: the new value of
+      // kronos_videoformattype is taken at the next reset (apply_video_format)
       YabauseSetSkipframe(g_skipframe);
    }
    // It appears polling can happen outside of HandleEvents
    update_inputs();
    frame_expected++;
+   sync_video_format();
    if (rendering_started) {
      audio_size -= soundlen;
      YabauseExec();

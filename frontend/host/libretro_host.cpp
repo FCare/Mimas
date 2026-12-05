@@ -154,7 +154,6 @@ bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::str
     api_->set_controller_port_device(0, port_device_[0]);
     api_->set_controller_port_device(1, port_device_[1]);
     if (hw_.context_reset) hw_.context_reset();
-    refresh_timing();
     game_loaded_ = true;
     return true;
   }
@@ -187,7 +186,6 @@ bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::str
   api_->set_controller_port_device(0, port_device_[0]);
   api_->set_controller_port_device(1, port_device_[1]);
   if (hw_.context_reset) hw_.context_reset();
-  refresh_timing();
   game_loaded_ = true;
   return true;
 }
@@ -354,6 +352,19 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
     case RETRO_ENVIRONMENT_SET_GEOMETRY:
       h.av_.geometry = *static_cast<const retro_game_geometry*>(data);
       return true;
+    case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO: {
+      // Le cœur annonce sa cadence une fois la machine démarrée (il ne lit la zone du disque
+      // qu'à ce moment : 50 images par seconde pour un disque PAL), puis à chaque changement
+      // (disque d'une autre zone, redémarrage, norme forcée).
+      // La taille maximale reste celle retenue au chargement : l'image de rendu ne bouge pas.
+      const auto* info = static_cast<const retro_system_av_info*>(data);
+      h.av_.timing = info->timing;
+      if (std::getenv("KRONOS_TRACE")) std::fprintf(stderr, "[hôte] cadence du cœur : %.2f images par seconde\n", info->timing.fps);
+      h.av_.geometry.base_width = info->geometry.base_width;
+      h.av_.geometry.base_height = info->geometry.base_height;
+      h.av_.geometry.aspect_ratio = info->geometry.aspect_ratio;
+      return true;
+    }
     case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
     case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
     case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
@@ -404,15 +415,6 @@ int16_t LibretroHost::input_state_cb(unsigned port, unsigned device, unsigned in
   const uint16_t b = g_host->buttons_[port];
   if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return static_cast<int16_t>(b);
   return (b >> id) & 1;
-}
-
-// Le cœur ne démarre la machine qu'à la création du contexte de rendu : c'est là qu'il lit
-// la région du disque. Avant, il annonce toujours 60 images par seconde ; on relit donc la
-// cadence après coup (50 pour un disque PAL), sans toucher à la géométrie déjà retenue.
-void LibretroHost::refresh_timing() {
-  retro_system_av_info now{};
-  api_->get_system_av_info(&now);
-  av_.timing = now.timing;
 }
 
 void LibretroHost::set_port_device(unsigned port, unsigned device) {

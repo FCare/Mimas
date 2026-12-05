@@ -109,7 +109,6 @@ class LibretroHost {
   static void log_cb(enum retro_log_level level, const char* fmt, ...);
   static uintptr_t get_framebuffer_cb();
   static retro_proc_address_t get_proc_cb(const char* sym);
-  void refresh_timing();
   void create_framebuffer();
   void destroy_framebuffer();
   bool create_vulkan_device(std::string* error);
