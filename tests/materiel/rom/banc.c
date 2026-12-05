@@ -234,6 +234,7 @@ void principal(void) {
   tests_plans();
   tests_registres();
   tests_trace();
+  tests_cache();
   bm_fin();
   for (;;) attente_vblank();
 }

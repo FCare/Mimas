@@ -95,7 +95,8 @@ bool make_vulkan(kronos::LibretroHost::VulkanSetup* out, bool quiet) {
 void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
-               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet] [--pace]\n"
+               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet] [--pace] [--reset-at N]\n"
+               "          [--son]              ajoute l'empreinte du son à la ligne de résultat\n"
                "          [--state <fichier.yss>] [--state-at N]   charge une sauvegarde d'état à l'image N (120 par défaut)\n"
                "          [--state-out <préfixe>] [--state-every N]   écrit une sauvegarde d'état toutes les N images\n"
                "          [--tap <bouton>:<début>:<période>]   appuie 4 images sur a, b, c, x, y, z, l, r, start, haut, bas, gauche, droite\n"
@@ -112,7 +113,8 @@ int main(int argc, char** argv) {
   struct Tap { unsigned mask, debut, periode; };
   std::vector<Tap> taps;
   unsigned frames = 600, shot_every = 0, tap_start = 0;
-  bool quiet = false, vulkan = false;
+  bool quiet = false, vulkan = false, son = false;
+  unsigned reset_at = 0;  // --reset-at N : redémarre la machine à l'image N
   bool pace = false;  // --pace : 60 images par seconde (comme un frontal), pour mesurer le processeur consommé au rythme réel
   std::vector<std::pair<std::string, std::string>> options;
   for (int i = 1; i < argc; ++i) {
@@ -146,8 +148,10 @@ int main(int argc, char** argv) {
             taps.push_back({1u << id, static_cast<unsigned>(std::atoi(v.c_str() + p1 + 1)), static_cast<unsigned>(std::atoi(v.c_str() + p2 + 1))});
     }
     else if (a == "--quiet") quiet = true;
+    else if (a == "--son") son = true;
     else if (a == "--vulkan") vulkan = true;
     else if (a == "--pace") pace = true;
+    else if (a == "--reset-at") reset_at = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--option") {
       const std::string kv = next();
       const auto eq = kv.find('=');
@@ -178,12 +182,15 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  uint64_t audio_frames = 0;
+  uint64_t audio_frames = 0, audio_hash = 14695981039346656037ull;
   std::string error;
   {
     kronos::LibretroHost host;
     host.quiet = quiet;
-    host.set_audio_sink([&audio_frames](const int16_t*, size_t n) { audio_frames += n; });
+    host.set_audio_sink([&audio_frames, &audio_hash](const int16_t* s, size_t n) {
+      audio_frames += n;
+      for (size_t k = 0; k < n * 2; ++k) audio_hash = (audio_hash ^ static_cast<uint16_t>(s[k])) * 1099511628211ull;   // deux voies par échantillon
+    });
     host.set_directories(tmp.string(), tmp.string());
     for (const auto& [k, v] : options) host.set_option(k, v);
     if (vulkan) {
@@ -206,6 +213,7 @@ int main(int argc, char** argv) {
     uint32_t banc_scene = 0, banc_capture = 0;
     unsigned banc_attente = 0;
     bool banc_fini = false;
+    double cadence = 0;
     for (unsigned f = 1; f <= frames && !banc_fini; ++f) {
       if (pace) std::this_thread::sleep_until(pace_start + std::chrono::microseconds(16683ll * (f - 1)));
       // Start enfoncé pendant 4 images toutes les `tap_start` images.
@@ -226,6 +234,7 @@ int main(int argc, char** argv) {
         std::printf("sauvegarde d'état %s à l'image %u\n", ok ? "chargée" : "REFUSÉE", f);
         if (!ok) return 4;
       }
+      if (reset_at && f == reset_at) host.reset();
       host.run_frame();
       if (!state_out.empty() && state_every && f > state_at && (f - state_at) % state_every == 0) {
         const std::vector<uint8_t> etat = host.save_state();
@@ -233,6 +242,11 @@ int main(int argc, char** argv) {
           std::fwrite(etat.data(), 1, etat.size(), out);
           std::fclose(out);
         }
+      }
+      // KRONOS_TRACE : cadence annoncée par le cœur, à chaque changement (50 pour un disque PAL).
+      if (cadence != host.av_info().timing.fps) {
+        cadence = host.av_info().timing.fps;
+        if (std::getenv("KRONOS_TRACE")) std::fprintf(stderr, "[kronos-run] image %u : cadence du cœur %.2f images par seconde\n", f, cadence);
       }
       if (!shot.empty() && ((shot_every && f % shot_every == 0) || f == frames)) pending_shot = f;
       if ((pending_shot || f == frames) && host.frame_valid()) {
@@ -295,8 +309,11 @@ int main(int argc, char** argv) {
         std::fclose(out);
       }
     }
-    std::printf("%u images ; dernière image %ux%u ; son %llu échantillons ; empreinte %016llX\n", frames, host.frame_width(),
+    // --son : l'empreinte de tout le son produit s'ajoute en fin de ligne (la ligne par défaut ne change pas).
+    std::printf("%u images ; dernière image %ux%u ; son %llu échantillons ; empreinte %016llX", frames, host.frame_width(),
                 host.frame_height(), static_cast<unsigned long long>(audio_frames), static_cast<unsigned long long>(fnv(last)));
+    if (son) std::printf(" ; empreinte du son %016llX", static_cast<unsigned long long>(audio_hash));
+    std::printf("\n");
   }
   std::error_code ec;
   fs::remove_all(tmp, ec);

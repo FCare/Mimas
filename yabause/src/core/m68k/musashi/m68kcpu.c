@@ -739,6 +739,50 @@ void m68k_set_irq(unsigned int int_level)
 		m68ki_check_interrupts(); /* Level triggered (IRQ) */
 }
 
+/* Durées du 68000 que la table d'origine donne fausses, corrigées d'après le 68000 du cœur
+ * MiSTer (FX68K) ; vérifiées par tests/m68k.
+ *  - ADD, SUB, AND, OR vers Dn et ADDA, SUBA en long : 8 cycles depuis un registre, 16 depuis
+ *    une valeur immédiate ;
+ *  - les mêmes en octet et en mot depuis une valeur immédiate : 8 cycles ; ADDA.W, SUBA.W : 12 ;
+ *  - ADDQ.W et SUBQ.W vers An : 8 cycles ;
+ *  - BTST Dn sur une valeur immédiate : 10 cycles ; ANDI.L vers Dn : 16 ;
+ *  - TAS en mémoire : 4 cycles de moins (un seul cycle de bus pour lire et écrire). */
+static void m68ki_fix_000_cycles(void)
+{
+	uint op;
+
+	for(op = 0; op < 0x10000; op++)
+	{
+		const uint ea = op & 0x3f, mode = (op >> 3) & 7, opmode = (op >> 6) & 7, grp = op >> 12;
+		const uint imm = ea == 0x3c, reg_direct = mode < 2;
+		unsigned char* c = &m68ki_cycles[0][op];
+
+		if(m68ki_instruction_jump_table[op] == m68k_op_illegal)
+			continue;
+		switch(grp)
+		{
+			case 0x8: case 0x9: case 0xc: case 0xd:
+				if(opmode < 2 && imm) *c = 8;
+				else if(opmode == 2 && reg_direct) *c = 8;
+				else if(opmode == 2 && imm) *c = 16;
+				else if((grp == 0x9 || grp == 0xd) && opmode == 3 && imm) *c = 12;
+				else if((grp == 0x9 || grp == 0xd) && opmode == 7 && reg_direct) *c = 8;
+				else if((grp == 0x9 || grp == 0xd) && opmode == 7 && imm) *c = 16;
+				break;
+			case 0x5:
+				if((opmode & 3) == 1 && mode == 1) *c = 8;
+				break;
+			case 0x0:
+				if((op & 0xf1ff) == 0x013c) *c = 10;
+				else if((op & 0xfff8) == 0x0280) *c = 16;   /* ANDI.L #,Dn */
+				break;
+			case 0x4:
+				if((op & 0xffc0) == 0x4ac0 && mode >= 2) *c -= 4;
+				break;
+		}
+	}
+}
+
 void m68k_init(void)
 {
 	static uint emulation_initialized = 0;
@@ -747,6 +791,7 @@ void m68k_init(void)
 	if(!emulation_initialized)
 		{
 		m68ki_build_opcode_table();
+		m68ki_fix_000_cycles();
 		emulation_initialized = 1;
 	}
 

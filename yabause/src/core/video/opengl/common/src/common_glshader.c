@@ -649,9 +649,13 @@ static const GLchar Yglprg_vdp2_common_part[] =
 "  }\n"
 "  return valid;\n"
 "}\n"
+//ÉCART À LA DOC vérifié en jeu (docs/modernisation/ECARTS_A_LA_DOC.md) : sans SPWINEN, la
+//fenêtre de sprites reste utilisée si SWE = 1 mais ne contient aucun point
+//(Sonic R : RBG0 en ET avec SWE = 1, SWA = 0 et SPWINEN = 0 doit rester visible).
 "bool inSpriteWindow(int id) {\n"
-" if (((win_s_mode>>id)&0x1) == 0) return FBSPwin;\n"
-" else return !FBSPwin;\n"
+" bool sw = (use_sp_win != 0) && FBSPwin;\n"
+" if (((win_s_mode>>id)&0x1) == 0) return sw;\n"
+" else return !sw;\n"
 "}\n"
 
 
@@ -664,12 +668,12 @@ static const GLchar Yglprg_vdp2_common_part[] =
 "    valid = true;\n"
 "    if (((win0>>id)&0x1) != 0) valid = valid && inNormalWindow0(id,pos);\n"
 "    if (((win1>>id)&0x1) != 0) valid = valid && inNormalWindow1(id,pos);\n"
-"    if ((((win_s>>id)&0x1) != 0)&&(use_sp_win != 0)) valid = valid && inSpriteWindow(id);\n"
+"    if (((win_s>>id)&0x1) != 0) valid = valid && inSpriteWindow(id);\n"
 "  } else {\n"
     //Or
 "    if (((win0>>id)&0x1) != 0) valid = valid || inNormalWindow0(id,pos);\n"
 "    if (((win1>>id)&0x1) != 0) valid = valid || inNormalWindow1(id,pos);\n"
-"    if ((((win_s>>id)&0x1) != 0)&&(use_sp_win != 0)) valid = valid || inSpriteWindow(id);\n"
+"    if (((win_s>>id)&0x1) != 0) valid = valid || inSpriteWindow(id);\n"
 "  }\n"
 "  return valid;\n"
 "}\n"

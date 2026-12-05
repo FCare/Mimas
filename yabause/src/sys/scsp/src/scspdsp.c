@@ -153,7 +153,8 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
 
   if (dsp->read_pending)
   {
-    u16 tmp = sound_ram_16[dsp->io_addr];
+    // La RAM du son fait 40000H mots ; au-delà, rien n'est branché : on lit 0.
+    u16 tmp = (dsp->io_addr & 0x40000) ? 0 : sound_ram_16[dsp->io_addr];
     dsp->read_value = (dsp->read_pending == 2) ? (tmp << 8) : float_to_int(tmp);
     dsp->read_pending = 0;
   }
@@ -180,7 +181,7 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
       addr &= (0x2000 << dsp->rbl) - 1;
     }
 
-    dsp->io_addr = (addr + (dsp->rbp << 12)) & 0x3FFFF;
+    dsp->io_addr = (addr + (dsp->rbp << 12)) & 0x7FFFF;
 
     if (inst.part.mrd)
     {

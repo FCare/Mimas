@@ -1098,8 +1098,14 @@ void Cs2SetCommandTiming(u8 cmd) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* KRONOS_CD_LOG=1 : chaque commande du bloc CD (image, ligne, CR1 à CR4, HIRQ), sur la sortie
+   d'erreur. Outil d'étude (Mass Destruction, docs/modernisation/CACHE_SH2.md). */
+static int cdlog = -1;
 void Cs2Execute(void) {
   u16 instruction = Cs2Area->reg.CR1 >> 8;
+  if (cdlog < 0) cdlog = getenv("KRONOS_CD_LOG") != NULL;
+  if (cdlog) fprintf(stderr, "[cd] image %u ligne %d cmd %02x CR %04x %04x %04x %04x HIRQ %04x\n", yabsys.frame_count, yabsys.LineCount,
+                     instruction, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4, Cs2Area->reg.HIRQ);
 
   //Cs2Area->reg.HIRQ &= ~CDB_HIRQ_CMOK;
 

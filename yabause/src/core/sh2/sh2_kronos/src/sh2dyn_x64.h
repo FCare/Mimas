@@ -149,8 +149,8 @@ static patch_t be_header(u32 *word) {
 /* Direct read of the high work RAM: address in T1. be_ram_check leaves by one of three
    jumps when the read must go through the memory function; be_ram_load reads into T0. */
 static void be_ram_check(patch_t p[3]) {
-  EB(0x89); EB(0xF0); EB(0xC1); EB(0xE8); EB(10);      /* mov eax, esi ; shr eax, 10 */
-  EB(0x41); EB(0x3B); EB(0x07);                        /* cmp eax, [r15] (hwKey) */
+  EB(0x89); EB(0xF0); EB(0xC1); EB(0xE8); EB(25);      /* mov eax, esi ; shr eax, 25 */
+  EB(0x41); EB(0x3B); EB(0x07);                        /* cmp eax, [r15] (hwKey : 3 = 0x06000000-0x07FFFFFF) */
   EB(0x0F); EB(0x85); ED(0); p[0] = E - 4;
   EB(0x80); x64_ctx(7, OFF_ABUS); EB(1);               /* cmp byte [isAccessingCPUBUS], 1 */
   EB(0x0F); EB(0x85); ED(0); p[1] = E - 4;
@@ -158,6 +158,13 @@ static void be_ram_check(patch_t p[3]) {
   EB(0x0F); EB(0x85); ED(0); p[2] = E - 4;
 }
 static void be_ram_load(int size) {
+  /* coût d'un succès de cache (SH2BusHit) : busQ += 2, la retenue va aux cycles */
+  EB(0x0F); EB(0xB6); x64_ctx(0, OFF_BUSQ);            /* movzx eax, byte [busQ] */
+  EB(0x83); EB(0xC0); EB(2);                           /* add eax, 2 */
+  EB(0x89); EB(0xC1); EB(0xC1); EB(0xE9); EB(2);       /* mov ecx, eax ; shr ecx, 2 */
+  EB(0x41); EB(0x01); EB(0xCC);                        /* add r12d, ecx */
+  EB(0x83); EB(0xE0); EB(3);                           /* and eax, 3 */
+  EB(0x88); x64_ctx(0, OFF_BUSQ);                      /* mov [busQ], al */
   EB(0x89); EB(0xF0);                                  /* mov eax, esi */
   EB(0x25); ED(size == 4 ? 0xFFFFCu : size == 2 ? 0xFFFFEu : 0xFFFFFu);
   if (size == 1) { EB(0x83); EB(0xF0); EB(1); }        /* xor eax, 1 (bytes are swapped in a word) */
@@ -178,6 +185,13 @@ static int be_ram_wcheck(int size, patch_t p[5]) {
   return n;
 }
 static void be_ram_store(int size) {
+  /* écriture cache allumé (SH2BusWrite) : attend la fin de la précédente, occupe le bus 4 cycles */
+  EB(0x8B); x64_ctx(0, OFF_BUSUNTIL);                  /* mov eax, [busUntil] */
+  EB(0x44); EB(0x29); EB(0xE0);                        /* sub eax, r12d */
+  EB(0x7E); EB(3);                                     /* jle +3 */
+  EB(0x41); EB(0x01); EB(0xC4);                        /* add r12d, eax */
+  EB(0x41); EB(0x8D); EB(0x44); EB(0x24); EB(4);       /* lea eax, [r12 + 4] */
+  EB(0x89); x64_ctx(0, OFF_BUSUNTIL);                  /* mov [busUntil], eax */
   EB(0x89); EB(0xF0);                                  /* mov eax, esi */
   EB(0x25); ED(0xFFFFFu);
   if (size == 1) { EB(0x83); EB(0xF0); EB(1); }        /* xor eax, 1 */
@@ -186,6 +200,11 @@ static void be_ram_store(int size) {
   else if (size == 2) { EB(0x66); EB(0x89); EB(0x10); }
   else { EB(0x88); EB(0x10); }
 }
+
+static void be_dyn_inc(int off) { EB(0x41); EB(0xFF); EB(0x45); EB(off); }  /* inc dword [r13 + off] */
+
+/* jump when the emulated cache is off (cacheOn == 0) */
+static patch_t be_jz_cacheoff(void) { EB(0x80); x64_ctx(7, OFF_CACHEON); EB(0); EB(0x0F); EB(0x84); ED(0); return E - 4; }
 
 /* Exit stubs. */
 static void x64_dyn_sti(int off, u32 imm) { EB(0x41); EB(0xC7); EB(0x45); EB(off); ED(imm); }

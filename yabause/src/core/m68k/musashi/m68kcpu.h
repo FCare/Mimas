@@ -1721,6 +1721,222 @@ INLINE void m68ki_stack_frame_1011(uint sr, uint vector, uint pc)
 /* Used for Group 2 exceptions.
  * These stack a type 2 frame on the 020.
  */
+/* ------------------------------------------------------------------------ */
+/* 68000 : comportements exacts, vérifiés contre le 68000 du cœur MiSTer     */
+/* (FX68K) par tests/m68k. Les algorithmes du BCD et de la division suivent  */
+/* ceux du 68000 de Mednafen, qui donne les mêmes résultats que FX68K.       */
+/* ------------------------------------------------------------------------ */
+
+/* ABCD : somme décimale dst + src + X sur 8 bits. Rend l'octet ; N, V, Z, C, X posés. */
+INLINE uint m68ki_abcd(uint src, uint dst)
+{
+	uint res, avant, v = 0;
+
+	src = MASK_OUT_ABOVE_8(src);
+	dst = MASK_OUT_ABOVE_8(dst);
+	res = dst + src + XFLAG_AS_1();
+
+	if(((dst ^ src ^ res) & 0x10) || (res & 0x0f) >= 0x0a)
+	{
+		avant = res;
+		res += 0x06;
+		v |= ~avant & res & 0x80;
+	}
+	if(res >= 0xa0)
+	{
+		avant = res;
+		res += 0x60;
+		v |= ~avant & res & 0x80;
+	}
+
+	FLAG_V = v;
+	FLAG_X = FLAG_C = (res >> 8) ? CFLAG_SET : CFLAG_CLEAR;
+	res = MASK_OUT_ABOVE_8(res);
+	FLAG_N = NFLAG_8(res);
+	FLAG_Z |= res;
+	return res;
+}
+
+/* SBCD et NBCD : différence décimale dst - src - X sur 8 bits. */
+INLINE uint m68ki_sbcd(uint src, uint dst)
+{
+	uint res, avant, v = 0;
+	uint demi, emprunt;
+
+	src = MASK_OUT_ABOVE_8(src);
+	dst = MASK_OUT_ABOVE_8(dst);
+	res = dst - src - XFLAG_AS_1();
+	demi = (dst ^ src ^ res) & 0x10;
+	emprunt = res & 0x100;
+
+	if(demi)
+	{
+		avant = res;
+		res -= 0x06;
+		v |= avant & ~res & 0x80;
+	}
+	if(emprunt)
+	{
+		avant = res;
+		res -= 0x60;
+		v |= avant & ~res & 0x80;
+	}
+
+	FLAG_V = v;
+	FLAG_X = FLAG_C = (res >> 8) ? CFLAG_SET : CFLAG_CLEAR;
+	res = MASK_OUT_ABOVE_8(res);
+	FLAG_N = NFLAG_8(res);
+	FLAG_Z |= res;
+	return res;
+}
+
+/* MULU : 38 cycles plus 2 par bit à 1 de la source. La table en donne 38. */
+INLINE void m68ki_mulu_cycles_000(uint src)
+{
+	if(CPU_TYPE_IS_000(CPU_TYPE))
+		for(src = MASK_OUT_ABOVE_16(src); src; src &= src - 1)
+			USE_CYCLES(2);
+}
+
+/* MULS : 38 cycles plus 2 par changement de bit dans la source prolongée d'un 0 à droite. */
+INLINE void m68ki_muls_cycles_000(uint src)
+{
+	if(CPU_TYPE_IS_000(CPU_TYPE))
+	{
+		uint i;
+		src = MASK_OUT_ABOVE_16(src) << 1;
+		for(i = 0; i < 16; i++, src >>= 1)
+			USE_CYCLES((src ^ (src >> 1)) & 1 ? 2 : 0);
+	}
+}
+
+INLINE void m68ki_exception_trap(uint vector);
+
+/* DIVU et DIVS : division de 32 bits par 16, pas à pas comme le microprogramme, avec sa
+ * durée. En cas de dépassement le registre est inchangé, N et V sont à 1, Z et C à 0.
+ * La table donne 4 cycles (la lecture du mot suivant) ; le reste est compté ici. */
+INLINE void m68ki_div_000(uint* r_dst, uint divisor, uint sdiv)
+{
+	uint dividend = *r_dst;
+	uint neg_quotient = 0, neg_remainder = 0, oflow = 0;
+	uint divisor_sl16, tmp;
+	int cyc = 0;
+
+	divisor = MASK_OUT_ABOVE_16(divisor);
+	if(divisor == 0)
+	{
+		/* Division par zéro. Drapeaux du 68000 (FX68K) : V et C à 0 ; DIVU : N = bit 31 du
+		 * dividende, Z = mot haut du dividende nul ; DIVS : Z à 1, N à 0. Le piège prend
+		 * 38 cycles plus le calcul de l'adresse de la source. */
+		FLAG_V = VFLAG_CLEAR;
+		FLAG_C = CFLAG_CLEAR;
+		if(sdiv)
+		{
+			FLAG_N = NFLAG_CLEAR;
+			FLAG_Z = ZFLAG_SET;
+		}
+		else
+		{
+			FLAG_N = NFLAG_32(dividend);
+			FLAG_Z = dividend >> 16;
+		}
+		m68ki_exception_trap(EXCEPTION_ZERO_DIVIDE);
+		if(CPU_TYPE_IS_000(CPU_TYPE))
+			USE_CYCLES(CYC_INSTRUCTION[REG_IR] - 4);
+		return;
+	}
+
+	cyc += 4;
+	if(sdiv)
+	{
+		neg_quotient = (dividend >> 31) ^ (divisor >> 15);
+		if(dividend & 0x80000000)
+		{
+			dividend = MASK_OUT_ABOVE_32(0 - dividend);
+			neg_remainder = 1;
+			cyc += 2;
+		}
+		if(divisor & 0x8000)
+			divisor = MASK_OUT_ABOVE_16(0 - divisor);
+	}
+
+	divisor_sl16 = MASK_OUT_ABOVE_32(divisor << 16);
+	tmp = dividend;
+
+	if(dividend >= divisor_sl16)
+	{
+		cyc += 2;
+		oflow = 1;
+		if(sdiv)
+			cyc += 6;
+	}
+	else
+	{
+		uint carry = 0, lb;
+		int i;
+
+		if(sdiv)
+		{
+			cyc += 14;
+			if(neg_remainder || neg_quotient)
+				cyc += 2;
+			if(neg_remainder && neg_quotient)
+				cyc += 2;
+		}
+		for(i = 0; i < 16; i++)
+		{
+			cyc += 4;
+			if(!carry)
+			{
+				cyc += 2;
+				carry |= (tmp >= divisor_sl16);
+			}
+			if(carry)
+				tmp = MASK_OUT_ABOVE_32(tmp - divisor_sl16);
+			else
+				cyc += 2;
+			lb = carry;
+			carry = (tmp >> 31) & 1;
+			tmp = MASK_OUT_ABOVE_32((tmp << 1) | lb);
+		}
+		carry |= (tmp >= divisor_sl16);
+		if(carry)
+			tmp = MASK_OUT_ABOVE_32(tmp - divisor_sl16);
+		tmp = MASK_OUT_ABOVE_16(tmp << 1) | carry | (tmp & 0xffff0000);
+
+		if(sdiv)
+		{
+			if((tmp & 0xffff) > (uint)(0x7fff + neg_quotient))
+				oflow = 1;
+			else
+			{
+				if(neg_quotient)
+					tmp = MASK_OUT_ABOVE_16(0 - tmp) | (tmp & 0xffff0000);
+				if(neg_remainder)
+					tmp = (MASK_OUT_ABOVE_16(0 - (tmp >> 16)) << 16) | (tmp & 0xffff);
+			}
+		}
+	}
+
+	if(CPU_TYPE_IS_000(CPU_TYPE))
+		USE_CYCLES(cyc);
+
+	FLAG_C = CFLAG_CLEAR;
+	if(oflow)
+	{
+		FLAG_Z = ZFLAG_CLEAR;
+		FLAG_N = NFLAG_SET;
+		FLAG_V = VFLAG_SET;
+	}
+	else
+	{
+		FLAG_Z = MASK_OUT_ABOVE_16(tmp);
+		FLAG_N = NFLAG_16(tmp);
+		FLAG_V = VFLAG_CLEAR;
+		*r_dst = tmp;
+	}
+}
+
 INLINE void m68ki_exception_trap(uint vector)
 {
 	uint sr = m68ki_init_exception();

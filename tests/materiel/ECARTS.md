@@ -417,3 +417,24 @@ Second disque, même programme, en zone E seule (`banc-pal.iso`) : Kronos démar
   313 lignes par image attendues (MiSTer), Kronos n'a pas de HBLANK pendant le retour vertical.
 - `RIEN APRES LA FIN` (VDP1) est en écart sur la seule passe PAL : 12 points du tampon encore à 0 à la
   relecture ; à reprendre (temps de tracé en PAL).
+
+## Reprise de `modernisation` (909c35ab9), rendu Vulkan seul (5 décembre, soir)
+
+OpenGL est abandonné (fil « Passer au rendu Vulkan seul ») : le banc ne garde que les références
+Vulkan, NTSC (1131 vérifications, 818 conformes) et PAL (1140, 824). `lancer.sh --tout` fait les deux
+passes en même temps (2 min 30) ; les scènes sont comparées en parallèle, un processus par scène.
+- Banc des caches du SH7604 (`rom/cache.c`, venu de `modernisation`) : 38 vérifications, conformes.
+- FRT : le relevé de tics par image change (0x5E955 → 0xD6953 en NTSC) avec la reprise du SH-2.
+- `RIEN APRES LA FIN` devient conforme en PAL.
+
+### Scènes instables
+
+Onze scènes de réduction de NBG0 et NBG1 (`Z N0 016C X200 Y200 E` et `F`, `Z N0 016C X2AB Y7FF F`,
+`Z N0 256C X200 Y200 E` et `F`, `Z N1 016C X200 Y200 E` et `F`, `Z N1 016C X400 Y400 E` et `F`,
+`Z N1 256C X200 Y200 E` et `F`) sont déjà en écart, et Kronos n'en rend pas deux fois la même image :
+d'un lancement à l'autre, des lignes entières changent (même disque, même état, même image attendue).
+Vu aussi avec le cœur d'`ordonnanceur` (avant la reprise) : ce n'est pas la fusion. Les réductions par
+2 et par 4 tombent pile entre deux points du plan, le rendu dépend alors de l'arrondi du GPU, et cet
+arrondi ne serait pas reproductible (piste : coordonnées calculées en flottant, ordre des calculs).
+Dans les références, la dernière colonne de ces scènes vaut `~` : on n'y compare que le statut
+(`outils/reference.py`). À FAIRE : trouver la cause dans le rendu Vulkan.

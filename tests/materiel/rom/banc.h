@@ -94,5 +94,6 @@ void v2w(unsigned registre, u16 valeur);   // écrit un registre du VDP2 et en g
 u16 v2r(unsigned registre);                // dernière valeur écrite
 void bm_etat_tampon(void);                 // copie le tampon de tracé du VDP1 (à appeler avant de le présenter)
 void bm_etat_scene(int avec);              // avec = 1 : copie registres, CRAM et VRAM ; 0 : pas d'état pour cette scène
+void tests_cache(void);
 
 #endif

@@ -10,9 +10,9 @@ Le SH-2 a son propre banc (`tests/sh2`), qui n'a pas besoin de l'émulateur enti
 ## Lancer
 
 ```bash
-tests/materiel/lancer.sh                 # construit le disque, le lance (4 min), compare à la référence
-tests/materiel/lancer.sh --vulkan        # même chose avec le rendu Vulkan
+tests/materiel/lancer.sh                 # construit le disque, le lance (2 min 30), compare à la référence
 tests/materiel/lancer.sh --enregistrer   # après une correction voulue de l'émulateur
+tests/materiel/lancer.sh --tout [--enregistrer]   # passes NTSC et PAL en parallèle (2 min 30), hors du verrou commun
 tests/materiel/lancer.sh <copie>         # sur une autre copie des sources (elle doit avoir kronos-run --banc)
 ```
 
@@ -137,5 +137,8 @@ du cœur MiSTer simulés ensemble par Verilator, à partir d'un état de scène 
 ## Passe PAL
 
 `construire.sh` produit aussi `banc-pal.iso`, même programme en zone E : Kronos et le BIOS démarrent en PAL.
-`lancer.sh --pal [--vulkan]` le fait tourner (références `reference/resultats-<rendu>-pal.tsv`) ; les scènes
+`lancer.sh --pal` le fait tourner (référence `reference/resultats-vulkan-pal.tsv`) ; les scènes
 en 256 lignes et les comptes de lignes PAL ne s'y exécutent que si TVSTAT dit PAL.
+
+Une ligne de référence terminée par `~` est une scène instable (Kronos n'y rend pas deux fois la même
+image, voir `ECARTS.md`) : seul son statut est comparé, et `--enregistrer` garde ce marqueur.

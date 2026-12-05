@@ -90,6 +90,13 @@ class LibretroHost {
 
   // Manette numérique du port `port` : masque des RETRO_DEVICE_ID_JOYPAD_*.
   void set_buttons(unsigned port, uint16_t mask) { buttons_[port & 1] = mask; }
+  // Manette analogique (manette 3D) : stick -32768..32767, gâchettes 0..32767.
+  void set_analog(unsigned port, int16_t x, int16_t y, int16_t l, int16_t r) {
+    analog_[port & 1][0] = x, analog_[port & 1][1] = y, analog_[port & 1][2] = l, analog_[port & 1][3] = r;
+  }
+  // Périphérique libretro branché sur le port (RETRO_DEVICE_JOYPAD d'office, RETRO_DEVICE_ANALOG
+  // pour la manette 3D, RETRO_DEVICE_NONE). Peut changer en cours de jeu.
+  void set_port_device(unsigned port, unsigned device);
   void set_audio_sink(AudioSink sink) { audio_ = std::move(sink); }
   // Options du cœur (clé -> valeur), lues par le cœur au chargement et sur changement.
   void set_option(const std::string& key, const std::string& value);
@@ -129,6 +136,8 @@ class LibretroHost {
   bool game_loaded_ = false, frame_valid_ = false, options_changed_ = false;
   unsigned fbo_ = 0, color_tex_ = 0, depth_rb_ = 0, fb_w_ = 0, fb_h_ = 0, frame_w_ = 0, frame_h_ = 0;
   uint16_t buttons_[2] = {0, 0};
+  int16_t analog_[2][4] = {};
+  unsigned port_device_[2] = {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD};
   AudioSink audio_;
   std::map<std::string, std::string> options_;
 

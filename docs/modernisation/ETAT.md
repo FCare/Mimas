@@ -29,6 +29,22 @@ Dernière mise à jour : 4 décembre 2026.
   cœur), glisser-déposer d'un disque, clavier et manettes, son par flux SDL. Réglages dans
   `~/.config/kronos/kronos.ini` ; le BIOS est lié (pas copié) dans `~/.config/kronos/system`.
   Vérifié sur Sega Rally (capture après 1500 images).
+  - **Manettes** (`frontend/app/input.{h,cpp}`, fenêtre `input_ui.cpp`, 5 décembre 2026) :
+    manettes reconnues par l'API gamepad de SDL, branchées et débranchées à chaud (message dans
+    la barre de menus). Une manette en place garde son port quand l'autre est débranchée ; on
+    peut choisir la manette de chaque joueur (retenue par son identifiant SDL) ou « aucune ».
+    Réglages > Manettes et clavier : pour chaque bouton Saturn, deux commandes de manette
+    (bouton ou demi-axe) et une touche, saisies en les actionnant ; le nom du bouton s'allume
+    quand il est tenu. Périphérique par port : manette numérique, manette 3D (stick gauche et
+    gâchettes analogiques, zone morte réglable) ou rien ; l'hôte sait maintenant servir
+    `RETRO_DEVICE_ANALOG` et changer de périphérique en cours de jeu. Tout est dans
+    `kronos.ini` (clés `input.*`) ; un `gamecontrollerdb.txt` posé dans `~/.config/kronos`
+    est chargé au démarrage pour les manettes que SDL ne connaît pas. `kronos --manettes`
+    ouvre la fenêtre au démarrage.
+    Test sans fenêtre ni matériel : `test-manettes` (manettes virtuelles de SDL, 43
+    vérifications). **Non vérifié** : aucune vraie manette n'était branchée sur la machine ;
+    la manette 3D n'a pas été essayée dans un jeu qui s'en sert (Nights), seul le démarrage
+    de VF2 avec ce périphérique a été lancé.
   - Pas de synchronisation verticale : sur ce bureau, une fenêtre non visible bloquait
     l'échange d'images plusieurs secondes. Le rythme vient de l'horloge (`SDL_DelayPrecise`).
   - Repli sur X11 quand la session Wayland n'annonce aucun écran à SDL.
@@ -477,8 +493,13 @@ change n'est pas forcément une régression : comparer les planches.
     (ligne 262), comme dans Mednafen ; c'est la vérification qui est trop tôt (signalé au fil
     du banc). T643 et T908 : comportements observés sur console, absents du manuel
     (provisoires).
-  - Images (8 jeux de référence et 36 jeux, 6000 images) : deux changements, le reste
-    identique. Sonic R : les reflets dans l'eau apparaissent (fenêtres en ET). NiGHTS : une
+  - Correction du 5 décembre (Francois, sur le vrai jeu) : Sonic R montrait des reflets nets
+    dans l'eau au lieu de reflets estompés. RBG0 y est en ET avec la seule fenêtre de sprites
+    (R0SWE = 1) alors que SPWINEN = 0 ; Kronos la tenait pour absente, donc « aucune fenêtre »,
+    donc tout RBG0 transparent. Elle compte maintenant comme utilisée mais vide. **Écart à la
+    doc vérifié en jeu** : `docs/modernisation/ECARTS_A_LA_DOC.md`.
+  - Images (8 jeux de référence et 36 jeux, 6000 images, après la correction du 5 décembre) :
+    un seul changement, le reste identique (Sonic R compris). NiGHTS : une
     colonne de points en x = 0, lignes 128 à 223 : le jeu met une table de fenêtres par ligne
     à 0-0 sur NBG3 (W0 et W1 extérieur actif, ET) ; d'après le manuel (bords compris) et
     Mednafen (`x >= début && x <= fin`), c'est une fenêtre d'un point, donc NBG3 visible
@@ -489,6 +510,52 @@ change n'est pas forcément une régression : comparer les planches.
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
+
+## Processeurs hors SH-2 (branche `processeurs-annexes`, 5 décembre 2026)
+
+Demande : valider de façon exhaustive, puis optimiser, les processeurs autres que les SH-2.
+Références dans l'ordre : cœur MiSTer, Mednafen, documentation. La Saturn n'a pas de Z80 :
+le processeur du son est un 68000.
+
+- **DSP de la SCU** : réécrit dans `yabause/src/sys/scu/src/scudsp.c` d'après `DSP.sv` du
+  cœur MiSTer (instruction lue d'avance, drapeau V, LOP sur 12 bits, LPS, BTM, conditions,
+  attente pendant un DMA, pas à pas, pause). Banc `tests/scu-dsp` : un modèle de référence
+  en C passe par les mêmes états que le DSP de MiSTer simulé (Verilator), cycle par cycle,
+  sur 22,9 millions d'essais ; Kronos n'a aucun écart avec ce modèle (avant : 3,2 millions
+  sur les seules commandes d'opération) ; boucle de calcul 32 % plus rapide. Sauvegardes de
+  la SCU en version 6, les anciennes sont converties. En jeu : 24 jeux, 3 000 images, 23
+  empreintes identiques (Sonic R et Quake se servent du DSP, le BIOS aussi au démarrage) ;
+  Tomb Raider change d'une passe à l'autre avec ou sans le changement.
+  - PROVISOIRE : adresses (RA0, WA0, pas, maintien) et durée du DMA du DSP, qui dépendent de
+    la SCU et des bus ; chargement de programme par DMA non suivi d'un MVI vers PC.
+- **68000** : Musashi corrigé d'après FX68K, le 68000 du cœur MiSTer, simulé sur le million
+  de tests SingleStepTests/680x0 et 400 divisions par zéro (banc `tests/m68k`). Hors erreurs
+  d'adresse : 822 348 tests conformes sur 822 348, durée comprise (773 454 avant). Corrigés :
+  BCD, DIVU, DIVS, durée de MULU et MULS, CHK, TAS, BCHG, BCLR, BSET, LINK A7, Bcc à
+  déplacement FFH, 37 durées fixes. Images des huit jeux de référence inchangées ; le son
+  change (durées d'instructions), à faire écouter par Francois. `kronos-run --son` donne
+  l'empreinte du son.
+  - Non couvert : erreurs d'adresse (Musashi est compilé sans), interruptions, STOP, trace.
+- **DSP du SCSP** : trois écarts corrigés (bit NOFL lu au bit 15 au lieu du bit 8, programme
+  arrêté au dernier pas non nul au lieu des 128 pas, adresse mémoire sur 18 bits au lieu de
+  19). Banc `tests/scsp-dsp` contre le DSP de Mednafen : aucun écart sur 100 000 programmes
+  (2 994 essais sur 3 000 différaient avant). Images de Sega Rally identiques toutes les 250
+  images sur 4 250 ; l'empreinte de fin de passe de ce jeu change (la dernière image n'est pas
+  livrée au même instant, le fil son étant plus chargé).
+  - PROVISOIRE : le cœur MiSTer n'est pas encore simulé pour ce DSP (seule la disposition des
+    champs de l'instruction a été confrontée, identique à Mednafen).
+- **SCU (registres, interruptions, minuteries, DMA)** : corrigée d'après la SCU du cœur MiSTer
+  simulée avec son SH7604 (banc `tests/scu`, 1 944 scripts joués des deux côtés ; 799 en écart
+  avant, aucun après). Interruptions : IST = en attente, une seule présentée à la fois, IMS à
+  BFFFH à la prise. DMA : moteur repris de Mednafen avec ses tables dressées cas par cas
+  (transferts non alignés, RUP, WUP, mode indirect, DMA illégal), bus comme MiSTer.
+  Minuteries comme MiSTer. Sauvegardes de la SCU en version 7 (état du moteur de DMA).
+  - **À confirmer par Francois** : hors des cas courants (source ou destination non alignée,
+    pas d'écriture de 2 vers la RAM haute, adresse d'écriture finale, bus B vers bus A), la SCU
+    de MiSTer ne finit pas le transfert ou diffère de Mednafen ; c'est Mednafen qui est retenu
+    (376 scripts), contre l'ordre habituel des références. Détail dans `tests/scu/LISEZMOI.md`.
+  - PROVISOIRE : durée des DMA et arrêt du SH-2 pendant un transfert (découpage par tranches
+    d'origine) ; DMA du DSP à travers la SCU ; DSTP ; priorité entre niveaux de DMA.
 
 ## Banc de test matériel (branche `banc-materiel`, 4 décembre 2026)
 
@@ -582,3 +649,58 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
     banc. Le build Android `jni/` ne compile pas aujourd'hui (rendu OpenGL, `VERSION`),
     sans rapport avec le dynarec.
   - À FAIRE : essai sur un téléphone ; option libretro ; RAM basse en accès direct, sauts calculés sans répartiteur.
+
+- **Étape 5, ordonnancement** (branche `ordonnanceur`, fusionnée dans modernisation le 5 décembre 2026 avec l'accord de Francois ; détail dans
+  `ORDONNANCEUR.md`). Décisions de Francois du 4 décembre 2026 : l'ordonnancement peut
+  changer s'il est plus efficace ; ordre : quantum, attentes, puis cache.
+  - Quantum d'entrelacement maître/esclave/SCU : jusqu'au prochain événement de la ligne,
+    128 cycles au plus (`sh2RunSpan`, `KRONOS_STEP=32` pour l'ancien). Le plafond vient de
+    Mass Destruction, qui ne tolère pas 256 cycles d'écart entre les deux SH-2.
+  - Le DSP du SCU garde son demi-cycle d'une tranche à l'autre (il en perdait à chaque
+    tranche impaire). CHANGE LA CHRONOLOGIE, comme le quantum : les empreintes de référence
+    sont à réenregistrer à la fusion (fait le 5 décembre 2026, fusion dans modernisation).
+  - Dynarec : SLEEP en une opération ; boucles d'attente sur un sémaphore en mémoire ou sur
+    le registre d'état du FRT sautées d'un coup, à l'identique de l'interpréteur.
+  - Vérifié : banc matériel identique à la référence ; huit jeux de référence et 36 jeux de
+    test aux mêmes écrans ; `determinisme.sh` stable ; traces dynarec = interpréteur.
+  - Mesuré (SH-2+SCU, 3000 images) : Virtua Fighter 2 6,2 s → 4,8 s ; Sega Rally 10,4 s →
+    7,9 s ; Guardian Heroes 8,2 s → 5,4 s ; Daytona 6,5 s → 5,3 s.
+  - Astal ne démarre qu'avec le cache émulé (course maître/esclave sur le masque du SCU,
+    décidée par la vitesse d'exécution). Le cache émulé coûte ×4 sur le temps SH-2 et le
+    dynarec n'y gagne rien : prochain chantier.
+
+- **Temps d'accès du SH-2 d'après MiSTer** (branche `ordonnanceur`, 5 décembre 2026, décision
+  de Francois ; détail dans `CACHE_SH2.md`). Coûts de bus cache allumé et éteint suivant le
+  bit CE, lecture d'instruction cache éteint, ancienne pénalité de rangée retirée. Banc SH-2
+  identique, traces dynarec = interpréteur, huit jeux de référence aux mêmes écrans.
+  Mass Destruction (introduction absente) : corrigé le 5 décembre 2026, ce n'était pas le bloc
+  CD mais une course entre les deux SH-2 dans la file de commandes du jeu ; le quantum descend à
+  16 cycles pendant 1024 cycles après chaque écriture d'un SH-2 en RAM de travail par la zone
+  sans cache (`KRONOS_SIGNAL=0` pour s'en passer, détail dans `ORDONNANCEUR.md`).
+  Mortal Kombat II (arrêt après le logo Probe avec le cache toujours émulé) : corrigé, une
+  instruction rejouée après un bus suspendu relisait le port de données du CD
+  (`SH2_BUS_STALLED`, `ORDONNANCEUR.md`).
+  Temps des accès du SH-2 aux zones derrière le SCU (registres, bloc CD, cartouche, VDP1,
+  VDP2, SCSP) mesurés sur le SH7604 et le SCU de MiSTer simulés (`outils/temps-sh7604/scu`) :
+  lecture bloquante, écritures dans le tampon du SCU (`CACHE_SH2.md`). PROVISOIRE : cibles du
+  bus B prêtes tout de suite, un tampon par processeur. Banc matériel réenregistré : la
+  vérification « demi-transparence sur fond MSB 0 » du VDP1, sensible au temps, passe conforme.
+  PROVISOIRE : BIOS, RAM basse et bus A/B sans attente externe ; instructions toujours en cache.
+
+- **Cache du SH-2 réaligné sur le manuel SH7604** (branche `ordonnanceur`, 5 décembre 2026,
+  détail dans `CACHE_SH2.md`) : structure conforme (bits V, quatre voies, tableau de données
+  commun, par processeur), toute la partition 0x0, instructions dans le cache (code exécuté
+  depuis la ligne en cache), temps d'accès de MiSTer y compris l'attente de DCC.sv sur BIOS et
+  RAM basse, accès directs du dynarec avec ces coûts. 44 vérifications du cache dans le banc
+  matériel, toutes conformes. Le cache est toujours émulé (option `kronos_usecache` sans
+  effet, demande de Francois) et le dynarec lit ses instructions par le cache dans son code
+  natif. PROVISOIRE : bus A et B sans attente, quelques coûts déduits par proportion, état du
+  cache et du bus hors des sauvegardes. À FAIRE : le dynarec a perdu une partie de son avance
+  (succès de cache des instructions et des données traités par appel de fonction).
+
+- Reprise de `modernisation` (909c35ab9, 5 décembre au soir) : banc en Vulkan seul (OpenGL
+  abandonné), références NTSC (1131 vérifications, 818 conformes) et PAL (1140, 824) ; banc des
+  caches du SH7604 conforme. `lancer.sh --tout` fait les deux passes en parallèle (2 min 30) et
+  les scènes sont comparées en parallèle. PROVISOIRE : onze scènes de réduction de NBG0/NBG1
+  rendues différemment d'un lancement à l'autre par Kronos (marquées `~` dans les références,
+  statut seul comparé) ; cause à trouver dans le rendu Vulkan (`tests/materiel/ECARTS.md`).

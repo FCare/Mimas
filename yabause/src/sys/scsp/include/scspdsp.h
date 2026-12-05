@@ -87,7 +87,7 @@ typedef struct
 //|  F  |  E  |  D  |  C  |  B  |  A  |  9  |  8  |  7  |  6  |  5  |  4  |  3  |  2  |  1  |  0  |
 
 //bits 15-0
-//|nofl |                coef               |     ?     |            masa             |adreb|nxadr|
+//|  ?  |                coef               |nofl |  ?  |            masa             |adreb|nxadr|
 //|  F  |  E  |  D  |  C  |  B  |  A  |  9  |  8  |  7  |  6  |  5  |  4  |  3  |  2  |  1  |  0  |
 
 #ifdef WORDS_BIGENDIAN
@@ -119,14 +119,15 @@ union ScspDspInstruction {
       u64 zero : 1;
       u64 bsel : 1;
 
-      u64 nofl : 1;
+      u64 unknown4 : 1;
       u64 coef : 6;
-      u64 unknown3 : 2;
+      u64 nofl : 1;
+      u64 unknown3 : 1;
       u64 masa : 5;
       u64 adreb : 1;
       u64 nxadr : 1;
    } part;
-   u32 all;
+   u64 all;
 };
 #else
 union ScspDspInstruction {
@@ -134,9 +135,10 @@ union ScspDspInstruction {
       u64 nxadr : 1;
       u64 adreb : 1;
       u64 masa : 5;
-      u64 unknown3 : 2;
+      u64 unknown3 : 1;
+      u64 nofl : 1;   // bit 8 (cœur MiSTer et Mednafen d'accord ; l'ancien code le lisait au bit 15)
       u64 coef : 6;
-      u64 nofl : 1;
+      u64 unknown4 : 1;
       u64 bsel : 1;
       u64 zero : 1;
       u64 negb : 1;

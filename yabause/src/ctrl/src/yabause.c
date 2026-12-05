@@ -231,6 +231,16 @@ void resetSyncVideo(void) {
 // CLKTYPE_28MHZ
 // (39375000.0 / 11.0) * 8.0 * 1.0 / (60/1.001) / 263 = 477750cycles/263 lines = 1817 cycles/lines => 35ns/cycle
 #define MIN_STEP_RUN (32)
+/* Quantum par défaut : l'intervalle entier jusqu'au prochain événement de la ligne, plafonné
+   à 128 cycles. Le seul intervalle plus long est le dernier de la ligne en NTSC (260
+   cycles). Le quantum est aussi le délai de réponse d'un SH-2 à l'autre : l'introduction de
+   Mass Destruction ne s'affiche plus quand il atteint 256 cycles (elle s'affiche de 32 à
+   240), et ni le SCU ni un seul des deux SH-2 découpé plus fin n'y change rien : c'est
+   l'alternance elle-même qui compte. 128 laisse une marge de deux. */
+#define SPAN_STEP_RUN (128)
+#define SIGNAL_STEP (16)
+#define SIGNAL_WINDOW (1024)
+extern int g_sh2_signal;
 
 #define DECILINE_STEP     (18)
 #define HBLANKOUT_STEP    (1)
@@ -884,8 +894,27 @@ static u64 sh2_trace_mix(u64 h, const void *data, size_t len) {
   for (; i < len; i++) h = (h ^ p[i]) * 0x100000001B3ull;
   return h;
 }
+/* KRONOS_DUMP_HWRAM=<fichier> : la RAM haute (1 Mo, octets dans l'ordre de la Saturn) et les
+   registres des deux SH-2 à la fin de l'image KRONOS_DUMP_FRAME (1000 par défaut), pour désassembler l'endroit où un jeu reste bloqué. */
+static void sh2_dump_hwram(void) {
+  FILE *f = fopen(getenv("KRONOS_DUMP_HWRAM"), "wb");
+  u32 a; int c, i;
+  if (!f) return;
+  for (a = 0; a < 0x100000; a++) fputc(T2ReadByte(HighWram, a), f);
+  fclose(f);
+  for (c = 0; c < 2; c++) {
+    const SH2_struct *sh = c ? SSH2 : MSH2;
+    fprintf(stderr, "[dump] %s PC %08x PR %08x SR %03x GBR %08x", c ? "esclave" : "maître", sh->regs.PC, sh->regs.PR, sh->regs.SR.all, sh->regs.GBR);
+    for (i = 0; i < 16; i++) fprintf(stderr, " R%d %08x", i, sh->regs.R[i]);
+    fprintf(stderr, "\n");
+  }
+}
+
 static void sh2_trace_frame(void) {
   static unsigned long frame;
+  static long dump_at = -2, dump_n = 0;
+  if (dump_at == -2) dump_at = getenv("KRONOS_DUMP_HWRAM") ? (getenv("KRONOS_DUMP_FRAME") ? atol(getenv("KRONOS_DUMP_FRAME")) : 1000) : -1;
+  if (dump_n++ == dump_at) sh2_dump_hwram();
   u64 hreg = 0xCBF29CE484222325ull, hram;
   if (sh2_trace_on < 0) {
     const char *f = getenv("KRONOS_SH2_TRACE");
@@ -898,8 +927,102 @@ static void sh2_trace_frame(void) {
   hreg = sh2_trace_mix(hreg, &SSH2->cycles, sizeof(SSH2->cycles));
   hram = sh2_trace_mix(hreg, HighWram, 0x100000);
   hram = sh2_trace_mix(hram, LowWram, 0x100000);
-  fprintf(sh2_trace_file, "%lu %016llx %016llx\n", frame++, (unsigned long long)hreg, (unsigned long long)hram);
+  /* après les condensés : PC et PR des deux SH-2, cache actif, pour situer un écart */
+  fprintf(sh2_trace_file, "%lu %016llx %016llx M %08x %08x c%d S %08x %08x c%d\n", frame++, (unsigned long long)hreg, (unsigned long long)hram,
+          MSH2->regs.PC, MSH2->regs.PR, MSH2->cacheOn | (MSH2->cacheCE << 1), SSH2->regs.PC, SSH2->regs.PR, SSH2->cacheOn | (SSH2->cacheCE << 1));
   fflush(sh2_trace_file);
+}
+
+/* KRONOS_SCHED_STATS=1 : mesure de ce que font les tranches de MIN_STEP_RUN cycles, écrite
+   sur la sortie d'erreur à l'arrêt (instrumentation de l'étape 5, voir
+   docs/modernisation/ORDONNANCEUR.md). Une tranche « au même état » rend le SH-2 avec
+   exactement les registres qu'il avait en entrant, PC compris : il attend. */
+extern scudspregs_struct * ScuDsp;
+unsigned long long g_sched_ici[2];   /* captures d'entrée du FRT : [0] vers le maître, [1] vers l'esclave */
+static int sched_on = -1;
+static struct {
+  unsigned long long slices, same, irq, run[4]; /* run : tranches dans des suites de 1, 2-7, 8-63, 64+ tranches au même état */
+  unsigned streak;
+} sched_cpu[2];
+static unsigned long long sched_scu_dma, sched_scu_dsp, sched_scu_t1, sched_scu_idle, sched_frames;
+static void sched_streak_end(int c) {
+  const unsigned n = sched_cpu[c].streak;
+  if (n) sched_cpu[c].run[n >= 64 ? 3 : n >= 8 ? 2 : n >= 2 ? 1 : 0] += n;
+  sched_cpu[c].streak = 0;
+}
+static void sched_report(void) {
+  int c;
+  for (c = 0; c < 2; c++) {
+    sched_streak_end(c);
+    if (sched_cpu[c].slices == 0) continue;
+    fprintf(stderr, "[ordo] %s : %llu tranches (%.0f par image), %.1f %% au même état (suites de 1 : %.1f %%, 2-7 : %.1f %%, 8-63 : %.1f %%, 64+ : %.1f %%), %.1f interruptions prises par image, %.1f captures FRT reçues par image\n",
+            c ? "esclave" : "maître", sched_cpu[c].slices, (double)sched_cpu[c].slices / sched_frames,
+            100.0 * sched_cpu[c].same / sched_cpu[c].slices, 100.0 * sched_cpu[c].run[0] / sched_cpu[c].slices, 100.0 * sched_cpu[c].run[1] / sched_cpu[c].slices,
+            100.0 * sched_cpu[c].run[2] / sched_cpu[c].slices, 100.0 * sched_cpu[c].run[3] / sched_cpu[c].slices,
+            (double)sched_cpu[c].irq / sched_frames, (double)g_sched_ici[c] / sched_frames);
+  }
+  fprintf(stderr, "[ordo] SCU : %.1f %% des tranches sans rien à faire, DMA %.1f %%, DSP %.1f %%, minuterie 1 %.1f %%\n",
+          100.0 * sched_scu_idle / sched_cpu[0].slices, 100.0 * sched_scu_dma / sched_cpu[0].slices,
+          100.0 * sched_scu_dsp / sched_cpu[0].slices, 100.0 * sched_scu_t1 / sched_cpu[0].slices);
+}
+static void sched_slice(SH2_struct *sh, int req) {
+  const int c = sh->isslave;
+  sh2regs_struct before = sh->regs;
+  sched_cpu[c].slices++;
+  if (sh->intPriority != 0) sched_cpu[c].irq++;
+  sh2ExecuteSync(sh, req);
+  if (memcmp(&before, &sh->regs, sizeof(before)) == 0) { sched_cpu[c].same++; sched_cpu[c].streak++; }
+  else sched_streak_end(c);
+}
+
+/* Étape 5, ligne de temps : fait avancer les deux SH-2 et le SCU de nb_cycles cycles, de
+   l'événement courant de la ligne au suivant. C'est ici, et seulement ici, que se décide
+   l'entrelacement (aujourd'hui : maître, esclave, SCU par quantum de MIN_STEP_RUN cycles). */
+static void sh2RunSpan(int nb_cycles) {
+    /* Quantum d'entrelacement : par défaut, l'intervalle jusqu'au prochain événement de la
+       ligne, 128 cycles au plus (décision de Francois, 4 décembre 2026 : le découpage fixe à 32 cycles
+       coûtait 15 à 27 % du temps des SH-2 sans rien garantir). KRONOS_STEP=n : quantum fixe
+       de n cycles (32 = l'ancien comportement), pour comparer. */
+    static int step_run = 0;
+    if (step_run == 0) { const char *e = getenv("KRONOS_STEP"); step_run = e ? atoi(e) : SPAN_STEP_RUN; if (step_run < 1) step_run = SPAN_STEP_RUN; }
+    /* Fenêtre de dialogue : après une écriture d'un SH-2 en RAM de travail par la zone sans
+       cache (g_sh2_signal, memory.c), l'autre SH-2 peut attendre cette valeur ; pendant
+       SIGNAL_WINDOW cycles le quantum descend à SIGNAL_STEP pour que la réponse arrive à peu
+       près quand elle arriverait sur la machine (les deux processeurs y tournent ensemble).
+       Hors de ces fenêtres, le quantum reste celui d'au-dessus. KRONOS_SIGNAL=0 : sans. */
+    static int signal_on = -1;
+    static int signal_left = 0;
+    if (signal_on < 0) { const char *e = getenv("KRONOS_SIGNAL"); signal_on = !(e && *e == '0'); }
+    while (nb_cycles > 0) {
+      int step = step_run;
+      if (signal_on && yabsys.IsSSH2Running) {
+        if (g_sh2_signal) { g_sh2_signal = 0; signal_left = SIGNAL_WINDOW; }
+        if (signal_left > 0 && step > SIGNAL_STEP) step = SIGNAL_STEP;
+      }
+      int cycles_to_run = (nb_cycles >= step)?step:nb_cycles;
+      if (signal_left > 0) signal_left -= cycles_to_run;
+      nb_cycles -= cycles_to_run;
+      if (sched_on) {
+        int w = 0;
+        sched_slice(MSH2, cycles_to_run);
+        if (yabsys.IsSSH2Running) sched_slice(SSH2, cycles_to_run);
+        if ((ScuRegs->dma0.TransferNumber > 0) || (ScuRegs->dma1.TransferNumber > 0) || (ScuRegs->dma2.TransferNumber > 0)) { sched_scu_dma++; w = 1; }
+        if (ScuDsp->ProgControlPort.part.EX) { sched_scu_dsp++; w = 1; }
+        if (ScuRegs->T1MD & 0x1) { sched_scu_t1++; w = 1; }
+        if (!w) sched_scu_idle++;
+      } else {
+      sh2ExecuteSync(MSH2, cycles_to_run);
+      tm_slices++;
+      if (yabsys.IsSSH2Running) {
+        sh2ExecuteSync(SSH2, cycles_to_run);
+        tm_slices_ssh2++;
+      }
+      }
+      PROFILE_START("SCU");
+      ScuExec(cycles_to_run);
+      PROFILE_STOP("SCU");
+    }
+
 }
 
 int YabauseEmulate(void) {
@@ -936,6 +1059,9 @@ int YabauseEmulate(void) {
 //   SH2OnFrame(SSH2);
    u64 cpu_emutime = 0;
 
+   if (sched_on < 0) { sched_on = getenv("KRONOS_SCHED_STATS") != NULL; if (sched_on) atexit(sched_report);
+     { extern u32 g_watch_addr; if (getenv("KRONOS_WATCH")) g_watch_addr = (u32)strtoul(getenv("KRONOS_WATCH"), NULL, 16) & 0x1FFFFFFC; } }
+   sched_frames++;
    TRACE_EMULATOR("YabauseEmulate");
    yabsys.LineCount = 0;
    yabsys.DecilineCount = 0;
@@ -1022,20 +1148,7 @@ int YabauseEmulate(void) {
     TM_MARK(0);
     THREAD_LOG("Unlock MSH2\n");
 
-    int nb_cycles = cycles[yabsys.DecilineCount][0][!yabsys.IsPal];
-    while (nb_cycles > 0) {
-      int cycles_to_run = (nb_cycles >= MIN_STEP_RUN)?MIN_STEP_RUN:nb_cycles;
-      nb_cycles -= cycles_to_run;
-      sh2ExecuteSync(MSH2, cycles_to_run);
-      tm_slices++;
-      if (yabsys.IsSSH2Running) {
-        sh2ExecuteSync(SSH2, cycles_to_run);
-        tm_slices_ssh2++;
-      }
-      PROFILE_START("SCU");
-      ScuExec(cycles_to_run);
-      PROFILE_STOP("SCU");
-    }
+    sh2RunSpan(cycles[yabsys.DecilineCount][0][!yabsys.IsPal]);
 
     TM_MARK(1);
     if (g_scsp_horizon) {
@@ -1220,7 +1333,7 @@ void YabauseSetVideoFormat(int type) {
 #endif
    yabsys.OneFrameTime =
       type ? (yabsys.tickfreq / 50) : (yabsys.tickfreq * 1001 / 60000);
-   Vdp2Regs->TVSTAT = Vdp2Regs->TVSTAT | (type & 0x1);
+   Vdp2Regs->TVSTAT = (Vdp2Regs->TVSTAT & ~0x1) | (type & 0x1);
    ScspChangeVideoFormat(type);
    YabauseChangeTiming(yabsys.CurSH2FreqType);
 }
@@ -1440,7 +1553,7 @@ int YabauseQuickLoadGame(void)
          lgpartition->numblocks = 0;
       }
 
-      SH2WriteNotify(MSH2, 0x6002000, blocks<<11);
+      SH2WriteNotify(NULL, 0x6002000, blocks<<11);
 
       // Ok, now that we've loaded the ip, now it's time to load the
       // First Program
@@ -1512,7 +1625,7 @@ int YabauseQuickLoadGame(void)
          lgpartition->numblocks = 0;
       }
 
-      SH2WriteNotify(MSH2, addr, blocks<<11);
+      SH2WriteNotify(NULL, addr, blocks<<11);
 
       // Now setup SH2 registers to start executing at ip code
       SH2GetRegisters(MSH2, &MSH2->regs);

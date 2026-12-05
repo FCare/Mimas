@@ -125,6 +125,8 @@ void SH2HandleInterrupts(SH2_struct *context)
   UNLOCK(context);
 }
 fetchfunc krfetchlist[0x1000];
+u8 sh2FetchQ[0x1000];
+void (*SH2CacheStateHook)(SH2_struct *context) = NULL;   // appelé quand le bit CE d'un SH-2 change (sh2core.c)
 u8 cacheId[0x1000];
 //static opcode_func kropcodes[0x10000];
 
@@ -132,26 +134,26 @@ u8 cacheId[0x1000];
 
 static u16 FASTCALL FetchBios(SH2_struct *context, u32 addr)
 {
-   return SH2MappedMemoryReadWord(context,addr);
+   return SH2MappedMemoryFetchWord(context,addr);
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 static u16 FASTCALL FetchLWram(SH2_struct *context, u32 addr)
 {
-	return SH2MappedMemoryReadWord(context,addr);
+	return SH2MappedMemoryFetchWord(context,addr);
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 static u16 FASTCALL FetchHWram(SH2_struct *context, u32 addr)
 {
-	return SH2MappedMemoryReadWord(context,addr);
+	return SH2MappedMemoryFetchWord(context,addr);
 }
 
 static u16 FASTCALL FetchVram(SH2_struct *context, u32 addr)
 {
-  return SH2MappedMemoryReadWord(context, addr);
+  return SH2MappedMemoryFetchWord(context, addr);
 }
 
 const int cacheMask[9] = {
@@ -425,23 +427,23 @@ int SH2KronosInterpreterInit(void)
             cacheId[i] = 0;
             break;
           case 0x002: // Low Work Ram
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 1;
             break;
           case 0x020: // CS0
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 2;
             break;
           case 0x05a: // SoundRam
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 3;
             break;
           case 0x05c: // Fighting Viper
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 4;
             break;
           case 0x05e: // PGA Tour 97
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 5;
             break;
           case 0x060: // High Work Ram
@@ -460,7 +462,7 @@ int SH2KronosInterpreterInit(void)
           case 0x06D:
           case 0x06E:
           case 0x06F:
-            krfetchlist[i] = SH2MappedMemoryReadWord;
+            krfetchlist[i] = SH2MappedMemoryFetchWord;
             cacheId[i] = 6;
             break;
           default:
@@ -470,7 +472,7 @@ int SH2KronosInterpreterInit(void)
         }
      }
      if ((i>>8) == 0xC) {
-       krfetchlist[i] = SH2MappedMemoryReadWord;
+       krfetchlist[i] = SH2MappedMemoryFetchWord;
        cacheId[i] = 7;
      }
    }
@@ -536,6 +538,7 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
     //Not sure it has a functionnal effect anyway
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
     u32 id = cacheId[(context->regs.PC >> 20) & 0xFFF];
+    SH2InstrFetch(context, context->regs.PC);
     cacheCode[context->isslave][id][(context->regs.PC >> 1) & cacheMask[id]](context);
   }
   context->target_cycles = 0;
@@ -552,8 +555,9 @@ FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2r
     memcpy(oldRegs, &context->regs, sizeof(sh2regs_struct));
     int id = (context->regs.PC >> 20) & 0xFFF;
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
+    SH2InstrFetch(context, context->regs.PC);
     u16 opcode = krfetchlist[id](context, context->regs.PC);
-    if(context->isBlocked == 0) opcodeTable[opcode](context);
+    if(context->isBlocked == 0) { context->inReplayable = 1; opcodeTable[opcode](context); context->inReplayable = 0; }
     if(context->isBlocked != 0) {
       context->cycles = context->target_cycles;
       memcpy(&context->regs, oldRegs, sizeof(sh2regs_struct));
@@ -663,7 +667,9 @@ FASTCALL void SH2KronosDebugInterpreterExecSave(SH2_struct *context, u32 cycles,
           SH2HandleBackTrace(context);
           SH2HandleStepOverOut(context);
           SH2HandleTrackInfLoop(context);
+          context->inReplayable = 1;
           opcodeTable[context->instruction](context);
+          context->inReplayable = 0;
         }
       }
       if(context->isBlocked != 0) {
@@ -954,7 +960,7 @@ void SH2KronosUpdateInterruptDebugReturnHandling(SH2_struct *context) {
 //////////////////////////////////////////////////////////////////////////////
 
 static void SH2KronosNotifyInterrupt(SH2_struct *context) {
-  if (SH2MappedMemoryReadWord(context, context->regs.PC) == 0x1B) {
+  if (SH2MappedMemoryFetchWord(context, context->regs.PC) == 0x1B) {
     //SH2 on a sleep command, wake it up
     context->regs.PC+=2;
   }
@@ -1008,6 +1014,15 @@ static void checkCodePages(void) {
 }
 #endif
 
+/* Une écriture en mémoire ne change pas ce qu'un processeur exécute depuis son cache : pour un
+   processeur au cache émulé allumé dont le cache contient la ligne écrite, le code décodé est
+   gardé, sauf si c'est lui qui a écrit par la zone cachée (sa ligne a alors été mise à jour,
+   8.4.2). Une écriture par la zone sans cache ne met pas la ligne à jour (8.4.3). */
+static int keepCached[2];
+static INLINE int keepLine(int cpu, u32 a) {
+  return keepCached[cpu] && SH2CacheHasLine(cpu ? SSH2 : MSH2, a);
+}
+
 static void notify(u32 start, u32 length) {
   u32 i = 0;
   int hit = 0;
@@ -1028,7 +1043,7 @@ static void notify(u32 start, u32 length) {
     hit = 1;
     for (int cpu = 0; cpu < 2; cpu++) {
       opcode_func *p = &cacheCode[cpu][cid][idx];
-      if ((*p != outOfInt) && (*p != decode)) {
+      if ((*p != outOfInt) && (*p != decode) && !keepLine(cpu, a)) {
         const opcode_func old = *p;
         *p = decode;
         codePages[cpu][cid][page]--;
@@ -1046,11 +1061,40 @@ static void notify(u32 start, u32 length) {
 /* Une écriture en mémoire invalide le code décodé des deux processeurs. Les adresses avec
    et sans cache (0x0 et 0x2 en tête) désignent les mêmes entrées : un seul passage.
    `context` ne sert pas : l'appelant (SH2WriteNotify) n'appelle qu'une fois. */
+/* Une ligne entre dans le cache de ce processeur ou en sort (sh2core.c) : ce qui a été décodé
+   pour ses 16 octets est oublié. */
+void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr) {
+  const int cpu = context->isslave;
+  int k;
+  for (k = 0; k < 16; k += 2) {
+    const u32 a = (addr & ~0xFu) + (u32)k;
+    const int cid = cacheId[(a >> 20) & 0xFFF];
+    const u32 idx = (a >> 1) & cacheMask[cid];
+    const opcode_func f = cacheCode[cpu][cid][idx];
+    if (cid != 8 && f != decode && !SH2KronosIsHook(f)) cacheSet(cpu, cid, idx, decode);
+  }
+}
+
 void SH2KronosWriteNotify(SH2_struct *context, u32 start, u32 length){
   int id = start>>29;
   if((id == 0x0) || (id == 0x1)) {
     //in case of standard access
+    // context : le processeur qui écrit (NULL pour un DMA)
+    keepCached[0] = MSH2 && MSH2->cacheOn && !((context == MSH2) && (id == 0));
+    keepCached[1] = SSH2 && SSH2->cacheOn && !((context == SSH2) && (id == 0));
+    /* Les lignes gardées peuvent maintenant différer de la mémoire : notées (cacheKept), pour
+       que leur code décodé soit oublié quand elles quitteront le cache (sh2core.c). Toutes
+       les lignes touchées, décodées ou non : un décodage ultérieur lira la ligne en cache. */
+    {
+      const u32 a0 = start & 0x1FFFFFF0u, a1 = (start & 0x1FFFFFFFu) + length;
+      u32 a;
+      for (a = a0; a < a1; a += 16) {
+        if (keepCached[0]) SH2CacheKeepLine(MSH2, a);
+        if (keepCached[1]) SH2CacheKeepLine(SSH2, a);
+      }
+    }
     notify(start & 0x1FFFFFFF, length);
+    keepCached[0] = keepCached[1] = 0;
   }
   else {
     if (id == 0x6) {

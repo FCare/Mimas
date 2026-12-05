@@ -77,6 +77,17 @@ donnent le même état :
    faire. Dans tous les autres cas le code appelle la fonction. Conséquence : le compteur
    d'appels à l'invalidation affiché par `KRONOS_TIMING` ne compte plus ces écritures.
 
+Ajoutés avec l'étape 5 (détail et pièges dans `ORDONNANCEUR.md`) :
+
+4. **SLEEP** : les tours de 3 cycles jusqu'à la fin de la tranche sont comptés d'un coup.
+5. **Boucles d'attente** (`SH2DynWait`) : un bloc qui boucle sur sa première instruction
+   par BT ou BF sans rien écrire, revenu trois fois au même état dans le même appel à
+   `Exec`, saute les tours qui tiennent avant la fin de la tranche. Les lectures qui ne
+   vont pas droit en RAM haute passent par `dynReadByte/Word/Long`, qui les classent : RAM
+   et BIOS, registre d'état du FRT (les tours sautés s'arrêtent avant le prochain événement
+   du compteur), autre périphérique (jamais de saut). `KRONOS_SH2DYN_NOWAIT=1` désactive
+   le saut.
+
 Hypothèse à connaître : les fonctions mémoire ne modifient pas les registres du SH-2 qui
 exécute (vérifié à la lecture : seuls les gestionnaires d'instruction, le BIOS émulé et les
 remises à zéro, faites hors tranche, y touchent).
@@ -170,8 +181,9 @@ reste se partage entre le coût fixe de chaque tranche de 32 cycles (85 millions
 - PROVISOIRE : l'émetteur ARM64 n'a tourné que sous qemu, jamais sur un téléphone ; la
   vitesse sur ARM64 n'est pas mesurée. Le build Android du cœur (`jni/`) ne compile pas
   aujourd'hui pour d'autres raisons (rendu OpenGL, `VERSION`), indépendantes du dynarec.
-- PROVISOIRE : les accès directs à la RAM haute ne sont pas couverts par le banc (sa
-  mémoire est plate) ; ils le sont par les traces des jeux.
+- PROVISOIRE : les accès directs à la RAM haute et le saut des boucles d'attente ne sont
+  pas couverts par le banc (sa mémoire est plate, ses lectures passent toujours par la
+  fonction mémoire) ; ils le sont par les traces des jeux.
 - À FAIRE (vitesse) : accès directs à la RAM basse ; sauts calculés sans repasser par le répartiteur ; boucles d'attente
   sur un registre interne (FTCSR) ; registres du SH-2 dans des registres hôtes sur ARM64.
 - À FAIRE : option libretro pour choisir le cœur (aujourd'hui `KRONOS_SH2=interp` pour

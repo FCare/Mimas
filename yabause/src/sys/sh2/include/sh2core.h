@@ -438,6 +438,7 @@ typedef struct SH2_struct_s
    u8 isAccessingCPUBUS;
    u8 isAccessingVram;
    u8 isBlocked;
+   u8 inReplayable;   // instruction en cours sous ExecSave, rejouée si l'accès au bus est suspendu
 
    struct
    {
@@ -475,14 +476,16 @@ typedef struct SH2_struct_s
 
    void * ext;
 
-   u8 cacheOn;
-#ifdef USE_CACHE
+   u8 cacheOn;                 // cache émulé actif : bit CE de CCR et option « cache émulé »
+   u8 cacheCE;                 // bit CE de CCR seul : décide des temps d'accès (cache allumé ou éteint)
+   // Cache du SH7604 (manuel matériel, section 8) : 64 entrées, 4 voies de 16 octets.
+   // cacheData est aussi le tableau de données (zone 0xC0000000) : voie v en v * 0x400.
    u8 nbCacheWay;
-   u8 cacheLRU[64];
+   u8 cacheLRU[64];            // 6 bits de LRU par entrée
+   u8 cacheValid[64];          // bit v : la voie v de l'entrée est valide
+   u8 cacheKept[64];           // bit v : la voie v peut différer de la mémoire (écriture gardée hors cache, tableau de données)
    u8 cacheData[64][4][16];
-   u8 tagWay[64][0x80000];
-   u32 cacheTagArray[64][4];
-#endif
+   u32 cacheTagArray[64][4];   // étiquette (bits 28 à 10 de l'adresse) de chaque voie
    u32 cycleFrac;
    u32 cycleLost;
    int cdiff;
@@ -524,6 +527,13 @@ typedef struct SH2_struct_s
     u32 blockingMask;
     u32 isDelayed;
     u32 divcycles;
+    // Temps d'accès au bus (docs/modernisation/CACHE_SH2.md) : reste en quarts de cycle,
+    // fin d'occupation du bus par la dernière écriture, défauts de cache.
+    u8 busQ;
+    u32 busUntil;
+    u32 scuUntil;   // fin des écritures en tampon dans le SCU (zones derrière le SCU)
+    u32 cacheMisses;
+    u32 fetchNext;      // adresse de l'instruction suivante attendue (lecture d'instruction par le cache)
 //ENd debug
 } SH2_struct;
 
@@ -592,6 +602,30 @@ void SH2Reset(SH2_struct *context);
 void SH2PowerOn(SH2_struct *context);
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles);
 void SH2TimersCatchUp(SH2_struct *context);
+
+/* Temps d'accès au bus, en quarts de cycle, d'après le SH7604 du cœur MiSTer
+   (docs/modernisation/CACHE_SH2.md, outils/temps-sh7604). Genre de mémoire : 0 autre,
+   1 BIOS, 2 RAM basse (bus de 16 bits), 3 RAM haute (SDRAM) ; derrière le SCU : 4 registres
+   du SCU, 5 bloc CD, 6 port de données du bloc CD, 7 reste du bus A (cartouche), 8 VDP1,
+   9 VDP2, 10 SCSP. */
+#define SH2_MEMKINDS 11
+static INLINE void SH2BusQuarters(SH2_struct *sh, u32 q) {
+  const u32 t = (u32)sh->busQ + q;
+  sh->cycles += t >> 2;
+  sh->busQ = (u8)(t & 3);
+}
+static INLINE void SH2BusWait(SH2_struct *sh) {   // attend la fin de l'écriture en cours
+  if ((s32)(sh->busUntil - sh->cycles) > 0) sh->cycles = sh->busUntil;
+}
+void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur le bus
+void SH2BusWrite(SH2_struct *sh, int kind, int size);  // écriture (toujours sur le bus)
+void SH2BusHit(SH2_struct *sh);                         // lecture servie par le cache
+extern u8 sh2MemKind[0x1000];
+int SH2CacheHasLine(SH2_struct *context, u32 addr);
+int SH2CacheKeepLine(SH2_struct *context, u32 addr);
+int SH2CacheLineWord(SH2_struct *context, u32 addr, u16 *op);
+void SH2CacheFetch(SH2_struct *context, u32 pc);                          // genre de mémoire par tranche de 64 Ko (memory.c)
+
 void SH2TimersFrameEnd(SH2_struct *context);
 void FASTCALL SH2TestExec(SH2_struct *context, u32 cycles);
 void SH2NMI(SH2_struct *context);
@@ -617,6 +651,13 @@ void SH2DumpHistory(SH2_struct *context);
 
 void SH2UpdateBlockedState(SH2_struct *context);
 void SH2UpdateABusAccess(SH2_struct *context, int on);
+/* Accès au bus suspendu (DMA de la SCU sur le bus du processeur, créneau VDP2 refusé) :
+   ExecSave rendra au SH-2 ses registres d'avant l'instruction et la rejouera en entier
+   quand le bus sera libre. L'accès en cours ne doit donc pas atteindre le périphérique :
+   une lecture de FIFO (port de données du bloc CD) ou de registre compterait deux fois.
+   Seulement pendant une instruction exécutée par ExecSave (inReplayable) : l'entrée en
+   interruption, faite hors de l'instruction, n'est pas rejouée et garde ses accès. */
+#define SH2_BUS_STALLED(c) ((c) != NULL && (c)->inReplayable && (c)->isBlocked)
 void SH2SetVRamAccess(SH2_struct *context, int mask);
 void SH2ClearVRamAccess(SH2_struct *context, int mask);
 void SH2SetCPUConcurrency(SH2_struct *context, u8 mask);
@@ -630,7 +671,7 @@ u8 CacheReadByte(SH2_struct *context, u8* mem, u32 addr);
 u16 CacheReadWord(SH2_struct *context, u8* mem, u32 addr);
 u32 CacheReadLong(SH2_struct *context, u8* mem, u32 addr);
 void CacheWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val);
-void CacheWriteShort(SH2_struct *context, u8* mem, u32 addr, u16 val);
+void CacheWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val);
 void CacheWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val);
 #endif
 void CacheInvalidate(SH2_struct *context,u32 addr);
