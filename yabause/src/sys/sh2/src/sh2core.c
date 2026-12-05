@@ -456,20 +456,20 @@ void SH2TimersFrameEnd(SH2_struct *context)
 
 //////////////////////////////////////////////////////////////////////////////
 // Temps d'accès au bus (docs/modernisation/CACHE_SH2.md), mesurés en simulant le SH7604 du
-// cœur MiSTer avec les registres de bus que pose le BIOS, mémoire sans attente externe.
-// PROVISOIRE : pour le BIOS et la RAM basse ce sont des minima (l'attente imposée par le
-// reste de la machine n'est pas simulée) ; les cas « cache éteint » sont mesurés avec le
-// code en RAM haute ; quelques cas de mot et d'octet sont déduits des mots longs.
+// cœur MiSTer avec les registres de bus que pose le BIOS et l'attente que DCC.sv impose aux
+// accès en zone CS0 (BIOS et RAM basse : 6 et 5 fronts) (outils/temps-sh7604).
+// PROVISOIRE : les cas « cache éteint » sont mesurés avec le code en RAM haute ; les défauts
+// en BIOS, les écritures en BIOS et quelques cas de mot sont déduits par proportion.
 //                                          autre  BIOS  RAM basse  RAM haute
-static const u8 busReadOnL[4]  =          {   0,   27,     27,       29 };   // cache allumé, lecture hors cache, mot long
-static const u8 busReadOnW[4]  =          {   0,   15,     15,       29 };   // id., mot et octet
-static const u8 busReadOffL[4] =          {   0,   28,     28,       24 };   // cache éteint, mot long
-static const u8 busReadOffW[4] =          {   0,   16,     16,       24 };   // id., mot et octet
-static const u8 busWriteOffL[4] =         {   0,   24,     24,       14 };   // cache éteint, écriture
-static const u8 busWriteOffW[4] =         {   0,   12,     12,       14 };
-static const u8 busWriteOccL[4] =         {   0,    6,      6,        4 };   // cache allumé : occupation du bus en cycles
-static const u8 busWriteOccW[4] =         {   0,    3,      3,        4 };
-static const u8 busMiss[4] =              {   0,   97,     97,       29 };   // défaut de cache (quatre mots longs)
+static const u8 busReadOnL[4]  =          {   0,   69,     60,       29 };   // cache allumé, lecture hors cache, mot long
+static const u8 busReadOnW[4]  =          {   0,   36,     32,       29 };   // id., mot et octet
+static const u8 busReadOffL[4] =          {   0,   68,     62,       24 };   // cache éteint, mot long
+static const u8 busReadOffW[4] =          {   0,   36,     33,       24 };   // id., mot et octet
+static const u8 busWriteOffL[4] =         {   0,   66,     58,       14 };   // cache éteint, écriture
+static const u8 busWriteOffW[4] =         {   0,   33,     29,       14 };
+static const u8 busWriteOccL[4] =         {   0,   16,     14,        4 };   // cache allumé : occupation du bus en cycles
+static const u8 busWriteOccW[4] =         {   0,    8,      7,        4 };
+static const u16 busMiss[4] =             {   0,  263,    229,       29 };   // défaut de cache (quatre mots longs)
 #define BUS_HIT 2                                                            // succès : conflit lecture d'instruction / accès
 
 void SH2BusRead(SH2_struct *sh, int kind, int size) {

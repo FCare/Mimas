@@ -80,6 +80,24 @@ int main(int argc, char **argv) {
       }
       in_mark = w;
     }
+    {  // attente externe sur CS0, comme DCC.sv de MiSTer : chaque accès en zone CS0 (BIOS, SMPC,
+       // sauvegarde, RAM basse) tient WAIT_N bas pendant CYC - 2 fronts CE_R (RAM basse 7, autres 8).
+       // Activée par la variable DCC=1.
+      static int dcc = -1;
+      static bool rd_old = true, we_old = true, mem_wait = false;
+      static int wait_cnt = 0;
+      if (dcc < 0) dcc = getenv("DCC") ? atoi(getenv("DCC")) : 0;
+      if (dcc) {
+        const bool rd = t->RD_N, we = (t->WE_N & 0xF) == 0xF, cs0 = !t->CS0_N;
+        const uint32_t a = t->A;
+        const bool dram = ((a >> 21) & 0xF) == 1;
+        if (((!rd && rd_old) || (!we && we_old)) && cs0) { mem_wait = true; wait_cnt = (dram ? 7 : 8) - 2; }
+        else if (wait_cnt && t->CE_R) wait_cnt--;
+        else if (!wait_cnt && t->CE_F) mem_wait = false;
+        rd_old = rd; we_old = we;
+        t->WAIT_N = mem_wait ? 0 : 1;
+      }
+    }
     if (trace && t->CE_R) {
       fprintf(stderr, "%llu A=%07x CS=%d%d%d%d BS=%d RD=%d WE=%x DI=%08x DO=%08x\n", (unsigned long long)cycle, (unsigned)t->A,
               !t->CS0_N, !t->CS1_N, !t->CS2_N, !t->CS3_N, !t->BS_N, !t->RD_N, (~t->WE_N) & 0xF, (unsigned)t->DI, (unsigned)t->DO);

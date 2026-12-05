@@ -650,8 +650,8 @@ void MappedMemoryInit()
      /* temps d'accès (sh2core.c) et coût d'une lecture d'instruction cache éteint, en quarts
         de cycle (sh2int.c) : CACHE_SH2.md. PROVISOIRE : les autres zones ne coûtent rien de plus. */
      memset(sh2MemKind, 0, sizeof(sh2MemKind)); memset(sh2FetchQ, 0, 0x1000);
-     for (a = 0x00; a < 0x10; a++) { sh2MemKind[a] = 1; sh2FetchQ[a] = 14; }
-     for (a = 0x20; a < 0x30; a++) { sh2MemKind[a] = 2; sh2FetchQ[a] = 14; }
+     for (a = 0x00; a < 0x10; a++) { sh2MemKind[a] = 1; sh2FetchQ[a] = 38; }   // BIOS : mesuré avec l'attente de DCC.sv
+     for (a = 0x20; a < 0x30; a++) { sh2MemKind[a] = 2; sh2FetchQ[a] = 33; }   // RAM basse : PROVISOIRE, proportion 7/8 du BIOS
      for (a = 0x600; a < 0x800; a++) { sh2MemKind[a] = 3; sh2FetchQ[a] = 17; } }
    // Initialize everyting to unhandled to begin with
    FillMemoryArea(0x000, 0xFFF, &UnhandledMemoryReadByte,

@@ -268,5 +268,15 @@ lecture et l'occupation du bus en écriture, comme `SH2BusHit` et `SH2BusWrite`.
 cache). Traces dynarec = interpréteur sur Virtua Fighter 2, Guardian Heroes, Burning
 Rangers et Astal (avec cache émulé).
 
-Il ne reste du plan que l'étape 5 dans sa forme complète (attente imposée par le reste de
-la machine pour BIOS, RAM basse et bus A et B, à tirer de `DCC.sv` et du SCU de MiSTer).
+**Étape 5, attente externe sur CS0.** `DCC.sv` de MiSTer tient le signal WAIT bas pendant 5
+fronts pour un accès à la RAM basse et 6 pour le BIOS, le SMPC et la sauvegarde ; le banc de
+simulation le reproduit (`DCC=1`). Les accès en zone CS0 coûtent alors à peu près deux fois
+plus : lecture longue hors cache en RAM basse 15 cycles de plus (au lieu de 6,75), en BIOS
+17 ; défaut de cache en RAM basse 57 ; écriture longue en RAM basse 14 cycles d'occupation du
+bus ; cache éteint, une instruction lue dans le BIOS 9,5 cycles. Tables de `sh2core.c` et
+`memory.c` mises à jour (PROVISOIRE : défaut et écriture en BIOS, quelques cas de mot et la
+lecture d'instruction en RAM basse sont déduits par proportion).
+
+Non traité : les bus A et B (cartouche, CD, VDP, SCSP), dont l'attente vient du SCU ; et les
+attentes propres à la mémoire de la carte MiSTer (DWAIT, MEM_WAIT_N), qui n'existent pas sur
+la Saturn.

@@ -7,8 +7,9 @@
 # ~/workspace/saturnVulkan-refs/Saturn_MiSTer ; ses sources ne sont pas dans ce dépôt),
 # Docker (Verilator vient d'une image Debian construite au premier lancement), et le
 # compilateur croisé sh-elf du banc matériel (variable SH_ELF).
-# Sortie : obj/m0.txt et obj/m1.txt (marques datées), et le tableau de resume.py, sans puis
-# avec le rafraîchissement de la SDRAM tel que le BIOS le règle sur le maître.
+# Sortie : obj/m0.txt, m1.txt, m2.txt (marques datées), et le tableau de resume.py : sans
+# puis avec le rafraîchissement de la SDRAM tel que le BIOS le règle sur le maître, puis en plus
+# l'attente externe que DCC.sv impose aux accès en zone CS0.
 set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 MISTER="${MISTER:-$HOME/workspace/saturnVulkan-refs/Saturn_MiSTer}"
@@ -33,6 +34,7 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$ici:/w" -w /w kronos-verilator bash 
     -Wno-ENUMVALUE -Wno-CASEX -Wno-INITIALDLY --Mdir obj -o banc \
     src/SH_pkg.sv src/SH7604_pkg.sv src/SH_regfile.sv src/SH_core.sv src/CACHE.sv src/BSC.sv src/DMAC.sv src/UBC.sv src/INTC.sv \
     src/FRT.sv src/WDT.sv src/SCI.sv src/DIVU.sv src/MULT.sv src/MSBY.sv src/SH7604.sv modeles.sv banc.sv banc.cpp >obj/verilator.log 2>&1 \
-  && ./obj/banc obj/prog0.bin > obj/m0.txt && ./obj/banc obj/prog1.bin > obj/m1.txt'
+  && ./obj/banc obj/prog0.bin > obj/m0.txt && ./obj/banc obj/prog1.bin > obj/m1.txt && DCC=1 ./obj/banc obj/prog1.bin > obj/m2.txt'
 echo "== sans rafraîchissement de la SDRAM"; python3 resume.py < obj/m0.txt
 echo "== avec rafraîchissement (réglages du BIOS pour le maître)"; python3 resume.py < obj/m1.txt
+echo "== avec rafraîchissement et l'attente externe de DCC.sv sur CS0 (BIOS, RAM basse)"; python3 resume.py < obj/m2.txt
