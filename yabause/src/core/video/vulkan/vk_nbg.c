@@ -45,10 +45,10 @@ extern u8* vk_Vdp2RamSnap;          /* VRAM du fil VDP2 (vk_vdp2_snap.c) */
 extern Vdp2 vk_Vdp2LinesSnap[270];  /* registres par ligne du fil VDP2 */
 extern int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);  /* vidcs.c */
 
-#define NBG_ROW 152u                 /* mots par ligne : 144 registres, 4 mots de drapeaux, réserve */
+#define NBG_ROW 192u                 /* mots par ligne : 144 registres, 4 de drapeaux, 32 de rotation, fenêtres, couleur de ligne */
 #define NBG_LINES 270u
 #define NBG_REG_BYTES (NBG_LINES * NBG_ROW * 4u)
-#define NBG_REG_AREA 0x30000u        /* zone des registres dans le tampon d'une image */
+#define NBG_REG_AREA 0x40000u        /* zone des registres dans le tampon d'une image */
 #define NBG_DATA_CAP 0x200000u       /* blocs de VRAM copiés par image, au plus */
 #define NBG_VRAM_SIZE 0x100000u
 #define NBG_MAX_FRAMES 8
@@ -160,18 +160,14 @@ static const char* kNbgVert =
     "  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
     "}\n";
 
-static const char* kNbgFrag =
+static const char kPlaneCommon[] =
     "#version 450\n"
     "layout(std430, set = 0, binding = 0) readonly buffer Vram { uint vram[]; };\n"
     "layout(std430, set = 0, binding = 1) readonly buffer Regs { uint regs[]; };\n"
     "layout(set = 0, binding = 2) uniform sampler2D s_color;\n"
     "layout(set = 0, binding = 3) uniform sampler2D s_color_map;\n"
-    "layout(push_constant) uniform Push { uint dbl; float hratio; } pc;\n"
-    "layout(location = 0) out vec4 o0;\n"
-    "layout(location = 1) out vec4 o1;\n"
-    "layout(location = 2) out vec4 o2;\n"
-    "layout(location = 3) out vec4 o3;\n"
-    "const uint NW = 152u;\n"
+    "layout(push_constant) uniform Push { uint dbl; float hratio; float sx; float sy; } pc;\n"
+    "const uint NW = 192u;\n"
     "uint g_base, g_vmask;\n"
     "int g_row;\n"
     /* registre de la ligne, par adresse matérielle */
@@ -187,6 +183,61 @@ static const char* kNbgFrag =
     "vec4 enc(uint p) { return vec4(float(p & 0xFFu), float((p >> 8) & 0xFFu), float((p >> 16) & 0xFFu), float(p >> 24)) / 255.0; }\n"
     /* 11.8 en virgule fixe lu dans une table de la VRAM */
     "uint fix11(uint t) { return ((v16(t) & 0x7FFu) << 8) | (v16(t + 2u) >> 8); }\n"
+    /* nom de motif (4.6) : numéro de motif, palette, retournements, bits spéciaux */
+    "void pname(uint pncn, uint big, uint colors, bool one, uint mot, uint mot2, out uint car, out uint pal, out uint hf, out uint vf, out uint spr, out uint scc) {\n"
+    "  if (one) {\n"
+    "    uint scn = pncn & 0x1Fu, splt = (pncn >> 5) & 7u;\n"
+    "    if ((pncn & 0x4000u) != 0u) {\n"
+    "      hf = 0u; vf = 0u;\n"
+    "      car = big != 0u ? (((scn & 0x10u) << 10) | ((mot & 0xFFFu) << 2) | (scn & 3u)) : (((scn & 0x1Cu) << 10) | (mot & 0xFFFu));\n"
+    "    } else {\n"
+    "      hf = (mot >> 10) & 1u; vf = (mot >> 11) & 1u;\n"
+    "      car = big != 0u ? (((scn & 0x1Cu) << 10) | ((mot & 0x3FFu) << 2) | (scn & 3u)) : ((scn << 10) | (mot & 0x3FFu));\n"
+    "    }\n"
+    "    pal = colors != 0u ? ((mot >> 12) & 7u) << 4 : (splt << 4) | (mot >> 12);\n"
+    "    spr = (pncn >> 9) & 1u; scc = (pncn >> 8) & 1u;\n"
+    "  } else {\n"
+    "    vf = (mot >> 15) & 1u; hf = (mot >> 14) & 1u; spr = (mot >> 13) & 1u; scc = (mot >> 12) & 1u;\n"
+    "    pal = mot & 0x7Fu; car = mot2 & 0x7FFFu;\n"
+    "  }\n"
+    "}\n"
+    /* 4.3 : point du motif ou du bitmap, fonctions spéciales (11.2, 12.3), puis format de la
+       composition. n : écran pour SFSEL, SFPRMD et SFCCMD (0 à 3 NBG, 4 RBG0) ; craof : décalage
+       d'adresse de CRAM. */
+    "vec4 finish(uint n, uint colors, uint adr, uint idx, uint pal, uint spr, uint scc, uint prio, uint a8, uint tpoff, uint craof) {\n"
+    "  uint v, col, dot;\n"
+    "  bool rgb = false, vis;\n"
+    "  if (colors == 0u) { v = v8(adr + (idx >> 1)); v = (idx & 1u) != 0u ? v & 15u : v >> 4; vis = (v != 0u || tpoff != 0u); col = (pal << 4) | v; dot = v; }\n"
+    "  else if (colors == 1u) { v = v8(adr + idx); vis = (v != 0u || tpoff != 0u); col = ((pal >> 4) << 8) | v; dot = v; }\n"
+    "  else if (colors == 2u) { v = v16(adr + idx * 2u) & 0x7FFu; vis = (v != 0u || tpoff != 0u); col = v; dot = v; }\n"
+    "  else if (colors == 3u) { v = v16(adr + idx * 2u); vis = ((v & 0x8000u) != 0u || tpoff != 0u); col = ((v & 0x1Fu) << 3) | ((v & 0x3E0u) << 6) | ((v & 0x7C00u) << 9); rgb = true; dot = v; }\n"
+    "  else { v = v32(adr + idx * 4u); vis = ((v & 0x80000000u) != 0u || tpoff != 0u); col = v & 0xFFFFFFu; rgb = true; dot = v; }\n"
+    "  if (!vis) return vec4(0.0);\n"
+    "  if (!rgb) col = (col + (craof << 8)) & 0x7FFu;\n"
+    "  uint code = (R(0x26u) >> (((R(0x24u) >> n) & 1u) != 0u ? 8u : 0u)) & 0xFFu;\n"
+    "  uint match = (code >> ((dot & 0xFu) >> 1)) & 1u;\n"
+    "  uint mpr = (R(0xEAu) >> (n * 2u)) & 3u, mcc = (R(0xEEu) >> (n * 2u)) & 3u;\n"
+    "  if (mpr == 1u) prio = (prio & 6u) | spr;\n"
+    "  else if (mpr == 2u) prio = (prio & 6u) | (spr & match);\n"
+    "  if (prio == 0u) return vec4(0.0);\n"
+    "  uint cc = 1u;\n"
+    "  vec4 cram = vec4(0.0);\n"
+    "  if (!rgb) cram = texelFetch(s_color, ivec2(int(col), g_row), 0);\n"
+    "  if (mcc == 1u) cc = scc;\n"
+    "  else if (mcc == 2u) cc = scc & match;\n"
+    "  else if (mcc == 3u) cc = rgb ? ((dot >> (colors == 4u ? 31u : 15u)) & 1u) : (cram.a > 0.0 ? 1u : 0u);\n"
+    "  uint a = (a8 & 0xF8u) | prio;\n"
+    "  if (rgb) return enc((a << 24) | (cc << 16) | (col & 0xFEFFFFu));\n"
+    /* palette : couleur de la CRAM de la ligne, bit de calcul dans le bit bas du bleu */
+    "  uint blue = uint(cram.b * 255.0 + 0.5) & 0xFEu;\n"
+    "  return vec4(cram.r, cram.g, float(blue | cc) / 255.0, float(a) / 255.0);\n"
+    "}\n";
+
+static const char kNbgBody[] =
+    "layout(location = 0) out vec4 o0;\n"
+    "layout(location = 1) out vec4 o1;\n"
+    "layout(location = 2) out vec4 o2;\n"
+    "layout(location = 3) out vec4 o3;\n"
     "vec4 nbg(uint n, uint x, uint y) {\n"
     "  uint bgon = R(0x20u);\n"
     /* 4.1 : plan éteint ; R0ON et R1ON ensemble : plus de plan normal */
@@ -296,24 +347,9 @@ static const char* kNbgFrag =
     "    pn &= g_vmask;\n"
     /* Kronos : banque sans cycle d'accès aux noms de motif */
     "    if (((fl >> (4u + ((((pn >> 16) & 0xFu) >> vr8) >> 1))) & 1u) == 0u) return vec4(0.0);\n"
-    "    uint mot = v16(pn), car, hf, vf;\n"
-    "    if (one) {\n"
-    /* 4.6 : nom de motif sur un mot, complété par PNCN */
-    "      uint scn = pncn & 0x1Fu, splt = (pncn >> 5) & 7u;\n"
-    "      if ((pncn & 0x4000u) != 0u) {\n"
-    "        hf = 0u; vf = 0u;\n"
-    "        car = big != 0u ? (((scn & 0x10u) << 10) | ((mot & 0xFFFu) << 2) | (scn & 3u)) : (((scn & 0x1Cu) << 10) | (mot & 0xFFFu));\n"
-    "      } else {\n"
-    "        hf = (mot >> 10) & 1u; vf = (mot >> 11) & 1u;\n"
-    "        car = big != 0u ? (((scn & 0x1Cu) << 10) | ((mot & 0x3FFu) << 2) | (scn & 3u)) : ((scn << 10) | (mot & 0x3FFu));\n"
-    "      }\n"
-    "      pal = colors != 0u ? ((mot >> 12) & 7u) << 4 : (splt << 4) | (mot >> 12);\n"
-    "      spr = (pncn >> 9) & 1u; scc = (pncn >> 8) & 1u;\n"
-    "    } else {\n"
-    "      uint mot2 = v16(pn + 2u);\n"
-    "      vf = (mot >> 15) & 1u; hf = (mot >> 14) & 1u; spr = (mot >> 13) & 1u; scc = (mot >> 12) & 1u;\n"
-    "      pal = mot & 0x7Fu; car = mot2 & 0x7FFFu;\n"
-    "    }\n"
+    "    uint mot = v16(pn), mot2 = 0u, car, hf, vf;\n"
+    "    if (!one) mot2 = v16(pn + 2u);\n"
+    "    pname(pncn, big, colors, one, mot, mot2, car, pal, hf, vf, spr, scc);\n"
     "    uint pm = pw - 1u;\n"
     "    X &= pm; Y &= pm;\n"
     "    if (hf != 0u) X = pm - X;\n"
@@ -325,34 +361,7 @@ static const char* kNbgFrag =
     "    if (((fl >> (8u + ((((adr >> 16) & 0xFu) >> vr8) >> 1))) & 1u) == 0u) return vec4(0.0);\n"
     "    idx = cell * 64u + Y * 8u + X;\n"
     "  }\n"
-    /* 4.3 : point du motif ou du bitmap ; transparent : point à 0 en palette, bit de poids fort à 0 en RVB */
-    "  uint v, col, dot;\n"
-    "  bool rgb = false, vis;\n"
-    "  if (colors == 0u) { v = v8(adr + (idx >> 1)); v = (idx & 1u) != 0u ? v & 15u : v >> 4; vis = (v != 0u || tpoff != 0u); col = (pal << 4) | v; dot = v; }\n"
-    "  else if (colors == 1u) { v = v8(adr + idx); vis = (v != 0u || tpoff != 0u); col = ((pal >> 4) << 8) | v; dot = v; }\n"
-    "  else if (colors == 2u) { v = v16(adr + idx * 2u) & 0x7FFu; vis = (v != 0u || tpoff != 0u); col = v; dot = v; }\n"
-    "  else if (colors == 3u) { v = v16(adr + idx * 2u); vis = ((v & 0x8000u) != 0u || tpoff != 0u); col = ((v & 0x1Fu) << 3) | ((v & 0x3E0u) << 6) | ((v & 0x7C00u) << 9); rgb = true; dot = v; }\n"
-    "  else { v = v32(adr + idx * 4u); vis = ((v & 0x80000000u) != 0u || tpoff != 0u); col = v & 0xFFFFFFu; rgb = true; dot = v; }\n"
-    "  if (!vis) return vec4(0.0);\n"
-    "  if (!rgb) col = (col + (((R(0xE4u) >> (n * 4u)) & 7u) << 8)) & 0x7FFu;\n"
-    /* 11.2, 12.3 : fonctions spéciales de priorité et de calcul de couleur */
-    "  uint code = (R(0x26u) >> (((R(0x24u) >> n) & 1u) != 0u ? 8u : 0u)) & 0xFFu;\n"
-    "  uint match = (code >> ((dot & 0xFu) >> 1)) & 1u;\n"
-    "  uint mpr = (R(0xEAu) >> (n * 2u)) & 3u, mcc = (R(0xEEu) >> (n * 2u)) & 3u;\n"
-    "  if (mpr == 1u) prio = (prio & 6u) | spr;\n"
-    "  else if (mpr == 2u) prio = (prio & 6u) | (spr & match);\n"
-    "  if (prio == 0u) return vec4(0.0);\n"
-    "  uint cc = 1u;\n"
-    "  vec4 cram = vec4(0.0);\n"
-    "  if (!rgb) cram = texelFetch(s_color, ivec2(int(col), g_row), 0);\n"
-    "  if (mcc == 1u) cc = scc;\n"
-    "  else if (mcc == 2u) cc = scc & match;\n"
-    "  else if (mcc == 3u) cc = rgb ? ((dot >> (colors == 4u ? 31u : 15u)) & 1u) : (cram.a > 0.0 ? 1u : 0u);\n"
-    "  uint a = (a8 & 0xF8u) | prio;\n"
-    "  if (rgb) return enc((a << 24) | (cc << 16) | (col & 0xFEFFFFu));\n"
-    /* palette : couleur de la CRAM de la ligne, bit de calcul dans le bit bas du bleu */
-    "  uint blue = uint(cram.b * 255.0 + 0.5) & 0xFEu;\n"
-    "  return vec4(cram.r, cram.g, float(blue | cc) / 255.0, float(a) / 255.0);\n"
+    "  return finish(n, colors, adr, idx, pal, spr, scc, prio, a8, tpoff, (R(0xE4u) >> (n * 4u)) & 7u);\n"
     "}\n"
     "void main() {\n"
     "  uint x = uint(gl_FragCoord.x), y = uint(gl_FragCoord.y);\n"
@@ -484,7 +493,7 @@ static int nbg_init(unsigned nframes) {
   dli.bindingCount = 4;
   dli.pBindings = b;
   if (vkCreateDescriptorSetLayout(g_vk.device, &dli, NULL, &N.set_layout) != VK_SUCCESS) return 0;
-  VkPushConstantRange pcr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8};
+  VkPushConstantRange pcr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};
   VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   pli.setLayoutCount = 1;
   pli.pSetLayouts = &N.set_layout;
@@ -520,7 +529,11 @@ static int nbg_init(unsigned nframes) {
   if (!N.pass_first || !N.pass_next) return 0;
 
   VkShaderModule vs = kvk_compile_glsl(kNbgVert, VK_SHADER_STAGE_VERTEX_BIT, "plans NBG (sommets)");
-  VkShaderModule fs = kvk_compile_glsl(kNbgFrag, VK_SHADER_STAGE_FRAGMENT_BIT, "plans NBG");
+  char* src = (char*)malloc(sizeof(kPlaneCommon) + sizeof(kNbgBody));
+  strcpy(src, kPlaneCommon);
+  strcat(src, kNbgBody);
+  VkShaderModule fs = kvk_compile_glsl(src, VK_SHADER_STAGE_FRAGMENT_BIT, "plans NBG");
+  free(src);
   if (vs && fs) {
     VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO},
                                              {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}};
@@ -732,7 +745,7 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
   g_nbg_bytes += rec.used;
 
   const int dbl = (_Ygl->interlace == DOUBLE_INTERLACE) ? 1 : 0;
-  struct { uint32_t dbl; float hratio; } push = {(uint32_t)dbl, _Ygl->vdp2hdensity > 0.0f ? _Ygl->vdp2hdensity : 1.0f};
+  struct { uint32_t dbl; float hratio, sx, sy; } push = {(uint32_t)dbl, _Ygl->vdp2hdensity > 0.0f ? _Ygl->vdp2hdensity : 1.0f, 1.0f, 1.0f};
   VkViewport vp = {0.0f, 0.0f, (float)t->w, (float)t->h, 0.0f, 1.0f};
   int first = 1;
   for (int k = 0; k < rec.nband; ++k) {
