@@ -71,5 +71,6 @@ void ecrit_dec(int col, int lig, int palette, u32 v);
 
 void tests_vdp1(void);
 void tests_scenes(void);
+void tests_cache(void);
 
 #endif

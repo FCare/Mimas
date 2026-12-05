@@ -7,6 +7,9 @@ description: Reprendre ou modifier le recompilateur dynamique SH-2 de Kronos (x8
 
 1. `docs/modernisation/SH2_DYNAREC.md` : principe (couche au-dessus de l'interpréteur),
    règles d'exactitude, organisation du code, résultats, limites et suite.
+   `docs/modernisation/ORDONNANCEUR.md` : quantum d'entrelacement (jusqu'au prochain
+   événement, 128 cycles au plus), boucles d'attente, analyses d'Astal et de Mass
+   Destruction, outils de trace (`KRONOS_WATCH`, `KRONOS_DUMP_HWRAM`, `KRONOS_STEP`).
 2. `docs/modernisation/SH2_INTERPRETEUR.md` : table du code décodé, crochets, tranches.
 3. `tests/sh2/LISEZMOI.md` : le banc (la référence est le manuel Hitachi SH7604, lui seul).
 
@@ -48,6 +51,14 @@ tests/sh2/arm64.sh                                      # banc sur ARM64 sous qe
 - Compilation avec `-DSH2DYN_PROFILE` (x86-64) : temps passé en code natif et dans les
   accès mémoire, `KRONOS_SH2DYN_NUL=1` pour le coût de la boucle hors SH-2. L'instrument
   coûte plus cher que ce qu'il mesure : ne lire que les ordres de grandeur.
+
+- Beaucoup d'« instructions interprétées » avec le cache émulé : regarder si le code décodé
+  est oublié trop souvent (`SH2KronosCodeLineChanged`). Il ne doit l'être que pour une voie
+  qui peut différer de la mémoire (`cacheKept`, `CACHE_SH2.md`) ; vérifier toute
+  optimisation de ce côté par l'égalité des traces de l'interpréteur avant et après.
+- Le raccourci des boucles d'attente (`SH2DynWait`) compare tout l'état qui change le temps
+  d'un tour : registres, ratés de cache, quart de cycle, écriture en cours sur le bus et dans
+  le tampon du SCU (`busUntil`, `scuUntil`). Un nouvel état de temps s'ajoute là.
 
 # Mesurer
 

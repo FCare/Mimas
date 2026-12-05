@@ -590,3 +590,51 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
     banc. Le build Android `jni/` ne compile pas aujourd'hui (rendu OpenGL, `VERSION`),
     sans rapport avec le dynarec.
   - À FAIRE : essai sur un téléphone ; option libretro ; RAM basse en accès direct, sauts calculés sans répartiteur.
+
+- **Étape 5, ordonnancement** (branche `ordonnanceur`, fusionnée dans modernisation le 5 décembre 2026 avec l'accord de Francois ; détail dans
+  `ORDONNANCEUR.md`). Décisions de Francois du 4 décembre 2026 : l'ordonnancement peut
+  changer s'il est plus efficace ; ordre : quantum, attentes, puis cache.
+  - Quantum d'entrelacement maître/esclave/SCU : jusqu'au prochain événement de la ligne,
+    128 cycles au plus (`sh2RunSpan`, `KRONOS_STEP=32` pour l'ancien). Le plafond vient de
+    Mass Destruction, qui ne tolère pas 256 cycles d'écart entre les deux SH-2.
+  - Le DSP du SCU garde son demi-cycle d'une tranche à l'autre (il en perdait à chaque
+    tranche impaire). CHANGE LA CHRONOLOGIE, comme le quantum : les empreintes de référence
+    sont à réenregistrer à la fusion (fait le 5 décembre 2026, fusion dans modernisation).
+  - Dynarec : SLEEP en une opération ; boucles d'attente sur un sémaphore en mémoire ou sur
+    le registre d'état du FRT sautées d'un coup, à l'identique de l'interpréteur.
+  - Vérifié : banc matériel identique à la référence ; huit jeux de référence et 36 jeux de
+    test aux mêmes écrans ; `determinisme.sh` stable ; traces dynarec = interpréteur.
+  - Mesuré (SH-2+SCU, 3000 images) : Virtua Fighter 2 6,2 s → 4,8 s ; Sega Rally 10,4 s →
+    7,9 s ; Guardian Heroes 8,2 s → 5,4 s ; Daytona 6,5 s → 5,3 s.
+  - Astal ne démarre qu'avec le cache émulé (course maître/esclave sur le masque du SCU,
+    décidée par la vitesse d'exécution). Le cache émulé coûte ×4 sur le temps SH-2 et le
+    dynarec n'y gagne rien : prochain chantier.
+
+- **Temps d'accès du SH-2 d'après MiSTer** (branche `ordonnanceur`, 5 décembre 2026, décision
+  de Francois ; détail dans `CACHE_SH2.md`). Coûts de bus cache allumé et éteint suivant le
+  bit CE, lecture d'instruction cache éteint, ancienne pénalité de rangée retirée. Banc SH-2
+  identique, traces dynarec = interpréteur, huit jeux de référence aux mêmes écrans.
+  Mass Destruction (introduction absente) : corrigé le 5 décembre 2026, ce n'était pas le bloc
+  CD mais une course entre les deux SH-2 dans la file de commandes du jeu ; le quantum descend à
+  16 cycles pendant 1024 cycles après chaque écriture d'un SH-2 en RAM de travail par la zone
+  sans cache (`KRONOS_SIGNAL=0` pour s'en passer, détail dans `ORDONNANCEUR.md`).
+  Mortal Kombat II (arrêt après le logo Probe avec le cache toujours émulé) : corrigé, une
+  instruction rejouée après un bus suspendu relisait le port de données du CD
+  (`SH2_BUS_STALLED`, `ORDONNANCEUR.md`).
+  Temps des accès du SH-2 aux zones derrière le SCU (registres, bloc CD, cartouche, VDP1,
+  VDP2, SCSP) mesurés sur le SH7604 et le SCU de MiSTer simulés (`outils/temps-sh7604/scu`) :
+  lecture bloquante, écritures dans le tampon du SCU (`CACHE_SH2.md`). PROVISOIRE : cibles du
+  bus B prêtes tout de suite, un tampon par processeur. Banc matériel réenregistré : la
+  vérification « demi-transparence sur fond MSB 0 » du VDP1, sensible au temps, passe conforme.
+  PROVISOIRE : BIOS, RAM basse et bus A/B sans attente externe ; instructions toujours en cache.
+
+- **Cache du SH-2 réaligné sur le manuel SH7604** (branche `ordonnanceur`, 5 décembre 2026,
+  détail dans `CACHE_SH2.md`) : structure conforme (bits V, quatre voies, tableau de données
+  commun, par processeur), toute la partition 0x0, instructions dans le cache (code exécuté
+  depuis la ligne en cache), temps d'accès de MiSTer y compris l'attente de DCC.sv sur BIOS et
+  RAM basse, accès directs du dynarec avec ces coûts. 44 vérifications du cache dans le banc
+  matériel, toutes conformes. Le cache est toujours émulé (option `kronos_usecache` sans
+  effet, demande de Francois) et le dynarec lit ses instructions par le cache dans son code
+  natif. PROVISOIRE : bus A et B sans attente, quelques coûts déduits par proportion, état du
+  cache et du bus hors des sauvegardes. À FAIRE : le dynarec a perdu une partie de son avance
+  (succès de cache des instructions et des données traités par appel de fonction).

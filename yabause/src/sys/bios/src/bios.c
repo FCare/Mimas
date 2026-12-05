@@ -423,19 +423,24 @@ static void FASTCALL BiosCheckMPEGCard(SH2_struct * sh)
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Adresses rendues dans la zone sans cache (0x2...) : les fonctions de sauvegarde ci-dessous
+   mêlent accès du processeur (SH2MappedMemory*) et accès directs (DMAMappedMemory*). Par la
+   zone cachée, le cache du SH-2 (émulé sur toute la partition 0x0) garderait des lignes de la
+   RAM de sauvegarde que les accès directs ne mettent pas à jour : Panzer Dragoon II Zwei ne
+   retrouvait plus la sauvegarde qu'il venait d'écrire. */
 static u32 GetDeviceStats(u32 device, u32 *size, u32 *addr, u32 *blocksize)
 {
    switch(device)
    {
       case 0:
-          *addr = backup_file_addr;
+          *addr = backup_file_addr | 0x20000000;
           *size = backup_file_size;
           *blocksize = 0x40;
         return 0;
       case 1:
          if ((CartridgeArea->cartid & 0xF0) == 0x20)
          {
-            *addr = 0x04000000;
+            *addr = 0x24000000;
             *size = 0x40000 << (CartridgeArea->cartid & 0x0F);
             if (CartridgeArea->cartid == 0x24)
                *blocksize = 0x400;

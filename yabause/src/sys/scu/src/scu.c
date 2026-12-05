@@ -369,8 +369,10 @@ void SucDmaExec(scudmainfo_struct * dma, int * time ) {
     }
   }
   if (d->write_bus == 2 && d->write_addr != start) {
-    if (MSH2->cacheOn == 0) SH2WriteNotify(MSH2, start, d->write_addr - start);
-    if (SSH2->cacheOn == 0) SH2WriteNotify(SSH2, start, d->write_addr - start);
+    // la dernière écriture peut couvrir 4 octets à partir de l'adresse alignée
+    const u32 lo = ((start < d->write_addr) ? start : d->write_addr) & ~3u;
+    const u32 hi = ((start < d->write_addr) ? d->write_addr : start) + 4;
+    SH2WriteNotify(NULL, lo, hi - lo);
   }
   ScuDmaSync(dma, d);
 }

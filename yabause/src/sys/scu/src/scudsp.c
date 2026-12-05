@@ -243,6 +243,7 @@ static void lance_dma(scudspregs_struct *s, const ScuDspDec *d, u32 compte) {
         if (add) wa = (wa + (1u << add)) & 0x07FFFFFF;
       } else if (bus == 2) {
         DMAMappedMemoryWriteLong(wa & ~3u, v);
+        SH2WriteNotify(NULL, wa & ~3u, 4);   // RAM haute : le code décodé du SH-2 doit suivre
         if (add) wa = (wa + (1u << add)) & 0x07FFFFFF;
       } else {
         DMAMappedMemoryWriteLong(wa & ~3u, v);
