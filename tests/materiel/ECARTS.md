@@ -438,3 +438,14 @@ Vu aussi avec le cœur d'`ordonnanceur` (avant la reprise) : ce n'est pas la fus
 arrondi ne serait pas reproductible (piste : coordonnées calculées en flottant, ordre des calculs).
 Dans les références, la dernière colonne de ces scènes vaut `~` : on n'y compare que le statut
 (`outils/reference.py`). À FAIRE : trouver la cause dans le rendu Vulkan.
+
+### Calcul de couleur étendu en CRAM modes 1 et 2 (5 décembre, soir)
+
+Huit scènes (`C ETENDU CRAM 1` et `2`, sans sprites, avec sprites RVB et palette mêlés, sous un écran
+de couleur de ligne), attendu du VDP2 de MiSTer simulé, identique à celui du modèle (en CRAM modes 1
+et 2, pas de mélange de la deuxième image avec la troisième si celle-ci est en palette). Kronos est
+conforme en mode 1 sans écran de ligne ; en écart sur `C ETENDU CRAM 2` (589 points, les barres de
+sprites) et sur `LC ETENDU CRAM 1` et `2` (environ 270 points chacune).
+
+Le relevé `FRT TICS PAR IMAGE` change d'un lancement à l'autre (0xD6953, 0xDE953 en NTSC) : marqué
+`~` dans les références.

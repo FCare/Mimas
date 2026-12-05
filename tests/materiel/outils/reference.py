@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Compare les résultats d'une passe à la référence enregistrée, ou enregistre la référence.
 
-Une ligne de référence dont la dernière colonne vaut « ~ » est instable : Kronos n'y rend pas deux
-fois la même image (voir ECARTS.md, « Scènes instables »). On n'y compare que le statut, pas le
-nombre de points en écart ; à l'enregistrement, ce marqueur est gardé.
+Une ligne de référence dont la dernière colonne vaut « ~ » est instable : Kronos n'y donne pas deux
+fois le même résultat (voir ECARTS.md, « Scènes instables », et le relevé du FRT). On n'y compare
+que le statut, pas la dernière valeur ; à l'enregistrement, ce marqueur est gardé.
 
   reference.py comparer <obtenu.tsv> <reference.tsv>     code 0 identique, 1 différent
   reference.py enregistrer <obtenu.tsv> <reference.tsv>
@@ -19,7 +19,14 @@ def lignes(chemin):
 
 
 def cle(ligne):
-    return ligne.rsplit("\t", 1)[0]
+    """Ce qui désigne la vérification : nom et référence (et section) ; pour une scène, sans son
+    numéro, qui bouge quand on en ajoute. Ni le statut ni les valeurs."""
+    t = ligne.split("\t")
+    return "\t".join(t[1:3] if t[0].startswith("scène ") else t[0:3])
+
+
+def instable(ligne):
+    return ligne.rsplit("\t", 1)[0] + "\t~"
 
 
 def main():
@@ -29,9 +36,9 @@ def main():
     if action == "enregistrer":
         with open(reference, "w", encoding="utf-8") as f:
             for l in obt:
-                f.write((cle(l) + "\t~" if cle(l) in instables else l) + "\n")
+                f.write((instable(l) if cle(l) in instables else l) + "\n")
         return 0
-    vue = [cle(l) + "\t~" if cle(l) in instables else l for l in obt]
+    vue = [instable(l) if cle(l) in instables else l for l in obt]
     if vue == ref:
         return 0
     import difflib

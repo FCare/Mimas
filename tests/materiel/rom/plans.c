@@ -409,7 +409,7 @@ void tests_plans(void) {
   {
     // lnclen : LNCLEN ; lignes : 1 couleur de ligne par ligne (LCCLMD), 2 fond par ligne (BKCLMD),
     // 4 adresses de CRAM de la table de ligne sur 11 bits (le bit 10 doit être ignoré en mode 0, figure 7.3)
-    static const struct { const char *nom; u16 ccctl, spctl, wctld, clofen, sdctl; u8 tampon, provisoire, lnclen, lignes; } c[] = {
+    static const struct { const char *nom; u16 ccctl, spctl, wctld, clofen, sdctl; u8 tampon, provisoire, lnclen, lignes, cram; } c[] = {
       {"C RAPPORT N0", 0x0001, 0, 0, 0, 0, 0, 0, 0, 0}, {"C RAPPORT N0 N1 N2", 0x0007, 0, 0, 0, 0, 0, 0, 0, 0},
       {"C PAR LE DESSOUS", 0x0207, 0, 0, 0, 0, 0, 0, 0, 0}, {"C ADDITION", 0x0107, 0, 0, 0, 0, 0, 0, 0, 0},
       {"C SPRITES PRIO <= 4", 0x0040, 0x0400, 0, 0, 0, 0, 0, 0, 0}, {"C SPRITES PRIO = 6", 0x0040, 0x1600, 0, 0, 0, 0, 0, 0, 0},
@@ -443,6 +443,11 @@ void tests_plans(void) {
       {"LC ETENDU", 0x0427, 0, 0, 0, 0, 0, 0, 0x07, 1}, {"LC ETENDU SANS LCCCEN", 0x0407, 0, 0, 0, 0, 0, 0, 0x07, 1},
       {"LC ETENDU 3E SANS CC", 0x0425, 0, 0, 0, 0, 0, 0, 0x07, 1},
       {"LC BIT 10 IGNORE", 0x0007, 0, 0, 0, 0, 0, 0, 0x07, 5},
+      // calcul étendu en CRAM modes 1 et 2 (12.1) : attendu du cœur MiSTer simulé
+      {"C ETENDU CRAM 1", 0x0447, 0x2000, 0, 0, 0, 0, 0, 0, 0, 1}, {"C ETENDU CRAM 2", 0x0447, 0x2000, 0, 0, 0, 0, 0, 0, 0, 2},
+      {"C ETENDU SANS SPR CRAM 1", 0x0407, 0x2000, 0, 0, 0, 0, 0, 0, 0, 1}, {"C ETENDU SANS SPR CRAM 2", 0x0407, 0x2000, 0, 0, 0, 0, 0, 0, 0, 2},
+      {"C ETENDU MELES CRAM 1", 0x0447, 0x2020, 0, 0, 0, 3, 0, 0, 0, 1}, {"C ETENDU MELES CRAM 2", 0x0447, 0x2020, 0, 0, 0, 3, 0, 0, 0, 2},
+      {"LC ETENDU CRAM 1", 0x0427, 0, 0, 0, 0, 0, 0, 0x07, 1, 1}, {"LC ETENDU CRAM 2", 0x0427, 0, 0, 0, 0, 0, 0, 0x07, 1, 2},
       {"LC FOND PAR LIGNE", 0, 0, 0, 0, 0, 0, 0, 0, 2}, {"LC FOND PAR LIGNE ET CALCUL", 0x0007, 0, 0, 0, 0, 0, 0, 0, 2},
       // gradation (12.2) : bord gauche selon le cœur MiSTer
       {"G GRADATION NBG0", 0xA001, 0, 0, 0, 0, 0, 0, 0, 0}, {"G GRADATION NBG1", 0xC003, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -460,7 +465,7 @@ void tests_plans(void) {
     for (k = 0; k < sizeof c / sizeof c[0]; k++) {
       v2w(0x20, 0);
       if (c[k].tampon != dernier) { barres(c[k].tampon == 0 ? barres_cc : c[k].tampon == 1 ? barres_on : c[k].tampon == 2 ? barres_om : c[k].tampon == 3 ? barres_me : c[k].tampon == 4 ? barres_8b : barres_c0, 40, 183); dernier = c[k].tampon; }
-      pose_cram(0);
+      pose_cram(c[k].cram);
       if ((c[k].spctl & 0x3000) == 0x3000) {                     // bits 15 au hasard dans la palette
         for (i = 0; i < 0x400; i++) REG16(CRAM + i * 2) = (u16)hasard();
         mode_cram = -1;
@@ -507,11 +512,12 @@ void tests_plans(void) {
       sc_tolerance(1);
       // gradation : les deux premières colonnes dépendent des points que le VDP2 calcule avant le bord de
       // l'écran ; l'attendu vient du cœur MiSTer simulé
-      if (c[k].ccctl & 0x8000) sc_modele_sim(nom, "VDP2 12 13 14");
+      if ((c[k].ccctl & 0x8000) || c[k].cram) sc_modele_sim(nom, "VDP2 12 13 14");
       else sc_modele(nom, "VDP2 12 13 14");
       scene++;
     }
     v2w(0x20, 0);
+    pose_cram(0);
     v2w(0xE8, 0); v2w(0xA8, 0); v2w(0xAA, 0); v2w(0xAC, 0x0003); v2w(0xAE, 0xFFFF);
     v2w(0xEC, 0); v2w(0xE0, 0); v2w(0xE2, 0); v2w(0xD6, 0); v2w(0x110, 0); v2w(0x112, 0);
     for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
