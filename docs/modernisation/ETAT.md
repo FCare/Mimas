@@ -477,8 +477,13 @@ change n'est pas forcément une régression : comparer les planches.
     (ligne 262), comme dans Mednafen ; c'est la vérification qui est trop tôt (signalé au fil
     du banc). T643 et T908 : comportements observés sur console, absents du manuel
     (provisoires).
-  - Images (8 jeux de référence et 36 jeux, 6000 images) : deux changements, le reste
-    identique. Sonic R : les reflets dans l'eau apparaissent (fenêtres en ET). NiGHTS : une
+  - Correction du 5 décembre (Francois, sur le vrai jeu) : Sonic R montrait des reflets nets
+    dans l'eau au lieu de reflets estompés. RBG0 y est en ET avec la seule fenêtre de sprites
+    (R0SWE = 1) alors que SPWINEN = 0 ; Kronos la tenait pour absente, donc « aucune fenêtre »,
+    donc tout RBG0 transparent. Elle compte maintenant comme utilisée mais vide. **Écart à la
+    doc vérifié en jeu** : `docs/modernisation/ECARTS_A_LA_DOC.md`.
+  - Images (8 jeux de référence et 36 jeux, 6000 images, après la correction du 5 décembre) :
+    un seul changement, le reste identique (Sonic R compris). NiGHTS : une
     colonne de points en x = 0, lignes 128 à 223 : le jeu met une table de fenêtres par ligne
     à 0-0 sur NBG3 (W0 et W1 extérieur actif, ET) ; d'après le manuel (bords compris) et
     Mednafen (`x >= début && x <= fin`), c'est une fenêtre d'un point, donc NBG3 visible
