@@ -504,3 +504,10 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   - Astal ne démarre qu'avec le cache émulé (course maître/esclave sur le masque du SCU,
     décidée par la vitesse d'exécution). Le cache émulé coûte ×4 sur le temps SH-2 et le
     dynarec n'y gagne rien : prochain chantier.
+
+- **Temps d'accès du SH-2 d'après MiSTer** (branche `ordonnanceur`, 5 décembre 2026, décision
+  de Francois ; détail dans `CACHE_SH2.md`). Coûts de bus cache allumé et éteint suivant le
+  bit CE, lecture d'instruction cache éteint, ancienne pénalité de rangée retirée. Banc SH-2
+  identique, traces dynarec = interpréteur, huit jeux de référence aux mêmes écrans.
+  RÉGRESSION connue : Mass Destruction saute son introduction (arrive à son écran titre).
+  PROVISOIRE : BIOS, RAM basse et bus A/B sans attente externe ; instructions toujours en cache.

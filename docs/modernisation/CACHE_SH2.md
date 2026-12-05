@@ -213,3 +213,18 @@ mémoire) : Virtua Fighter 2, 3000 images, interpréteur 9,1 s, dynarec 6,0 s.
 PROVISOIRE : BIOS, RAM basse et bus A et B sans l'attente imposée par le reste de la
 machine ; instructions supposées toujours en cache quand CE = 1 ; coûts des autres zones
 (VDP, SCU, son) inchangés ; état du bus non sauvé dans les sauvegardes d'état.
+
+Jeux de test (36, 4000 images) avec ces temps : 11 images finales identiques à avant, les
+autres décalées dans le temps ou plus loin dans le jeu (Golden Axe The Duel atteint le combat),
+sauf **Mass Destruction : RÉGRESSION**, son introduction (logo, char en fil de fer) ne
+s'affiche plus ; le jeu arrive quand même à son écran titre (image 8000). Analyse :
+
+- avec ces temps, l'introduction s'affiche ou non selon la taille de tranche, sans seuil :
+  32, 64 et 96 cycles oui ; 48, 112 et 128 (le défaut) non ; interpréteur et dynarec pareils ;
+- dans les deux cas les deux SH-2 restent vivants : le maître envoie à l'esclave une commande
+  de synchronisation par image dans une file en RAM haute (pointeurs en 0x260FFC44 et
+  0x260FFC48) et l'esclave répond ; quand l'introduction passe, le maître attend en plus des
+  fins de DMA (lecture du film) ; quand elle ne passe pas, ces DMA n'ont pas lieu ;
+- la divergence commence vers l'image 1300, avant la file ; la piste la plus probable est
+  une fenêtre de temps dans le dialogue avec le bloc CD (le film est lu sur le disque), pas
+  le SH-2. Non vérifié.
