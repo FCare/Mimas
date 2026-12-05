@@ -457,3 +457,6 @@ et le VDP2 de MiSTer simulé donnent la même image sur les douze : l'adresse de
 bits 8 à 10 compris) est repliée sur la taille de la CRAM du mode, 1024 couleurs en modes 0 et 2,
 2048 en mode 1. Kronos ne replie pas : écart sur tout l'écran dès que la somme dépasse (décalage 4 et
 plus en modes 0 et 2, décalage 7 avec une palette haute en mode 1) ; 4 scènes conformes sur 12.
+Six scènes `R CRAM m DECALAGE d` font de même pour RBG0 (CRAOFB), en 16 et 256 couleurs : modèle
+identique à MiSTer ; Kronos en écart sur les six (son décalage d'un point de RBG0 passé x = 160 s'y
+ajoute).

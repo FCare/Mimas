@@ -84,7 +84,7 @@ contenu, avec le même procédé.
 | Calcul de couleur : addition, par plan, par point, autres conditions ; écran de ligne ; étendu avec écran de ligne et en CRAM modes 1 et 2 | M | fait (écran de ligne, étendu avec écran de ligne, gradation ; étendu en CRAM modes 1 et 2 : 8 scènes, attendu du VDP2 de MiSTer simulé, identique au modèle) |
 | Décalage de couleur A sur les sprites, valeurs moyennes et extrêmes (+255, -256) | S | fait (2 scènes) |
 | Décalage de couleur appliqué après le calcul de couleur, A et B selon l'écran du dessus (ticket 690) | S | fait |
-| Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | M | décalages d'adresse CRAM des NBG faits (12 scènes, modes 0 à 2, modèle identique à MiSTer) ; restent RBG et décalage de couleur en modes 1 et 2 |
+| Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | M | décalages d'adresse CRAM des NBG (12 scènes) et de RBG0 (6 scènes) faits, modes 0 à 2, modèle identique à MiSTer ; reste le décalage de couleur en modes 1 et 2 |
 | Résolutions (320, 352, 640, 704 ; 224, 240, 256 ; entrelacé), bords | M | fait (256 lignes sur le disque PAL) ; restent bordure (BDCLMD), moniteur exclusif |
 | Changements de registres, de VRAM et de CRAM en cours d'image | M | commencé (scènes `T`, un changement par image) ; restent plusieurs changements par image, milieu de ligne |
 

@@ -672,6 +672,26 @@ void tests_plans(void) {
         nom[i] = 0;
         sc_modele(nom, "VDP2 6");
         scene++;
+        if (!ab && k < 3 && k != 1) {
+          // décalage d'adresse en CRAM de RBG0 (CRAOFB, 10.1), en CRAM modes 0, 1 et 2
+          int m;
+          for (m = 0; m < 3; m++) {
+            static const char *o = "R CRAM 0 DECALAGE 0 256C";
+            u16 d = (u16)(1 + hasard() % 7);
+            v2w(0x20, 0);
+            pose_cram(m);
+            v2w(0x0E, (u16)(0x032C | (m << 12)));
+            v2w(0xE6, d);
+            v2w(0x20, 0x0010);
+            for (i = 0; o[i]; i++) nom[i] = o[i];
+            nom[i] = 0;
+            nom[7] = (char)('0' + m); nom[18] = (char)('0' + d);
+            if (!couleurs) { nom[20] = '0'; nom[21] = '1'; }
+            sc_modele(nom, "VDP2 10.1");
+            scene++;
+            v2w(0xE6, 0);
+          }
+        }
       }
     // ---- tables de coefficients (6.4) et modes de paramètres 2 et 3. Les deux jeux sont des
     // translations (A vers (100, 50), B vers (600, 300)) ; la table, en VRAM 0x60000, porte des
