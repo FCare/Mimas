@@ -288,3 +288,58 @@ interpréteur sur Virtua Fighter 2, Sega Rally, Guardian Heroes, Burning Rangers
 (cache émulé) ; huit jeux de référence aux mêmes écrans sur 6000 images ; 36 jeux de test
 aux mêmes écrans (25 images finales identiques à la passe précédente, 11 décalées dans le
 temps). Mass Destruction toujours sans son introduction (à reprendre, décision de Francois).
+
+## Cache toujours émulé, suite (5 décembre 2026)
+
+Demande de Francois : le cache est émulé sur toute la partition 0x0 et toujours actif
+(`enableCache` ne regarde plus l'option `kronos_usecache`). Le dynarec lit ses instructions
+par le cache dans son code natif, avec la même règle que l'interpréteur (un accès par mot long
+ou par cible de saut) ; traces dynarec = interpréteur.
+
+Deux jeux ont alors changé de comportement, aucun à cause du cache lui-même :
+
+- **Mortal Kombat II** s'arrêtait après le logo : une instruction rejouée après un bus
+  suspendu (DMA du SCU, créneau VDP2) relisait le port de données du bloc CD. Corrigé
+  (`SH2_BUS_STALLED`) ; détail dans `ORDONNANCEUR.md`.
+- **Mass Destruction** perdait son introduction : course entre les deux SH-2 dans la file de
+  commandes du jeu, le flux de commandes du bloc CD étant identique. Corrigé par une fenêtre
+  d'entrelacement fin après chaque écriture en RAM par la zone sans cache ; détail dans
+  `ORDONNANCEUR.md`.
+
+Outil : `KRONOS_CACHE_STALE=1` signale aussi les instructions exécutées depuis une voie qui
+ne suit plus la mémoire (aucune sur Mortal Kombat II : le cache n'y était pour rien).
+
+### Code décodé gardé quand une ligne quitte le cache
+
+Le code décodé d'une ligne était oublié à chaque remplacement : Virtua Fighter 2 (1500
+images) passait 21 millions d'instructions par l'interpréteur pour les redécoder, et le
+dynarec perdait ses blocs d'autant. Or ce code a été lu dans la ligne, qui vaut la mémoire
+sauf si une écriture a été gardée hors du cache. Chaque voie porte donc un bit `cacheKept`
+(`sh2core.h`) : posé quand une écriture d'un autre processeur, d'un DMA ou du processeur
+lui-même par la zone sans cache touche une ligne présente (`SH2KronosWriteNotify`), ou quand
+le tableau de données est écrit ; posé pour toutes les lignes valides quand le cache est
+rallumé (cache éteint, les écritures ne les mettaient pas à jour). Au remplacement et à la
+purge (totale ou associative), le code décodé n'est oublié que pour une voie notée. Virtua
+Fighter 2 : 21 millions → 0,14 million d'instructions interprétées.
+
+Deux artefacts de l'émulateur ont été retirés au passage, vérifiés par l'égalité des traces
+de l'interpréteur avec et sans ce changement (Virtua Fighter 2, 1500 images) :
+
+- un changement de ligne effaçait aussi les crochets de la table (retour d'interruption,
+  bibliothèque de sauvegarde du BIOS) : ils sont maintenant gardés (`SH2KronosIsHook`) ;
+- le décodage d'une instruction (`SH2MappedMemoryFetchWord`) changeait l'état du bus du
+  processeur (`isAccessingCPUBUS`), donc le blocage pendant un DMA du SCU, selon qu'une
+  adresse était déjà décodée ou non : il n'y touche plus ; la lecture d'instruction est
+  comptée par `SH2InstrFetch` à chaque exécution.
+
+### Bibliothèque de sauvegarde émulée (BUP) et cache
+
+Avec le code décodé gardé, les crochets de la bibliothèque de sauvegarde (`BUPInstallHooks`,
+`sh2int.c`) ne sont plus effacés par hasard au premier remplacement de ligne : les fonctions
+émulées de `bios.c` servent vraiment. Panzer Dragoon II Zwei affichait alors « The file could
+not be saved » : `DeleteSave` écrit la RAM de sauvegarde par accès direct (`DMAMappedMemory*`)
+alors que `FindSave` la relit par le processeur, donc par son cache (la RAM de sauvegarde est
+dans la partition 0x0) ; la vérification après écriture ne retrouvait pas le fichier.
+`GetDeviceStats` rend maintenant les adresses de la RAM de sauvegarde et de la cartouche dans
+la zone sans cache (0x2...). Le jeu sauvegarde et continue.
+

@@ -238,6 +238,9 @@ void resetSyncVideo(void) {
    240), et ni le SCU ni un seul des deux SH-2 découpé plus fin n'y change rien : c'est
    l'alternance elle-même qui compte. 128 laisse une marge de deux. */
 #define SPAN_STEP_RUN (128)
+#define SIGNAL_STEP (16)
+#define SIGNAL_WINDOW (1024)
+extern int g_sh2_signal;
 
 #define DECILINE_STEP     (18)
 #define HBLANKOUT_STEP    (1)
@@ -982,8 +985,22 @@ static void sh2RunSpan(int nb_cycles) {
        de n cycles (32 = l'ancien comportement), pour comparer. */
     static int step_run = 0;
     if (step_run == 0) { const char *e = getenv("KRONOS_STEP"); step_run = e ? atoi(e) : SPAN_STEP_RUN; if (step_run < 1) step_run = SPAN_STEP_RUN; }
+    /* Fenêtre de dialogue : après une écriture d'un SH-2 en RAM de travail par la zone sans
+       cache (g_sh2_signal, memory.c), l'autre SH-2 peut attendre cette valeur ; pendant
+       SIGNAL_WINDOW cycles le quantum descend à SIGNAL_STEP pour que la réponse arrive à peu
+       près quand elle arriverait sur la machine (les deux processeurs y tournent ensemble).
+       Hors de ces fenêtres, le quantum reste celui d'au-dessus. KRONOS_SIGNAL=0 : sans. */
+    static int signal_on = -1;
+    static int signal_left = 0;
+    if (signal_on < 0) { const char *e = getenv("KRONOS_SIGNAL"); signal_on = !(e && *e == '0'); }
     while (nb_cycles > 0) {
-      int cycles_to_run = (nb_cycles >= step_run)?step_run:nb_cycles;
+      int step = step_run;
+      if (signal_on && yabsys.IsSSH2Running) {
+        if (g_sh2_signal) { g_sh2_signal = 0; signal_left = SIGNAL_WINDOW; }
+        if (signal_left > 0 && step > SIGNAL_STEP) step = SIGNAL_STEP;
+      }
+      int cycles_to_run = (nb_cycles >= step)?step:nb_cycles;
+      if (signal_left > 0) signal_left -= cycles_to_run;
       nb_cycles -= cycles_to_run;
       if (sched_on) {
         int w = 0;

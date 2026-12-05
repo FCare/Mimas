@@ -280,6 +280,56 @@ de `tagWay` (attention : `CacheInvalidate` efface aujourd'hui la voie notée pou
 l'étiquette même si une autre étiquette l'occupe depuis, comportement à garder ou à
 corriger sur décision) ; accès directs du dynarec quand la ligne est présente.
 
+## Mass Destruction : fenêtre de dialogue entre SH-2 (5 décembre 2026)
+
+Francois : « suis le problème de Mass Destruction. Il faut sûrement de vrais délais dans le
+contrôleur de CD ». Ce n'est pas le contrôleur de CD :
+
+- le journal des commandes du bloc CD (`KRONOS_CD_LOG=1`, `cs2.c`) est identique, commande
+  par commande, quand l'introduction passe (quantum 96) et quand elle ne passe pas (128) ;
+- la divergence est une course dans la file de commandes que le maître tient pour
+  l'esclave en RAM haute : pointeur de lecture de l'esclave en 0x260FFC44, d'écriture du
+  maître en 0x260FFC48, table des commandes de l'esclave en 0x06010D10. À l'image 660,
+  ligne 110, le maître (0x06010B88) remet la file à zéro (les deux pointeurs au début),
+  écrit la commande 8 et publie le pointeur d'écriture. Au quantum 128, l'esclave est
+  encore en train de lire d'anciennes entrées : il écrit son pointeur de lecture par-dessus
+  la remise à zéro, saute la commande 8, et les valeurs qu'elle pose (0x060FFF18,
+  0x060FFF20, recopiées par le maître en 0x060FFC70 et 0x060FFC68) manquent au test qui
+  lance le film (0x0600CDCC). Au quantum 96, l'esclave a fini avant et traite la commande ;
+- de 1 à 24 cycles (presque le pas à pas), l'introduction passe toujours ; au-dessus, elle
+  passe ou non sans seuil (32, 64, 96 oui ; 48, 112, 128 non) : c'est le délai de réponse
+  d'un SH-2 à l'autre qui décide, comme sur la machine où les deux tournent ensemble.
+
+Correction (`sh2RunSpan`, `yabause.c`) : les deux SH-2 ne voient pas le cache l'un de
+l'autre, ils se parlent donc par la zone sans cache (adresses 0x2...). Quand un SH-2 écrit
+en RAM de travail (basse ou haute) par cette zone (`g_sh2_signal`, `memory.c`, écritures de
+l'interpréteur comme du dynarec, qui passe par les fonctions mémoire hors de la zone
+cachée), le quantum descend à 16 cycles pendant 1024 cycles, puis revient à 128.
+`KRONOS_SIGNAL=0` pour s'en passer. Mass Destruction affiche son introduction ; coût mesuré
+(3000 images, temps total) : Virtua Fighter 2 23,1 s → 21,4 s, Sega Rally 23,1 → 22,6,
+Guardian Heroes 20,4 → 21,0, Daytona 18,8 → 18,9 (dans le bruit).
+
+PROVISOIRE : 16 et 1024 sont choisis, pas mesurés ; un dialogue par la zone cachée avec
+purge ou par les registres du FRT (capture d'entrée) n'ouvre pas de fenêtre.
+
+## Mortal Kombat II : instruction rejouée après un bus suspendu (5 décembre 2026)
+
+Avec le cache toujours émulé, Mortal Kombat II s'arrêtait après le logo Probe (image 1692)
+sur une assertion du jeu (`RetObj`, `mkobjs.c` ligne 460 : réserve d'objets vide). Le code du
+jeu chargé depuis le CD était décalé de 4 octets entre 0x06048E0C et 0x06049000 : un mot long
+du port de données du bloc CD avait été lu deux fois.
+
+Cause : quand le SCU fait un DMA sur le bus du processeur ou que le VDP2 refuse un créneau,
+`ExecSave` (`sh2int.c`) rend au SH-2 ses registres d'avant l'instruction et la rejoue quand
+le bus est libre. Mais l'accès avait déjà atteint le périphérique : la lecture du port de
+données du CD (boucle de copie en 0x060AA7F2) faisait sortir un mot de la FIFO, perdu, puis
+la relecture prenait le suivant. Les nouveaux temps d'accès ont seulement fait tomber cette
+lecture dans une fenêtre bloquée. Correction : pendant une instruction exécutée par
+`ExecSave` (`inReplayable`), un accès qui trouve le bus suspendu (`SH2_BUS_STALLED`,
+`sh2core.h`) ne touche plus le périphérique (lecture rendue à 0, écriture abandonnée) ;
+l'instruction rejouée fait l'accès une seule fois. L'entrée en interruption, faite hors de
+l'instruction et jamais rejouée, garde ses accès. Le jeu passe le logo, montre son menu puis un combat de démonstration (image 4000).
+
 ## À faire ensuite
 
 0. Attendre l'avis de Francois sur la conception (référence à 1 cycle ? D.1, D.2 ou D.3 ?),

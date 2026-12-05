@@ -640,6 +640,10 @@ static void FillMemoryArea(unsigned short start, unsigned short end,
 /* Zones de la partition 000 dont les accès passent par le cache du SH-2 quand il est allumé
    (index : bits 27 à 16 de l'adresse). Toute la partition, comme le dit le manuel (8.3). */
 static u8 sh2CachedArea[0x1000];
+/* Écriture d'un SH-2 en RAM de travail par la zone sans cache (0x2...) : c'est ainsi que les
+   deux SH-2 se parlent (leurs caches ne se voient pas). sh2RunSpan resserre l'entrelacement
+   quand il en voit une (ORDONNANCEUR.md, « Mass Destruction »). */
+int g_sh2_signal = 0;
 u8 sh2MemKind[0x1000];   // genre de mémoire pour les temps d'accès (sh2core.h)
 extern u8 sh2FetchQ[0x1000];
 
@@ -870,6 +874,7 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
       case 0x1:
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 1); }
         return DirectReadByte(ReadByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
@@ -877,6 +882,7 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
       case 0x4:
       {
          ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
          { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 1); } }
          return DirectReadByte(ReadByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
@@ -925,14 +931,15 @@ u16 FASTCALL DMAMappedMemoryReadWord(u32 addr) {
 /* Lecture d'une instruction par l'interpréteur (décodage, créneau de retard). Son coût est
    compté à part (coût de lecture d'instruction cache éteint, sh2int_kronos.h), et elle ne
    passe pas par le cache de données. L'état d'accès au bus est tenu comme pour une donnée. */
+/* Lecture d'un mot d'instruction pour le décodage. Le décodage est propre à l'émulateur (il
+   n'a lieu qu'une fois par adresse, ou après un changement) : il ne touche pas à l'état du bus,
+   le coût de la lecture d'instruction est compté par SH2InstrFetch à chaque exécution. */
 u16 FASTCALL SH2MappedMemoryFetchWord(SH2_struct *context, u32 addr)
 {
    switch (addr >> 29) {
       case 0x1:
-         ABUS_ACCESS(context, 1);
          return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       case 0x0:
-         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) {
             u16 op;
             if (SH2CacheLineWord(context, addr, &op)) return op;   // ligne en cache : son contenu
@@ -952,11 +959,13 @@ u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
       case 0x1:
       {
         ABUS_ACCESS(context, 1);; //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 2); }
         return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0: //0x0 cache
       ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+      if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
            if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
          { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 2); } }
          return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
@@ -1010,12 +1019,14 @@ u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
       case 0x1: //0x0 no cache
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 4); }
         return DirectReadLong(ReadLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0:
       {
         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+        if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
          { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 4); } }
          return DirectReadLong(ReadLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
@@ -1066,8 +1077,23 @@ void FASTCALL DMAMappedMemoryWriteByte(u32 addr, u8 val)
     WriteByteList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
+/* KRONOS_WATCH=<adresse hexa> : écrit sur la sortie d'erreur chaque écriture d'un SH-2 dans le
+   mot long de cette adresse (qui, d'où, quelle valeur, quelle ligne). Outil d'étude ; à utiliser avec
+   KRONOS_SH2=interp, le code du dynarec écrivant la RAM haute sans passer par ici. */
+u32 g_watch_addr = 0;
+static void watch_hit(SH2_struct *context, u32 addr, u32 val)
+{
+   static unsigned long n = 0;
+   static long from = -1;
+   if (from < 0) from = getenv("KRONOS_WATCH_FROM") ? atol(getenv("KRONOS_WATCH_FROM")) : 0;  /* première image suivie */
+   if ((long)yabsys.frame_count >= from && n++ < 400)
+      fprintf(stderr, "[watch] %s écrit %08x en %08x, PC %08x PR %08x, image %u ligne %d, cache %d\n", (context == SSH2) ? "esclave" : "maître",
+              val, addr, context ? context->regs.PC : 0, context ? context->regs.PR : 0, yabsys.frame_count, yabsys.LineCount, context ? context->cacheOn : 0);
+}
+
 void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
 {
+   if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);
    int id = addr >> 29;
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 1);
@@ -1077,6 +1103,8 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
       case 0x1:
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
+        if (context && sh2MemKind[(addr >> 16) & 0xFFF] >= 2) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteByte(WriteByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
         return;
       }
@@ -1084,6 +1112,7 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
       {
         CACHE_LOG("wb %x %x\n", addr, addr >> 29);
         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+        if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          else DirectWriteByte(WriteByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          return;
@@ -1137,6 +1166,7 @@ void FASTCALL DMAMappedMemoryWriteWord(u32 addr, u16 val)
 
 void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
 {
+   if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);
    int id = addr >> 29;
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 2);
@@ -1146,6 +1176,8 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
       case 0x1:
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
+        if (context && sh2MemKind[(addr >> 16) & 0xFFF] >= 2) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteWord(WriteWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
         return;
       }
@@ -1154,6 +1186,7 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
 CACHE_LOG("ww %x %x\n", addr, addr >> 29);
          // Cache/Non-Cached
          ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          else DirectWriteWord(WriteWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          return;
@@ -1206,20 +1239,6 @@ void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val)
   WriteLongList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
-/* KRONOS_WATCH=<adresse hexa> : écrit sur la sortie d'erreur chaque écriture longue d'un SH-2
-   à cette adresse (qui, d'où, quelle valeur, quelle ligne). Outil d'étude ; à utiliser avec
-   KRONOS_SH2=interp, le code du dynarec écrivant la RAM haute sans passer par ici. */
-u32 g_watch_addr = 0;
-static void watch_hit(SH2_struct *context, u32 addr, u32 val)
-{
-   static unsigned long n = 0;
-   static long from = -1;
-   if (from < 0) from = getenv("KRONOS_WATCH_FROM") ? atol(getenv("KRONOS_WATCH_FROM")) : 0;  /* première image suivie */
-   if ((long)yabsys.frame_count >= from && n++ < 400)
-      fprintf(stderr, "[watch] %s écrit %08x en %08x, PC %08x PR %08x, image %u ligne %d, cache %d\n", (context == SSH2) ? "esclave" : "maître",
-              val, addr, context ? context->regs.PC : 0, context ? context->regs.PR : 0, yabsys.frame_count, yabsys.LineCount, context ? context->cacheOn : 0);
-}
-
 void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
 {
    int id = addr >> 29;
@@ -1232,6 +1251,8 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
       case 0x1:
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
+        if (context && sh2MemKind[(addr >> 16) & 0xFFF] >= 2) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteLong(WriteLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
         return;
       }
@@ -1240,6 +1261,7 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
 CACHE_LOG("wl %x %x\n", addr, addr >> 29);
          // Cache/Non-Cached
          ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          else DirectWriteLong(WriteLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          return;

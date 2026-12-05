@@ -509,7 +509,13 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   de Francois ; détail dans `CACHE_SH2.md`). Coûts de bus cache allumé et éteint suivant le
   bit CE, lecture d'instruction cache éteint, ancienne pénalité de rangée retirée. Banc SH-2
   identique, traces dynarec = interpréteur, huit jeux de référence aux mêmes écrans.
-  RÉGRESSION connue : Mass Destruction saute son introduction (arrive à son écran titre).
+  Mass Destruction (introduction absente) : corrigé le 5 décembre 2026, ce n'était pas le bloc
+  CD mais une course entre les deux SH-2 dans la file de commandes du jeu ; le quantum descend à
+  16 cycles pendant 1024 cycles après chaque écriture d'un SH-2 en RAM de travail par la zone
+  sans cache (`KRONOS_SIGNAL=0` pour s'en passer, détail dans `ORDONNANCEUR.md`).
+  Mortal Kombat II (arrêt après le logo Probe avec le cache toujours émulé) : corrigé, une
+  instruction rejouée après un bus suspendu relisait le port de données du CD
+  (`SH2_BUS_STALLED`, `ORDONNANCEUR.md`).
   PROVISOIRE : BIOS, RAM basse et bus A/B sans attente externe ; instructions toujours en cache.
 
 - **Cache du SH-2 réaligné sur le manuel SH7604** (branche `ordonnanceur`, 5 décembre 2026,
@@ -517,6 +523,8 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   commun, par processeur), toute la partition 0x0, instructions dans le cache (code exécuté
   depuis la ligne en cache), temps d'accès de MiSTer y compris l'attente de DCC.sv sur BIOS et
   RAM basse, accès directs du dynarec avec ces coûts. 44 vérifications du cache dans le banc
-  matériel, toutes conformes. Cache émulé (`kronos_usecache`) toujours désactivé par défaut ;
-  avec lui le dynarec laisse l'interpréteur exécuter (plus lent). PROVISOIRE : bus A et B sans
-  attente, quelques coûts déduits par proportion, état du cache et du bus hors des sauvegardes.
+  matériel, toutes conformes. Le cache est toujours émulé (option `kronos_usecache` sans
+  effet, demande de Francois) et le dynarec lit ses instructions par le cache dans son code
+  natif. PROVISOIRE : bus A et B sans attente, quelques coûts déduits par proportion, état du
+  cache et du bus hors des sauvegardes. À FAIRE : le dynarec a perdu une partie de son avance
+  (succès de cache des instructions et des données traités par appel de fonction).

@@ -438,6 +438,7 @@ typedef struct SH2_struct_s
    u8 isAccessingCPUBUS;
    u8 isAccessingVram;
    u8 isBlocked;
+   u8 inReplayable;   // instruction en cours sous ExecSave, rejouée si l'accès au bus est suspendu
 
    struct
    {
@@ -482,6 +483,7 @@ typedef struct SH2_struct_s
    u8 nbCacheWay;
    u8 cacheLRU[64];            // 6 bits de LRU par entrée
    u8 cacheValid[64];          // bit v : la voie v de l'entrée est valide
+   u8 cacheKept[64];           // bit v : la voie v peut différer de la mémoire (écriture gardée hors cache, tableau de données)
    u8 cacheData[64][4][16];
    u32 cacheTagArray[64][4];   // étiquette (bits 28 à 10 de l'adresse) de chaque voie
    u32 cycleFrac;
@@ -616,6 +618,7 @@ void SH2BusWrite(SH2_struct *sh, int kind, int size);  // écriture (toujours su
 void SH2BusHit(SH2_struct *sh);                         // lecture servie par le cache
 extern u8 sh2MemKind[0x1000];
 int SH2CacheHasLine(SH2_struct *context, u32 addr);
+int SH2CacheKeepLine(SH2_struct *context, u32 addr);
 int SH2CacheLineWord(SH2_struct *context, u32 addr, u16 *op);
 void SH2CacheFetch(SH2_struct *context, u32 pc);                          // genre de mémoire par tranche de 64 Ko (memory.c)
 
@@ -644,6 +647,13 @@ void SH2DumpHistory(SH2_struct *context);
 
 void SH2UpdateBlockedState(SH2_struct *context);
 void SH2UpdateABusAccess(SH2_struct *context, int on);
+/* Accès au bus suspendu (DMA de la SCU sur le bus du processeur, créneau VDP2 refusé) :
+   ExecSave rendra au SH-2 ses registres d'avant l'instruction et la rejouera en entier
+   quand le bus sera libre. L'accès en cours ne doit donc pas atteindre le périphérique :
+   une lecture de FIFO (port de données du bloc CD) ou de registre compterait deux fois.
+   Seulement pendant une instruction exécutée par ExecSave (inReplayable) : l'entrée en
+   interruption, faite hors de l'instruction, n'est pas rejouée et garde ses accès. */
+#define SH2_BUS_STALLED(c) ((c) != NULL && (c)->inReplayable && (c)->isBlocked)
 void SH2SetVRamAccess(SH2_struct *context, int mask);
 void SH2ClearVRamAccess(SH2_struct *context, int mask);
 void SH2SetCPUConcurrency(SH2_struct *context, u8 mask);

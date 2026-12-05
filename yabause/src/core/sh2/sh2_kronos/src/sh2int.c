@@ -557,7 +557,7 @@ FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2r
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
     SH2InstrFetch(context, context->regs.PC);
     u16 opcode = krfetchlist[id](context, context->regs.PC);
-    if(context->isBlocked == 0) opcodeTable[opcode](context);
+    if(context->isBlocked == 0) { context->inReplayable = 1; opcodeTable[opcode](context); context->inReplayable = 0; }
     if(context->isBlocked != 0) {
       context->cycles = context->target_cycles;
       memcpy(&context->regs, oldRegs, sizeof(sh2regs_struct));
@@ -667,7 +667,9 @@ FASTCALL void SH2KronosDebugInterpreterExecSave(SH2_struct *context, u32 cycles,
           SH2HandleBackTrace(context);
           SH2HandleStepOverOut(context);
           SH2HandleTrackInfLoop(context);
+          context->inReplayable = 1;
           opcodeTable[context->instruction](context);
+          context->inReplayable = 0;
         }
       }
       if(context->isBlocked != 0) {
@@ -1069,7 +1071,7 @@ void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr) {
     const int cid = cacheId[(a >> 20) & 0xFFF];
     const u32 idx = (a >> 1) & cacheMask[cid];
     const opcode_func f = cacheCode[cpu][cid][idx];
-    if (cid != 8 && f != outOfInt && f != decode) cacheSet(cpu, cid, idx, decode);
+    if (cid != 8 && f != decode && !SH2KronosIsHook(f)) cacheSet(cpu, cid, idx, decode);
   }
 }
 
@@ -1080,6 +1082,17 @@ void SH2KronosWriteNotify(SH2_struct *context, u32 start, u32 length){
     // context : le processeur qui écrit (NULL pour un DMA)
     keepCached[0] = MSH2 && MSH2->cacheOn && !((context == MSH2) && (id == 0));
     keepCached[1] = SSH2 && SSH2->cacheOn && !((context == SSH2) && (id == 0));
+    /* Les lignes gardées peuvent maintenant différer de la mémoire : notées (cacheKept), pour
+       que leur code décodé soit oublié quand elles quitteront le cache (sh2core.c). Toutes
+       les lignes touchées, décodées ou non : un décodage ultérieur lira la ligne en cache. */
+    {
+      const u32 a0 = start & 0x1FFFFFF0u, a1 = (start & 0x1FFFFFFFu) + length;
+      u32 a;
+      for (a = a0; a < a1; a += 16) {
+        if (keepCached[0]) SH2CacheKeepLine(MSH2, a);
+        if (keepCached[1]) SH2CacheKeepLine(SSH2, a);
+      }
+    }
     notify(start & 0x1FFFFFFF, length);
     keepCached[0] = keepCached[1] = 0;
   }

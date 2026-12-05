@@ -1753,6 +1753,16 @@ static INLINE u32 cacheLineAddr(SH2_struct *context, u32 line, int way) {
   return (context->cacheTagArray[line][way] << 10) | (line << 4);
 }
 
+// Une voie valide quitte le cache (remplacement, purge) : le code décodé pour ses adresses a
+// été lu dans la ligne, qui valait la mémoire sauf si une écriture a été gardée hors du cache
+// (cacheKept). Seulement dans ce cas il est oublié : la mémoire, que le processeur lira
+// désormais, n'est plus ce qui a été décodé.
+static INLINE void cacheWayLeaves(SH2_struct *context, u32 line, int way) {
+  if (((context->cacheValid[line] & context->cacheKept[line]) >> way) & 1)
+    SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way));
+  context->cacheKept[line] &= (u8)~(1 << way);
+}
+
 // Défaut de cache : choisit la voie (8.4.5), la remplit par quatre lectures de mots longs,
 // celui qui contient l'adresse demandée en dernier (8.4.1). Rend la voie.
 static int cacheFill(SH2_struct *context, u8 *memory, u32 addr) {
@@ -1762,7 +1772,7 @@ static int cacheFill(SH2_struct *context, u8 *memory, u32 addr) {
   SH2BusQuarters(context, busMiss[sh2MemKind[(addr >> 16) & 0xFFF]]);
   context->cacheMisses++;
   way = getLRU(context, line);
-  if ((context->cacheValid[line] >> way) & 1) SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way));
+  cacheWayLeaves(context, line, way);
   context->cacheTagArray[line][way] = CACHE_TAG(addr);
   context->cacheValid[line] |= (u8)(1 << way);
   UpdateLRU(context, line, way);
@@ -1776,6 +1786,16 @@ static int cacheFill(SH2_struct *context, u8 *memory, u32 addr) {
 // La ligne qui contient l'adresse est-elle dans le cache de ce processeur ?
 int SH2CacheHasLine(SH2_struct *context, u32 addr) {
   return cacheFind(context, CACHE_LINE(addr), CACHE_TAG(addr)) >= 0;
+}
+
+// Une écriture en mémoire est gardée hors de ce cache (sh2int.c, keepLine) : la ligne, si elle
+// est là, peut maintenant différer de la mémoire. Rend 1 si la ligne est en cache.
+int SH2CacheKeepLine(SH2_struct *context, u32 addr) {
+  const u32 line = CACHE_LINE(addr);
+  const int way = cacheFind(context, line, CACHE_TAG(addr));
+  if (way < 0) return 0;
+  context->cacheKept[line] |= (u8)(1 << way);
+  return 1;
 }
 
 // Mot d'instruction lu dans le cache, sans effet (le décodage relit ce que SH2CacheFetch vient
@@ -1795,7 +1815,17 @@ void SH2CacheFetch(SH2_struct *context, u32 pc) {
   int way;
   if (((pc & 2) == 0) || (pc != context->fetchNext)) {
     way = cacheFind(context, line, CACHE_TAG(pc));
-    if (way >= 0) UpdateLRU(context, line, way);
+    if (way >= 0) {
+      UpdateLRU(context, line, way);
+      { /* KRONOS_CACHE_STALE=1 : instructions lues dans une voie qui ne suit plus la mémoire */
+        static int dbg = -1; static int shown = 0;
+        if (dbg < 0) dbg = getenv("KRONOS_CACHE_STALE") != NULL;
+        if (dbg && shown < 40) {
+          const u32 m = T2ReadLong(*(MemoryBuffer[(pc >> 16) & 0xFFF]), pc & 0xFFFFC), c = T2ReadLong(context->cacheData[line][way], pc & 0xC);
+          if (m != c) { shown++; fprintf(stderr, "[cache] %s exécute %08x : voie %08x, mémoire %08x, image %u\n", context->isslave ? "esclave" : "maître", pc, c, m, yabsys.frame_count); }
+        }
+      }
+    }
     else if (context->onchip.CCR & 0x02) SH2BusRead(context, sh2MemKind[(pc >> 16) & 0xFFF], 4);
     else cacheFill(context, *(MemoryBuffer[(pc >> 16) & 0xFFF]), pc);
   }
@@ -1832,6 +1862,7 @@ static u32 CacheRead(SH2_struct *context, u8 *memory, u32 addr, int size) {
     return cacheLineRead(context->cacheData[line][way], byte, size);
   }
   SH2UpdateABusAccess(context, 1);   // l'accès sort sur le bus
+  if (SH2_BUS_STALLED(context)) return 0;   // instruction rejouée (SH2_BUS_STALLED)
   if (context->onchip.CCR & 0x04) {
     SH2BusRead(context, sh2MemKind[(addr >> 16) & 0xFFF], size);
     // bit OD : pas de remplacement sur un défaut en lecture de donnée ; la donnée est lue
@@ -1858,6 +1889,7 @@ static void CacheWrite(SH2_struct *context, u8 *mem, u32 addr, u32 val, int size
     cacheLineWrite(context->cacheData[line][way], addr & 0xF, val, size);
   }
   SH2UpdateABusAccess(context, 1);
+  if (SH2_BUS_STALLED(context)) return;   // instruction rejouée (SH2_BUS_STALLED)
   if (size == 1) WriteByteList[(addr >> 16) & 0xFFF](context, mem, addr, val);
   else if (size == 2) WriteWordList[(addr >> 16) & 0xFFF](context, mem, addr, val);
   else WriteLongList[(addr >> 16) & 0xFFF](context, mem, addr, val);
@@ -1868,7 +1900,10 @@ void CacheWriteLong(SH2_struct *context, u8 *mem, u32 addr, u32 val) { CacheWrit
 
 // Purge totale (bit CP de CCR, 8.4.6) : bits de validité et LRU à zéro.
 void InvalidateCache(SH2_struct *ctx) {
-  cacheAllLinesChanged(ctx);
+  u32 line;
+  int way;
+  for (line = 0; line < 64; line++)
+    for (way = 0; way < 4; way++) cacheWayLeaves(ctx, line, way);
   memset(ctx->cacheLRU, 0, sizeof(ctx->cacheLRU));
   memset(ctx->cacheValid, 0, sizeof(ctx->cacheValid));
 }
@@ -1880,7 +1915,12 @@ extern void (*SH2CacheStateHook)(SH2_struct *context);   // le dynarec suit l'é
 void enableCache(SH2_struct *context) {
   if (!context->cacheCE && SH2CacheStateHook) SH2CacheStateHook(context);
   context->cacheCE = 1;
-  if (!context->cacheOn) cacheAllLinesChanged(context);
+  if (!context->cacheOn) {
+    // cache éteint, les écritures ne mettaient pas les lignes à jour : toutes peuvent différer
+    // de la mémoire
+    cacheAllLinesChanged(context);
+    memcpy(context->cacheKept, context->cacheValid, sizeof(context->cacheKept));
+  }
   context->cacheOn = 1;
 }
 void disableCache(SH2_struct *context) {
@@ -1895,7 +1935,7 @@ void disableCache(SH2_struct *context) {
 void CacheInvalidate(SH2_struct *context, u32 addr) {
   const u32 line = CACHE_LINE(addr);
   const int way = cacheFind(context, line, CACHE_TAG(addr));
-  if (way >= 0) { SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way)); context->cacheValid[line] &= (u8)~(1 << way); }
+  if (way >= 0) { cacheWayLeaves(context, line, way); context->cacheValid[line] &= (u8)~(1 << way); }
   context->cycles += 2;
 }
 
@@ -1930,9 +1970,19 @@ void FASTCALL AddressArrayWriteLong(SH2_struct *context, u32 addr, u32 val) {
 u8 FASTCALL DataArrayReadByte(SH2_struct *context, u32 addr) { return (u8)cacheLineRead(DATA_ARRAY_LINE(context, addr), addr & 0xF, 1); }
 u16 FASTCALL DataArrayReadWord(SH2_struct *context, u32 addr) { return (u16)cacheLineRead(DATA_ARRAY_LINE(context, addr), addr & 0xF, 2); }
 u32 FASTCALL DataArrayReadLong(SH2_struct *context, u32 addr) { return cacheLineRead(DATA_ARRAY_LINE(context, addr), addr & 0xF, 4); }
-void FASTCALL DataArrayWriteByte(SH2_struct *context, u32 addr, u8 val) { cacheLineWrite(DATA_ARRAY_LINE(context, addr), addr & 0xF, val, 1); }
-void FASTCALL DataArrayWriteWord(SH2_struct *context, u32 addr, u16 val) { cacheLineWrite(DATA_ARRAY_LINE(context, addr), addr & 0xF, val, 2); }
-void FASTCALL DataArrayWriteLong(SH2_struct *context, u32 addr, u32 val) { cacheLineWrite(DATA_ARRAY_LINE(context, addr), addr & 0xF, val, 4); }
+// Écrire le tableau de données change le contenu d'une voie : si elle est valide, le code
+// décodé pour ses adresses est oublié et la voie ne suit plus la mémoire.
+static void dataArrayWayChanged(SH2_struct *context, u32 addr) {
+  const u32 line = CACHE_LINE(addr);
+  const int way = (addr >> 10) & 0x3;
+  if ((context->cacheValid[line] >> way) & 1) {
+    SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way));
+    context->cacheKept[line] |= (u8)(1 << way);
+  }
+}
+void FASTCALL DataArrayWriteByte(SH2_struct *context, u32 addr, u8 val) { dataArrayWayChanged(context, addr); cacheLineWrite(DATA_ARRAY_LINE(context, addr), addr & 0xF, val, 1); }
+void FASTCALL DataArrayWriteWord(SH2_struct *context, u32 addr, u16 val) { dataArrayWayChanged(context, addr); cacheLineWrite(DATA_ARRAY_LINE(context, addr), addr & 0xF, val, 2); }
+void FASTCALL DataArrayWriteLong(SH2_struct *context, u32 addr, u32 val) { dataArrayWayChanged(context, addr); cacheLineWrite(DATA_ARRAY_LINE(context, addr), addr & 0xF, val, 4); }
 
 //////////////////////////////////////////////////////////////////////////////
 
