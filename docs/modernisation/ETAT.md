@@ -495,6 +495,34 @@ change n'est pas forcément une régression : comparer les planches.
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
 
+## Processeurs hors SH-2 (branche `processeurs-annexes`, 5 décembre 2026)
+
+Demande : valider de façon exhaustive, puis optimiser, les processeurs autres que les SH-2.
+Références dans l'ordre : cœur MiSTer, Mednafen, documentation. La Saturn n'a pas de Z80 :
+le processeur du son est un 68000.
+
+- **DSP de la SCU** : réécrit dans `yabause/src/sys/scu/src/scudsp.c` d'après `DSP.sv` du
+  cœur MiSTer (instruction lue d'avance, drapeau V, LOP sur 12 bits, LPS, BTM, conditions,
+  attente pendant un DMA, pas à pas, pause). Banc `tests/scu-dsp` : un modèle de référence
+  en C passe par les mêmes états que le DSP de MiSTer simulé (Verilator), cycle par cycle,
+  sur 22,9 millions d'essais ; Kronos n'a aucun écart avec ce modèle (avant : 3,2 millions
+  sur les seules commandes d'opération) ; boucle de calcul 32 % plus rapide. Sauvegardes de
+  la SCU en version 6, les anciennes sont converties. En jeu : 24 jeux, 3 000 images, 23
+  empreintes identiques (Sonic R et Quake se servent du DSP, le BIOS aussi au démarrage) ;
+  Tomb Raider change d'une passe à l'autre avec ou sans le changement.
+  - PROVISOIRE : adresses (RA0, WA0, pas, maintien) et durée du DMA du DSP, qui dépendent de
+    la SCU et des bus ; chargement de programme par DMA non suivi d'un MVI vers PC.
+- **68000** : Musashi corrigé d'après FX68K, le 68000 du cœur MiSTer, simulé sur le million
+  de tests SingleStepTests/680x0 et 400 divisions par zéro (banc `tests/m68k`). Hors erreurs
+  d'adresse : 822 348 tests conformes sur 822 348, durée comprise (773 454 avant). Corrigés :
+  BCD, DIVU, DIVS, durée de MULU et MULS, CHK, TAS, BCHG, BCLR, BSET, LINK A7, Bcc à
+  déplacement FFH, 37 durées fixes. Images des huit jeux de référence inchangées ; le son
+  change (durées d'instructions), à faire écouter par Francois. `kronos-run --son` donne
+  l'empreinte du son.
+  - Non couvert : erreurs d'adresse (Musashi est compilé sans), interruptions, STOP, trace.
+- **À faire** : DMA et interruptions de la SCU (simuler `SCU.sv` entière, ce qui fixera aussi
+  le DMA du DSP), DSP du SCSP.
+
 ## Banc de test matériel (branche `banc-materiel`, 4 décembre 2026)
 
 Nouvelle démarche de validation demandée par Francois : un programme Saturn autonome qui

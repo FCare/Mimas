@@ -12,6 +12,8 @@ en anglais et on suit son style.
 3. Le skill `.claude/skills/reprendre-kronos` décrit ces gestes ; `.claude/skills/vitesse-sh2`
    ceux du travail sur les SH-2 (mesurer, vérifier), avec `docs/modernisation/SH2_INTERPRETEUR.md` ;
    `.claude/skills/dynarec-sh2` ceux du recompilateur dynamique SH-2 (`docs/modernisation/SH2_DYNAREC.md`).
+   Pour la SCU, son DSP et le 68000 : `tests/scu-dsp/LISEZMOI.md`, `tests/m68k/LISEZMOI.md` (références :
+   cœur MiSTer simulé par Verilator, puis Mednafen, puis la documentation).
 
 ## Règles
 
@@ -49,6 +51,8 @@ build/frontend/kronos-run --vulkan ...                 # même test avec le rend
 tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (1 min 30) : interpréteur et dynarec, à relancer après tout changement de l'un ou de l'autre
 frontend/test/sh2-dynarec.sh "<jeu>" [images]        # dynarec SH-2 (cœur par défaut) contre l'interpréteur (KRONOS_SH2=interp) : traces par image et temps
 tests/sh2/arm64.sh                                    # le banc sur ARM64, sous qemu dans Docker
+tests/scu-dsp/lancer.sh [--mister] [copie]           # banc du DSP de la SCU (3 min) : Kronos contre un modèle validé sur le DSP de MiSTer simulé ; à relancer après tout changement de scudsp.c
+tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 s, 3 min la première fois) : Musashi contre FX68K de MiSTer simulé ; à relancer après tout changement de Musashi
 tests/materiel/lancer.sh [--vulkan] [copie]           # banc matériel (1 min 30) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
 
 # Build libretro historique (RetroArch, buildbot), à garder synchronisé avec yabause/src/libretro/CMakeLists.txt
@@ -69,4 +73,6 @@ make -C yabause/src/libretro generate-files && make -C yabause/src/libretro -j16
 | `frontend/app` | interface autonome (SDL3 + Dear ImGui) |
 | `frontend/test` | `kronos-run` et le script de non-régression |
 | `tests/materiel` | banc de test matériel : programme Saturn autonome qui vérifie chaque capacité documentée (VDP1, fenêtres et sprites dans le VDP2 pour l'instant) et rend ses verdicts à `kronos-run --banc` ; voir `LISEZMOI.md`, `COUVERTURE.md` (plan) et `ECARTS.md` (écarts de Kronos) |
+| `tests/scu-dsp` | banc du DSP de la SCU (modèle de référence au cycle près, validé contre `DSP.sv` de MiSTer sous Verilator ; Mednafen en second avis), voir son `LISEZMOI.md` |
+| `tests/m68k` | banc du 68000 : Musashi contre FX68K de MiSTer simulé, sur SingleStepTests/680x0, voir son `LISEZMOI.md` |
 | `tests/sh2` | banc de test du jeu d'instructions SH-2 (modèle de référence, programme à part, voir son `LISEZMOI.md`) |
