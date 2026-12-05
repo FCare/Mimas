@@ -1,6 +1,6 @@
 # Plan de couverture du banc matériel
 
-État au 4 décembre 2026 (nuit). Méthodes : **M** scène capturée et comparée à l'image rendue par le modèle de référence de l'hôte (`modele/vdp2ref.c`) à partir de l'état livré par le programme, **V** valeur relue par le programme, **Z** zone du tampon
+État au 5 décembre 2026 (soir), Vulkan seul : 1131 vérifications en NTSC, 1140 sur le disque PAL. Méthodes : **M** scène capturée et comparée à l'image rendue par le modèle de référence de l'hôte (`modele/vdp2ref.c`) à partir de l'état livré par le programme, **V** valeur relue par le programme, **Z** zone du tampon
 d'image du VDP1 relue et comparée à un modèle, **S** scène capturée et comparée à une image
 calculée sur l'hôte, **T** mesure de temps (compteurs H/V du VDP2, FRT du SH-2).
 
@@ -43,8 +43,8 @@ Copies locales : `~/workspace/saturnVulkan-refs/bancs`.
 | Changement de tampon : modes manuels (effacer, changer, effacer et changer), VBE, image tracée à N visible à N + 1 | V | fait par relecture, sauf la visibilité à N + 1 |
 | EDSR en tracé automatique (PTMR = 2) sur trois images (ticket 1466) ; origine locale conservée entre listes (1036) ; calculs de couleur sur palette (474, 557) ; MSB ON avec maillage (957) | V, Z | fait |
 | LOPR, COPR en cours de tracé, arrêt forcé (ENDR) | V, T | fait |
-| Temps de tracé, dépassement d'une image, interruption de fin de tracé | T | à faire |
-| Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | à faire |
+| Temps de tracé, dépassement d'une image, interruption de fin de tracé | T | fait en partie : 9 scènes de durée (provisoires, attendu du VDP1 de MiSTer simulé), interruption de fin (IST) ; reste la lecture du tampon pendant un tracé |
+| Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | 8 bits en haute résolution fait ; restent rotation 512 x 512, HDTV, double entrelacement |
 | Bit 15 des points écrits en demi-luminance, Gouraud, demi-transparence | Z | non tranché par le manuel : à relever sur console |
 | Valeurs limites : coordonnées -1024 et 1023, origine locale à ±1000, sprites 8 × 1, 8 × 255, 504 × 1, découpes d'un point, coin (511, 255) du tampon | Z | fait |
 | Pré-découpe (Pclp), tailles interdites (0), coordonnées hors de -1024..1023 | Z | à faire (le manuel les interdit : relevés sans verdict) |
@@ -58,51 +58,51 @@ contenu, avec le même procédé.
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Registres en lecture : TVSTAT, HCNT, VCNT, verrouillage EXLTEN | V, T | à faire |
+| Registres en lecture : TVSTAT, HCNT, VCNT, verrouillage EXLTEN | V, T | fait (`rom/registres.c`, NTSC et PAL) |
 | NBG0 à NBG3 en cellules : motifs 1×1 et 2×2, nom de motif sur 1 mot (avec ou sans retournement) ou 2 mots, 16 et 256 couleurs, tailles de plan 1×1, 2×1, 2×2, cartes, défilement entier et à ses bornes, point 0 transparent ou non | M | fait (144 scènes à contenu aléatoire) |
 | NBG0 et NBG1 en cellules en 2048 et 32 768 couleurs (72 scènes) | M | fait |
 | Bitmaps de NBG0 et NBG1 : quatre tailles, de 16 à 16 M de couleurs, palette, bloc de VRAM, défilement (36 scènes) ; CRAM modes 1 et 2 | M | fait |
 | Cellules en 16 M de couleurs (huit accès par cycle, plus que la table 3.4 n'en laisse après un nom de motif) | M | à étudier |
 | Agrandissement et réduction de NBG0 et NBG1 (incréments de 0,25 à 4, ZMCTL), défilement fractionnaire | M | fait (56 scènes) |
 | Mosaïque sur les quatre NBG, pavés de 1 à 16 points | M | fait (20 scènes) |
-| Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | S | à faire |
+| Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | M | fait (scènes `CY` et `P`, attendu du VDP2 de MiSTer simulé) |
 | Défilement par ligne en X et en Y aux quatre intervalles, zoom par ligne, défilement vertical par colonne sur un et deux plans | M | fait (33 scènes, dont 12 provisoires sur le Y par ligne) |
 | RBG0 en cellules : paramètres A et B, translations, échelles, quarts de tour, cisaillement, centre et point de vue, dépassements 0, 2 et 3, plans 1×1 à 2×2, 16 plans | M | fait (27 scènes) |
 | RBG0 : tables de coefficients en VRAM (par ligne, par point, un ou deux mots, quatre modes, transparence), modes de paramètres 2 et 3 | M | fait (15 scènes) |
-| RBG0 : coefficients en CRAM, couleur de ligne tirée des coefficients, motif de dépassement, bitmap ; RBG1 ; rotations d'angle quelconque (précision selon MiSTer) | M | à faire |
+| RBG0 : coefficients en CRAM, couleur de ligne tirée des coefficients, motif de dépassement, bitmap ; RBG1 ; rotations d'angle quelconque (précision selon MiSTer) | M | bitmap (18 scènes) et RBG1 (24 scènes) faits ; restent coefficients en CRAM, couleur de ligne des coefficients, motif de dépassement, angles quelconques |
 | Fenêtres de transparence : W0, W1, fenêtre de sprites, intérieur ou extérieur, OU ou ET, les 54 combinaisons sur NBG0, sur les sprites, puis sur NBG0 à NBG3 et sprites ensemble | S | fait (162 scènes) |
 | Fenêtres : bornes (un point, une ligne, une colonne, plein écran, début après fin, fin hors écran, bit 0 de X), fenêtre par ligne | S | fait (20 scènes, 2 provisoires) |
 | Fenêtre de calcul de couleur sur NBG0 et sur les sprites (tickets 568, 1002) | S | fait (4 scènes) |
-| Fenêtres sur RBG0, fenêtre de paramètres de rotation, modes haute résolution et entrelacés | S | à faire |
+| Fenêtres sur RBG0, fenêtre de paramètres de rotation, modes haute résolution et entrelacés | S | haute résolution et entrelacés faits ; restent RBG0 et fenêtre de paramètres de rotation |
 | Types de sprites 0 à 7 : bits de priorité vers les registres PRISA à PRISD | S | fait (32 scènes) |
 | Priorités : égalités (sprite, NBG0, NBG1, NBG2, NBG3), priorité 0, priorité 7 ; sprites RVB et palette mêlés ; décalage CRAM des sprites | S | fait (9 scènes) |
 | Ombre normale, ombre MSB transparente et sur sprite, ombre sur le fond (tickets 902, 614, 701) | S | fait (7 scènes) |
 | Réglages de fenêtres relevés dans les sauvegardes d'état des tickets de Kronos (91 jeux et situations) | S | fait |
-| Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | S | à faire |
+| Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | M | types 8 à F et fonction spéciale faits ; reste sprites sur RBG0 |
 | Calcul de couleur des sprites par rapport (bits CC, condition SPCCCS) | S | fait (2 scènes, tolérance d'un cran : le manuel ne donne pas l'arrondi) |
 | Calcul de couleur étendu en CRAM mode 0 sans écran de ligne (tickets 771, 812) | S | fait (4 scènes) |
 | Calcul de couleur : addition, par plan, par point, autres conditions ; écran de ligne ; étendu avec écran de ligne et en CRAM modes 1 et 2 | M | fait en CRAM mode 0 (écran de ligne, étendu avec écran de ligne, gradation) ; reste l'étendu en CRAM modes 1 et 2 |
 | Décalage de couleur A sur les sprites, valeurs moyennes et extrêmes (+255, -256) | S | fait (2 scènes) |
 | Décalage de couleur appliqué après le calcul de couleur, A et B selon l'écran du dessus (ticket 690) | S | fait |
 | Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | S | à faire |
-| Résolutions (320, 352, 640, 704 ; 224, 240, 256 ; entrelacé), bords | S | à faire |
-| Changements de registres, de VRAM et de CRAM en cours d'image | S | à faire (c'est le terrain du rendu par bandes) |
+| Résolutions (320, 352, 640, 704 ; 224, 240, 256 ; entrelacé), bords | M | fait (256 lignes sur le disque PAL) ; restent bordure (BDCLMD), moniteur exclusif |
+| Changements de registres, de VRAM et de CRAM en cours d'image | M | commencé (scènes `T`, un changement par image) ; restent plusieurs changements par image, milieu de ligne |
 
 ## SCU (ST-097-R5, ST-210, bulletins 12, 16, 39)
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Interruptions : masque IMS, état IST, vecteurs et priorités, V-blank IN/OUT, H-blank IN | V, T | à faire (tranche 4) |
+| Interruptions : masque IMS, état IST, vecteurs et priorités, V-blank IN/OUT, H-blank IN | V, T | fait dans le banc à part `tests/scu` (avec timers et DMA) ; pas encore vu du disque |
 | Timers 0 et 1 (T0C, T1S, T1MD) | V, T | à faire |
 | DMA niveaux 0 à 2 : direct, indirect, pas d'adresse, facteurs de départ, compte, registres après transfert | V | à faire (reprendre saturn-tests) |
-| DSP : chaque instruction, drapeaux, DMA du DSP, fin et interruption | V | à faire (reprendre yabauseut et les bulletins SOA-8 à 10) |
+| DSP : chaque instruction, drapeaux, DMA du DSP, fin et interruption | hôte | fait dans le banc à part `tests/scu-dsp` |
 | Bus A et B : registres de configuration, version | V | à faire |
 
 ## SH-2 embarqué (SH7604, hors jeu d'instructions)
 
 | Sujet | Méthode | État |
 |---|---|---|
-| DIVU (dépassement, interruption), FRT, WDT, DMAC, INTC, cache (purge, modes) | V, T | à faire |
+| DIVU (dépassement, interruption), FRT, WDT, DMAC, INTC, cache (purge, modes) | V, T | cache fait (`rom/cache.c`, 38 vérifications) ; rythme du FRT relevé ; reste à faire |
 | Esclave : démarrage et arrêt par le SMPC, FRT d'entrée comme signal entre processeurs | V | à faire |
 
 ## SMPC (ST-169-R1)
@@ -118,8 +118,8 @@ contenu, avec le même procédé.
 |---|---|---|
 | Registres communs, timers A, B, C, interruptions vers le 68000 et le SH-2 | V, T | à faire |
 | Tranches : enveloppe, LFO, boucles, FM, relecture par CA et EG | V | à faire |
-| DSP du SCSP, MIDI, DMA du SCSP | V | à faire |
-| 68000 : le jeu SingleStepTests de saturnVulkan est à porter comme `tests/sh2` | hôte | à faire |
+| DSP du SCSP, MIDI, DMA du SCSP | V | DSP fait dans le banc à part `tests/scsp-dsp` ; MIDI et DMA à faire |
+| 68000 : le jeu SingleStepTests de saturnVulkan est à porter comme `tests/sh2` | hôte | fait dans le banc à part `tests/m68k` (FX68K de MiSTer simulé) |
 
 ## CD-block (ST-038-R1)
 
