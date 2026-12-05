@@ -133,3 +133,9 @@ cœur, ces scènes sont rapportées « modèle du VDP1 absent ».
 du cœur MiSTer simulés ensemble par Verilator, à partir d'un état de scène « KBE1 ». Une scène marquée
 « SIM2 » (`sc_modele_sim`) prend son attendu de cette simulation au lieu de `vdp2ref`. Variable
 `MISTER_SATURN` : copie de `rtl/Saturn` du cœur.
+
+## Passe PAL
+
+`construire.sh` produit aussi `banc-pal.iso`, même programme en zone E : Kronos et le BIOS démarrent en PAL.
+`lancer.sh --pal [--vulkan]` le fait tourner (références `reference/resultats-<rendu>-pal.tsv`) ; les scènes
+en 256 lignes et les comptes de lignes PAL ne s'y exécutent que si TVSTAT dit PAL.

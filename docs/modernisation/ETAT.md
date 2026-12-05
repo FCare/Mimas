@@ -554,6 +554,9 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - 5 décembre (nuit) : divergences MiSTer/modèle triées (calcul étendu, colonnes, accès T4 de NBG1, zoom au
   quart ; coefficients encore ouverts) ; V1-5 commencé : FRT de Kronos environ 6 fois trop rapide, tracés
   du VDP1 2 à 5 fois plus lents que le VDP1 de MiSTer simulé (provisoire). 1083 vérifications.
+- 5 décembre (soir) : passe PAL (`lancer.sh --pal`, disque en zone E) avec 256 lignes ; VDP2 de MiSTer
+  simulé aussi en haute résolution, entrelacé et PAL ; 520 scènes sur 561 identiques au modèle. Après la
+  fusion de `processeurs-annexes` dans `modernisation`, réenregistrer les références du banc.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a

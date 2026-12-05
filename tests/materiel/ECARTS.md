@@ -405,3 +405,15 @@ la simulation) et des scènes qui prennent déjà leur attendu de la simulation.
   prennent leur attendu de la simulation.
 - Écriture du processeur en VRAM pendant un tracé (`COMMANDE CHANGEE PENDANT LE TRACE`) : la couleur d'une
   commande pas encore lue, changée juste après l'ordre de tracé, est bien celle qui est tracée : conforme.
+
+## Console PAL, 256 lignes (5 décembre, soir)
+
+Second disque, même programme, en zone E seule (`banc-pal.iso`) : Kronos démarre alors en PAL.
+`tests/materiel/lancer.sh --pal` le fait tourner, avec ses propres références
+(`reference/resultats-<rendu>-pal.tsv`). 1096 vérifications.
+- Trois scènes en 256 lignes (`E PAL ...`, 320, 352 et 704 points) : la simulation de MiSTer en PAL rend
+  l'image du modèle ; Kronos est conforme en Vulkan, et en OpenGL sauf les lignes fantômes (lignes 227 à 230).
+- Registres relus en 256 lignes : 256 lignes affichées et VCNT à l'entrée du retour vertical conformes ;
+  313 lignes par image attendues (MiSTer), Kronos n'a pas de HBLANK pendant le retour vertical.
+- `RIEN APRES LA FIN` (VDP1) est en écart sur la seule passe PAL : 12 points du tampon encore à 0 à la
+  relecture ; à reprendre (temps de tracé en PAL).
