@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "app/input.h"
+#include "app/input_ui.h"
 #include "app/settings.h"
 #include "app/vk_display.h"
 #include "host/libretro_host.h"
@@ -45,16 +47,17 @@ std::string find_core(const kronos::Settings& s) {
 
 struct App {
   kronos::Settings settings;
+  kronos::InputManager input{settings.input};
   kronos::VkDisplay* vk = nullptr;  // affichage Vulkan, ou nul en OpenGL
   kronos::LibretroHost* host = nullptr;
   SDL_Window* window = nullptr;
   SDL_AudioStream* audio = nullptr;
   std::string game_path, status, system_dir;
-  bool paused = false, quit = false, show_settings = false, show_about = false, fullscreen = false;
+  bool paused = false, quit = false, show_settings = false, show_about = false, show_input = false, fullscreen = false;
+  std::string notice;  // message passager (manette branchée ou débranchée)
+  uint64_t notice_until = 0;
   double accumulator = 0.0;
   uint64_t last_ticks = 0;
-  uint16_t keyboard_buttons = 0;
-  std::vector<SDL_Gamepad*> pads;
   // Mesure de vitesse
   unsigned frames_counted = 0, total_frames = 0;
   uint64_t fps_ticks = 0;
@@ -105,6 +108,7 @@ struct App {
     }
     host->set_directories(system_dir, kronos::Settings::config_dir());
     apply_video_options();
+    apply_peripherals();
     host->set_audio_sink([this](const int16_t* data, size_t frames) {
       // Au-delà de 0,15 s en attente, on jette : la latence ne doit pas grandir.
       if (SDL_GetAudioStreamQueued(audio) < static_cast<int>(44100 * 4 * 0.15))
@@ -157,50 +161,25 @@ struct App {
     else if (dialog_kind == 3) settings.core_path = r, settings.save();
   }
 
-  // Manette numérique : clavier et manettes réunis (masque RETRO_DEVICE_ID_JOYPAD_*).
-  uint16_t pad_buttons(unsigned player) const {
-    uint16_t b = player == 0 ? keyboard_buttons : 0;
-    if (player < pads.size() && pads[player]) {
-      SDL_Gamepad* g = pads[player];
-      struct Map { SDL_GamepadButton sdl; unsigned id; };
-      static const Map maps[] = {
-          {SDL_GAMEPAD_BUTTON_DPAD_UP, RETRO_DEVICE_ID_JOYPAD_UP}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, RETRO_DEVICE_ID_JOYPAD_DOWN},
-          {SDL_GAMEPAD_BUTTON_DPAD_LEFT, RETRO_DEVICE_ID_JOYPAD_LEFT}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, RETRO_DEVICE_ID_JOYPAD_RIGHT},
-          {SDL_GAMEPAD_BUTTON_SOUTH, RETRO_DEVICE_ID_JOYPAD_B}, {SDL_GAMEPAD_BUTTON_EAST, RETRO_DEVICE_ID_JOYPAD_A},
-          {SDL_GAMEPAD_BUTTON_WEST, RETRO_DEVICE_ID_JOYPAD_Y}, {SDL_GAMEPAD_BUTTON_NORTH, RETRO_DEVICE_ID_JOYPAD_X},
-          {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, RETRO_DEVICE_ID_JOYPAD_L}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, RETRO_DEVICE_ID_JOYPAD_R},
-          {SDL_GAMEPAD_BUTTON_START, RETRO_DEVICE_ID_JOYPAD_START}, {SDL_GAMEPAD_BUTTON_BACK, RETRO_DEVICE_ID_JOYPAD_SELECT},
-      };
-      for (const Map& m : maps)
-        if (SDL_GetGamepadButton(g, m.sdl)) b |= static_cast<uint16_t>(1u << m.id);
-      if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) b |= 1u << RETRO_DEVICE_ID_JOYPAD_L2;
-      if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) b |= 1u << RETRO_DEVICE_ID_JOYPAD_R2;
-      const int lx = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX), ly = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY);
-      if (lx < -16000) b |= 1u << RETRO_DEVICE_ID_JOYPAD_LEFT;
-      if (lx > 16000) b |= 1u << RETRO_DEVICE_ID_JOYPAD_RIGHT;
-      if (ly < -16000) b |= 1u << RETRO_DEVICE_ID_JOYPAD_UP;
-      if (ly > 16000) b |= 1u << RETRO_DEVICE_ID_JOYPAD_DOWN;
+  // Périphériques Saturn des deux ports, d'après les réglages (peut changer en cours de jeu).
+  void apply_peripherals() {
+    if (!host) return;
+    for (unsigned p = 0; p < 2; ++p) {
+      const kronos::Peripheral k = settings.input.player[p].peripheral;
+      host->set_port_device(p, k == kronos::Peripheral::None ? RETRO_DEVICE_NONE
+                               : k == kronos::Peripheral::Pad3D ? RETRO_DEVICE_ANALOG : RETRO_DEVICE_JOYPAD);
     }
-    return b;
   }
 
-  // Clavier : flèches, Entrée = Start ; Z X C = A B C ; A S D = X Y Z ; Q E = L R.
-  void update_keyboard() {
-    const bool* k = SDL_GetKeyboardState(nullptr);
-    struct Map { SDL_Scancode sc; unsigned id; };
-    static const Map maps[] = {
-        {SDL_SCANCODE_UP, RETRO_DEVICE_ID_JOYPAD_UP}, {SDL_SCANCODE_DOWN, RETRO_DEVICE_ID_JOYPAD_DOWN},
-        {SDL_SCANCODE_LEFT, RETRO_DEVICE_ID_JOYPAD_LEFT}, {SDL_SCANCODE_RIGHT, RETRO_DEVICE_ID_JOYPAD_RIGHT},
-        {SDL_SCANCODE_RETURN, RETRO_DEVICE_ID_JOYPAD_START},
-        {SDL_SCANCODE_Z, RETRO_DEVICE_ID_JOYPAD_B}, {SDL_SCANCODE_X, RETRO_DEVICE_ID_JOYPAD_A},
-        {SDL_SCANCODE_C, RETRO_DEVICE_ID_JOYPAD_R}, {SDL_SCANCODE_A, RETRO_DEVICE_ID_JOYPAD_Y},
-        {SDL_SCANCODE_S, RETRO_DEVICE_ID_JOYPAD_X}, {SDL_SCANCODE_D, RETRO_DEVICE_ID_JOYPAD_L},
-        {SDL_SCANCODE_Q, RETRO_DEVICE_ID_JOYPAD_L2}, {SDL_SCANCODE_E, RETRO_DEVICE_ID_JOYPAD_R2},
-    };
-    keyboard_buttons = 0;
-    if (ImGui::GetIO().WantCaptureKeyboard) return;
-    for (const Map& m : maps)
-      if (k[m.sc]) keyboard_buttons |= static_cast<uint16_t>(1u << m.id);
+  // État des deux ports, lu juste avant chaque image émulée. Le clavier ne joue pas
+  // pendant qu'une fenêtre de l'interface a la saisie.
+  void feed_input() {
+    const bool keyboard = !ImGui::GetIO().WantCaptureKeyboard;
+    for (unsigned p = 0; p < 2; ++p) {
+      const kronos::PortState st = input.state(p, keyboard);
+      host->set_buttons(p, st.buttons);
+      host->set_analog(p, st.x, st.y, st.l, st.r);
+    }
   }
 
   // Fait avancer l'émulation au rythme du cœur (59,94 ou 50 images par seconde),
@@ -214,8 +193,7 @@ struct App {
     accumulator = std::min(accumulator + dt, frame * 4);
     unsigned run = 0;
     while (accumulator >= frame && run < 3) {
-      host->set_buttons(0, pad_buttons(0));
-      host->set_buttons(1, pad_buttons(1));
+      feed_input();
       host->run_frame();
       accumulator -= frame;
       ++run;
@@ -327,6 +305,7 @@ struct App {
     }
     if (ImGui::BeginMenu("Réglages")) {
       if (ImGui::MenuItem("BIOS et cœur...")) show_settings = true;
+      if (ImGui::MenuItem("Manettes et clavier...")) show_input = true;
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Aide")) {
@@ -334,6 +313,7 @@ struct App {
       ImGui::EndMenu();
     }
     if (settings.show_fps && running) ImGui::Text("   %.1f im/s", fps);
+    if (!notice.empty() && SDL_GetTicksNS() < notice_until) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1), "   %s", notice.c_str());
     if (!status.empty()) ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "   %s", status.c_str());
     ImGui::EndMainMenuBar();
   }
@@ -353,14 +333,20 @@ struct App {
       }
       ImGui::End();
     }
+    if (show_input) kronos::draw_input_window(input, &show_input);
+    else if (input.capturing()) input.cancel_capture();
+    if (input.take_dirty()) {
+      settings.save();
+      apply_peripherals();
+    }
     if (show_about) {
       ImGui::SetNextWindowSize(ImVec2(520, 0), ImGuiCond_Appearing);
       if (ImGui::Begin("Kronos", &show_about)) {
         if (host) ImGui::Text("Cœur : %s", host->core_name().c_str());
         ImGui::Separator();
-        ImGui::TextUnformatted("Clavier : flèches ; Entrée = Start\nZ X C = A B C ; A S D = X Y Z ; Q E = L R\n"
-                               "Espace = pause ; F11 = plein écran ; Ctrl+O = ouvrir ; Ctrl+R = réinitialiser\n"
-                               "Les manettes sont reconnues automatiquement (joueurs 1 et 2).");
+        ImGui::TextUnformatted("Espace = pause ; F11 = plein écran ; Ctrl+O = ouvrir ; Ctrl+R = réinitialiser\n"
+                               "Les manettes sont reconnues dès qu'elles sont branchées (joueurs 1 et 2).\n"
+                               "Boutons et touches : Réglages > Manettes et clavier.");
       }
       ImGui::End();
     }
@@ -390,20 +376,17 @@ struct App {
   }
 
   void handle_event(const SDL_Event& e) {
+    // Branchements de manettes ; pendant la saisie d'une commande, l'événement s'arrête là.
+    const bool consumed = input.handle_event(e);
+    const std::string message = input.take_message();
+    if (!message.empty()) {
+      notice = message;
+      notice_until = SDL_GetTicksNS() + 4000000000ull;
+    }
+    if (consumed) return;
     ImGui_ImplSDL3_ProcessEvent(&e);
     switch (e.type) {
       case SDL_EVENT_QUIT: quit = true; break;
-      case SDL_EVENT_GAMEPAD_ADDED:
-        if (SDL_Gamepad* g = SDL_OpenGamepad(e.gdevice.which)) pads.push_back(g);
-        break;
-      case SDL_EVENT_GAMEPAD_REMOVED:
-        for (auto& g : pads)
-          if (g && SDL_GetGamepadID(g) == e.gdevice.which) {
-            SDL_CloseGamepad(g);
-            g = nullptr;
-          }
-        pads.erase(std::remove(pads.begin(), pads.end(), nullptr), pads.end());
-        break;
       case SDL_EVENT_DROP_FILE:
         if (e.drop.data) start_game(e.drop.data);
         break;
@@ -439,6 +422,7 @@ int main(int argc, char** argv) {
     else if (a == "--core" && i + 1 < argc) app.settings.core_path = argv[++i];
     else if (a == "--vulkan") app.settings.renderer = "vulkan";
     else if (a == "--gl") app.settings.renderer = "opengl";
+    else if (a == "--manettes") app.show_input = true;  // ouvre le réglage des manettes au démarrage
     else if (a == "--capture" && i + 2 < argc) capture_after = static_cast<unsigned>(std::atoi(argv[++i])), capture_path = argv[++i];
     else if (a[0] != '-') app.game_path = a;
   }
@@ -501,6 +485,7 @@ int main(int argc, char** argv) {
   app.audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
   if (app.audio) SDL_ResumeAudioStreamDevice(app.audio);
   app.dialog_mutex = SDL_CreateMutex();
+  app.input.init(kronos::Settings::config_dir());
 
   trace("son prêt");
   ImGuiIO& io = ImGui::GetIO();
@@ -529,7 +514,6 @@ int main(int argc, char** argv) {
     else ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
-    app.update_keyboard();
     app.step_emulation();
     app.draw_game();
     app.draw_menu();
@@ -580,6 +564,7 @@ int main(int argc, char** argv) {
 
   app.stop_game();
   app.settings.save();
+  app.input.shutdown();
   if (app.vk) {
     ImGui_ImplSDL3_Shutdown();
     vk_display.shutdown();

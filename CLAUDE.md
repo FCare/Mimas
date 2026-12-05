@@ -46,6 +46,7 @@ cmake -S . -B build -G Ninja && cmake --build build   # cœur libretro + frontau
 build/frontend/kronos [--bios <bios>] [<disque>]       # interface autonome
 build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so --bios <bios> --disc <image> \
   --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900   # test sans fenêtre
+build/frontend/test-manettes                           # manettes de l'interface (branchement à chaud, correspondance, saisie) sur des manettes virtuelles, sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
 build/frontend/kronos-run --vulkan ...                 # même test avec le rendu Vulkan (comparer aux images OpenGL)
 tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (1 min 30) : interpréteur et dynarec, à relancer après tout changement de l'un ou de l'autre
