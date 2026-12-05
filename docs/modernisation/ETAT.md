@@ -623,13 +623,56 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   fenêtres tirés de 432 sauvegardes d'état (`outils/tickets_yss.py`). Référence documentaire :
   VDP1 et VDP2 corrigés (Kronos Team Fixes v1.0).
 - Les 338 tickets à pièces jointes sont classés dans `tests/materiel/TICKETS.md`.
-- Résultat : 433 vérifications, 335 conformes, 98 écarts, identiques en OpenGL et en Vulkan.
-  Écarts ouverts (détail dans `tests/materiel/ECARTS.md`) : fenêtres en logique ET (sans
-  fenêtre utilisée, et avec la fenêtre de sprites), fenêtre d'une seule ligne avec l'extérieur
-  actif, fenêtre par ligne avec l'extérieur actif ; VDP1 : damier du maillage inversé, ombre
-  sur un fond sans bit 15, ligne non arrêtée au second code de fin, code de fin RVB non tracé
-  avec ECD = 1, découpe système en (0, 0), polygone débordant du coin du tampon, effacement hors de la zone
-  EWLR/EWRR, point unique non effacé quand EWLR = EWRR = 0 ; ombre sur l'écran de fond absente.
+- Objectif fixé par Francois : couverture complète du VDP1 et du VDP2. Feuille de route par
+  tranches dans `tests/materiel/COUVERTURE.md` ; moyen : un modèle de référence du VDP2 sur
+  l'hôte (`tests/materiel/modele/vdp2ref.c`). Deux tranches faites : 255 scènes de plans NBG à contenu aléatoire
+  (cellules et bitmaps, de 16 à 16 M de couleurs, CRAM modes 0 à 2).
+- Résultat après les corrections du fil VDP1/VDP2 (0722fb179, a1ee35c46) : 881 vérifications,
+  704 conformes, 177 écarts (écarts confrontés au code du cœur MiSTer le 5 décembre :
+  `tests/materiel/MISTER.md`) : plans en 2048 couleurs affichés noirs (45 scènes), couleurs 24 bits
+  décalées (5), zoom et réduction (44 : Kronos échantillonne au centre du point d'écran au lieu de tronquer),
+  mosaïque (16 : absente sur NBG1 à NBG3, dernière ligne du pavé au lieu de la première),
+  défilement par colonne (7 : table décalée d'une entrée), zoom par ligne (8, même cause que le zoom),
+  et 2 provisoires (tickets 643 et 908), identiques en OpenGL et en Vulkan. Historique dans `tests/materiel/ECARTS.md`.
+- 5 décembre : RBG0 avec tables de coefficients et modes de paramètres 2 et 3 (15 scènes) puis
+  sprites (tranche V2-7 : RVB et palette mêlés, types 8 à F, condition par le bit de la palette,
+  15 scènes). 896 vérifications, 714 conformes. PROVISOIRE : types 8 à F lus sur l'octet bas d'un
+  tampon 16 bits (attendu MiSTer) ; rapport avec SPCCCS = 3 (le bulletin SOA-7 et MiSTer divergent) ;
+  point de couleur 0 avec d'autres bits à 1 (manuel muet).
+- 5 décembre (suite) : RBG1, RBG0 en bitmap, écran de couleur de ligne, fond par ligne, gradation
+  (62 scènes) : 958 vérifications, 727 conformes. Nouveaux écarts de Kronos : CRAM mode 0 sans recopie
+  dans la moitié haute, pas de calcul étendu sous l'écran de ligne, RBG1 absent avec la mosaïque.
+  PROVISOIRE : bord gauche de la gradation (attendu MiSTer). `lancer.sh` passe à 60 000 images.
+- 5 décembre (suite) : modes d'écran (352, 640, 704 points, 240 lignes) et VDP1 en 8 bits haute
+  résolution : 981 vérifications, 732 conformes en OpenGL, 737 en Vulkan (les cinq scènes en 240
+  lignes ne sont en écart qu'en OpenGL : lignes 227 à 229). VDP1 en 8 bits : Kronos ne trace ni
+  n'affiche le tampon où le manuel le place.
+- 5 décembre (suite) : registres lus (TVSTAT, HCNT, VCNT) : 1001 vérifications, 739 conformes. Kronos :
+  HCNT toujours à 0, pas de HBLANK pendant le retour vertical, compteur V différent de MiSTer.
+- 5 décembre (suite) : entrelacés simple et double densité (6 scènes) : 1007 vérifications, 743
+  conformes ; Kronos ne masque pas le bit 0 des coordonnées verticales des fenêtres en double densité.
+- 5 décembre (suite) : changements en cours d'image (8 scènes, V2-12) : 1015 vérifications, 744 conformes.
+  En OpenGL, Kronos ignore un changement de défilement en cours d'image et rend toute l'image avec la
+  VRAM de fin d'image ; le rendu Vulkan (par bandes) est conforme sur ces trois scènes. Les deux rendus
+  ignorent un changement de calcul de couleur en cours d'image.
+- 5 décembre (suite) : VDP1 V1-4 (changement et effacement manuels, VBE, ENDR, LOPR, COPR) : 14
+  vérifications conformes. 1029 vérifications, 758 conformes (OpenGL).
+- 5 décembre (suite) : V1-2, tracé quelconque du VDP1 (35 scènes) avec pour attendu le VDP1 du cœur
+  MiSTer simulé par Verilator (`tests/materiel/modele/vdp1_mister`, image Docker `kronos-verilator`) :
+  1064 vérifications, 759 conformes. PROVISOIRE : tous ces attendus. Kronos n'a pas l'anticrénelage
+  du VDP1 ni les points écrits deux fois (calculs de couleur redoublés).
+- 5 décembre (après-midi) : règle de Francois « MiSTer, puis Mednafen, puis la doc » appliquée : attendus
+  tirés de MiSTer plus provisoires (2 restent), SPCCCS = 3 et fenêtres hors écran selon MiSTer.
+  1064 vérifications, 754 conformes (OpenGL).
+- 5 décembre (soir) : VDP2 de MiSTer simulé (`tests/materiel/modele/vdp2_mister`), identique au modèle
+  du manuel sur 463 scènes sur 552 ; 9 scènes de cycles VRAM (V2-10). 1073 vérifications, 762 conformes.
+  À traiter : les 83 scènes où MiSTer et le modèle divergent (liste dans ECARTS.md).
+- 5 décembre (nuit) : divergences MiSTer/modèle triées (calcul étendu, colonnes, accès T4 de NBG1, zoom au
+  quart ; coefficients encore ouverts) ; V1-5 commencé : FRT de Kronos environ 6 fois trop rapide, tracés
+  du VDP1 2 à 5 fois plus lents que le VDP1 de MiSTer simulé (provisoire). 1083 vérifications.
+- 5 décembre (soir) : passe PAL (`lancer.sh --pal`, disque en zone E) avec 256 lignes ; VDP2 de MiSTer
+  simulé aussi en haute résolution, entrelacé et PAL ; 520 scènes sur 561 identiques au modèle. Après la
+  fusion de `processeurs-annexes` dans `modernisation`, réenregistrer les références du banc.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a
@@ -703,3 +746,10 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   natif. PROVISOIRE : bus A et B sans attente, quelques coûts déduits par proportion, état du
   cache et du bus hors des sauvegardes. À FAIRE : le dynarec a perdu une partie de son avance
   (succès de cache des instructions et des données traités par appel de fonction).
+
+- Reprise de `modernisation` (909c35ab9, 5 décembre au soir) : banc en Vulkan seul (OpenGL
+  abandonné), références NTSC (1131 vérifications, 818 conformes) et PAL (1140, 824) ; banc des
+  caches du SH7604 conforme. `lancer.sh --tout` fait les deux passes en parallèle (2 min 30) et
+  les scènes sont comparées en parallèle. PROVISOIRE : onze scènes de réduction de NBG0/NBG1
+  rendues différemment d'un lancement à l'autre par Kronos (marquées `~` dans les références,
+  statut seul comparé) ; cause à trouver dans le rendu Vulkan (`tests/materiel/ECARTS.md`).

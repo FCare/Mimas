@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lit le bloc de résultats du banc matériel (fichier .bin écrit par kronos-run --banc).
 
-  rapport.py <bloc.bin> [--tsv fichier] [--releves] [--scenes préfixe]
+  rapport.py <bloc.bin> [--tsv fichier] [--releves] [--scenes préfixe] [--modele vdp2ref]
 
 Affiche les vérifications par section, puis les écarts. --tsv écrit une ligne par
 vérification (section, nom, référence doc, statut, attendu, obtenu), pour la comparaison
@@ -56,53 +56,131 @@ def lire_ppm(chemin):
     return int(champs[1]), int(champs[2]), d[pos:]
 
 
-def comparer_scenes(prefixe):
-    """Rend une liste de dictionnaires, un par scène capturée."""
+def comparer_une_scene(prefixe, modele, n):
+    """Compare une scène capturée à son attendu ; rend son dictionnaire de résultat."""
+    import os
+    import subprocess
+    base = "%s.scene-%d" % (prefixe, n)
+    a = open(base + ".att", "rb").read()
+    nom, ref, plages, tolerance = struct.unpack(">28s12sII", a[:48])
+    aux, provisoire = a[48:56], struct.unpack(">I", a[56:60])[0]
+    r = dict(n=n, nom=chaine(nom), ref=chaine(ref), aux=aux.hex(), provisoire=bool(provisoire), ecarts=-1, detail="capture absente")
+    if not os.path.exists(base + ".ppm"):
+        return r
+    attendu = []
+    for i in range(plages):
+        longueur, couleur = struct.unpack(">HH", a[60 + i * 4: 64 + i * 4])
+        attendu.extend([couleur] * longueur)
+    if plages == 0:
+        # scène à modèle : l'image attendue est rendue par le modèle de référence à partir de l'état livré
+        import subprocess
+        if not modele or not os.path.exists(base + ".etat"):
+            r["detail"] = "état de scène ou modèle absent"
+            return r
+        etat = open(base + ".etat", "rb").read()
+        if etat[:4] == b"KBV1":
+            # tracé du VDP1 : attendu rendu par le VDP1 du cœur MiSTer simulé (modele/vdp1_mister),
+            # comparé mot à mot au tampon relu après le tracé, sur la zone de 320 x 224
+            v1 = os.path.join(os.path.dirname(modele), "vdp1ref")
+            if not os.path.exists(v1):
+                r["detail"] = "modèle du VDP1 absent (modele/vdp1_mister/construire.sh)"
+                return r
+            m = subprocess.run([v1, base + ".etat", base + ".modele.ppm"], capture_output=True, text=True)
+            if m.returncode != 0:
+                r["detail"] = m.stderr.strip() or "échec du modèle du VDP1"
+                return r
+            if etat[0x10:0x14] == b"DUR1":
+                # scène de durée (V1-5) : durée mesurée (tics du FRT / tics par image) contre cycles du VDP1
+                # simulé / cycles par image ; écart admis : 10 %
+                mesure, image = struct.unpack(">II", etat[0x14:0x1C])
+                cycles = int(m.stdout.split()[1]) if m.stdout.startswith("cycles") else 0
+                mesure_i = mesure / image if image else 0.0       # en images
+                attendu_i = cycles / 898408.0                      # 263 lignes de 3416 cycles
+                r["ecarts"] = 0 if attendu_i and abs(mesure_i - attendu_i) <= 0.1 * attendu_i else 1
+                r["detail"] = "" if r["ecarts"] == 0 else "durée mesurée %.3f image, attendu %.3f (%d cycles du VDP1)" % (mesure_i, attendu_i, cycles)
+                return r
+            _, _, pm = lire_ppm(base + ".modele.ppm")
+            ecarts, premier, x0, y0, x1, y1, quart = 0, None, 320, 224, -1, -1, 0
+            image = bytearray(320 * 224 * 3)
+            for y in range(224):
+                for x in range(320):
+                    i = y * 512 + x
+                    att = (pm[i * 3] << 8) | pm[i * 3 + 1]
+                    obt = (etat[0x82000 + i * 2] << 8) | etat[0x82001 + i * 2]
+                    j = (y * 320 + x) * 3
+                    if att != obt:
+                        ecarts += 1
+                        quart += x < 160 and y < 112
+                        x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+                        if premier is None:
+                            premier = (x, y, "%04X" % att, "%04X" % obt)
+                        image[j:j + 3] = b"\xff\x00\x00"
+                    else:
+                        image[j:j + 3] = bytes(((obt & 31) << 3 // 3, ((obt >> 5) & 31) << 3 // 3, ((obt >> 10) & 31) << 3 // 3))
+            r["ecarts"] = ecarts
+            if ecarts:
+                r["detail"] = "%d mots du tampon (dont %d dans le quart haut gauche), de (%d,%d) à (%d,%d) ; premier en (%d,%d) : attendu %s, obtenu %s" % (
+                    (ecarts, quart, x0, y0, x1, y1) + premier)
+                with open(base + ".ecarts.ppm", "wb") as f:
+                    f.write(b"P6\n320 224\n255\n" + bytes(image))
+            else:
+                r["detail"] = ""
+            return r
+        prog = modele
+        if etat[0x124:0x128] == b"SIM2":
+            # attendu du VDP2 du cœur MiSTer simulé (modele/vdp2_mister)
+            prog = os.path.join(os.path.dirname(modele), "vdp2sim")
+            if not os.path.exists(prog):
+                r["detail"] = "simulation du VDP2 absente (modele/vdp2_mister/construire.sh)"
+                return r
+        m = subprocess.run([prog, base + ".etat", base + ".modele.ppm"], capture_output=True, text=True)
+        if m.returncode != 0:
+            r["detail"] = m.stderr.strip() or "échec du modèle"
+            return r
+        _, _, pm = lire_ppm(base + ".modele.ppm")
+        attendu = [(pm[i] >> 3) | ((pm[i + 1] >> 3) << 5) | ((pm[i + 2] >> 3) << 10) for i in range(0, len(pm), 3)]
+    l, h, points = lire_ppm(base + ".ppm")
+    if l * h != len(attendu):
+        r["detail"] = "capture %dx%d pour %d points attendus" % (l, h, len(attendu))
+        return r
+    ecarts, premier, x0, y0, x1, y1, quart = 0, None, l, h, -1, -1, 0
+    image = bytearray(l * h * 3)
+    for i, c in enumerate(attendu):
+        att = (c & 31, (c >> 5) & 31, (c >> 10) & 31)
+        obt = (points[i * 3] >> 3, points[i * 3 + 1] >> 3, points[i * 3 + 2] >> 3)
+        if any(abs(att[k] - obt[k]) > tolerance for k in range(3)):
+            x, y = i % l, i // l
+            ecarts += 1
+            quart += x < l // 2 and y < h // 2
+            x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+            if premier is None:
+                premier = (x, y, att, obt)
+            image[i * 3: i * 3 + 3] = b"\xff\x00\x00"
+        else:
+            image[i * 3: i * 3 + 3] = bytes(v // 3 for v in points[i * 3: i * 3 + 3])
+    r["ecarts"] = ecarts
+    if ecarts:
+        # le quart haut gauche est donné à part : RBG0 de Kronos perd un point passé le milieu de l'écran,
+        # ce qui masque tout autre écart dans les trois autres quarts
+        r["detail"] = "%d points (dont %d dans le quart haut gauche), de (%d,%d) à (%d,%d) ; premier en (%d,%d) : attendu %s, obtenu %s" % (
+            (ecarts, quart, x0, y0, x1, y1) + premier)
+        with open(base + ".ecarts.ppm", "wb") as f:
+            f.write(b"P6\n%d %d\n255\n" % (l, h) + bytes(image))
+    else:
+        r["detail"] = ""
+    return r
+
+
+def comparer_scenes(prefixe, modele=None):
+    """Rend une liste de dictionnaires, un par scène capturée. Les scènes sont comparées en parallèle,
+    un processus par scène et autant que de cœurs (modèles simulés et comparaison point à point)."""
+    import concurrent.futures
     import glob
     import os
     import re
-    resultats = []
     numeros = sorted(int(re.search(r"scene-(\d+)\.att$", f).group(1)) for f in glob.glob(prefixe + ".scene-*.att"))
-    for n in numeros:
-        base = "%s.scene-%d" % (prefixe, n)
-        a = open(base + ".att", "rb").read()
-        nom, ref, plages, tolerance = struct.unpack(">28s12sII", a[:48])
-        aux, provisoire = a[48:56], struct.unpack(">I", a[56:60])[0]
-        r = dict(n=n, nom=chaine(nom), ref=chaine(ref), aux=aux.hex(), provisoire=bool(provisoire), ecarts=-1, detail="capture absente")
-        resultats.append(r)
-        if not os.path.exists(base + ".ppm"):
-            continue
-        attendu = []
-        for i in range(plages):
-            longueur, couleur = struct.unpack(">HH", a[60 + i * 4: 64 + i * 4])
-            attendu.extend([couleur] * longueur)
-        l, h, points = lire_ppm(base + ".ppm")
-        if l * h != len(attendu):
-            r["detail"] = "capture %dx%d pour %d points attendus" % (l, h, len(attendu))
-            continue
-        ecarts, premier, x0, y0, x1, y1 = 0, None, l, h, -1, -1
-        image = bytearray(l * h * 3)
-        for i, c in enumerate(attendu):
-            att = (c & 31, (c >> 5) & 31, (c >> 10) & 31)
-            obt = (points[i * 3] >> 3, points[i * 3 + 1] >> 3, points[i * 3 + 2] >> 3)
-            if any(abs(att[k] - obt[k]) > tolerance for k in range(3)):
-                x, y = i % l, i // l
-                ecarts += 1
-                x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
-                if premier is None:
-                    premier = (x, y, att, obt)
-                image[i * 3: i * 3 + 3] = b"\xff\x00\x00"
-            else:
-                image[i * 3: i * 3 + 3] = bytes(v // 3 for v in points[i * 3: i * 3 + 3])
-        r["ecarts"] = ecarts
-        if ecarts:
-            r["detail"] = "%d points, de (%d,%d) à (%d,%d) ; premier en (%d,%d) : attendu %s, obtenu %s" % (
-                (ecarts, x0, y0, x1, y1) + premier)
-            with open(base + ".ecarts.ppm", "wb") as f:
-                f.write(b"P6\n%d %d\n255\n" % (l, h) + bytes(image))
-        else:
-            r["detail"] = ""
-    return resultats
+    with concurrent.futures.ProcessPoolExecutor(max_workers=os.cpu_count()) as ex:
+        return list(ex.map(comparer_une_scene, [prefixe] * len(numeros), [modele] * len(numeros), numeros, chunksize=1))
 
 
 def grille(mots, autres):
@@ -148,7 +226,8 @@ def main():
                       " chiffre hexadécimal de la valeur.\n%-34s%s" % (e["nom"], zx, zy, "attendu", "obtenu"))
                 for a, o in zip(grille(att, obt), grille(obt, att)):
                     print(a + "  " + o)
-    scenes = comparer_scenes(args[args.index("--scenes") + 1]) if "--scenes" in args else []
+    modele = args[args.index("--modele") + 1] if "--modele" in args else None
+    scenes = comparer_scenes(args[args.index("--scenes") + 1], modele) if "--scenes" in args else []
     if scenes:
         print("\n== scènes ==")
     for r in scenes:

@@ -1,8 +1,11 @@
 #!/bin/bash
 # Construit le disque de test et le fait tourner dans Kronos.
 #
-#   tests/materiel/lancer.sh [--enregistrer] [racine des sources]
+#   tests/materiel/lancer.sh [--enregistrer] [--pal] [racine des sources]
 #   (--vulkan est accepté et sans effet : le rendu Vulkan est le seul)
+#   tests/materiel/lancer.sh --tout [--enregistrer] [racine]   passes NTSC et PAL en parallèle
+#
+# --pal : disque en zone E (console PAL) ; référence reference/resultats-<rendu>-pal.tsv.
 #
 # Le banc réussit si les résultats sont ceux de la référence enregistrée
 # (reference/resultats-<rendu>.tsv) : les écarts connus de Kronos avec la doc y figurent, on
@@ -13,21 +16,36 @@
 set -uo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
-enregistrer=0; rendu=vulkan; opt=""
-while [ "${1:-}" = "--enregistrer" ] || [ "${1:-}" = "--vulkan" ]; do
+if [ "${1:-}" = "--tout" ]; then
+  # construit une fois, puis les deux passes en même temps (hors du verrou commun, accord de Francois)
+  shift
+  r="$depot"; [ $# -gt 0 ] && [ -d "${@: -1}" ] && r="$(cd "${@: -1}" && pwd)"
+  "$ici/construire.sh" "$depot/banc-materiel-build/$(basename "$r")" || exit 2
+  BANC_CONSTRUIT=1 BANC_SANS_VERROU=1 "$0" "$@" > "$depot/banc-materiel-build/sortie-ntsc.txt" 2>&1 & p1=$!
+  BANC_CONSTRUIT=1 BANC_SANS_VERROU=1 "$0" --pal "$@" > "$depot/banc-materiel-build/sortie-pal.txt" 2>&1 & p2=$!
+  wait $p1; c1=$?; wait $p2; c2=$?
+  echo "=== NTSC"; cat "$depot/banc-materiel-build/sortie-ntsc.txt"
+  echo "=== PAL"; cat "$depot/banc-materiel-build/sortie-pal.txt"
+  [ $c1 -ne 0 ] && exit $c1; exit $c2
+fi
+enregistrer=0; rendu=vulkan; opt="--vulkan"; pal=""; disque=banc.iso
+while [ "${1:-}" = "--enregistrer" ] || [ "${1:-}" = "--vulkan" ] || [ "${1:-}" = "--pal" ]; do
   [ "$1" = "--enregistrer" ] && enregistrer=1
+  [ "$1" = "--pal" ] && { pal="-pal"; disque=banc-pal.iso; }
   shift
 done
+rendu="$rendu$pal"
 racine="$(cd "${1:-$depot}" && pwd)"
 sortie="$depot/banc-materiel-build/$(basename "$racine")"
 BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin}"
-"$ici/construire.sh" "$sortie" || exit 2
+[ -n "${BANC_CONSTRUIT:-}" ] || "$ici/construire.sh" "$sortie" || exit 2
+verrou=(flock "$HOME/.cache/kronos-campagne.lock"); [ -n "${BANC_SANS_VERROU:-}" ] && verrou=()
 # Un seul kronos-run lourd à la fois sur la machine (verrou commun aux campagnes).
 rm -f "$sortie/$rendu".scene-*
-flock "$HOME/.cache/kronos-campagne.lock" "$racine/build/frontend/kronos-run" --quiet $opt \
+"${verrou[@]}" "$racine/build/frontend/kronos-run" --quiet $opt \
   --core "$racine/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" \
-  --disc "$sortie/banc.iso" --frames 40000 --option kronos_usecache=enabled --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
-python3 "$ici/outils/rapport.py" "$sortie/$rendu.bin" --releves --scenes "$sortie/$rendu" --tsv "$sortie/$rendu.tsv" > "$sortie/rapport-$rendu.txt"
+  --disc "$sortie/$disque" --frames 60000 --option kronos_usecache=enabled --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
+python3 "$ici/outils/rapport.py" "$sortie/$rendu.bin" --releves --scenes "$sortie/$rendu" --modele "$sortie/vdp2ref" --tsv "$sortie/$rendu.tsv" > "$sortie/rapport-$rendu.txt"
 code=$?
 grep -E "ECART|relevé " "$sortie/rapport-$rendu.txt" | grep -v "^[A-Z0-9 ]* : zone"
 tail -n 1 "$sortie/rapport-$rendu.txt"
@@ -35,11 +53,11 @@ echo "Rapport complet : $sortie/rapport-$rendu.txt"
 [ $code -ne 0 ] && exit 3
 ref="$ici/reference/resultats-$rendu.tsv"
 if [ $enregistrer -eq 1 ]; then
-  cp "$sortie/$rendu.tsv" "$ref"; echo "Référence enregistrée : $ref"
-elif cmp -s "$sortie/$rendu.tsv" "$ref"; then
+  python3 "$ici/outils/reference.py" enregistrer "$sortie/$rendu.tsv" "$ref"; echo "Référence enregistrée : $ref"
+elif python3 "$ici/outils/reference.py" comparer "$sortie/$rendu.tsv" "$ref" > "$sortie/differences-$rendu.txt"; then
   echo "Résultats identiques à la référence enregistrée."
 else
   echo "RÉSULTATS DIFFÉRENTS de la référence (< référence, > obtenu) :"
-  diff "$ref" "$sortie/$rendu.tsv" | grep '^[<>]' | head -n 60
+  head -n 60 "$sortie/differences-$rendu.txt"
   exit 1
 fi

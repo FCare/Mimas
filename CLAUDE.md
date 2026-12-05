@@ -54,7 +54,7 @@ tests/scu-dsp/lancer.sh [--mister] [copie]           # banc du DSP de la SCU (3 
 tests/scu/lancer.sh [--mister] [copie]               # banc de la SCU (2 s) : registres, interruptions, minuteries, DMA contre la SCU de MiSTer simulée ; à relancer après tout changement de scu.c
 tests/scsp-dsp/lancer.sh [copie]                     # banc du DSP du SCSP (20 s) : Kronos contre le DSP de Mednafen
 tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 s, 3 min la première fois) : Musashi contre FX68K de MiSTer simulé ; à relancer après tout changement de Musashi
-tests/materiel/lancer.sh [copie]           # banc matériel (1 min 30) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
+tests/materiel/lancer.sh [--pal] [copie]              # banc matériel (5 min) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
 make -C yabause/src/libretro

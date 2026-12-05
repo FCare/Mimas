@@ -54,6 +54,7 @@ struct bm_releve {
 };
 
 void bm_init(void);
+void bm_affichage(void);                  // remet l'affichage de texte en place (registres, police, couleurs)
 void bm_section(const char *nom);
 void bm_ref(const char *ref);            // référence doc des vérifications suivantes
 void bm_provisoire(void);                // marque la vérification suivante PROVISOIRE
@@ -71,6 +72,30 @@ void ecrit_dec(int col, int lig, int palette, u32 v);
 
 void tests_vdp1(void);
 void tests_scenes(void);
+void tests_plans(void);
+void tests_registres(void);
+void sc_provisoire(void);
+void sc_tolerance(u32 t);
+void sc_modele(const char *nom, const char *ref);   // scène dont l'image attendue vient du modèle de l'hôte
+void bm_scene_sans_attente(u32 numero);
+void sc_modele_vdp1(const char *nom, const char *ref);
+void sc_modele_sim(const char *nom, const char *ref);    // attendu du VDP2 du cœur MiSTer simulé   // scène de tracé du VDP1 (état KBV1 déjà rangé)
+void tests_trace(void);
+// Scène à modèle dont l'image change à la ligne `ligne` : à chaque image, adr[i] reçoit nouv[i] au
+// début de la ligne et anc[i] au retour vertical. adr : registre VDP2 (< 0x200), 0x100000 + décalage
+// en CRAM, sinon décalage en VRAM. Au plus 25 changements.
+void sc_modele_coupe(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv);
+// Variante à plusieurs lignes : le changement i a lieu au début de la ligne lignes[i] (croissantes).
+void sc_modele_coupes(const char *nom, const char *ref, int n, const u16 *lignes, const u32 *adr, const u16 *anc, const u16 *nouv);
+
+// ---- État de scène pour le modèle de référence sur l'hôte (modele/vdp2ref.c) ------------
+// Rangé en mémoire de travail basse : "KBE1", +4 registres du VDP2 tels qu'écrits (0x120
+// octets), +0x200 CRAM, +0x2000 tampon de sprites présenté (512 x 256 mots), +0x42000 VRAM.
+#define BM_ETAT 0x00200000
+void v2w(unsigned registre, u16 valeur);   // écrit un registre du VDP2 et en garde la valeur
+u16 v2r(unsigned registre);                // dernière valeur écrite
+void bm_etat_tampon(void);                 // copie le tampon de tracé du VDP1 (à appeler avant de le présenter)
+void bm_etat_scene(int avec);              // avec = 1 : copie registres, CRAM et VRAM ; 0 : pas d'état pour cette scène
 void tests_cache(void);
 
 #endif
