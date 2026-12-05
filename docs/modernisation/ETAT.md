@@ -518,6 +518,11 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   mosaïque (16 : absente sur NBG1 à NBG3, dernière ligne du pavé au lieu de la première),
   défilement par colonne (7 : table décalée d'une entrée), zoom par ligne (8, même cause que le zoom),
   et 2 provisoires (tickets 643 et 908), identiques en OpenGL et en Vulkan. Historique dans `tests/materiel/ECARTS.md`.
+- 5 décembre : RBG0 avec tables de coefficients et modes de paramètres 2 et 3 (15 scènes) puis
+  sprites (tranche V2-7 : RVB et palette mêlés, types 8 à F, condition par le bit de la palette,
+  15 scènes). 896 vérifications, 714 conformes. PROVISOIRE : types 8 à F lus sur l'octet bas d'un
+  tampon 16 bits (attendu MiSTer) ; rapport avec SPCCCS = 3 (le bulletin SOA-7 et MiSTer divergent) ;
+  point de couleur 0 avec d'autres bits à 1 (manuel muet).
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a
