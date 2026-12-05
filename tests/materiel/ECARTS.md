@@ -288,8 +288,8 @@ Deux corrections avant de lire les écarts : les adresses de texture tirées au 
 alignées sur 20H octets (le manuel l'exige ; MiSTer ignore alors le bit bas de CMDSRCA en mode RVB) ;
 et, en mode RVB, MiSTer et Mednafen ne tracent jamais un point dont le bit 15 est nul, alors que le
 manuel (table des codes transparents) ne donne que 0000H : ils l'emportent (décision de Francois),
-Kronos suit le manuel et trace ces points. Le code de fin RVB (7FFFH pour MiSTer, tout point au bit
-15 nul et au bit 14 à 1 pour Mednafen) reste à trancher.
+Kronos suit le manuel et trace ces points. Code de fin RVB : 7FFFH, celui de MiSTer, qui prime sur
+Mednafen (tout point au bit 15 nul et au bit 14 à 1).
 
 - `V1 NORMAUX` (sprites normaux, que le manuel fixe entièrement) : conforme, ce qui valide le banc.
 - Polygones unis : à un point près sur quelques bords obliques (19 mots sur une scène).

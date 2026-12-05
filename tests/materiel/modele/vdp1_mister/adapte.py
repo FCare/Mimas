@@ -14,8 +14,8 @@ def remplace(a, b):
     s = s.replace(a, b, 1)
 # Code transparent en mode RVB : le manuel dit 0000H, mais MiSTer (bit 15 à 0) et Mednafen (bits 15
 # et 14 à 0) s'accordent pour ne jamais tracer un point dont le bit 15 est nul ; on garde MiSTer
-# (décision de Francois : Mednafen et MiSTer d'accord l'emportent sur la doc). Le code de fin
-# (MiSTer : 7FFFH ; Mednafen : bit 15 à 0 et bit 14 à 1) reste une question ouverte.
+# (décision de Francois : MiSTer et Mednafen d'accord l'emportent sur la doc). Code de fin : 7FFFH,
+# celui de MiSTer, qui prime sur Mednafen (bit 15 à 0 et bit 14 à 1).
 open(os.path.join(sys.argv[2], "VDP1_pkg.sv"), "w").write(s)
 s = open(os.path.join(sys.argv[1], "VDP1.sv")).read()
 remplace("input      [ 7: 0] DBG_EXT\n",
