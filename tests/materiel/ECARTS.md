@@ -518,3 +518,21 @@ DEFORMES 256C` avec TVMR = 1), attendu du VDP1 de MiSTer simulé, comparaison su
 tampon relu par le processeur. Kronos en écart sur les quatre (tampon vide sur une grande partie en
 rotation, contenu hors de la zone de MiSTer en 8 bits). PROVISOIRE : la disposition du tampon de 8 bits
 vue par le processeur n'est pas décrite en détail par le manuel ; à revoir avant de corriger Kronos.
+
+## SMPC (6 décembre, nuit)
+
+Nouvelle référence : le SMPC du cœur MiSTer simulé par Verilator (`modele/smpc_mister`), c'est-à-dire son
+microcontrôleur HMCS400 qui exécute le vrai programme du SMPC (`smpc.mif` de la copie du cœur, jamais
+dans le dépôt). Les scripts de `rom/smpc_scripts.h` sont joués à l'identique par la simulation, qui
+produit les attendus à la construction (`smpc_attendus.h`), et par le disque. Il faut au programme du
+SMPC plus de 0,2 s après le reset avant de servir vite les commandes : la simulation attend 1 s.
+
+33 vérifications, 12 conformes. Écarts de Kronos (confirmés dans `smpc.c`) :
+- SETTIME (16H) n'est pas traité : l'horloge relue par INTBACK reste l'heure de l'hôte (ces lignes,
+  qui changent d'un lancement à l'autre, sont marquées `~`), et OREG31 garde la commande précédente.
+- SSHOFF n'écrit pas OREG31 (3 attendu).
+- SNDON et SNDOFF ne changent pas le bit SNDRES de OREG10 ; OREG10 vaut 34H (2EH puis 2FH attendus),
+  OREG11 vaut 0 (42H attendu), OREG8 (cartouche) 0 (1 attendu), SR après INTBACK 40H (4FH attendu).
+- Toutes les commandes finissent en une dizaine de cycles du SMPC ; MiSTer en met de 120 (SSHOFF,
+  SNDON) à 1080 (INTBACK, état seul). Les durées sont marquées `~` (Kronos varie d'un ou deux cycles).
+Conformes : SETSMEM et sa relecture, RESENAB/RESDISA (bit RESD), OREG31 de SETSMEM, SNDON, SNDOFF, INTBACK.

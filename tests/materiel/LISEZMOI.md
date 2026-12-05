@@ -142,3 +142,10 @@ en 256 lignes et les comptes de lignes PAL ne s'y exécutent que si TVSTAT dit P
 
 Une ligne de référence terminée par `~` est une scène instable (Kronos n'y rend pas deux fois la même
 image, voir `ECARTS.md`) : seul son statut est comparé, et `--enregistrer` garde ce marqueur.
+
+## SMPC
+
+`rom/smpc.c` joue les scripts de `rom/smpc_scripts.h` sur le SMPC. Leurs attendus viennent du SMPC du
+cœur MiSTer simulé (`modele/smpc_mister/construire.sh`, Docker et copie du cœur, variable MISTER) : le
+microcontrôleur HMCS400 y exécute le vrai programme du SMPC, et la simulation écrit `smpc_attendus.h`
+dans le dossier de sortie avant la compilation du disque. Sans Docker, la section SMPC est sautée.
