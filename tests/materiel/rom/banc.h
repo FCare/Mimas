@@ -85,6 +85,8 @@ void tests_trace(void);
 // début de la ligne et anc[i] au retour vertical. adr : registre VDP2 (< 0x200), 0x100000 + décalage
 // en CRAM, sinon décalage en VRAM. Au plus 25 changements.
 void sc_modele_coupe(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv);
+// Variante à plusieurs lignes : le changement i a lieu au début de la ligne lignes[i] (croissantes).
+void sc_modele_coupes(const char *nom, const char *ref, int n, const u16 *lignes, const u32 *adr, const u16 *anc, const u16 *nouv);
 
 // ---- État de scène pour le modèle de référence sur l'hôte (modele/vdp2ref.c) ------------
 // Rangé en mémoire de travail basse : "KBE1", +4 registres du VDP2 tels qu'écrits (0x120

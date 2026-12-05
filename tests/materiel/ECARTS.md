@@ -491,3 +491,10 @@ Coefficients en CRAM et couleur de ligne tirée des coefficients : en attente. S
 simulation de MiSTer s'écarte du modèle dès la première image (pas seulement par l'accumulateur KAy
 jamais remis à zéro), et entièrement sur les lectures par point : il faut comprendre ce que fait le cœur
 avant d'en tirer des attendus.
+
+### Plusieurs changements par image (5 décembre, nuit)
+
+Quatre scènes où chaque changement a sa ligne (`sc_modele_coupes`, liste « KBL2 » lue par le modèle) :
+défilement X en quatre bandes et priorité avec défilement Y, conformes ; NBG1 éteint à la ligne 60
+puis rallumé à la ligne 150, écart de 1731 points entre ces lignes ; huit couleurs de CRAM changées
+toutes les 24 lignes, 2 points en écart (même petit retard que `T CRAM LIGNE 112`).

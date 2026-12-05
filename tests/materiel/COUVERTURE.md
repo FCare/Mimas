@@ -86,7 +86,7 @@ contenu, avec le même procédé.
 | Décalage de couleur appliqué après le calcul de couleur, A et B selon l'écran du dessus (ticket 690) | S | fait |
 | Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | M | décalages d'adresse CRAM des NBG (12 scènes) et de RBG0 (6 scènes) faits, modes 0 à 2, modèle identique à MiSTer ; reste le décalage de couleur en modes 1 et 2 |
 | Résolutions (320, 352, 640, 704 ; 224, 240, 256 ; entrelacé), bords | M | fait (256 lignes sur le disque PAL) ; restent bordure (BDCLMD), moniteur exclusif |
-| Changements de registres, de VRAM et de CRAM en cours d'image | M | commencé (scènes `T`, un changement par image) ; restent plusieurs changements par image, milieu de ligne |
+| Changements de registres, de VRAM et de CRAM en cours d'image | M | fait au début des lignes (scènes `T` : 8 à un changement, 4 à plusieurs changements par image) ; reste le milieu de ligne (dépend des temps d'écriture) |
 
 ## SCU (ST-097-R5, ST-210, bulletins 12, 16, 39)
 
@@ -150,7 +150,7 @@ refus est la liste de ce qui reste.
 | V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | fait en partie (16 scènes : 352, 640, 704 points, 240 lignes, entrelacés simple et double densité, fenêtres ; kronos-run capturait déjà ces tailles) ; 256 lignes faites sur le disque PAL (`lancer.sh --pal`) ; restent moniteur exclusif, bordure, sprites en double densité |
 | V2-10 | Cycles d'accès VRAM : plans éteints ou dégradés quand les accès manquent | commencé : 9 scènes `CY ...` avec pour attendu le VDP2 du cœur MiSTer simulé (`modele/vdp2_mister`) ; contrôle croisé de la simulation et du modèle sur toutes les scènes (463 sur 552 identiques, écarts listés dans ECARTS.md) |
 | V2-11 | Registres lus : TVSTAT, HCNT, VCNT, verrouillage externe | fait (section 11, `rom/registres.c`) sauf le verrouillage par signal externe (pistolet) |
-| V2-12 | Temps : registres, VRAM et CRAM changés en cours d'image (interruptions de ligne) | commencé (8 scènes, un changement par image, ligne repérée par HBLANK) ; restent plusieurs changements par image, changements au milieu d'une ligne, interruptions du SCU |
+| V2-12 | Temps : registres, VRAM et CRAM changés en cours d'image (interruptions de ligne) | fait au début des lignes (12 scènes, jusqu'à huit changements par image, lignes repérées par HBLANK) ; restent les changements au milieu d'une ligne et par interruption du SCU |
 | V1-1 | VDP1 en mode normal 16 bits, figures sur les axes | fait |
 | V1-2 | Modèle de tracé du VDP1 sur l'hôte : obliques, polygones et sprites déformés quelconques, agrandissement et réduction, HSS, Gouraud interpolé, pré-découpe | fait (35 scènes au hasard, `rom/trace.c`) : l'attendu est le VDP1 du cœur MiSTer simulé par Verilator (`modele/vdp1_mister`, Docker), adapté au manuel sur le code transparent RVB ; provisoire jusqu'à des mesures sur console |
 | V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | fait en partie : 8 bits en haute résolution (3 relectures, 10 scènes d'affichage) ; restent le mode rotation 512 x 512, le mode HDTV, le double entrelacement |

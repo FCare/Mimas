@@ -161,6 +161,38 @@ void sc_modele_coupe(const char *nom, const char *ref, int ligne, int n, const u
   REG32(BM_ETAT + 0x130) = 0;
 }
 
+// Comme sc_modele_coupe, mais chaque changement a sa ligne (lignes[] croissantes) : plusieurs
+// changements par image. Liste « KBL2 » pour le modèle : adresse, ligne, nouvelle valeur.
+void sc_modele_coupes(const char *nom, const char *ref, int n, const u16 *lignes, const u32 *adr, const u16 *anc, const u16 *nouv) {
+  int i, f, l, j;
+  u16 avant, t;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  for (i = n - 1; i >= 0; i--) ecrit_coupe(adr[i], anc[i]);
+  bm_etat_scene(1);
+  REG32(BM_ETAT + 0x130) = 0x4B424C32;           // "KBL2"
+  REG16(BM_ETAT + 0x134) = 0;
+  REG16(BM_ETAT + 0x136) = (u16)n;
+  for (i = 0; i < n; i++) { REG32(BM_ETAT + 0x138 + i * 8) = adr[i]; REG16(BM_ETAT + 0x13C + i * 8) = lignes[i]; REG16(BM_ETAT + 0x13E + i * 8) = nouv[i]; }
+  for (f = 0; f < 16; f++) {
+    while (!(TVSTAT_C & 8)) {}
+    for (i = n - 1; i >= 0; i--) ecrit_coupe(adr[i], anc[i]);
+    while (TVSTAT_C & 8) {}
+    avant = TVSTAT_C & 4;
+    for (l = 0, j = 0; j < n;) {
+      while (j < n && lignes[j] == l) { ecrit_coupe(adr[j], nouv[j]); j++; }
+      if (j >= n) break;
+      t = TVSTAT_C; if ((t & 4) && !avant) l++; avant = t & 4;
+    }
+    if (f == 4) bm_scene_sans_attente(++numero);
+  }
+  while (!(TVSTAT_C & 8)) {}
+  for (i = n - 1; i >= 0; i--) ecrit_coupe(adr[i], anc[i]);
+  REG32(BM_ETAT + 0x130) = 0;
+}
+
 // ---- mise en place des plans unis ------------------------------------------------------
 // Motif 0x81 : plein de l'indice 1. Plans de NBG0 à NBG3 en VRAM 0x8000, 0xA000, 0xC000,
 // 0xE000 ; NBGn prend la palette 4 + n.

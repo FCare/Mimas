@@ -1123,7 +1123,7 @@ void tests_plans(void) {
     u16 o_sx[1], n_sx[1], o_sy[1], n_sy[1], o_cram[8], n_cram[8], o_vram[16], n_vram[16];
     unsigned k;
     vide_sprites();
-    for (k = 0; k < 8; k++) {
+    for (k = 0; k < 12; k++) {
       v2w(0x20, 0);
       pose_cram(0);
       remplit_plan(PLAN_A, 0, 0, 0, 1);
@@ -1157,7 +1157,44 @@ void tests_plans(void) {
         case 4: sc_modele_coupe("T CRAM LIGNE 112", "VDP2 3.4", 112, 8, a_cram, o_cram, n_cram); break;
         case 5: sc_modele_coupe("T VRAM LIGNE 160", "VDP2 3.3", 160, 16, a_vram, o_vram, n_vram); break;
         case 6: sc_modele_coupe("T DECALAGE LIGNE 30", "VDP2 13", 30, 4, a_co, o_co, n_co); break;
-        default: sc_tolerance(1); sc_modele_coupe("T CALCUL LIGNE 200", "VDP2 12", 200, 2, a_cc, o_cc, n_cc); break;
+        case 7: sc_tolerance(1); sc_modele_coupe("T CALCUL LIGNE 200", "VDP2 12", 200, 2, a_cc, o_cc, n_cc); break;
+        // plusieurs changements par image, chacun à sa ligne
+        case 8: {
+          static const u16 l[4] = {40, 90, 140, 190};
+          static const u32 a[4] = {0x70, 0x70, 0x70, 0x70};
+          u16 o[4], nv[4];
+          for (i = 0; i < 4; i++) { o[i] = i ? nv[i - 1] : o_sx[0]; nv[i] = (u16)((o_sx[0] + 29 * (i + 1)) & 0x7FF); }
+          sc_modele_coupes("T DEFILEMENT X 4 BANDES", "VDP2 4.4", 4, l, a, o, nv);
+          break;
+        }
+        case 9: {
+          static const u16 l[2] = {60, 150};
+          static const u32 a[2] = {0x20, 0x20};
+          static const u16 o[2] = {0x0003, 0x0001}, nv[2] = {0x0001, 0x0003};
+          sc_modele_coupes("T NBG1 ETEINT PUIS RALLUME", "VDP2 4.1", 2, l, a, o, nv);
+          break;
+        }
+        case 10: {
+          // huit couleurs de la palette de NBG0 changées toutes les 24 lignes
+          u16 l[8], o[8], nv[8];
+          u32 a[8];
+          for (i = 0; i < 8; i++) {
+            l[i] = (u16)(12 + 24 * i);
+            a[i] = 0x100000 + (hasard() & 0x3FF) * 2;
+            o[i] = REG16(CRAM + (a[i] - 0x100000)); nv[i] = (u16)(hasard() & 0x7FFF);
+          }
+          for (i = 0; i < 8; i++) { unsigned j; for (j = 0; j < i; j++) if (a[j] == a[i]) o[i] = nv[j]; }
+          sc_modele_coupes("T CRAM 8 LIGNES", "VDP2 3.4", 8, l, a, o, nv);
+          break;
+        }
+        default: {
+          static const u16 l[3] = {30, 100, 170};
+          static const u32 a[3] = {0xF8, 0x74, 0xF8};
+          u16 o[3], nv[3];
+          o[0] = 0x0405; nv[0] = 0x0305; o[1] = o_sy[0]; nv[1] = n_sy[0]; o[2] = 0x0305; nv[2] = 0x0405;
+          sc_modele_coupes("T PRIORITE ET DEFILEMENT Y", "VDP2 11.1", 3, l, a, o, nv);
+          break;
+        }
       }
       scene++;
     }
