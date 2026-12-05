@@ -516,6 +516,11 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   Mortal Kombat II (arrêt après le logo Probe avec le cache toujours émulé) : corrigé, une
   instruction rejouée après un bus suspendu relisait le port de données du CD
   (`SH2_BUS_STALLED`, `ORDONNANCEUR.md`).
+  Temps des accès du SH-2 aux zones derrière le SCU (registres, bloc CD, cartouche, VDP1,
+  VDP2, SCSP) mesurés sur le SH7604 et le SCU de MiSTer simulés (`outils/temps-sh7604/scu`) :
+  lecture bloquante, écritures dans le tampon du SCU (`CACHE_SH2.md`). PROVISOIRE : cibles du
+  bus B prêtes tout de suite, un tampon par processeur. Banc matériel réenregistré : la
+  vérification « demi-transparence sur fond MSB 0 » du VDP1, sensible au temps, passe conforme.
   PROVISOIRE : BIOS, RAM basse et bus A/B sans attente externe ; instructions toujours en cache.
 
 - **Cache du SH-2 réaligné sur le manuel SH7604** (branche `ordonnanceur`, 5 décembre 2026,

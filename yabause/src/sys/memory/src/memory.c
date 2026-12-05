@@ -656,7 +656,15 @@ void MappedMemoryInit()
      memset(sh2MemKind, 0, sizeof(sh2MemKind)); memset(sh2FetchQ, 0, 0x1000);
      for (a = 0x00; a < 0x10; a++) { sh2MemKind[a] = 1; sh2FetchQ[a] = 38; }   // BIOS : mesuré avec l'attente de DCC.sv
      for (a = 0x20; a < 0x30; a++) { sh2MemKind[a] = 2; sh2FetchQ[a] = 33; }   // RAM basse : PROVISOIRE, proportion 7/8 du BIOS
-     for (a = 0x600; a < 0x800; a++) { sh2MemKind[a] = 3; sh2FetchQ[a] = 17; } }
+     for (a = 0x600; a < 0x800; a++) { sh2MemKind[a] = 3; sh2FetchQ[a] = 17; }
+     /* derrière le SCU (outils/temps-sh7604/scu) */
+     for (a = 0x200; a < 0x580; a++) sh2MemKind[a] = 7;   // bus A, CS0 et CS1 (cartouche)
+     for (a = 0x580; a < 0x590; a++) sh2MemKind[a] = 5;   // bus A, CS2 : bloc CD
+     sh2MemKind[0x581] = 6;                               // port de données du bloc CD
+     for (a = 0x5A0; a < 0x5C0; a++) sh2MemKind[a] = 10;  // SCSP
+     for (a = 0x5C0; a < 0x5D8; a++) sh2MemKind[a] = 8;   // VDP1
+     for (a = 0x5E0; a < 0x5FC; a++) sh2MemKind[a] = 9;   // VDP2
+     sh2MemKind[0x5FE] = 4; }                             // registres du SCU
    // Initialize everyting to unhandled to begin with
    FillMemoryArea(0x000, 0xFFF, &UnhandledMemoryReadByte,
                                 &UnhandledMemoryReadWord,
@@ -1104,7 +1112,7 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
-        if (context && sh2MemKind[(addr >> 16) & 0xFFF] >= 2) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
+        if (context && (sh2MemKind[(addr >> 16) & 0xFFF] == 2 || sh2MemKind[(addr >> 16) & 0xFFF] == 3)) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteByte(WriteByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
         return;
       }
@@ -1177,7 +1185,7 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
-        if (context && sh2MemKind[(addr >> 16) & 0xFFF] >= 2) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
+        if (context && (sh2MemKind[(addr >> 16) & 0xFFF] == 2 || sh2MemKind[(addr >> 16) & 0xFFF] == 3)) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteWord(WriteWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
         return;
       }
@@ -1252,7 +1260,7 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
       {
         ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
-        if (context && sh2MemKind[(addr >> 16) & 0xFFF] >= 2) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
+        if (context && (sh2MemKind[(addr >> 16) & 0xFFF] == 2 || sh2MemKind[(addr >> 16) & 0xFFF] == 3)) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteLong(WriteLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
         return;
       }

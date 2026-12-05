@@ -531,6 +531,7 @@ typedef struct SH2_struct_s
     // fin d'occupation du bus par la dernière écriture, défauts de cache.
     u8 busQ;
     u32 busUntil;
+    u32 scuUntil;   // fin des écritures en tampon dans le SCU (zones derrière le SCU)
     u32 cacheMisses;
     u32 fetchNext;      // adresse de l'instruction suivante attendue (lecture d'instruction par le cache)
 //ENd debug
@@ -604,7 +605,10 @@ void SH2TimersCatchUp(SH2_struct *context);
 
 /* Temps d'accès au bus, en quarts de cycle, d'après le SH7604 du cœur MiSTer
    (docs/modernisation/CACHE_SH2.md, outils/temps-sh7604). Genre de mémoire : 0 autre,
-   1 BIOS, 2 RAM basse (bus de 16 bits), 3 RAM haute (SDRAM). */
+   1 BIOS, 2 RAM basse (bus de 16 bits), 3 RAM haute (SDRAM) ; derrière le SCU : 4 registres
+   du SCU, 5 bloc CD, 6 port de données du bloc CD, 7 reste du bus A (cartouche), 8 VDP1,
+   9 VDP2, 10 SCSP. */
+#define SH2_MEMKINDS 11
 static INLINE void SH2BusQuarters(SH2_struct *sh, u32 q) {
   const u32 t = (u32)sh->busQ + q;
   sh->cycles += t >> 2;

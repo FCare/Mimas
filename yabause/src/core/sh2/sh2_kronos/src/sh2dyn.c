@@ -644,7 +644,10 @@ static void SH2DynWait(SH2_struct *sh, u32 keyLo, u32 keyHi) {
   const u64 key = ((u64)keyHi << 32) | keyLo;
   const u32 now = sh->cycles;
   const int frtTurn = (d->frtReads != d->waitFrt);  /* the turn that just ended read FTCSR */
-  const u32 bus = (u32)sh->busQ | ((((s32)(sh->busUntil - now) > 0) ? sh->busUntil - now : 0) << 8);
+  /* état du bus : quart de cycle en cours, reste de l'écriture en cours sur le bus du SH-2 et
+     dans le tampon du SCU (relatifs à maintenant) */
+  const u32 bus = (u32)sh->busQ | ((((s32)(sh->busUntil - now) > 0) ? sh->busUntil - now : 0) << 8)
+                | ((((s32)(sh->scuUntil - now) > 0) ? sh->scuUntil - now : 0) << 20);
   int n, p;
   d->waitFrt = d->frtReads;
   if (!((d->waitKey == key) && (d->waitSpan == d->spanId) && (d->waitSlow == d->slowReads) && (d->waitMiss == sh->cacheMisses)

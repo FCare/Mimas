@@ -452,6 +452,7 @@ void SH2TimersFrameEnd(SH2_struct *context)
    context->timersEnd = 0;
    // le compteur de cycles repart de zéro : l'occupation du bus aussi
    context->busUntil = ((s32)(context->busUntil - context->cycles) > 0) ? context->busUntil - context->cycles : 0;
+   context->scuUntil = ((s32)(context->scuUntil - context->cycles) > 0) ? context->scuUntil - context->cycles : 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -469,10 +470,30 @@ static const u8 busWriteOffL[4] =         {   0,   66,     58,       14 };   // 
 static const u8 busWriteOffW[4] =         {   0,   33,     29,       14 };
 static const u8 busWriteOccL[4] =         {   0,   16,     14,        4 };   // cache allumé : occupation du bus en cycles
 static const u8 busWriteOccW[4] =         {   0,    8,      7,        4 };
-static const u16 busMiss[4] =             {   0,  263,    229,       29 };   // défaut de cache (quatre mots longs)
+static const u16 busMiss[SH2_MEMKINDS] =  {   0,  263,    229,       29,      // défaut de cache (quatre mots longs)
+                                            120,  268,    452,      824,  300,  316,  448 };
+
+// Zones derrière le SCU (genres 4 et plus, sh2core.h), mesurées en simulant le SH7604 et le
+// SCU de MiSTer (outils/temps-sh7604/scu), code en cache, registres d'attente du bus A posés
+// comme par le BIOS. Lecture : le processeur attend la fin de l'accès sur le bus A ou B. Écriture :
+// le SCU la prend dans un tampon et le processeur continue ; l'accès suivant à une zone du SCU
+// attend que le tampon se vide (occupation, en cycles, mesurée sur des écritures enchaînées).
+// PROVISOIRE : cibles du bus B prêtes tout de suite (créneaux de la VRAM du VDP2, VDP1 occupé,
+// SCSP non modélisés) ; bloc CD : attente de YGR019.sv avec la FIFO prête ; mêmes valeurs
+// cache allumé ou éteint ; un seul tampon par processeur (le SCU est en fait partagé).
+//                                         SCU   CD    CD port  bus A  VDP1  VDP2  SCSP
+static const u8 scuReadL[SH2_MEMKINDS - 4] = { 30,   67,   113,    206,   75,   79,   112 };  // quarts de cycle
+static const u8 scuReadW[SH2_MEMKINDS - 4] = { 30,   67,   113,    206,   76,   80,   112 };
+static const u8 scuWriteL[SH2_MEMKINDS - 4] = { 3,   36,    36,     88,    7,    5,    12 };  // cycles
+static const u8 scuWriteW[SH2_MEMKINDS - 4] = { 3,   18,    18,     22,    4,    4,    10 };
 #define BUS_HIT 2                                                            // succès : conflit lecture d'instruction / accès
 
 void SH2BusRead(SH2_struct *sh, int kind, int size) {
+  if (kind >= 4) {   // derrière le SCU : attend que ses écritures en tampon soient faites
+    if ((s32)(sh->scuUntil - sh->cycles) > 0) sh->cycles = sh->scuUntil;
+    SH2BusQuarters(sh, size == 4 ? scuReadL[kind - 4] : scuReadW[kind - 4]);
+    return;
+  }
   SH2BusWait(sh);
   if (sh->cacheCE) SH2BusQuarters(sh, size == 4 ? busReadOnL[kind] : busReadOnW[kind]);
   else SH2BusQuarters(sh, size == 4 ? busReadOffL[kind] : busReadOffW[kind]);
@@ -483,6 +504,11 @@ void SH2BusHit(SH2_struct *sh) { SH2BusQuarters(sh, BUS_HIT); }
 // Cache allumé, l'écriture occupe le bus quelques cycles pendant que le processeur continue ;
 // l'accès au bus suivant l'attend. Cache éteint, coût direct.
 void SH2BusWrite(SH2_struct *sh, int kind, int size) {
+  if (kind >= 4) {   // tampon d'écriture du SCU
+    if ((s32)(sh->scuUntil - sh->cycles) > 0) sh->cycles = sh->scuUntil;
+    sh->scuUntil = sh->cycles + (size == 4 ? scuWriteL[kind - 4] : scuWriteW[kind - 4]);
+    return;
+  }
   SH2BusWait(sh);
   if (sh->cacheCE) sh->busUntil = sh->cycles + (size == 4 ? busWriteOccL[kind] : busWriteOccW[kind]);
   else SH2BusQuarters(sh, size == 4 ? busWriteOffL[kind] : busWriteOffW[kind]);

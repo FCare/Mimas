@@ -343,3 +343,41 @@ dans la partition 0x0) ; la vérification après écriture ne retrouvait pas le 
 `GetDeviceStats` rend maintenant les adresses de la RAM de sauvegarde et de la cartouche dans
 la zone sans cache (0x2...). Le jeu sauvegarde et continue.
 
+## Zones derrière le SCU : bus A et B (5 décembre 2026)
+
+Banc `outils/temps-sh7604/scu/lancer_scu.sh` : le SH7604 et le SCU de MiSTer simulés ensemble
+(Verilator), câblés comme dans `Saturn.sv` (`banc_scu.sv`). Le module sort les bus A, B et C du
+SCU et ses entrées d'interruption : il sert aussi de modèle partagé pour l'étude des DMA et des
+interruptions du SCU. Registres d'attente du bus A posés comme par le BIOS (ASR0 = ASR1 =
+0x1FF01FF0, AREF = 0x1F, relevés dans Kronos). Code en cache, RAM haute, seconde passe ; en
+cycles du SH-2 par accès, une fois retirée la référence (16 NOP) :
+
+| Zone | lecture longue | lecture de mot | écriture enchaînée | écriture isolée |
+|---|---|---|---|---|
+| registres du SCU | 7,5 | — | 2,9 (long) | ≈ 0 |
+| bloc CD, registres | 16,8 | 16,8 | 4,5 (mot) | — |
+| bloc CD, port de données | 28,3 | — | — | — |
+| cartouche (bus A, CS0) | 51,6 | — | 21,9 (mot) | — |
+| VRAM du VDP2 | 19,8 | 20,0 | 4,5 (long), 3,6 (mot) | ≈ 0 |
+| registres du VDP2 | — | 19,8 | 3,6 (mot) | — |
+| VRAM du VDP1 | 18,8 | — | 7,1 (long) | — |
+| registres du VDP1 | — | 19,0 | — | — |
+| RAM du SCSP | 28,0 | — | 11,9 (long) | — |
+| registres du SCSP | — | 28,0 | 9,8 (mot) | — |
+
+Ce que montre `SCU.sv` : une lecture tient le processeur jusqu'à la fin de l'accès sur le bus
+A ou B ; une écriture est prise dans un tampon de deux entrées du SCU et le processeur continue
+(« écriture isolée ≈ 0 ») ; seule l'écriture suivante, ou une lecture, attend que le tampon se
+vide (« écriture enchaînée »).
+
+Appliqué dans Kronos (`sh2core.c`, genres 4 à 10 de `sh2MemKind`) : lecture = coût du tableau,
+après la fin des écritures en tampon ; écriture = occupation du tampon (`scuUntil`, par
+processeur), que l'accès suivant à une zone du SCU attend. Les attentes propres au VDP1 déjà
+présentes dans `vdp1.c` (changement de rangée de sa VRAM) restent : elles viennent de la cible.
+
+PROVISOIRE : cibles du bus B prêtes tout de suite dans le banc (créneaux d'accès à la VRAM du
+VDP2, VDP1 occupé à dessiner, SCSP : non modélisés ; les attentes de ces cibles dans MiSTer
+dépendent de sa mémoire, pas de la Saturn) ; bloc CD : attente de `YGR019.sv` recopiée dans le
+C++ (FIFO prête) ; mêmes valeurs cache allumé ou éteint ; un tampon par processeur alors que le
+SCU est commun aux deux ; écriture longue au bloc CD et écriture de mot au VDP1 déduites.
+
