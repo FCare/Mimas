@@ -99,18 +99,21 @@ static void figure(int genre, u16 pmod, int x0, int y0, int x1, int y1) {
 }
 
 // Range l'état, trace, range le tampon d'après, annonce la scène.
+static u16 fbcr_entrelace;                                // DIE et DIL (double entrelacement), 0 d'habitude
 static void scene(const char *nom) {
   u32 i;
   commande(0x8000);
   REG32(BM_ETAT) = 0;
   REG16(BM_ETAT + 4) = 0;                                 // TVMR
-  REG16(BM_ETAT + 6) = 3;                                 // FBCR
+  REG16(BM_ETAT + 6) = (u16)(3 | fbcr_entrelace);         // FBCR
+  FBCR_ = fbcr_entrelace;
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x2000 + i) = REG32(VRAM1 + i);
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x42000 + i) = REG32(TAMPON + i);
   PTMR_ = 1;
   for (i = 0; i < 8000000; i++) if (EDSR_ & 2) break;
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x82000 + i) = REG32(TAMPON + i);
   REG32(BM_ETAT) = 0x4B425631;                            // "KBV1"
+  if (fbcr_entrelace) FBCR_ = 0;
   sc_modele_vdp1(nom, "VDP1 6");
   REG32(BM_ETAT) = 0;
 }
@@ -204,6 +207,21 @@ void tests_trace(void) {
     else debut_liste(0, 0, 319, 223, 0, 0);
     for (i = 0; i < s[k].n; i++) figure(s[k].genre, s[k].pmod, s[k].x0, s[k].y0, s[k].x1, s[k].y1);
     scene(s[k].nom);
+  }
+  // double entrelacement (FBCR : DIE, DIL) : le VDP1 ne trace que les lignes paires ou impaires
+  {
+    static const struct { const char *nom; u8 genre, n; u16 pmod, fbcr; } e[] = {
+      {"V1 ENTRELACE POLYGONES DIL0", 2, 6, 0x00C0, 0x08}, {"V1 ENTRELACE POLYGONES DIL1", 2, 6, 0x00C0, 0x0C},
+      {"V1 ENTRELACE DEFORMES DIL0", 3, 5, 0x0028, 0x08}, {"V1 ENTRELACE DEFORMES DIL1", 3, 5, 0x0028, 0x0C},
+      {"V1 ENTRELACE LIGNES DIL1", 0, 16, 0x00C0, 0x0C},
+    };
+    for (k = 0; k < sizeof e / sizeof e[0]; k++) {
+      debut_liste(0, 0, 319, 223, 0, 0);
+      for (i = 0; i < e[k].n; i++) figure(e[k].genre, e[k].pmod, 0, 0, 319, 223);
+      fbcr_entrelace = e[k].fbcr;
+      scene(e[k].nom);
+      fbcr_entrelace = 0;
+    }
   }
 
   // durées de tracé (V1-5)

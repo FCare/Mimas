@@ -498,3 +498,15 @@ Quatre scènes où chaque changement a sa ligne (`sc_modele_coupes`, liste « KB
 défilement X en quatre bandes et priorité avec défilement Y, conformes ; NBG1 éteint à la ligne 60
 puis rallumé à la ligne 150, écart de 1731 points entre ces lignes ; huit couleurs de CRAM changées
 toutes les 24 lignes, 2 points en écart (même petit retard que `T CRAM LIGNE 112`).
+
+### VDP1 en double entrelacement (5 décembre, nuit)
+
+Cinq scènes `V1 ENTRELACE ...` (polygones, déformés, lignes ; FBCR avec DIE, DIL à 0 ou 1), attendu
+du VDP1 de MiSTer simulé : la ligne y n'est tracée que si sa parité est celle de DIL, et elle va à la
+ligne y / 2 du tampon (le tampon ne garde que 112 lignes utiles). Kronos rend un tampon entièrement
+vide à la relecture. PROVISOIRE : la relecture du tampon par le processeur en double entrelacement
+reste à confirmer dans Kronos avant d'en conclure que le tracé lui-même est faux.
+
+Moniteur exclusif (HRESO 4 à 7, 480 lignes) : MiSTer a ces temps, mais ni le modèle ni la capture de
+la simulation ne les gèrent encore ; Kronos ne les annonce pas au frontal. Bordure (BDCLMD) : hors de la
+zone capturée par kronos-run et par la simulation, non testable par capture.
