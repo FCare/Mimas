@@ -1432,8 +1432,6 @@ u32 FASTCALL ScuReadLong(SH2_struct *sh, u8* mem, u32 addr) {
          return ScuDspReadPort(addr);
       case 0xA4:
          return ScuRegs->IST;
-      case 0xA8:
-         return ScuRegs->AIACK;
       case 0xC4:
          return ScuRegs->RSEL;
       case 0xC8:
@@ -1548,16 +1546,16 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
   LOG("scu: write %08X:%08X\n", addr, val);
    switch(addr) {
       case 0:
-         ScuRegs->D0R = val;
+         ScuRegs->D0R = val & 0x07FFFFFF;
          break;
       case 4:
-         ScuRegs->D0W = val;
+         ScuRegs->D0W = val & 0x07FFFFFF;
          break;
       case 8:
-         ScuRegs->D0C = val;
+         ScuRegs->D0C = val & 0x000FFFFF;
          break;
       case 0xC:
-         ScuRegs->D0AD = val;
+         ScuRegs->D0AD = val & 0x00000107;
          break;
       case 0x10:
       if ((val & 0x1) && ((ScuRegs->D0MD&0x7)==0x7) )
@@ -1575,22 +1573,22 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
             ScuRegs->dma0.consumedCycles = (sh->target_cycles - sh->cycles)/2;
             ScuDmaProc(&ScuRegs->dma0, ScuRegs->dma0.consumedCycles);
          }
-         ScuRegs->D0EN = val;
+         ScuRegs->D0EN = val & 0x00000101;
          break;
       case 0x14:
-         ScuRegs->D0MD = val;
+         ScuRegs->D0MD = val & 0x01010107;
          break;
       case 0x20:
-         ScuRegs->D1R = val;
+         ScuRegs->D1R = val & 0x07FFFFFF;
          break;
       case 0x24:
-         ScuRegs->D1W = val;
+         ScuRegs->D1W = val & 0x07FFFFFF;
          break;
       case 0x28:
-         ScuRegs->D1C = val;
+         ScuRegs->D1C = val & 0x00000FFF;
          break;
       case 0x2C:
-         ScuRegs->D1AD = val;
+         ScuRegs->D1AD = val & 0x00000107;
          break;
       case 0x30:
       if ((val & 0x1) && ((ScuRegs->D1MD&0x07) == 0x7))
@@ -1609,22 +1607,22 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
             ScuRegs->dma1.consumedCycles = (sh->target_cycles - sh->cycles)/2;
             ScuDmaProc(&ScuRegs->dma1, ScuRegs->dma1.consumedCycles);
          }
-         ScuRegs->D1EN = val;
+         ScuRegs->D1EN = val & 0x00000101;
          break;
       case 0x34:
-         ScuRegs->D1MD = val;
+         ScuRegs->D1MD = val & 0x01010107;
          break;
       case 0x40:
-         ScuRegs->D2R = val;
+         ScuRegs->D2R = val & 0x07FFFFFF;
          break;
       case 0x44:
-         ScuRegs->D2W = val;
+         ScuRegs->D2W = val & 0x07FFFFFF;
          break;
       case 0x48:
-         ScuRegs->D2C = val;
+         ScuRegs->D2C = val & 0x00000FFF;
          break;
       case 0x4C:
-         ScuRegs->D2AD = val;
+         ScuRegs->D2AD = val & 0x00000107;
          break;
       case 0x50:
       if ((val & 0x1) && ((ScuRegs->D2MD & 0x7) == 0x7))
@@ -1644,10 +1642,10 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
             ScuRegs->dma2.consumedCycles = (sh->target_cycles - sh->cycles)/2;
             ScuDmaProc(&ScuRegs->dma2, ScuRegs->dma2.consumedCycles);
          }
-         ScuRegs->D2EN = val;
+         ScuRegs->D2EN = val & 0x00000101;
          break;
       case 0x54:
-         ScuRegs->D2MD = val;
+         ScuRegs->D2MD = val & 0x01010107;
          break;
       case 0x60:
          ScuRegs->DSTP = val;
@@ -1662,22 +1660,22 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuDspWritePort(addr, val);
          break;
       case 0x90:
-         ScuRegs->T0C = val;
+         ScuRegs->T0C = val & 0x3FF;
          break;
       case 0x94:
-         ScuRegs->T1S = val;
+         ScuRegs->T1S = val & 0x1FF;
          // ScuRegs->timer1_set = 1;
          ScuRegs->timer1_preset = val;
          break;
       case 0x98:
-         ScuRegs->T1MD = val;
+         ScuRegs->T1MD = val & 0x101;
          break;
       case 0xA0:
          //remove Interrupt which were not maked but masked now
          if (needEvaluate != 0) {
            ScuTestAllInterrupt();
          }
-         ScuRegs->IMS = val;
+         ScuRegs->IMS = val & 0xBFFF;
          needEvaluate = 1;
          break;
       case 0xA4:
@@ -1690,7 +1688,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          needEvaluate = 1;
          break;
       case 0xA8:
-         ScuRegs->AIACK = val;
+         ScuRegs->AIACK = val & 1;
          needEvaluate = 1;
          break;
       case 0xB0:
@@ -1703,7 +1701,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->AREF = val;
          break;
       case 0xC4:
-         ScuRegs->RSEL = val;
+         ScuRegs->RSEL = val & 1;
          break;
       default:
          LOG("Unhandled SCU Register long write %08X\n", addr);
