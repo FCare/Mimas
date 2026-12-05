@@ -449,3 +449,11 @@ sprites) et sur `LC ETENDU CRAM 1` et `2` (environ 270 points chacune).
 
 Le relevé `FRT TICS PAR IMAGE` change d'un lancement à l'autre (0xD6953, 0xDE953 en NTSC) : marqué
 `~` dans les références.
+
+### Décalage d'adresse en CRAM des NBG (CRAOFA, 5 décembre, soir)
+
+Douze scènes `O Nn CRAM m DECALAGE d` (un plan, décalage tiré de 1 à 7, CRAM modes 0, 1, 2). Le modèle
+et le VDP2 de MiSTer simulé donnent la même image sur les douze : l'adresse de couleur (décalage aux
+bits 8 à 10 compris) est repliée sur la taille de la CRAM du mode, 1024 couleurs en modes 0 et 2,
+2048 en mode 1. Kronos ne replie pas : écart sur tout l'écran dès que la somme dépasse (décalage 4 et
+plus en modes 0 et 2, décalage 7 avec une palette haute en mode 1) ; 4 scènes conformes sur 12.

@@ -17,7 +17,7 @@ BLOBS="${BLOBS:-$HOME/workspace/libyaul/libyaul/ip/blobs}"
 [ -f "$BLOBS/sys_sec.bin" ] || { echo "blocs de démarrage introuvables dans $BLOBS"; exit 2; }
 mkdir -p "$sortie/cd"
 
-CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -fno-strict-aliasing"
+CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Wno-missing-field-initializers -fno-strict-aliasing"
 objets=()
 for s in "$ici"/rom/*.c; do
   o="$sortie/$(basename "$s" .c).o"

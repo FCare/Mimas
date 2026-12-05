@@ -302,6 +302,26 @@ void tests_plans(void) {
         }
   }
 
+  // ---- décalage d'adresse en CRAM des NBG (CRAOFA, 10.1) : les bits du décalage s'ajoutent aux bits 8
+  // à 10 de l'adresse de couleur, en CRAM modes 0, 1 et 2
+  for (n = 0; n < 4; n++)
+    for (t = 0; t < 3; t++) {
+      static const char *m = "O N0 CRAM 0 DECALAGE 0";
+      u16 d = (u16)(1 + hasard() % 7);
+      couleurs = n & 1;
+      plan_simple(n, couleurs, 1, couleurs ? 2 : 1);
+      pose_cram(t);
+      v2w(0xE4, (u16)(d << (n * 4)));
+      v2w(0x20, (u16)(1 << n));
+      for (i = 0; m[i]; i++) nom[i] = m[i];
+      nom[i] = 0;
+      nom[3] = (char)('0' + n); nom[10] = (char)('0' + t); nom[21] = (char)('0' + d);
+      sc_modele(nom, "VDP2 10.1");
+      scene++;
+      v2w(0xE4, 0);
+    }
+  pose_cram(0);
+
   // ---- défilement et zoom par ligne, défilement vertical par colonne (5.3) : NBG0 et NBG1
   {
     // sc : bits de SCRCTL du plan (1 colonne, 2 X par ligne, 4 Y par ligne, 8 zoom par ligne, 0x10 à 0x30 intervalle)
