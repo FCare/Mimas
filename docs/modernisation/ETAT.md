@@ -527,6 +527,10 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   (62 scènes) : 958 vérifications, 727 conformes. Nouveaux écarts de Kronos : CRAM mode 0 sans recopie
   dans la moitié haute, pas de calcul étendu sous l'écran de ligne, RBG1 absent avec la mosaïque.
   PROVISOIRE : bord gauche de la gradation (attendu MiSTer). `lancer.sh` passe à 60 000 images.
+- 5 décembre (suite) : modes d'écran (352, 640, 704 points, 240 lignes) et VDP1 en 8 bits haute
+  résolution : 981 vérifications, 732 conformes en OpenGL, 737 en Vulkan (les cinq scènes en 240
+  lignes ne sont en écart qu'en OpenGL : lignes 227 à 229). VDP1 en 8 bits : Kronos ne trace ni
+  n'affiche le tampon où le manuel le place.
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a
