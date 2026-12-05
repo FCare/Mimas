@@ -403,3 +403,5 @@ la simulation) et des scènes qui prennent déjà leur attendu de la simulation.
   `E ENTRELACE DOUBLE FENETRE` devient conforme ;
 - gradation : les deux premières colonnes dépendent de ce que le VDP2 calcule avant le bord ; ces scènes
   prennent leur attendu de la simulation.
+- Écriture du processeur en VRAM pendant un tracé (`COMMANDE CHANGEE PENDANT LE TRACE`) : la couleur d'une
+  commande pas encore lue, changée juste après l'ordre de tracé, est bien celle qui est tracée : conforme.

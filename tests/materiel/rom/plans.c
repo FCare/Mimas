@@ -943,11 +943,14 @@ void tests_plans(void) {
       // entrelacés (2.1) : simple = même image dans les deux trames ; double densité = 448 ou 480 lignes
       {"E ENTRELACE SIMPLE", 0x8080, 0}, {"E ENTRELACE DOUBLE", 0x80C0, 0}, {"E 704 ENTRELACE DOUBLE", 0x80C3, 0},
       {"E ENTRELACE DOUBLE 240", 0x80D0, 0}, {"E ENTRELACE DOUBLE FENETRE", 0x80C0, 1}, {"E 640 ENTRELACE SIMPLE FEN", 0x8082, 1},
+      // 256 lignes : console PAL seulement (disque en zone E, lancer.sh --pal)
+      {"E PAL 320X256", 0x8020, 0}, {"E PAL 352X256 FENETRE", 0x8021, 1}, {"E PAL 704X256", 0x8023, 0},
     };
     unsigned k;
     vide_sprites();
     for (k = 0; k < sizeof m / sizeof m[0]; k++) {
       int haute = (m[k].tvmd & 2) != 0;
+      if (((m[k].tvmd >> 4) & 3) == 2 && !(REG16(0x25F80004) & 1)) continue;   // 256 lignes hors PAL : interdit
       v2w(0x20, 0);
       pose_cram(0);
       remplit_plan(PLAN_A, 0, 0, 0, 1);

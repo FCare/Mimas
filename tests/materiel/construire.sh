@@ -45,4 +45,13 @@ xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "BANC_MATERIEL" -vols
   -publisher "KRONOS" -preparer "KRONOS" -appid "BANC_MATERIEL" \
   -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
   -G "$sortie/IP.BIN" -o "$sortie/banc.iso" "$sortie/cd"
+# Disque PAL : même programme, zone E seule (Kronos et le BIOS choisissent la norme d'après la zone)
+sed -e 's/"JTUE      "/"E         "/' -e '/sys_arej.bin\|sys_aret.bin\|sys_areu.bin/d' "$ici/ip/ip.s" > "$sortie/ip_pal.s"
+"${SH_ELF}as" --big -I "$BLOBS" "$sortie/ip_pal.s" -o "$sortie/ip_pal.o"
+"${SH_ELF}ld" -EB -Ttext 0x06002000 -e 0x06002000 "$sortie/ip_pal.o" -o "$sortie/ip_pal.elf" 2>/dev/null
+"${SH_ELF}objcopy" -O binary -j .text "$sortie/ip_pal.elf" "$sortie/IP_PAL.BIN"
+xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "BANC_MATERIEL" -volset "BANC_MATERIEL" \
+  -publisher "KRONOS" -preparer "KRONOS" -appid "BANC_MATERIEL" \
+  -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
+  -G "$sortie/IP_PAL.BIN" -o "$sortie/banc-pal.iso" "$sortie/cd"
 echo "Disque de test : $sortie/banc.iso ($(stat -c %s "$sortie/cd/0BANC.BIN") octets de programme)"

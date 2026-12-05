@@ -84,7 +84,7 @@ static int dans_fenetre(int n, int x, int y) {
   // table 8.2 : en double densité, le bit 0 vertical serait sans effet ; le cœur MiSTer (référence prioritaire)
   // compare pourtant les coordonnées aux lignes de l'image entière, bit 0 compris
   if (!((ly >= sy && ly <= ey && sy != 0x1FE && ey < 0x1FE) ||
-        (!double_densite && ey >= (H > 224 ? 0x100u : 0xF0u) && ey <= 0x1ED))) return 0;
+        (!double_densite && ey >= (((reg(0x00) >> 4) & 3) ? 0x100u : 0xF0u) && ey <= 0x1ED))) return 0;
   if (lw & 0x80000000) {
     unsigned a = ((lw & 0x7FFFE) << 1) + (unsigned)y * 4;
     sx = vram16(a) & 0x3FF;
@@ -538,7 +538,8 @@ int main(int argc, char **argv) {
     static const int largeurs[4] = {320, 352, 640, 704};
     unsigned tvmd = reg(0x00);
     if (tvmd & 4) hors_modele("mode moniteur exclusif");
-    if (((tvmd >> 4) & 3) >= 2) hors_modele("256 lignes (PAL)");
+    if (((tvmd >> 4) & 3) == 3) hors_modele("VRESO = 3 (interdit)");
+    if (((tvmd >> 4) & 3) == 2 && !(reg(0x04) & 1)) hors_modele("256 lignes hors PAL");
     // Entrelacé simple (LSMD = 2) : la même image dans les deux trames (2.1), rendue comme le mode non
     // entrelacé. Double densité (LSMD = 3) : deux fois plus de lignes, chacune une ligne du plan ; bit 0
     // des coordonnées verticales des fenêtres sans effet (table 8.2). Pas modélisés en entrelacé :
@@ -550,7 +551,7 @@ int main(int argc, char **argv) {
     if ((tvmd & 0xC0) == 0x80 && ((reg(0x9A) & 0x3F3F) || (reg(0xD8) & 0x8000) || (reg(0xDC) & 0x8000) || (reg(0xA8) & 0x8000) || (reg(0xAC) & 0x8000)))
       hors_modele("tables par ligne en entrelacé simple");
     L = largeurs[tvmd & 3];
-    H = (((tvmd >> 4) & 3) ? 240 : 224) * (double_densite ? 2 : 1);
+    H = (((tvmd >> 4) & 3) == 2 ? 256 : ((tvmd >> 4) & 3) ? 240 : 224) * (double_densite ? 2 : 1);
     haute = (tvmd & 2) != 0;
     if (haute && (reg(0x20) & 0x30)) hors_modele("RBG0 ou RBG1 en haute résolution");
     if (haute && (reg(0xEC) & 0x8420)) hors_modele("calcul étendu, gradation ou écran de ligne en haute résolution (12.1, 12.2)");

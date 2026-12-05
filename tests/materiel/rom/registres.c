@@ -34,14 +34,14 @@ static u32 lignes(int image) {
   return n;
 }
 
-static void compteurs(const char *suffixe_ligne, u16 lignes_affichees) {
+static void compteurs(const char *suffixe_ligne, u16 lignes_affichees, u16 total) {
   char nom[28];
   int i, j;
   u16 v, vmax = 0, dmax = 0;
   static const char *noms[5] = {"LIGNES AFFICHEES ", "LIGNES PAR IMAGE ", "VCNT ENTREE VBLANK ", "VCNT SORTIE VBLANK ", "VCNT MAX AFFICHAGE "};
   u32 val[5], att[5];
   val[0] = lignes(0); att[0] = lignes_affichees;
-  val[1] = lignes(1); att[1] = 263;
+  val[1] = lignes(1); att[1] = total;
   {
     // débuts de HBLANK pendant le retour vertical seul
     u32 n = 0;
@@ -54,7 +54,7 @@ static void compteurs(const char *suffixe_ligne, u16 lignes_affichees) {
     { int k; for (k = 0; suffixe_ligne[k] && j < 27; k++) nom[j++] = suffixe_ligne[k]; }
     nom[j] = 0;
     // le retour horizontal continue pendant le retour vertical (2, HBLANK) ; 263 lignes selon MiSTer
-    bm_verifie(nom, (u32)(263 - lignes_affichees), n);
+    bm_verifie(nom, (u32)(total - lignes_affichees), n);
   }
   while (R_TVSTAT & 8) {}
   while (!(R_TVSTAT & 8)) {}
@@ -101,10 +101,18 @@ void tests_registres(void) {
   bm_verifie("EXLTFG APRES LECTURE TVSTAT", 0, R_TVSTAT & 0x200);
 
   bm_ref("VDP2 2 HCNT VCNT");
-  compteurs("224", 224);
-  v2w(0x00, 0x8010);
-  attente_vblank(); attente_vblank();
-  compteurs("240", 240);
+  {
+    u16 total = (R_TVSTAT & 1) ? 313 : 263;       // PAL : 313 lignes par image (cœur MiSTer)
+    compteurs("224", 224, total);
+    v2w(0x00, 0x8010);
+    attente_vblank(); attente_vblank();
+    compteurs("240", 240, total);
+    if (R_TVSTAT & 1) {
+      v2w(0x00, 0x8020);
+      attente_vblank(); attente_vblank();
+      compteurs("256", 256, total);
+    }
+  }
   v2w(0x00, 0x8000);
   attente_vblank(); attente_vblank();
   // compteur H : valeur au début du retour horizontal (relevé) et plus grande valeur

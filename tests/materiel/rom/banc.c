@@ -201,6 +201,7 @@ void bm_etat_scene(int avec) {
   u32 i;
   if (!avec) { REG32(BM_ETAT) = 0; return; }
   for (i = 0; i < 0x120; i += 2) REG16(BM_ETAT + 4 + i) = ombre_vdp2[i >> 1];
+  REG16(BM_ETAT + 4 + 0x04) = TVSTAT;            // TVSTAT relu (bit 0 : PAL) à la place de son ombre
   for (i = 0; i < 0x1000; i += 4) REG32(BM_ETAT + 0x200 + i) = REG32(VDP2_CRAM + i);
   for (i = 0; i < 0x80000; i += 4) REG32(BM_ETAT + 0x42000 + i) = REG32(VDP2_VRAM + i);
   REG32(BM_ETAT) = 0x4B424531;                  // "KBE1"
