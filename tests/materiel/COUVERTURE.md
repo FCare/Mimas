@@ -150,7 +150,7 @@ refus est la liste de ce qui reste.
 | V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | fait en partie (16 scènes : 352, 640, 704 points, 240 lignes, entrelacés simple et double densité, fenêtres ; kronos-run capturait déjà ces tailles) ; restent 256 lignes (console PAL), moniteur exclusif, bordure, sprites en double densité |
 | V2-10 | Cycles d'accès VRAM : plans éteints ou dégradés quand les accès manquent | à faire |
 | V2-11 | Registres lus : TVSTAT, HCNT, VCNT, verrouillage externe | fait (section 11, `rom/registres.c`) sauf le verrouillage par signal externe (pistolet) |
-| V2-12 | Temps : registres, VRAM et CRAM changés en cours d'image (interruptions de ligne) | à faire |
+| V2-12 | Temps : registres, VRAM et CRAM changés en cours d'image (interruptions de ligne) | commencé (8 scènes, un changement par image, ligne repérée par HBLANK) ; restent plusieurs changements par image, changements au milieu d'une ligne, interruptions du SCU |
 | V1-1 | VDP1 en mode normal 16 bits, figures sur les axes | fait |
 | V1-2 | Modèle de tracé du VDP1 sur l'hôte : obliques, polygones et sprites déformés quelconques, agrandissement et réduction, HSS, Gouraud interpolé, pré-découpe. Le manuel donne le principe, pas toujours l'arrondi : mesures sur console à prévoir | à faire |
 | V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | fait en partie : 8 bits en haute résolution (3 relectures, 10 scènes d'affichage) ; restent le mode rotation 512 x 512, le mode HDTV, le double entrelacement |

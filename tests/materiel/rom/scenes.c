@@ -97,6 +97,43 @@ void sc_modele(const char *nom, const char *ref) {
   bm_scene(++numero);
 }
 
+static void ecrit_coupe(u32 adr, u16 v) {
+  if (adr < 0x200) v2w(adr, v);
+  else if (adr >= 0x100000) REG16(0x25F00000 + (adr - 0x100000)) = v;
+  else REG16(0x25E00000 + adr) = v;
+}
+
+#define TVSTAT_C REG16(0x25F80004)
+void sc_modele_coupe(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv) {
+  int i, f, l;
+  u16 avant, t;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+  bm_etat_scene(1);
+  // liste des changements pour le modèle (BM_ETAT + 0x130, voir modele/vdp2ref.c)
+  REG32(BM_ETAT + 0x130) = 0x4B424C31;           // "KBL1"
+  REG16(BM_ETAT + 0x134) = (u16)ligne;
+  REG16(BM_ETAT + 0x136) = (u16)n;
+  for (i = 0; i < n; i++) { REG32(BM_ETAT + 0x138 + i * 8) = adr[i]; REG32(BM_ETAT + 0x13C + i * 8) = nouv[i]; }
+  for (f = 0; f < 16; f++) {
+    while (!(TVSTAT_C & 8)) {}
+    for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+    while (TVSTAT_C & 8) {}
+    // la ligne `ligne` commence après le retour horizontal de la ligne précédente : `ligne` débuts
+    // de HBLANK depuis la fin du retour vertical (bords des drapeaux : cœur MiSTer)
+    avant = TVSTAT_C & 4;
+    for (l = 0; l < ligne;) { t = TVSTAT_C; if ((t & 4) && !avant) l++; avant = t & 4; }
+    for (i = 0; i < n; i++) ecrit_coupe(adr[i], nouv[i]);
+    if (f == 4) bm_scene_sans_attente(++numero);
+  }
+  while (!(TVSTAT_C & 8)) {}
+  for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+  REG32(BM_ETAT + 0x130) = 0;
+}
+
 // ---- mise en place des plans unis ------------------------------------------------------
 // Motif 0x81 : plein de l'indice 1. Plans de NBG0 à NBG3 en VRAM 0x8000, 0xA000, 0xC000,
 // 0xE000 ; NBGn prend la palette 4 + n.

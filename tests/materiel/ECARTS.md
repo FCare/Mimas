@@ -249,3 +249,21 @@ y compris en 704 points. Deux écarts :
   est sans effet (table 8.2) ; avec un début à 37 la fenêtre commence donc à la ligne 36. Kronos la
   fait commencer à 37.
 - `E ENTRELACE DOUBLE 240` : les lignes fantômes du mode 240 lignes (OpenGL), ici aux lignes 454 à 459.
+
+## Changements en cours d'image (V2-12, 5 décembre)
+
+8 scènes `T ...` (`sc_modele_coupe` : à chaque image, valeurs anciennes au retour vertical,
+nouvelles au début de la ligne choisie, repérée en comptant les débuts de HBLANK ; le modèle
+applique la liste à partir de cette ligne). Toutes provisoires : le moment exact où une écriture
+prend effet suit les bords des drapeaux du cœur MiSTer. 1015 vérifications, 744 conformes.
+
+- Priorité changée à la ligne 80 : conforme.
+- Décalage de couleur (ligne 30) et CRAM (ligne 112) : seule la ligne du changement diffère, Kronos
+  l'applique une ligne plus tard (à rapprocher de son VBLANK qui finit une ligne trop tôt).
+- Défilement X (ligne 100), défilement Y (ligne 50), calcul de couleur (ligne 200) : Kronos ne tient
+  pas compte du changement, toute l'image garde l'ancienne valeur.
+- VRAM (16 noms de motif changés à la ligne 160) : les lignes du bas sont justes, mais les cellules
+  changées s'affichent aussi au-dessus de la ligne 160 : Kronos rend toute l'image avec la VRAM de
+  fin d'image. C'est le cas que vise `docs/modernisation/RENDU_PAR_BANDES.md`.
+- NBG1 allumé à la ligne 120 : au-dessus, là où NBG0 est transparent, Kronos montre du noir au lieu
+  de la couleur du fond (1F64H en fin de VRAM).

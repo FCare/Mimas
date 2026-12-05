@@ -206,6 +206,8 @@ void bm_etat_scene(int avec) {
   REG32(BM_ETAT) = 0x4B424531;                  // "KBE1"
 }
 
+void bm_scene_sans_attente(u32 numero) { bloc[3] = numero; }
+
 void bm_scene(u32 numero) {
   int i;
   bloc[3] = numero;

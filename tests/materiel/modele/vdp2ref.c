@@ -5,7 +5,8 @@
 //
 // L'état est celui que le programme de test range en mémoire de travail basse avant chaque
 // scène « à modèle » (tests/materiel/rom/banc.h, BM_ETAT) : les registres tels qu'il les a
-// écrits, la CRAM et la VRAM relues, et le contenu du tampon de sprites présenté.
+// écrits, la CRAM et la VRAM relues, et le contenu du tampon de sprites présenté ; en option
+// (en 130H, « KBL1 ») une liste de registres, de mots de CRAM ou de VRAM changés à une ligne.
 // Le modèle rend l'image que le manuel annonce pour cet état, à la taille que fixe TVMD.
 //
 // Il ne couvre qu'une partie du VDP2 ; tout réglage qu'il ne sait pas traiter le fait sortir
@@ -548,7 +549,18 @@ int main(int argc, char **argv) {
   if ((reg(0x0E) & 0x3000) == 0x3000) hors_modele("CRAM mode 3");
   if ((reg(0xEC) & 0x8000) && (reg(0xE8) & 0x3F)) hors_modele("gradation et écran de ligne ensemble (interdit, 11.3)");
   if ((reg(0xEC) & 0x8000) && (((reg(0xEC) >> 12) & 7) == 3 || ((reg(0xEC) >> 12) & 7) == 7)) hors_modele("gradation sur un écran inexistant");
-  for (y = 0; y < H; y++)
+  // changements en cours d'image (rom/scenes.c, sc_modele_coupe) : à partir de la ligne `ligne`, les
+  // registres, la CRAM ou la VRAM listés prennent leur nouvelle valeur
+  int coupe = -1, nc = 0;
+  if (!memcmp(e + 0x130, "KBL1", 4)) { coupe = (e[0x134] << 8) | e[0x135]; nc = (e[0x136] << 8) | e[0x137]; if (nc > 25) nc = 25; }
+  for (y = 0; y < H; y++) {
+    if (y == coupe)
+      for (n = 0; n < nc; n++) {
+        const uint8_t *q = e + 0x138 + n * 8;
+        unsigned adr = ((unsigned)q[0] << 24) | (q[1] << 16) | (q[2] << 8) | q[3], o;
+        o = adr < 0x200 ? O_REGS + adr : adr >= 0x100000 ? O_CRAM + ((adr - 0x100000) & 0xFFF) : O_VRAM + (adr & 0x7FFFF);
+        e[o] = q[6]; e[o + 1] = q[7];
+      }
     for (x = 0; x < L; x++) {
       int sw, ombre, nb = 0, i, j;
       struct point pile[9], r0, s = sprite(x, y, &sw, &ombre), fond = {1, 0, 0, 1, 0, 0, 5, 0, 0};
@@ -661,6 +673,7 @@ int main(int argc, char **argv) {
       image[(y * L + x) * 3 + 1] = (uint8_t)(c >> 8);
       image[(y * L + x) * 3 + 2] = (uint8_t)(c >> 16);
     }
+  }
   if (!(f = fopen(argv[2], "wb"))) return 1;
   fprintf(f, "P6\n%d %d\n255\n", L, H);
   fwrite(image, 1, (size_t)(L * H * 3), f);

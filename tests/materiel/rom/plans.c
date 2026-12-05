@@ -976,6 +976,63 @@ void tests_plans(void) {
     v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
   }
 
+  // ---- temps (V2-12) : registres, CRAM et VRAM changés au début d'une ligne, à chaque image, comme le
+  // font les jeux sur interruption de ligne. Le moment exact où une écriture prend effet n'est pas
+  // donné par le manuel : la ligne attendue suit les bords des drapeaux du cœur MiSTer (PROVISOIRE).
+  {
+    static const u32 a_sx[1] = {0x70}, a_sy[1] = {0x74}, a_on[1] = {0x20}, a_pr[1] = {0xF8};
+    static const u32 a_co[4] = {0x110, 0x114, 0x116, 0x118}, a_cc[2] = {0xEC, 0x108};
+    static const u16 n_on[1] = {0x0003}, o_on[1] = {0x0001}, o_pr[1] = {0x0405}, n_pr[1] = {0x0305};
+    static const u16 o_co[4] = {0, 0, 0, 0}, n_co[4] = {0x0001, 60, (u16)(-40) & 0x1FF, 20};
+    static const u16 o_cc[2] = {0, 0x000C}, n_cc[2] = {0x0001, 0x000C};
+    u32 a_cram[8], a_vram[16];
+    u16 o_sx[1], n_sx[1], o_sy[1], n_sy[1], o_cram[8], n_cram[8], o_vram[16], n_vram[16];
+    unsigned k;
+    vide_sprites();
+    for (k = 0; k < 8; k++) {
+      v2w(0x20, 0);
+      pose_cram(0);
+      remplit_plan(PLAN_A, 0, 0, 0, 1);
+      remplit_plan(PLAN_B, 0, 0, 0, 1);
+      v2w(0x18, 0x01FF); v2w(0x1A, 0xFFFF);
+      v2w(0x14, 0x45FF); v2w(0x16, 0xFFFF);
+      v2w(0x28, 0); v2w(0x2A, 0);
+      v2w(0x30, 0x8004); v2w(0x32, 0x8004);
+      v2w(0x3A, 0); v2w(0x3C, 0);
+      v2w(0x40, (u16)((PLAN_A / 0x2000) * 0x0101)); v2w(0x42, (u16)((PLAN_A / 0x2000) * 0x0101));
+      v2w(0x44, (u16)((PLAN_B / 0x2000) * 0x0101)); v2w(0x46, (u16)((PLAN_B / 0x2000) * 0x0101));
+      v2w(0x70, (u16)(hasard() & 0x7FF)); v2w(0x72, 0); v2w(0x74, (u16)(hasard() & 0x7FF)); v2w(0x76, 0);
+      v2w(0x80, (u16)(hasard() & 0x7FF)); v2w(0x82, 0); v2w(0x84, (u16)(hasard() & 0x7FF)); v2w(0x86, 0);
+      v2w(0xF8, 0x0405);
+      v2w(0x20, 0x0003);
+      o_sx[0] = v2r(0x70); n_sx[0] = (u16)((o_sx[0] + 37) & 0x7FF);
+      o_sy[0] = v2r(0x74); n_sy[0] = (u16)((o_sy[0] + 101) & 0x7FF);
+      for (i = 0; i < 8; i++) {
+        a_cram[i] = 0x100000 + (hasard() & 0x3FF) * 2;
+        o_cram[i] = REG16(CRAM + (a_cram[i] - 0x100000)); n_cram[i] = (u16)(hasard() & 0x7FFF);
+      }
+      for (i = 0; i < 16; i++) {
+        a_vram[i] = PLAN_A + (hasard() & 0xFFF) * 2;
+        o_vram[i] = REG16(VRAM2 + a_vram[i]); n_vram[i] = (u16)hasard();
+      }
+      sc_provisoire();
+      switch (k) {
+        case 0: sc_modele_coupe("T DEFILEMENT X LIGNE 100", "VDP2 4.4", 100, 1, a_sx, o_sx, n_sx); break;
+        case 1: sc_modele_coupe("T DEFILEMENT Y LIGNE 50", "VDP2 4.4", 50, 1, a_sy, o_sy, n_sy); break;
+        case 2: sc_modele_coupe("T NBG1 ALLUME LIGNE 120", "VDP2 4.1", 120, 1, a_on, o_on, n_on); break;
+        case 3: sc_modele_coupe("T PRIORITE LIGNE 80", "VDP2 11.1", 80, 1, a_pr, o_pr, n_pr); break;
+        case 4: sc_modele_coupe("T CRAM LIGNE 112", "VDP2 3.4", 112, 8, a_cram, o_cram, n_cram); break;
+        case 5: sc_modele_coupe("T VRAM LIGNE 160", "VDP2 3.3", 160, 16, a_vram, o_vram, n_vram); break;
+        case 6: sc_modele_coupe("T DECALAGE LIGNE 30", "VDP2 13", 30, 4, a_co, o_co, n_co); break;
+        default: sc_tolerance(1); sc_modele_coupe("T CALCUL LIGNE 200", "VDP2 12", 200, 2, a_cc, o_cc, n_cc); break;
+      }
+      scene++;
+    }
+    v2w(0x20, 0); v2w(0xEC, 0); v2w(0x108, 0); v2w(0x110, 0);
+    for (i = 0x114; i < 0x11A; i += 2) v2w(i, 0);
+    v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
+  }
+
   // ---- sprites en haute résolution (9.1, VDP1 TVMR) : tampon de 8 bits de 1024 x 256 points, types
   // 8 à F, écran de 640 ou 704 points, devant NBG0. Le modèle lit le tampon octet par octet.
   {

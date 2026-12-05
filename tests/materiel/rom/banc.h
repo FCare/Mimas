@@ -77,6 +77,11 @@ void tests_registres(void);
 void sc_provisoire(void);
 void sc_tolerance(u32 t);
 void sc_modele(const char *nom, const char *ref);   // scène dont l'image attendue vient du modèle de l'hôte
+void bm_scene_sans_attente(u32 numero);
+// Scène à modèle dont l'image change à la ligne `ligne` : à chaque image, adr[i] reçoit nouv[i] au
+// début de la ligne et anc[i] au retour vertical. adr : registre VDP2 (< 0x200), 0x100000 + décalage
+// en CRAM, sinon décalage en VRAM. Au plus 25 changements.
+void sc_modele_coupe(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv);
 
 // ---- État de scène pour le modèle de référence sur l'hôte (modele/vdp2ref.c) ------------
 // Rangé en mémoire de travail basse : "KBE1", +4 registres du VDP2 tels qu'écrits (0x120
