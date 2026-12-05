@@ -228,3 +228,45 @@ s'affiche plus ; le jeu arrive quand même à son écran titre (image 8000). Ana
 - la divergence commence vers l'image 1300, avant la file ; la piste la plus probable est
   une fenêtre de temps dans le dialogue avec le bloc CD (le film est lu sur le disque), pas
   le SH-2. Non vérifié.
+
+## Fin du réalignement (5 décembre 2026)
+
+Francois : « termine le cache, on verra Mass Destruction après ».
+
+**Étape 3, toute la partition 0x0 passe par le cache** (`sh2CachedArea`, `memory.c`), y
+compris les registres de périphériques lus par une adresse 0x0... (sur le matériel aussi ;
+les jeux passent normalement par 0x2...).
+
+**Étape 4, instructions dans le cache** (cache émulé allumé seulement) :
+
+- chaque instruction est lue par le cache avant son exécution (`SH2InstrFetch`,
+  `SH2CacheFetch`) : un accès par mot long (deux instructions) ou par cible de saut ;
+  succès : LRU ; défaut : remplissage de la ligne (même coût que pour une donnée), sauf bit
+  ID où le mot est lu sur le bus sans remplacement ; cache éteint ou PC hors de la zone
+  cachée : coût de lecture sur le bus ;
+- le décodage lit le mot dans la ligne quand elle est en cache
+  (`SH2MappedMemoryFetchWord`, `SH2CacheLineWord`) : le processeur exécute ce que contient
+  son cache, même si la mémoire a changé derrière ;
+- le code décodé d'un processeur est gardé quand un autre (ou un DMA, ou lui-même par la
+  zone sans cache) écrit dans une ligne qu'il a en cache (`keepCached`, `notify`) ; il est
+  oublié quand la ligne entre ou sort de son cache : remplacement, purge totale ou
+  associative, écriture du tableau d'adresses, cache allumé ou éteint
+  (`SH2KronosCodeLineChanged`) ;
+- les DMA (SCU, DMAC des SH-2) notifient sans écrivain (`SH2WriteNotify(NULL, ...)`) ; les
+  anciens raccourcis « seulement si le cache est éteint » sont retirés ;
+- le remplissage d'une ligne de données n'invalide plus le code décodé (l'ancien
+  `CacheFetch` le faisait).
+
+Banc matériel : six vérifications ajoutées (code exécuté depuis le cache après une
+modification en mémoire, purge, écriture par la zone cachée, purge associative, cache
+éteint), toutes conformes ; l'ancien cache ratait « code modifié hors cache ».
+
+**Étape 6, accès directs du dynarec** : rétablis pour la RAM haute par la zone cachée
+(adresse >> 25 = 3), cache émulé éteint ; le code produit compte un succès de cache en
+lecture et l'occupation du bus en écriture, comme `SH2BusHit` et `SH2BusWrite`. Cache
+émulé allumé, le dynarec laisse l'interpréteur exécuter (lecture d'instruction par le
+cache). Traces dynarec = interpréteur sur Virtua Fighter 2, Guardian Heroes, Burning
+Rangers et Astal (avec cache émulé).
+
+Il ne reste du plan que l'étape 5 dans sa forme complète (attente imposée par le reste de
+la machine pour BIOS, RAM basse et bus A et B, à tirer de `DCC.sv` et du SCU de MiSTer).
