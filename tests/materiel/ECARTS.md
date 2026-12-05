@@ -210,3 +210,17 @@ mêlés), alors que le tampon de sprites relu par le programme est vide sur ces 
 seulement : le rendu Vulkan est conforme sur ces cinq scènes, seul cas où les deux rendus n'ont pas
 le même verdict. Cause non cherchée dans Kronos. Restent à couvrir : entrelacés, 256 lignes (PAL), modes moniteur exclusif,
 bordure (BDCLMD).
+
+## VDP1 en 8 bits, haute résolution (5 décembre)
+
+3 relectures `8 BITS POINT ...` et 10 scènes `H8 ...` : 981 vérifications, 732 conformes.
+
+- Tracé du VDP1 avec TVMR = 1 (tampon de 1024 x 256 points d'un octet, tableau des modes du
+  manuel VDP1) : un polygone tracé en (600, 100) puis relu par le processeur en
+  100 x 1024 + 600 donne 0 au lieu de sa couleur, de même en (1005, 51). Rien de ce que trace le
+  VDP1 de Kronos dans ce mode ne se retrouve où le manuel le place.
+- Affichage par le VDP2 d'un tampon de 8 bits écrit directement par le processeur (types 8 à F,
+  640 et 704 points) : en 640 points Kronos n'affiche aucune barre ; en 704 points les barres
+  apparaissent à partir de la ligne 60 au lieu de 30, en bandes alternées. Le tampon semble lu en
+  lignes de 512 octets au lieu de 1024 (une ligne écrite par le processeur occupe deux lignes à
+  l'écran), mais une remise en forme dans ce sens n'explique pas tout : cause non cherchée.

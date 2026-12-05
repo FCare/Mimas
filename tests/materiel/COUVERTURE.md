@@ -153,7 +153,7 @@ refus est la liste de ce qui reste.
 | V2-12 | Temps : registres, VRAM et CRAM changés en cours d'image (interruptions de ligne) | à faire |
 | V1-1 | VDP1 en mode normal 16 bits, figures sur les axes | fait |
 | V1-2 | Modèle de tracé du VDP1 sur l'hôte : obliques, polygones et sprites déformés quelconques, agrandissement et réduction, HSS, Gouraud interpolé, pré-découpe. Le manuel donne le principe, pas toujours l'arrondi : mesures sur console à prévoir | à faire |
-| V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | à faire |
+| V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | fait en partie : 8 bits en haute résolution (3 relectures, 10 scènes d'affichage) ; restent le mode rotation 512 x 512, le mode HDTV, le double entrelacement |
 | V1-4 | Modes manuels d'effacement et de changement, VBE, arrêt forcé, LOPR, COPR en cours de tracé | à faire |
 | V1-5 | Durées de tracé, interruption de fin, accès du processeur pendant le tracé | à faire |
 

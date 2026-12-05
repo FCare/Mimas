@@ -72,6 +72,40 @@ static void barres(const u16 *v, int y0, int y1) {
   attente_vblank();
 }
 
+// Tampon de 8 bits (VDP1, TVMR : TVM = 1, 1024 x 256 points d'un octet) écrit directement par le
+// processeur, huit barres de 80 points : l'image attendue ne dépend pas du tracé du VDP1 (vérifié à
+// part par trace8()). Le VDP1 reste ensuite dans ce mode.
+static void tampon8(const u16 *v, int y0, int y1) {
+  u32 x, y;
+  REG16(0x25D00000) = 1;
+  for (y = 0; y < 256; y++)
+    for (x = 0; x < 1024; x += 4) {
+      u32 b = (y >= (u32)y0 && y <= (u32)y1 && x < 640) ? (v[x / 80] & 0xFF) : 0;
+      REG32(0x25C80000 + y * 1024 + x) = b * 0x01010101u;
+    }
+  bm_etat_tampon();
+  attente_vblank();
+  REG16(0x25D00002) = 3;
+  attente_vblank();
+  attente_vblank();
+}
+
+// Trace en mode 8 bits un polygone (x0, y0)-(x1, y1) de couleur c, sans changer de tampon.
+static void trace8(int x0, int y0, int x1, int y1, u16 c) {
+  volatile u16 *q = (volatile u16 *)0x25C00000;
+  int i;
+  REG16(0x25D00000) = 1;
+  for (i = 0; i < 48; i++) q[i] = 0;
+  q[0] = 9; q[10] = 1023; q[11] = 255;
+  q[16] = 4; q[18] = 0x00C0; q[19] = c;
+  q[22] = (u16)x0; q[23] = (u16)y0; q[24] = (u16)x1; q[25] = (u16)y0;
+  q[26] = (u16)x1; q[27] = (u16)y1; q[28] = (u16)x0; q[29] = (u16)y1;
+  q[32] = 0x8000;
+  REG16(0x25D00004) = 1;
+  for (i = 0; i < 2000000; i++)
+    if (REG16(0x25D00010) & 2) break;
+}
+
 // Pose le mode de la CRAM puis la remplit dans ce mode (un changement de mode change la
 // façon dont la CRAM est lue : on ne suppose rien de son contenu d'avant).
 static int mode_cram = -1;
@@ -937,6 +971,56 @@ void tests_plans(void) {
     }
     v2w(0x20, 0);
     v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
+  }
+
+  // ---- sprites en haute résolution (9.1, VDP1 TVMR) : tampon de 8 bits de 1024 x 256 points, types
+  // 8 à F, écran de 640 ou 704 points, devant NBG0. Le modèle lit le tampon octet par octet.
+  {
+    static const u16 barres_h8[8] = {0x0011, 0x0055, 0x0091, 0x00D5, 0x007E, 0x00FE, 0x003E, 0x00C3};
+    static const struct { const char *nom; u16 tvmd, spctl, ccctl; } h[] = {
+      {"H8 TYPE 8 640", 0x8002, 0x0008, 0}, {"H8 TYPE 9 640", 0x8002, 0x0009, 0},
+      {"H8 TYPE A 640", 0x8002, 0x000A, 0}, {"H8 TYPE B 640", 0x8002, 0x000B, 0},
+      {"H8 TYPE C 704", 0x8003, 0x000C, 0}, {"H8 TYPE D 704", 0x8003, 0x000D, 0},
+      {"H8 TYPE E 704", 0x8003, 0x000E, 0}, {"H8 TYPE F 704", 0x8003, 0x000F, 0},
+      {"H8 TYPE 9 CALCUL", 0x8002, 0x2009, 0x0040}, {"H8 TYPE D CALCUL", 0x8003, 0x200D, 0x0040},
+    };
+    unsigned k;
+    // tracé du VDP1 en 8 bits : un octet par point, lignes de 1024 octets (VDP1 1.2, tableau des modes)
+    bm_ref("VDP1 TVMR");
+    trace8(600, 100, 619, 109, 0x5A);
+    bm_verifie("8 BITS POINT 600 100", 0x5A, REG8(0x25C80000 + 100 * 1024 + 600));
+    bm_verifie("8 BITS POINT 619 109", 0x5A, REG8(0x25C80000 + 109 * 1024 + 619));
+    trace8(1000, 50, 1010, 52, 0xA5);
+    bm_verifie("8 BITS POINT 1005 51", 0xA5, REG8(0x25C80000 + 51 * 1024 + 1005));
+    tampon8(barres_h8, 30, 200);
+    for (k = 0; k < sizeof h / sizeof h[0]; k++) {
+      v2w(0x20, 0);
+      pose_cram(0);
+      remplit_plan(PLAN_A, 0, 0, 0, 1);
+      v2w(0x18, 0x0FFF); v2w(0x1A, 0xFFFF);
+      v2w(0x14, 0x4FFF); v2w(0x16, 0xFFFF);
+      v2w(0x28, 0); v2w(0x30, 0x8004); v2w(0x3A, 0); v2w(0x3C, 0);
+      v2w(0x40, (u16)((PLAN_A / 0x2000) * 0x0101)); v2w(0x42, (u16)((PLAN_A / 0x2000) * 0x0101));
+      v2w(0x70, (u16)(hasard() & 0x7FF)); v2w(0x72, 0); v2w(0x74, (u16)(hasard() & 0x7FF)); v2w(0x76, 0);
+      v2w(0xF8, 0x0003);
+      v2w(0xF0, 0x0605); v2w(0xF2, 0x0402); v2w(0xF4, 0x0106); v2w(0xF6, 0x0705);
+      v2w(0x100, 0x0400); v2w(0x102, 0x0C08); v2w(0x104, 0x1410); v2w(0x106, 0x1F1B);
+      v2w(0xE0, h[k].spctl); v2w(0xEC, h[k].ccctl);
+      v2w(0x00, h[k].tvmd);
+      v2w(0x20, 0x0001);
+      for (i = 0; h[k].nom[i]; i++) nom[i] = h[k].nom[i];
+      nom[i] = 0;
+      sc_tolerance(1);
+      sc_modele(nom, "VDP2 9.1");
+      scene++;
+    }
+    v2w(0x00, 0x8000);
+    v2w(0x20, 0); v2w(0xEC, 0); v2w(0xE0, 0x0020);
+    v2w(0xF0, 0x0606); v2w(0xF2, 0x0606); v2w(0xF4, 0x0606); v2w(0xF6, 0x0606);
+    for (i = 0x100; i < 0x108; i += 2) v2w(i, 0);
+    v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
+    REG16(0x25D00000) = 0;                        // TVMR : retour au tampon de 16 bits
+    vide_sprites();
   }
 
   // remise en état pour l'écran de résultats
