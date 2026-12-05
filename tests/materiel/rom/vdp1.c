@@ -1110,6 +1110,24 @@ static void changement(void) {
   bm_verifie("ARRET FORCE AVANT LA FIN", 1, (u32)(sonde() != RVB(3, 2, 1)));
   PTMR = 0;
 
+  // accès du processeur pendant le tracé (manuel VDP1 4.6 : la VRAM reste accessible pendant le tracé) :
+  // la couleur de la dernière commande, changée juste après l'ordre de tracé, alors que le VDP1 trace
+  // encore les 40 polygones plein écran qui la précèdent, est celle qui est tracée
+  bm_ref("VDP1 4.6");
+  n_cmd = 0;
+  decoupe_systeme(319, 223);
+  decoupe_utilisateur(0, 0, 319, 223);
+  coordonnees_locales(0, 0);
+  for (i = 0; i < 40; i++) rectangle(ECD | SPD, RVB(8, i & 31, 8), 0, 0, 319, 223);
+  c = (u16)n_cmd;
+  rectangle(ECD | SPD, RVB(1, 1, 1), 90, 90, 110, 110);
+  commande(FIN);
+  PTMR = 1;
+  REG16(VRAM1 + c * 32 + COLR * 2) = RVB(30, 2, 9);
+  for (i = 0; i < 4000000; i++) if (EDSR & 2) break;
+  bm_verifie("COMMANDE CHANGEE PENDANT LE TRACE", RVB(30, 2, 9), sonde());
+  PTMR = 0;
+
   // interruption de fin de tracé : le SCU en garde la trace dans IST (bit 13, « Sprite Draw End »), même
   // masquée ; une écriture de 0 l'efface (manuel SCU, IST ; cœur MiSTer, SCU.sv 2757 et 2768)
   bm_ref("SCU IST");

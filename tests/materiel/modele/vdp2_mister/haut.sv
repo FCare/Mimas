@@ -31,6 +31,8 @@ module haut (
 	output      [7:0] G,
 	output      [7:0] B,
 	output            DCE_R,
+	output            DCE_F_O,
+	output            FIELD_O,
 	output            HBL_N,
 	output            VBL_N,
 	output     [15:0] DBG_TVMD,
@@ -48,6 +50,8 @@ module haut (
 	wire [1:0] FB0_WE, FB1_WE;
 	wire FB0_RD, FB1_RD;
 	wire DCLK, HS_N, VS_N, FIELD, INTERLACE;
+	assign DCE_F_O = DCE_F;
+	assign FIELD_O = FIELD;
 	wire [2:0] HRES;
 	wire [1:0] VRES;
 	VDP1 vdp1 (

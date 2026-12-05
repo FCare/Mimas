@@ -61,7 +61,9 @@ static unsigned tampon(int x, int y) {
     if (e[p] | e[p + 1]) { fprintf(stderr, "hors du modèle : sprites en double densité\n"); exit(2); }
     return 0;
   }
-  if (haute) return e[O_TAMPON + y * 1024 + x];   // haute résolution : tampon de 1024 x 256 points de 8 bits (VDP1, TVM)
+  // haute résolution : tampon de 1024 x 256 points de 8 bits (VDP1, TVM) ; le VDP1 envoie l'octet avec un octet
+  // haut à FFH (cœur MiSTer, VDP1.sv, VOUTO), ce que voient les types de sprites de 16 bits
+  if (haute) return 0xFF00u | e[O_TAMPON + y * 1024 + x];
   p = O_TAMPON + (y * 512 + x) * 2;
   return (e[p] << 8) | e[p + 1];
 }
@@ -78,8 +80,9 @@ static int dans_fenetre(int n, int x, int y) {
   // vertical 1FEH ou fin >= 1FEH : aucune ligne ; fin verticale de F0H (100H en 240 lignes) à 1EDH :
   // toutes les lignes (pas en double densité).
   unsigned sx = reg(0xC0 + n * 8) & 0x3FF, sy = reg(0xC2 + n * 8) & 0x1FF, ex = reg(0xC4 + n * 8) & 0x3FF, ey = reg(0xC6 + n * 8) & 0x1FF;
-  unsigned lw = (reg(0xD8 + n * 4) << 16) | reg(0xDA + n * 4), ly = (unsigned)(double_densite ? y >> 1 : y);
-  if (double_densite) { sy >>= 1; ey >>= 1; }   // table 8.2 : en double densité, le bit 0 est sans effet
+  unsigned lw = (reg(0xD8 + n * 4) << 16) | reg(0xDA + n * 4), ly = (unsigned)y;
+  // table 8.2 : en double densité, le bit 0 vertical serait sans effet ; le cœur MiSTer (référence prioritaire)
+  // compare pourtant les coordonnées aux lignes de l'image entière, bit 0 compris
   if (!((ly >= sy && ly <= ey && sy != 0x1FE && ey < 0x1FE) ||
         (!double_densite && ey >= (H > 224 ? 0x100u : 0xF0u) && ey <= 0x1ED))) return 0;
   if (lw & 0x80000000) {
@@ -390,11 +393,11 @@ static struct point rbg(int un, int x, int y, int sw) {
   if (!un && (chctlb & 0x0200)) {
     // RBG0 en bitmap (4.10, 4.7) : 512 points sur 256 ou 512 (R0BMSZ), début = décalage de carte du jeu
     // (RAMP ou RBMP) x 20000H, palette et bits spéciaux dans BMPNB. Hors de la zone : répétition à la
-    // taille du bitmap (0), transparent (2), zone 0 <= X, Y <= 512 bornes comprises (3).
+    // taille du bitmap (0), transparent (2), zone 0 <= X, Y < 512 (3, borne exclue comme dans MiSTer).
     unsigned bh = (chctlb & 0x0400) ? 512 : 256, base = ((reg(0x3E) >> (jeu ? 4 : 0)) & 7) * 0x20000, bm = reg(0x2E);
     over = (reg(0x3A) >> (10 + b / 2)) & 3;
     if (over == 1) hors_modele("RBG0 en bitmap avec le motif de dépassement (interdit, 4.7)");
-    if (over == 3) { if (Xi < 0 || Xi > 512 || Yi < 0 || Yi > 512) return p; }
+    if (over == 3) { if (Xi < 0 || Xi >= 512 || Yi < 0 || Yi >= 512) return p; }
     else if (over == 2) { if (Xi < 0 || Xi >= 512 || Yi < 0 || Yi >= (long long)bh) return p; }
     Xi = ((Xi % 512) + 512) % 512;
     Yi = ((Yi % (long long)bh) + bh) % bh;
@@ -417,8 +420,9 @@ static struct point rbg(int un, int x, int y, int sw) {
   hauteur = (plsz & 2) ? 1024 : 512;
   if (plsz == 2) hors_modele("taille de plan interdite (1 x 2)");
   if (over == 1) hors_modele("RBG0 : motif de dépassement (OVPNR)");
-  // mode 3 : le manuel écrit la zone « 0 <= X <= 512, 0 <= Y <= 512 », bornes comprises
-  if (over == 3) { if (Xi < 0 || Xi > 512 || Yi < 0 || Yi > 512) return p; }
+  // mode 3 : le manuel écrit la zone « 0 <= X <= 512, 0 <= Y <= 512 » ; le cœur MiSTer (référence
+  // prioritaire) exclut la borne 512
+  if (over == 3) { if (Xi < 0 || Xi >= 512 || Yi < 0 || Yi >= 512) return p; }
   else if (over == 2) { if (Xi < 0 || Xi >= (long long)largeur * 4 || Yi < 0 || Yi >= (long long)hauteur * 4) return p; }
   Xi = ((Xi % ((long long)largeur * 4)) + (long long)largeur * 4) % ((long long)largeur * 4);
   Yi = ((Yi % ((long long)hauteur * 4)) + (long long)hauteur * 4) % ((long long)hauteur * 4);
@@ -452,10 +456,6 @@ static struct point sprite(int x, int y, int *bit_sw, int *ombre) {
   unsigned a_msb = type >= 2 && type < 8;                              // types dont le bit 15 sert à l'ombre ou à la fenêtre
   *bit_sw = 0;
   *ombre = 0;
-  if (haute && type < 8) {
-    if (v) hors_modele("sprite de 16 bits en haute résolution");
-    return p;
-  }
   if (type > 7) {
     // Le tampon du VDP1 reste ici sur 16 bits : seul l'octet bas est lu (selon le cœur MiSTer, le manuel
     // ne décrit ces types qu'avec un tampon de 8 bits).
@@ -619,8 +619,9 @@ int main(int argc, char **argv) {
       }
       // 12.2, gradation (CRAM mode 0 seulement) : là où l'écran désigné (BOKN) est la première ou la
       // deuxième image, la deuxième image devient (2 points à gauche + 1 point à gauche + 2 x ce point) / 4
-      // de cet écran. Le manuel ne dit pas ce qui sert à gauche du bord : le cœur MiSTer reprend alors le
-      // point lui-même (PROVISOIRE), et fait chaque quart tronqué.
+      // de cet écran ; à gauche d'un point qui n'appartient pas à l'écran désigné, le point lui-même (cœur
+      // MiSTer), chaque quart tronqué. Les deux premières colonnes de l'écran dépendent de ce que le cœur a
+      // calculé avant le bord : les scènes de gradation prennent leur attendu de la simulation.
       if (x == 0) grad1_ok = grad2_ok = 0;
       if ((ccctl & 0x8000) && cram_mode == 0) {
         static const int ecran_de[8] = {6, 4, 0, -1, 1, 2, 3, -1};

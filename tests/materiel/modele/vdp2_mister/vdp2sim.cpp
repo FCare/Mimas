@@ -79,10 +79,10 @@ int main(int argc, char **argv) {
   for (int b = 0; b < 4; b++)
     for (int i = 0; i < 0x10000; i++) vram[b][i] = be16(O_VRAM + b * 0x20000 + i * 2);
   for (int i = 0; i < 0x20000; i++) fb[0][i] = fb[1][i] = be16(O_TAMPON + i * 2);
-  unsigned tvmd = be16(O_REGS), L = (const int[]){320, 352, 640, 704}[tvmd & 3], H = ((tvmd >> 4) & 3) ? 240 : 224;
-  // limites du banc de simulation : la capture ne lit qu'un point par DCE_R (pas la haute résolution),
-  // une seule trame (pas l'entrelacé), un état figé (pas les changements en cours d'image)
-  if (tvmd & 0xC6) { std::fprintf(stderr, "hors de la simulation : haute résolution, entrelacé ou moniteur exclusif\n"); return 2; }
+  unsigned tvmd = be16(O_REGS), L = (const int[]){320, 352, 640, 704}[tvmd & 3], H = (((tvmd >> 4) & 3) ? 240 : 224) * ((tvmd & 0xC0) == 0xC0 ? 2 : 1);
+    // limite du banc de simulation : un état figé (pas les changements en cours d'image)
+  if (tvmd & 4) { std::fprintf(stderr, "hors de la simulation : moniteur exclusif\n"); return 2; }
+  const bool haute = (tvmd & 2) != 0, double_d = (tvmd & 0xC0) == 0xC0;
   if (!std::memcmp(e.data() + 0x130, "KBL1", 4)) { std::fprintf(stderr, "hors de la simulation : changements en cours d'image\n"); return 2; }
   if (std::getenv("VDP2SIM_PRISE")) t_prise = std::atoi(std::getenv("VDP2SIM_PRISE"));
   if (std::getenv("VDP2SIM_DONNEE")) t_donnee = std::atoi(std::getenv("VDP2SIM_DONNEE"));
@@ -101,19 +101,27 @@ int main(int argc, char **argv) {
     if (r != 0x04 && r != 0x08 && r != 0x0A && r != 0x20) ecrit(0x180000 + r, be16(O_REGS + r));
   ecrit(0x180000 + 0x20, be16(O_REGS + 0x20));     // BGON en dernier
   if (std::getenv("VDP2SIM_DEBUG")) std::fprintf(stderr, "TVMD %04X BGON %04X CRAM[1] %04X (attendu %04X %04X %04X)\n", t->DBG_TVMD, t->DBG_BGON, t->DBG_PAL, be16(O_REGS), be16(O_REGS + 0x20), be16(O_CRAM + 2));
-  static uint8_t image[704 * 240 * 3];
+  static uint8_t image[704 * 480 * 3];
   int vbl_old = t->VBL_N, hbl_old = t->HBL_N, images = 0, x = 0, y = -1, cible = std::getenv("VDP2SIM_IMAGE") ? std::atoi(std::getenv("VDP2SIM_IMAGE")) : 3;
   long limite = std::getenv("VDP2SIM_CYCLES") ? std::atol(std::getenv("VDP2SIM_CYCLES")) : 20000000L;
   bool fini = false;
+  // haute résolution : un point à chaque DCE_R et à chaque DCE_F ; double densité : deux trames de suite,
+  // la trame (FIELD) choisit les lignes paires ou impaires
+  int trames = double_d ? 2 : 1, trame = 0;
   for (long c = 0; c < limite && !fini; c++) {
     horloge();
-    if (!t->DCE_R) continue;
+    if (!(t->DCE_R || (haute && t->DCE_F_O))) continue;
     int vbl = t->VBL_N, hbl = t->HBL_N;
-    if (vbl && !vbl_old) { images++; y = -1; if (images == cible + 1) fini = true; }
-    if (images == cible && vbl) {
+    if (vbl && !vbl_old) {
+      images++; y = -1;
+      if (images >= cible) trame = t->FIELD_O;
+      if (images == cible + trames) fini = true;
+    }
+    if (images >= cible && images < cible + trames && vbl) {
       if (hbl && !hbl_old) { y++; x = 0; }
-      if (hbl && y >= 0 && y < (int)H && x < (int)L) {
-        uint8_t *p = image + (y * L + x) * 3;
+      int ly = double_d ? y * 2 + trame : y;
+      if (hbl && y >= 0 && ly < (int)H && x < (int)L) {
+        uint8_t *p = image + (ly * L + x) * 3;
         p[0] = t->R; p[1] = t->G; p[2] = t->B;
       }
       if (hbl) x++;

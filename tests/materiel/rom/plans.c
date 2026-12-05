@@ -505,7 +505,10 @@ void tests_plans(void) {
       nom[i] = 0;
       if (c[k].provisoire) sc_provisoire();
       sc_tolerance(1);
-      sc_modele(nom, "VDP2 12 13 14");
+      // gradation : les deux premières colonnes dépendent des points que le VDP2 calcule avant le bord de
+      // l'écran ; l'attendu vient du cœur MiSTer simulé
+      if (c[k].ccctl & 0x8000) sc_modele_sim(nom, "VDP2 12 13 14");
+      else sc_modele(nom, "VDP2 12 13 14");
       scene++;
     }
     v2w(0x20, 0);
@@ -966,6 +969,9 @@ void tests_plans(void) {
         v2w(0xC4, haute ? 523 : 271 * 2 + 1); v2w(0xC6, 201);
         v2w(0xD0, 0x0002);                                       // NBG0 transparent dans W0
       }
+      // haute résolution : types de sprites de 8 bits (le VDP1 envoie un octet haut à FFH, qu'un type de 16 bits
+      // prendrait pour un sprite opaque sur tout l'écran)
+      v2w(0xE0, haute ? 0x0008 : 0x0000);
       v2w(0x00, m[k].tvmd);
       v2w(0x20, 0x0003);
       for (i = 0; m[k].nom[i]; i++) nom[i] = m[k].nom[i];

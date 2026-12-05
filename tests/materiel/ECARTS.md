@@ -387,3 +387,19 @@ peut-être plus longue), et la mesure dépend du FRT de l'émulateur.
   polygones plein écran, 0,84 au lieu de 0,20 pour 60 lignes.
 - Interruption de fin de tracé (bit 13 de IST du SCU, 3 vérifications) : posée à la fin du tracé, effacée
   par une écriture de 0 : conforme.
+
+### Simulation étendue à la haute résolution et à l'entrelacé (5 décembre, soir)
+
+`vdp2sim` capture maintenant la haute résolution (un point à chaque DCE_R et DCE_F) et l'entrelacé (deux
+trames de suite pour la double densité). Nouveau contrôle croisé : 520 scènes sur 561 identiques au modèle ;
+les 41 autres sont les tables de coefficients (anomalie ci-dessus), les changements en cours d'image (hors de
+la simulation) et des scènes qui prennent déjà leur attendu de la simulation. Alignements :
+- en haute résolution, le VDP1 envoie un octet haut à FFH avec chaque point : un type de sprite de 16 bits
+  voit donc un sprite opaque partout. Le modèle le fait ; les scènes `E` en haute résolution passent en
+  type 8 pour montrer les plans ;
+- zone 512 de RBG0 (`R ZONE 512`) : MiSTer exclut la borne 512 (le manuel écrit « 0 <= X <= 512 ») ; le
+  modèle suit, Kronos (borne comprise) passe en écart ;
+- fenêtre en double densité : MiSTer compare aux lignes de l'image entière, bit 0 compris, comme Kronos ;
+  `E ENTRELACE DOUBLE FENETRE` devient conforme ;
+- gradation : les deux premières colonnes dépendent de ce que le VDP2 calcule avant le bord ; ces scènes
+  prennent leur attendu de la simulation.
