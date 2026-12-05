@@ -356,6 +356,9 @@ lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
 - Avec table de coefficients (`K ...`, `R1 COEFFICIENTS`) : la simulation diffère du modèle et de Kronos,
   qui s'accordent entre eux dans le quart haut gauche ; ce n'est pas que MiSTer ignore la table. Lecture
   des coefficients dans le cœur à étudier avant de trancher.
-- `P N1 2K C ...`, `P N1 32KC ...` : deux points sur huit faux dans certaines cellules (accès aux motifs en
-  T0, T1, T2, T4) ; NBG0 dans le même réglage est juste. À étudier (règle d'accès du cœur ou banc de
-  simulation).
+- `P N1 2K C ...`, `P N1 32KC ...` : MiSTer ne sert pas un accès aux motifs de NBG1 placé en T4 (deux points
+  sur huit faux) ; essai fait sur la simulation : tout placement qui contient T4 échoue, T3, T5, T6 ou T7
+  réussissent, et NBG0 accepte T4. Les scènes placent maintenant le quatrième accès en T7 et la simulation
+  rend l'image du modèle sur les 36 scènes.
+- Zoom au quart (`Z Nx ... X400 Y400`, `Z Nx ... X2AB Y7FF`) : MiSTer diffère du modèle sur deux points sur
+  huit, quel que soit le placement des quatre accès aux motifs ; à étudier.

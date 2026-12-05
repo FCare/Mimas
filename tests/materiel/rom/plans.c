@@ -218,9 +218,10 @@ void tests_plans(void) {
             remplit_plan(PLAN_B, mots, grand, couleurs, pages);
             // accès VRAM : nom de motif en B0 au temps T0, motif en A1 aux temps T0 et T1
             v2w(0x18, (u16)((n << 12) | 0x0FFF)); v2w(0x1A, 0xFFFF);
-            // 16 couleurs : un accès ; 256 : deux ; 2048 et 32 768 : quatre, aux temps permis après T0 (table 3.4)
+            // 16 couleurs : un accès ; 256 : deux ; 2048 et 32 768 : quatre, en T0, T1, T2 et T7 (le cœur MiSTer,
+            // référence prioritaire, ne sert pas un accès en T4 aux motifs de NBG1)
             v2w(0x14, (u16)(((4 + n) << 12) | ((couleurs ? 4 + n : 15) << 8) | ((couleurs > 1 ? 4 + n : 15) << 4) | 15));
-            v2w(0x16, (u16)(((couleurs > 1 ? 4 + n : 15) << 12) | 0x0FFF));
+            v2w(0x16, (u16)(0xFFF0 | (couleurs > 1 ? 4 + n : 15)));
             // 2048 couleurs : CRAM en mode 1 (2048 couleurs) ; sinon mode 0
             pose_cram(couleurs == 2 ? 1 : 0);
             // format des motifs
