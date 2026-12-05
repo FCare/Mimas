@@ -1262,7 +1262,13 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs, i
   _Ygl->needWinUpdate = 0;
   /* CRAM par ligne et table des lignes */
   YabThreadLock(_Ygl->crammutex);
-  memcpy(up + UP_CRAM, _Ygl->cram_tex_buf, 2048 * 512 * 4);
+  /* seules les rangées de CRAM désignées par la table des lignes servent : une seule
+     quand la CRAM ne change pas pendant l'affichage (8 Ko au lieu de 4 Mo par image) */
+  uint32_t cram_rows = (uint32_t)_Ygl->colorRamIndex;
+  for (int i = 0; i < 512; ++i)
+    if ((uint32_t)_Ygl->colorRamIndexFull[i] > cram_rows) cram_rows = (uint32_t)_Ygl->colorRamIndexFull[i];
+  cram_rows = cram_rows >= 511 ? 512 : cram_rows + 1;
+  memcpy(up + UP_CRAM, _Ygl->cram_tex_buf, (size_t)2048 * cram_rows * 4);
   memcpy(up + UP_CMAP, _Ygl->colorRamIndexFull, 512 * 4);
   _Ygl->ColorRamNeedSync = 0;
   YabThreadUnLock(_Ygl->crammutex);
@@ -1289,7 +1295,7 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs, i
   upload_image(cmd, buf, UP_REG, &R.reg, 512);
   upload_image(cmd, buf, UP_WIN0, &R.win[0], 1);
   upload_image(cmd, buf, UP_WIN1, &R.win[1], 1);
-  upload_image(cmd, buf, UP_CRAM, &R.cram, 512);
+  upload_image(cmd, buf, UP_CRAM, &R.cram, cram_rows);
   upload_image(cmd, buf, UP_CMAP, &R.cmap, 1);
   upload_image(cmd, buf, UP_PERLINE, &R.perline, 8);
   upload_image(cmd, buf, UP_LNCL, &R.lncl, 1);
