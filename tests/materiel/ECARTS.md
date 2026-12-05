@@ -354,8 +354,10 @@ lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
 - RBG0 et RBG1 sans table de coefficients : la simulation rend exactement l'image du modèle (`R IDENTITE`,
   `R1 DESSUS`...), ce qui confirme que le décalage d'un point passé le milieu de l'écran est propre à Kronos.
 - Avec table de coefficients (`K ...`, `R1 COEFFICIENTS`) : la simulation diffère du modèle et de Kronos,
-  qui s'accordent entre eux dans le quart haut gauche ; ce n'est pas que MiSTer ignore la table. Lecture
-  des coefficients dans le cœur à étudier avant de trancher.
+  qui s'accordent entre eux dans le quart haut gauche. Vérifié : MiSTer n'ignore pas la table, l'adresse
+  qu'il calcule (`RxCTAddr` : KTAOF, KAst, KAy cumulé par ligne, KAx par lecture) est la même que celle
+  du modèle, et décaler la ligne ou le point de lecture d'un cran n'explique pas l'écart. Reste à suivre
+  l'usage du coefficient lu dans le cœur ; en attendant, l'attendu reste celui du modèle.
 - `P N1 2K C ...`, `P N1 32KC ...` : MiSTer ne sert pas un accès aux motifs de NBG1 placé en T4 (deux points
   sur huit faux) ; essai fait sur la simulation : tout placement qui contient T4 échoue, T3, T5, T6 ou T7
   réussissent, et NBG0 accepte T4. Les scènes placent maintenant le quatrième accès en T7 et la simulation
