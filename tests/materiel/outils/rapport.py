@@ -121,7 +121,14 @@ def comparer_scenes(prefixe, modele=None):
                 else:
                     r["detail"] = ""
                 continue
-            m = subprocess.run([modele, base + ".etat", base + ".modele.ppm"], capture_output=True, text=True)
+            prog = modele
+            if etat[0x124:0x128] == b"SIM2":
+                # attendu du VDP2 du cœur MiSTer simulé (modele/vdp2_mister)
+                prog = os.path.join(os.path.dirname(modele), "vdp2sim")
+                if not os.path.exists(prog):
+                    r["detail"] = "simulation du VDP2 absente (modele/vdp2_mister/construire.sh)"
+                    continue
+            m = subprocess.run([prog, base + ".etat", base + ".modele.ppm"], capture_output=True, text=True)
             if m.returncode != 0:
                 r["detail"] = m.stderr.strip() or "échec du modèle"
                 continue

@@ -126,3 +126,10 @@ Verilator : `modele/vdp1_mister/construire.sh` (appelé par `construire.sh`) ada
 non commitée) et la compile dans l'image Docker `kronos-verilator` (Debian, paquet verilator),
 construite au besoin. Le binaire `vdp1ref` tourne ensuite sur l'hôte. Sans Docker ou sans la copie du
 cœur, ces scènes sont rapportées « modèle du VDP1 absent ».
+
+## Simulation du VDP2 de MiSTer
+
+`modele/vdp2_mister/construire.sh` (appelé par `construire.sh`) construit `vdp2sim` : le VDP2 et le VDP1
+du cœur MiSTer simulés ensemble par Verilator, à partir d'un état de scène « KBE1 ». Une scène marquée
+« SIM2 » (`sc_modele_sim`) prend son attendu de cette simulation au lieu de `vdp2ref`. Variable
+`MISTER_SATURN` : copie de `rtl/Saturn` du cœur.

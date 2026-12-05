@@ -78,7 +78,8 @@ void sc_provisoire(void);
 void sc_tolerance(u32 t);
 void sc_modele(const char *nom, const char *ref);   // scène dont l'image attendue vient du modèle de l'hôte
 void bm_scene_sans_attente(u32 numero);
-void sc_modele_vdp1(const char *nom, const char *ref);   // scène de tracé du VDP1 (état KBV1 déjà rangé)
+void sc_modele_vdp1(const char *nom, const char *ref);
+void sc_modele_sim(const char *nom, const char *ref);    // attendu du VDP2 du cœur MiSTer simulé   // scène de tracé du VDP1 (état KBV1 déjà rangé)
 void tests_trace(void);
 // Scène à modèle dont l'image change à la ligne `ligne` : à chaque image, adr[i] reçoit nouv[i] au
 // début de la ligne et anc[i] au retour vertical. adr : registre VDP2 (< 0x200), 0x100000 + décalage

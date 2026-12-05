@@ -86,6 +86,21 @@ void sc_provisoire(void) { modele_provisoire = 1; }
 void sc_tolerance(u32 t) { modele_tolerance = t; }      // écart admis sur 5 bits pour la prochaine scène à modèle   // la prochaine scène à modèle repose sur une lecture personnelle
 
 // Scène à modèle : pas d'image attendue ici, l'état complet est livré au modèle de l'hôte.
+// Scène à modèle dont l'attendu vient du VDP2 du cœur MiSTer simulé (modele/vdp2_mister) plutôt que
+// du modèle écrit d'après le manuel : pour ce que celui-ci ne rend pas (cycles d'accès à la VRAM).
+void sc_modele_sim(const char *nom, const char *ref) {
+  int i;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  bm_etat_scene(1);
+  REG32(BM_ETAT + 0x124) = 0x53494D32;            // "SIM2" : attendu à tirer de la simulation
+  for (i = 0; i < 4; i++) attente_vblank();
+  bm_scene(++numero);
+  REG32(BM_ETAT + 0x124) = 0;
+}
+
 void sc_modele(const char *nom, const char *ref) {
   int i;
   sc_debut(nom, ref);

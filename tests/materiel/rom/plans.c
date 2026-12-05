@@ -1033,6 +1033,34 @@ void tests_plans(void) {
     v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
   }
 
+  // ---- cycles d'accès à la VRAM (3.3, tables 3.2 à 3.4) : plans auxquels il manque des accès, ou dont
+  // les accès sont mal placés. Le manuel dit seulement que l'affichage n'est alors pas garanti ;
+  // l'attendu est celui du VDP2 du cœur MiSTer simulé (référence prioritaire).
+  {
+    static const struct { const char *nom; signed char n, couleurs, pn, cp; u16 a0, b0, a1; } c[] = {
+      {"CY N0 16C CORRECT", 0, 0, 1, 1, 0, 0, 0}, {"CY N0 SANS NOM DE MOTIF", 0, 0, 0, 1, 0, 0, 0},
+      {"CY N0 SANS MOTIF", 0, 0, 1, 0, 0, 0, 0}, {"CY N0 256C CORRECT", 0, 1, 1, 2, 0, 0, 0},
+      {"CY N0 256C UN SEUL MOTIF", 0, 1, 1, 1, 0, 0, 0}, {"CY N1 SANS NOM DE MOTIF", 1, 0, 0, 1, 0, 0, 0},
+      {"CY N0 NOM DANS AUTRE BANQUE", 0, 0, -1, 1, 0x0FFF, 0xFFFF, 0}, {"CY N0 MOTIF AVANT LE NOM", 0, 0, -1, -1, 0xFFFF, 0xFF0F, 0x4FFF},
+      {"CY N0 NOM EN T3", 0, 0, -1, 1, 0xFFFF, 0xFFF0, 0},
+    };
+    unsigned k;
+    vide_sprites();
+    for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+      plan_simple(c[k].n, c[k].couleurs, c[k].pn < 0 ? 1 : c[k].pn, c[k].cp < 0 ? 1 : c[k].cp);
+      if (c[k].pn < 0) { v2w(0x10, c[k].a0); v2w(0x18, c[k].b0); }    // accès aux noms de motif posés à la main
+      if (c[k].cp < 0) v2w(0x14, c[k].a1);
+      v2w(0x20, (u16)(1 << c[k].n));
+      for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
+      nom[i] = 0;
+      sc_modele_sim(nom, "VDP2 3.3");
+      scene++;
+    }
+    v2w(0x20, 0);
+    v2w(0x10, 0xFFFF); v2w(0x12, 0xFFFF);
+    v2w(0x14, 0xFFFF); v2w(0x16, 0xFFFF); v2w(0x18, 0xFFFF); v2w(0x1A, 0xFFFF);
+  }
+
   // ---- sprites en haute résolution (9.1, VDP1 TVMR) : tampon de 8 bits de 1024 x 256 points, types
   // 8 à F, écran de 640 ou 704 points, devant NBG0. Le modèle lit le tampon octet par octet.
   {

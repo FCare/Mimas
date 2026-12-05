@@ -548,6 +548,9 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - 5 décembre (après-midi) : règle de Francois « MiSTer, puis Mednafen, puis la doc » appliquée : attendus
   tirés de MiSTer plus provisoires (2 restent), SPCCCS = 3 et fenêtres hors écran selon MiSTer.
   1064 vérifications, 754 conformes (OpenGL).
+- 5 décembre (soir) : VDP2 de MiSTer simulé (`tests/materiel/modele/vdp2_mister`), identique au modèle
+  du manuel sur 463 scènes sur 552 ; 9 scènes de cycles VRAM (V2-10). 1073 vérifications, 762 conformes.
+  À traiter : les 83 scènes où MiSTer et le modèle divergent (liste dans ECARTS.md).
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a

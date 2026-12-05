@@ -321,3 +321,27 @@ ne tranche pas). Changements de verdict :
 - Sprites agrandi et déformé à l'échelle 1 : l'hypothèse « un point d'écran par point de texture »
   est confirmée par le VDP1 de MiSTer simulé.
 1064 vérifications, 754 conformes (OpenGL).
+
+## Cycles d'accès VRAM (V2-10) et simulation du VDP2 de MiSTer (5 décembre, soir)
+
+Le VDP2 et le VDP1 du cœur MiSTer sont simulés ensemble par Verilator (`modele/vdp2_mister`,
+`vdp2sim`) : VRAM chargée directement et servie comme par le contrôleur SDRAM du cœur, CRAM et registres
+écrits par le bus, troisième image capturée. Limites : pas de haute résolution, d'entrelacé ni de
+changements en cours d'image (refusés).
+
+**Contrôle croisé** sur les 552 états de scène : la simulation rend exactement l'image du modèle écrit
+d'après le manuel (`vdp2ref`) sur 463 scènes. Les 83 autres, à traiter (MiSTer fait foi) :
+- haute résolution et changements en cours d'image : limites de la simulation, sans objet ;
+- tables de coefficients de RBG0 et RBG1 (`K ...`, `R1 COEFFICIENTS`) : image entièrement différente,
+  à vérifier d'abord du côté de la simulation (lecture des coefficients) ;
+- zoom de NBG0 et NBG1 (`Z ... X400 Y400`, `Z ... X2AB Y7FF`) et défilement par colonne
+  (`L Nx COLONNES ...`) : MiSTer diffère du modèle sur une partie de l'image ;
+- `P N1 2K C ...` et `P N1 32KC ...` : MiSTer n'affiche pas tout le plan avec les quatre accès aux
+  motifs que donne la scène (T0, T1, T2, T4) ; Kronos, qui ignore les cycles, est conforme au modèle ;
+- `C ETENDU CONDITION FAUSSE` : Kronos et le modèle d'accord, MiSTer différent.
+
+**Scènes de cycles** (9 scènes `CY ...`, attendu de la simulation) : sans accès aux noms de motif, sans
+accès aux motifs, accès aux noms de motif dans une autre banque, motif lu avant le nom, nom au temps T3 :
+MiSTer n'affiche pas le plan, Kronos non plus (conformes). 256 couleurs avec un seul accès aux motifs au
+lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
+1073 vérifications, 762 conformes (OpenGL).
