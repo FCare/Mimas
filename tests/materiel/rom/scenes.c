@@ -249,16 +249,21 @@ static u16 table_lignes[2][H][2];
 static int sw_x0, sw_y0, sw_x1, sw_y1, sv_x0, sv_y0, sv_x1, sv_y1;
 
 static int dans(int n, int x, int y) {
-  // 8.1 : en mode normal le bit 0 de la coordonnée horizontale est sans effet ; les bords
-  // font partie de l'intérieur ; début > fin : tout l'écran est à l'extérieur.
-  int sx = w[n].sx >> 1, ex = w[n].ex >> 1, sy = w[n].sy, ey = w[n].ey;
-  if (sy > ey || y < sy || y > ey) return 0;
+  // 8.1 : en mode normal le bit 0 de la coordonnée horizontale est sans effet ; les bords font partie
+  // de l'intérieur. Coordonnées hors de l'écran : règles du cœur MiSTer, référence prioritaire
+  // (VDP2.sv, W0_HIT) : un début horizontal >= 360H vaut le bord gauche ; une fin >= 360H ou égale à
+  // 2ECH annule la fenêtre sur la ligne ; un début vertical à 1FEH ou une fin >= 1FEH : aucune ligne ;
+  // une fin verticale de F0H à 1EDH : toutes les lignes.
+  unsigned sx = w[n].sx & 0x3FF, ex = w[n].ex & 0x3FF, sy = w[n].sy & 0x1FF, ey = w[n].ey & 0x1FF;
+  int vy = ((unsigned)y >= sy && (unsigned)y <= ey && sy != 0x1FE && ey < 0x1FE) || (ey >= 0xF0 && ey <= 0x1ED);
+  if (!vy) return 0;
   if (w[n].par_ligne) {
-    sx = (table_lignes[n][y][0] & 0x3FF) >> 1;
-    ex = (table_lignes[n][y][1] & 0x3FF) >> 1;
+    sx = table_lignes[n][y][0] & 0x3FF;
+    ex = table_lignes[n][y][1] & 0x3FF;
   }
-  if (sx > ex) return 0;
-  return x >= sx && x <= ex;
+  ex &= 0x3FE;
+  if (ex >= 0x360 || ex == 0x2EC) return 0;
+  return (x >= (int)(sx >> 1) || sx >= 0x360) && x <= (int)(ex >> 1);
 }
 static int dans_sw(int x, int y) { return x >= sw_x0 && x <= sw_x1 && y >= sw_y0 && y <= sw_y1; }
 
@@ -414,7 +419,7 @@ static void fenetres(void) {
     r[0] = (u8)(2 | n); r[1] = r[2] = r[3] = r[4] = 0;
     pose_reglages(r);
     attendu_fenetres(r, 15);
-    sc->provisoire = 1;   // je lis « 1st line » de la figure 8.4 comme la ligne 0 de l'écran
+    // « 1st line » de la figure 8.4 = ligne 0 de l'écran : confirmé par le cœur MiSTer (VDP2.sv 1463, 1314)
     sc_capture();
   }
   w[0].par_ligne = 0;
@@ -611,7 +616,7 @@ static void tickets_fenetres(void) {
   sp_presente();
   for (i = 0; i < sizeof tickets / sizeof tickets[0]; i++) {
     char nom[28] = "T0000 FENETRES 00";
-    int hors = 0, sw = 0;
+    int sw = 0;
     for (n = 0; n < 5; n++) sw |= tickets[i].r[n] & 0x20;
     if (tickets[i].spwinen != passe) continue;
     if (sw && !tickets[i].spwinen) continue;     // fenêtre de sprites demandée sans SPWINEN : indéfini
@@ -621,19 +626,17 @@ static void tickets_fenetres(void) {
     for (n = 0; n < 2; n++) {
       int t = tickets[i].table[n];
       w[n] = (struct fenetre){tickets[i].wp[n * 4], tickets[i].wp[n * 4 + 1], tickets[i].wp[n * 4 + 2], tickets[i].wp[n * 4 + 3], t >= 0};
-      if ((w[n].sx >> 1) >= 352 || (w[n].ex >> 1) >= 352 || w[n].sy >= 256 || w[n].ey >= 256) hors = 1;
+
       if (t >= 0)
         for (y = 0; y < H; y++) {
           table_lignes[n][y][0] = ticket_tables[t].lignes[y][0];
           table_lignes[n][y][1] = ticket_tables[t].lignes[y][1];
-          if (((table_lignes[n][y][0] & 0x3FF) >> 1) >= 352 || ((table_lignes[n][y][1] & 0x3FF) >> 1) >= 352) hors = 1;
         }
     }
     pose_fenetres();
     v2w(0xE0, (u16)(0x0003 | (tickets[i].spwinen << 4)));
     pose_reglages(tickets[i].r);
     attendu_fenetres(tickets[i].r, 15);
-    sc->provisoire = (u32)hors;
     sc_capture();
   }
   }
@@ -650,7 +653,7 @@ static void ombres(void) {
     {"T902 OMBRE NORMALE SUR NBG0", 0x0000, 0x07FE, 0x0001, 1, 0x000F, 0},
     {"T701 OMBRE NORMALE SUR FOND", 0x0000, 0x07FE, 0x0020, 0, 0x1000, 0},
     {"T701 OMBRE MSB SUR FOND", 0x0003, 0x8000, 0x0120, 0, 0x1000, 0},
-    {"OMBRE NORMALE REFUSEE", 0x0000, 0x07FE, 0x0000, 1, 0x001F, 1},
+    {"OMBRE NORMALE REFUSEE", 0x0000, 0x07FE, 0x0000, 1, 0x001F, 0},   // MiSTer : VDP2.sv 3279
     // type 3 : bit 15 = ombre. Seul à 1 : ombre transparente (il faut TPSDSL) ; avec une couleur : ombre du sprite
     {"T614 OMBRE MSB TRANSPARENTE", 0x0003, 0x8000, 0x0101, 1, 0x000F, 0},
     {"OMBRE MSB SANS TPSDSL", 0x0003, 0x8000, 0x0001, 1, 0x001F, 0},
@@ -802,7 +805,7 @@ static void observations_tickets(void) {
   // #643 (Fire Pro Gaiden), #667, puis Mystaria : en tampon RVB et palette mêlés, que devient un
   // point 8000 (noir RVB) ? Le manuel ne le dit pas. Le cœur MiSTer le rend noir, sauf avec
   // un type de sprite 2 à 7 ET la fenêtre de sprites en service, où il est transparent
-  // (réglage que le manuel déconseille). Attendus provisoires, d'après MiSTer.
+  // (réglage que le manuel déconseille). Attendus d'après MiSTer, référence prioritaire.
   sp_debut();
   sp_rect(0, 0x8000, 0, 0, 159, H - 1);
   sp_presente();
@@ -813,7 +816,6 @@ static void observations_tickets(void) {
     v2w(0xE0, m[t].spctl);
     for (y = 0; y < H; y++)
       for (x = 0; x < L; x++) sc_point(x < 160 && m[t].noir ? 0 : c_plan[0]);
-    sc->provisoire = 1;
     sc_capture();
   }
   // #908 (Kunoichi Torimonochou) : type de sprite 8 bits avec un tampon de 16 bits, le VDP2
@@ -826,8 +828,7 @@ static void observations_tickets(void) {
   sc_debut("T908 TYPE F TAMPON 16 BITS", "TICKET 908");
   v2w(0xE0, 0x000F);
   for (y = 0; y < H; y++)
-    for (x = 0; x < L; x++) sc_point(x < 160 ? c_plan[0] : 0x7FE0);
-  sc->provisoire = 1;
+    for (x = 0; x < L; x++) sc_point(x < 160 ? c_plan[0] : 0x7FE0);   // confirmé par le cœur MiSTer
   sc_capture();
 }
 

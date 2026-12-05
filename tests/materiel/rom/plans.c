@@ -303,10 +303,11 @@ void tests_plans(void) {
     // sc : bits de SCRCTL du plan (1 colonne, 2 X par ligne, 4 Y par ligne, 8 zoom par ligne, 0x10 à 0x30 intervalle)
     static const struct { const char *nom; u8 sc, zmctl, aligne, provisoire; } l[] = {
       {"X PAS 1", 0x02, 0, 0, 0}, {"X PAS 2", 0x12, 0, 0, 0}, {"X PAS 4", 0x22, 0, 0, 0}, {"X PAS 8", 0x32, 0, 0, 0},
-      // Y par ligne : je lis la note de la figure 5.5 comme « la valeur de la table remplace l'avance verticale »
-      {"Y PAS 1", 0x04, 0, 0, 1}, {"Y PAS 2", 0x14, 0, 0, 1}, {"Y PAS 4", 0x24, 0, 0, 1}, {"Y PAS 8", 0x34, 0, 0, 1},
-      {"X ET Y", 0x06, 0, 0, 1}, {"ZOOM PAS 1", 0x08, 0, 0, 0}, {"ZOOM PAS 4", 0x28, 0, 0, 0},
-      {"X Y ZOOM", 0x0E, 0, 0, 1}, {"ZOOM REDUCTION", 0x08, 1, 0, 0},
+      // Y par ligne : lecture de la note de la figure 5.5 confirmée par le cœur MiSTer (MISTER.md) ; la colonne
+      // de départ du défilement par colonne n'y est pas tranchée (« COLONNES X LIBRE » reste provisoire)
+      {"Y PAS 1", 0x04, 0, 0, 0}, {"Y PAS 2", 0x14, 0, 0, 0}, {"Y PAS 4", 0x24, 0, 0, 0}, {"Y PAS 8", 0x34, 0, 0, 0},
+      {"X ET Y", 0x06, 0, 0, 0}, {"ZOOM PAS 1", 0x08, 0, 0, 0}, {"ZOOM PAS 4", 0x28, 0, 0, 0},
+      {"X Y ZOOM", 0x0E, 0, 0, 0}, {"ZOOM REDUCTION", 0x08, 1, 0, 0},
       {"COLONNES", 0x01, 0, 1, 0}, {"COLONNES X LIBRE", 0x01, 0, 0, 1}, {"COLONNES ET X", 0x03, 0, 1, 0},
     };
     unsigned k;
@@ -418,20 +419,20 @@ void tests_plans(void) {
       {"C DECALAGE", 0, 0, 0, 0x006F, 0, 0, 0, 0, 0}, {"C DECALAGE ET CALCUL", 0x0047, 0x2000, 0, 0x006F, 0, 0, 0, 0, 0},
       {"C DECALAGE SPRITES SEULS", 0x0047, 0x2000, 0, 0x0040, 0, 0, 0, 0, 0},
       {"C OMBRE NORMALE PARTOUT", 0, 0, 0, 0, 0x003F, 1, 0, 0, 0}, {"C OMBRE NORMALE NBG0", 0, 0, 0, 0, 0x0001, 1, 0, 0, 0},
-      {"C OMBRE NORMALE FOND", 0, 0, 0, 0, 0x0020, 1, 0, 0, 0}, {"C OMBRE NORMALE ET CALCUL", 0x0007, 0, 0, 0, 0x003F, 1, 1, 0, 0},
-      {"C OMBRE MSB", 0, 0x0003, 0, 0, 0x013F, 2, 1, 0, 0}, {"C OMBRE MSB SANS TPSDSL", 0, 0x0003, 0, 0, 0x003F, 2, 1, 0, 0},
+      {"C OMBRE NORMALE FOND", 0, 0, 0, 0, 0x0020, 1, 0, 0, 0}, {"C OMBRE NORMALE ET CALCUL", 0x0007, 0, 0, 0, 0x003F, 1, 0, 0, 0},
+      {"C OMBRE MSB", 0, 0x0003, 0, 0, 0x013F, 2, 0, 0, 0}, {"C OMBRE MSB SANS TPSDSL", 0, 0x0003, 0, 0, 0x003F, 2, 0, 0, 0},
       // sprites RVB et palette mêlés (9.1, SPCLMD) : les points RVB prennent les registres 0
       {"C MELES", 0, 0x0020, 0, 0, 0, 3, 0, 0, 0}, {"C MELES ET CALCUL", 0x0047, 0x2020, 0, 0, 0, 3, 0, 0, 0},
       {"C MELES CALCUL PRIO = 6", 0x0040, 0x1620, 0, 0x0040, 0, 3, 0, 0, 0},
       // types 8 à F (9.1) : octet bas du tampon, avec calcul de couleur et ombre normale
-      {"C TYPE 8", 0x0047, 0x2008, 0, 0, 0x003F, 4, 1, 0, 0}, {"C TYPE 9", 0x0047, 0x2009, 0, 0, 0x003F, 4, 1, 0, 0},
-      {"C TYPE A", 0x0047, 0x200A, 0, 0, 0x003F, 4, 1, 0, 0}, {"C TYPE B", 0x0047, 0x200B, 0, 0, 0x003F, 4, 1, 0, 0},
-      {"C TYPE C", 0x0047, 0x200C, 0, 0, 0x003F, 4, 1, 0, 0}, {"C TYPE D", 0x0047, 0x200D, 0, 0, 0x003F, 4, 1, 0, 0},
-      {"C TYPE E", 0x0047, 0x200E, 0, 0, 0x003F, 4, 1, 0, 0}, {"C TYPE F", 0x0047, 0x200F, 0, 0, 0x003F, 4, 1, 0, 0},
+      {"C TYPE 8", 0x0047, 0x2008, 0, 0, 0x003F, 4, 0, 0, 0}, {"C TYPE 9", 0x0047, 0x2009, 0, 0, 0x003F, 4, 0, 0, 0},
+      {"C TYPE A", 0x0047, 0x200A, 0, 0, 0x003F, 4, 0, 0, 0}, {"C TYPE B", 0x0047, 0x200B, 0, 0, 0x003F, 4, 0, 0, 0},
+      {"C TYPE C", 0x0047, 0x200C, 0, 0, 0x003F, 4, 0, 0, 0}, {"C TYPE D", 0x0047, 0x200D, 0, 0, 0x003F, 4, 0, 0, 0},
+      {"C TYPE E", 0x0047, 0x200E, 0, 0, 0x003F, 4, 0, 0, 0}, {"C TYPE F", 0x0047, 0x200F, 0, 0, 0x003F, 4, 0, 0, 0},
       // point de couleur 0 dont les bits de priorité ou de rapport ne sont pas nuls : le manuel ne tranche pas
-      {"C COULEUR 0 TYPE 0", 0, 0x0000, 0, 0, 0, 5, 1, 0, 0}, {"C COULEUR 0 TYPE 5", 0, 0x0005, 0, 0, 0, 5, 1, 0, 0},
+      {"C COULEUR 0 TYPE 0", 0, 0x0000, 0, 0, 0, 5, 0, 0, 0}, {"C COULEUR 0 TYPE 5", 0, 0x0005, 0, 0, 0, 5, 0, 0, 0},
       // condition « bit de poids fort de la couleur » (9.2, bulletin SOA-7) ; la CRAM reçoit des bits 15
-      {"C SPRITES BIT DE CRAM", 0x0040, 0x3000, 0, 0, 0, 0, 1, 0, 0}, {"C MELES BIT DE CRAM", 0x0040, 0x3020, 0, 0, 0, 3, 1, 0, 0},
+      {"C SPRITES BIT DE CRAM", 0x0040, 0x3000, 0, 0, 0, 0, 0, 0, 0}, {"C MELES BIT DE CRAM", 0x0040, 0x3020, 0, 0, 0, 3, 0, 0, 0},
       // écran de couleur de ligne (7.1, 11.3) et fond par ligne (7.2)
       {"LC UNIE", 0x0007, 0, 0, 0, 0, 0, 0, 0x01, 0}, {"LC PAR LIGNE", 0x0007, 0, 0, 0, 0, 0, 0, 0x07, 1},
       {"LC PAR LE DESSOUS", 0x0207, 0, 0, 0, 0, 0, 0, 0x07, 1}, {"LC ADDITION", 0x0107, 0, 0, 0, 0, 0, 0, 0x07, 1},
@@ -441,9 +442,9 @@ void tests_plans(void) {
       {"LC BIT 10 IGNORE", 0x0007, 0, 0, 0, 0, 0, 0, 0x07, 5},
       {"LC FOND PAR LIGNE", 0, 0, 0, 0, 0, 0, 0, 0, 2}, {"LC FOND PAR LIGNE ET CALCUL", 0x0007, 0, 0, 0, 0, 0, 0, 0, 2},
       // gradation (12.2) : bord gauche selon le cœur MiSTer
-      {"G GRADATION NBG0", 0xA001, 0, 0, 0, 0, 0, 1, 0, 0}, {"G GRADATION NBG1", 0xC003, 0, 0, 0, 0, 0, 1, 0, 0},
-      {"G GRADATION SPRITES", 0x8040, 0x2000, 0, 0, 0, 0, 1, 0, 0}, {"G GRADATION NBG2 SANS CC", 0xD000, 0, 0, 0, 0, 0, 1, 0, 0},
-      {"G GRADATION ET ETENDU", 0xA401, 0, 0, 0, 0, 0, 1, 0, 0}, {"G GRADATION PAR LE DESSOUS", 0xA201, 0, 0, 0, 0, 0, 1, 0, 0},
+      {"G GRADATION NBG0", 0xA001, 0, 0, 0, 0, 0, 0, 0, 0}, {"G GRADATION NBG1", 0xC003, 0, 0, 0, 0, 0, 0, 0, 0},
+      {"G GRADATION SPRITES", 0x8040, 0x2000, 0, 0, 0, 0, 0, 0, 0}, {"G GRADATION NBG2 SANS CC", 0xD000, 0, 0, 0, 0, 0, 0, 0, 0},
+      {"G GRADATION ET ETENDU", 0xA401, 0, 0, 0, 0, 0, 0, 0, 0}, {"G GRADATION PAR LE DESSOUS", 0xA201, 0, 0, 0, 0, 0, 0, 0, 0},
     };
     static const u16 barres_cc[8] = {0x0200, 0x4A01, 0x9202, 0xDA03, 0x2204, 0x6A05, 0xB206, 0xFA07};   // priorité k & 3, rapport k
     static const u16 barres_on[8] = {0x07FE, 0x47FE, 0x87FE, 0xC7FE, 0x0210, 0x4211, 0x8212, 0xC213};   // ombre normale, puis sprites
@@ -493,7 +494,7 @@ void tests_plans(void) {
       v2w(0x10E, 0x0811);                                                               // fond 8, ligne 17
       {
         // gradation : l'écran désigné doit être sans point transparent (12.2) ; pour les sprites, les bords
-        // des barres restent (bord gauche : PROVISOIRE)
+        // des barres restent (bord gauche : selon le cœur MiSTer)
         static const u16 tp[8] = {0, 0, 0x0100, 0, 0x0200, 0x0400, 0, 0};
         v2w(0x20, (c[k].ccctl & 0x8000) ? (u16)(0x0007 | tp[(c[k].ccctl >> 12) & 7]) : 0x0007);
       }
@@ -978,7 +979,7 @@ void tests_plans(void) {
 
   // ---- temps (V2-12) : registres, CRAM et VRAM changés au début d'une ligne, à chaque image, comme le
   // font les jeux sur interruption de ligne. Le moment exact où une écriture prend effet n'est pas
-  // donné par le manuel : la ligne attendue suit les bords des drapeaux du cœur MiSTer (PROVISOIRE).
+  // donné par le manuel : la ligne attendue suit les bords des drapeaux du cœur MiSTer, référence prioritaire.
   {
     static const u32 a_sx[1] = {0x70}, a_sy[1] = {0x74}, a_on[1] = {0x20}, a_pr[1] = {0xF8};
     static const u32 a_co[4] = {0x110, 0x114, 0x116, 0x118}, a_cc[2] = {0xEC, 0x108};
@@ -1015,7 +1016,6 @@ void tests_plans(void) {
         a_vram[i] = PLAN_A + (hasard() & 0xFFF) * 2;
         o_vram[i] = REG16(VRAM2 + a_vram[i]); n_vram[i] = (u16)hasard();
       }
-      sc_provisoire();
       switch (k) {
         case 0: sc_modele_coupe("T DEFILEMENT X LIGNE 100", "VDP2 4.4", 100, 1, a_sx, o_sx, n_sx); break;
         case 1: sc_modele_coupe("T DEFILEMENT Y LIGNE 50", "VDP2 4.4", 50, 1, a_sy, o_sy, n_sy); break;

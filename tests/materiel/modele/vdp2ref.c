@@ -73,17 +73,24 @@ static void hors_modele(const char *quoi) {
 
 // ---- fenêtres (chapitre 8) -------------------------------------------------------------
 static int dans_fenetre(int n, int x, int y) {
+  // Hors de l'écran, règles du cœur MiSTer (référence prioritaire, VDP2.sv W0_HIT) : début horizontal
+  // >= 360H = bord gauche ; fin >= 360H ou égale à 2ECH : fenêtre annulée sur la ligne ; début
+  // vertical 1FEH ou fin >= 1FEH : aucune ligne ; fin verticale de F0H (100H en 240 lignes) à 1EDH :
+  // toutes les lignes (pas en double densité).
   unsigned sx = reg(0xC0 + n * 8) & 0x3FF, sy = reg(0xC2 + n * 8) & 0x1FF, ex = reg(0xC4 + n * 8) & 0x3FF, ey = reg(0xC6 + n * 8) & 0x1FF;
-  unsigned lw = (reg(0xD8 + n * 4) << 16) | reg(0xDA + n * 4);
+  unsigned lw = (reg(0xD8 + n * 4) << 16) | reg(0xDA + n * 4), ly = (unsigned)(double_densite ? y >> 1 : y);
   if (double_densite) { sy >>= 1; ey >>= 1; }   // table 8.2 : en double densité, le bit 0 est sans effet
-  if (sy > ey || (unsigned)(double_densite ? y >> 1 : y) < sy || (unsigned)(double_densite ? y >> 1 : y) > ey) return 0;
+  if (!((ly >= sy && ly <= ey && sy != 0x1FE && ey < 0x1FE) ||
+        (!double_densite && ey >= (H > 224 ? 0x100u : 0xF0u) && ey <= 0x1ED))) return 0;
   if (lw & 0x80000000) {
     unsigned a = ((lw & 0x7FFFE) << 1) + (unsigned)y * 4;
     sx = vram16(a) & 0x3FF;
     ex = vram16(a + 2) & 0x3FF;
   }
-  if (!haute) { sx >>= 1; ex >>= 1; }       // mode normal : le bit 0 est sans effet (table 8.1)
-  return sx <= ex && (unsigned)x >= sx && (unsigned)x <= ex;
+  if (!haute) ex &= 0x3FE;
+  if (ex >= 0x360 || ex == 0x2EC) return 0;
+  if (!haute) { return ((unsigned)x >= (sx >> 1) || sx >= 0x360) && (unsigned)x <= (ex >> 1); }   // mode normal : bit 0 sans effet (table 8.1)
+  return ((unsigned)x >= sx || sx >= 0x360) && (unsigned)x <= ex;
 }
 static int transparent_par_fenetre(unsigned r, int x, int y, int bit_sw) {
   int ou = 0, et = 1, v;
@@ -489,11 +496,11 @@ static struct point sprite(int x, int y, int *bit_sw, int *ombre) {
     case 1: p.cc = (unsigned)p.priorite == n; break;
     case 2: p.cc = (unsigned)p.priorite >= n; break;
     default: {
-      // bulletin SOA-7 : le bit de poids fort de la couleur de la palette décide, et le rapport est celui du registre 0
+      // le bit de poids fort de la couleur de la palette décide (9.2, bulletin SOA-7) ; le rapport reste celui
+      // que choisissent les bits du point (cœur MiSTer, référence prioritaire ; SOA-7 dit le registre 0)
       unsigned mode = (reg(0x0E) >> 12) & 3;
       if (mode == 2) hors_modele("condition de calcul de couleur des sprites par le bit de poids fort en CRAM 24 bits");
       p.cc = (e[O_CRAM + (p.couleur & (mode == 1 ? 0x7FF : 0x3FF)) * 2] >> 7) & 1;
-      cc = 0;
     }
   }
   p.cc = p.cc && ((reg(0xEC) >> 6) & 1);

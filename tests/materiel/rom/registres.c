@@ -1,6 +1,6 @@
 // Tranche V2-11 : registres du VDP2 que le programme lit (manuel VDP2, chapitre 2 : TVSTAT, HCNT,
 // VCNT, VRSIZE). Le manuel dit ce que montrent les drapeaux mais pas toujours les valeurs exactes des
-// compteurs : ce qui vient du cœur MiSTer est PROVISOIRE, ce qu'aucune source ne fixe est relevé
+// compteurs : ils viennent du cœur MiSTer (référence prioritaire) ; ce qu'aucune source ne fixe est relevé
 // sans verdict.
 #include "banc.h"
 
@@ -53,7 +53,7 @@ static void compteurs(const char *suffixe_ligne, u16 lignes_affichees) {
     for (j = 0; "HBLANK DANS VBLANK "[j]; j++) nom[j] = "HBLANK DANS VBLANK "[j];
     { int k; for (k = 0; suffixe_ligne[k] && j < 27; k++) nom[j++] = suffixe_ligne[k]; }
     nom[j] = 0;
-    bm_provisoire();                              // le retour horizontal continue pendant le retour vertical (2, HBLANK) ; 263 lignes selon MiSTer
+    // le retour horizontal continue pendant le retour vertical (2, HBLANK) ; 263 lignes selon MiSTer
     bm_verifie(nom, (u32)(263 - lignes_affichees), n);
   }
   while (R_TVSTAT & 8) {}
@@ -67,7 +67,7 @@ static void compteurs(const char *suffixe_ligne, u16 lignes_affichees) {
     for (j = 0; noms[i][j]; j++) nom[j] = noms[i][j];
     { int k; for (k = 0; suffixe_ligne[k] && j < 27; k++) nom[j++] = suffixe_ligne[k]; }
     nom[j] = 0;
-    bm_provisoire();                              // valeurs du cœur MiSTer : 263 lignes, compteur V égal au numéro de ligne, bords des drapeaux
+    // valeurs du cœur MiSTer : 263 lignes, compteur V égal au numéro de ligne, bords des drapeaux
     bm_verifie(nom, att[i], val[i]);
   }
   for (j = 0; "VCNT MAX VBLANK "[j]; j++) nom[j] = "VCNT MAX VBLANK "[j];
@@ -97,7 +97,6 @@ void tests_registres(void) {
   (void)R_TVSTAT;
   (void)R_EXTEN;
   s = R_TVSTAT;
-  bm_provisoire();
   bm_verifie("EXLTFG APRES LECTURE EXTEN", 0x200, s & 0x200);
   bm_verifie("EXLTFG APRES LECTURE TVSTAT", 0, R_TVSTAT & 0x200);
 
@@ -114,6 +113,6 @@ void tests_registres(void) {
   while (!(R_TVSTAT & 4)) {}
   bm_releve("HCNT DEBUT HBLANK", hcnt());
   for (i = 0; i < 2000; i++) { h = hcnt(); if (h > hmax) hmax = h; }
-  bm_provisoire();                                // MiSTer : 9 bits de compteur décalés d'un rang en 320 points, qui finit à 1FFH
+  // MiSTer : 9 bits de compteur décalés d'un rang en 320 points, qui finit à 1FFH
   bm_verifie("HCNT MAX", 0x3FE, hmax);
 }

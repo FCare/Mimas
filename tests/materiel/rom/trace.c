@@ -2,8 +2,8 @@
 // de forme libre, agrandis et réduits texturés, Gouraud interpolé, HSS, maillage, découpes).
 //
 // Le manuel donne le principe de ces tracés mais pas leurs arrondis. L'attendu vient donc du VDP1 du
-// cœur MiSTer Saturn simulé sur l'hôte (modele/vdp1_mister), arbitre de second rang : toutes ces
-// scènes sont PROVISOIRES.
+// cœur MiSTer Saturn simulé sur l'hôte (modele/vdp1_mister), référence prioritaire (décision de
+// Francois du 5 décembre 2026).
 //
 // Chaque scène : une liste de commandes tirée au hasard (suite fixe) dans la VRAM du VDP1, sur un fond
 // de bandes tracé par la même liste ; l'état « KBV1 » (VRAM du VDP1, tampon avant et après le tracé)
@@ -111,7 +111,6 @@ static void scene(const char *nom) {
   for (i = 0; i < 8000000; i++) if (EDSR_ & 2) break;
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x82000 + i) = REG32(TAMPON + i);
   REG32(BM_ETAT) = 0x4B425631;                            // "KBV1"
-  sc_provisoire();
   sc_modele_vdp1(nom, "VDP1 6");
   REG32(BM_ETAT) = 0;
 }

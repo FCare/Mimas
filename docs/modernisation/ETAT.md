@@ -545,6 +545,9 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   MiSTer simulé par Verilator (`tests/materiel/modele/vdp1_mister`, image Docker `kronos-verilator`) :
   1064 vérifications, 759 conformes. PROVISOIRE : tous ces attendus. Kronos n'a pas l'anticrénelage
   du VDP1 ni les points écrits deux fois (calculs de couleur redoublés).
+- 5 décembre (après-midi) : règle de Francois « MiSTer, puis Mednafen, puis la doc » appliquée : attendus
+  tirés de MiSTer plus provisoires (2 restent), SPCCCS = 3 et fenêtres hors écran selon MiSTer.
+  1064 vérifications, 754 conformes (OpenGL).
 - Corrigé dans la branche, **à valider par la non-régression des jeux** : relecture du tampon
   de tracé périmée après un tracé sans changement de tampon (`sys/vdp1/src/vdp1.c`).
 - PROVISOIRE : deux attendus (sprite agrandi et déformé à l'échelle 1) ; aucun attendu n'a

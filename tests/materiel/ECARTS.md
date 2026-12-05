@@ -303,3 +303,21 @@ Mednafen (tout point au bit 15 nul et au bit 14 à 1).
 - Sprites déformés, agrandis, réduits, HSS : écarts de quelques points par ligne (échantillonnage de
   la texture, bords, anticrénelage), de quelques centaines à quelques milliers de mots par scène.
 - `V1 NORMAUX MODE 1` : quelques débuts de ligne diffèrent (codes de fin), non tranché.
+
+## Règle « MiSTer d'abord » appliquée (5 décembre, après-midi)
+
+Décision de Francois : le cœur MiSTer est la référence prioritaire, puis Mednafen, puis la doc. Les
+attendus tirés de MiSTer ne sont plus provisoires (il en reste 2 : `L Nx COLONNES X LIBRE`, que MiSTer
+ne tranche pas). Changements de verdict :
+- `C SPRITES BIT DE CRAM`, `C MELES BIT DE CRAM` (SPCCCS = 3) : le modèle suivait le bulletin SOA-7
+  (rapport du registre 0) ; il suit maintenant MiSTer (rapport choisi par les bits du point) et Kronos,
+  qui fait de même, devient conforme.
+- Fenêtres aux coordonnées hors de l'écran (les deux modèles, `rom/scenes.c` et `modele/vdp2ref.c`,
+  appliquent les règles de `W0_HIT`) : une fin horizontale >= 360H annule la fenêtre (`W0 FIN HORS
+  ECRAN`, en écart : Kronos la borne au bord de l'écran) ; une fin verticale de F0H à 1EDH couvre toutes
+  les lignes, y compris celles au-dessus du début (`T0768`, `T0888`, `T1072`, `T0902`, en écart : Kronos
+  ne montre pas la fenêtre sur les 12 ou 50 premières lignes). Les 35 autres scènes de fenêtres des
+  tickets, jusque-là provisoires, sont conformes.
+- Sprites agrandi et déformé à l'échelle 1 : l'hypothèse « un point d'écran par point de texture »
+  est confirmée par le VDP1 de MiSTer simulé.
+1064 vérifications, 754 conformes (OpenGL).

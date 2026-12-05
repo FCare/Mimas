@@ -680,7 +680,7 @@ static void sprites(void) {
     c[XC] = 5 + 15; c[YC] = 4 + 5;
   }
   att_sprite16(16, 6, 5, 4, 1, 1, 0);
-  bm_provisoire();   // à l'échelle 1, je suppose un point d'écran par point de texture
+  // à l'échelle 1, un point d'écran par point de texture : confirmé par le VDP1 du cœur MiSTer simulé
   trace_verifie("AGRANDI ECHELLE 1");
 
   // Sprites déformés (7.6)
@@ -702,7 +702,7 @@ static void sprites(void) {
     c[XB] = 20; c[YB] = 4; c[XC] = 20; c[YC] = 9; c[XD] = 5; c[YD] = 9;
   }
   att_sprite16(16, 6, 5, 4, 1, 1, 0);
-  bm_provisoire();   // même hypothèse d'échantillonnage à l'échelle 1
+  // même chose pour le déformé : confirmé par le VDP1 du cœur MiSTer simulé
   trace_verifie("DEFORME ECHELLE 1");
 }
 
@@ -899,8 +899,7 @@ static void tickets(void) {
   rectangle(ECD | SPD | 3, T, 4, 3, 20, 12);
   rectangle(ECD | SPD | 3, T, 4, 3, 20, 12);
   att_rect(4, 3, 20, 12, moyenne(T, moyenne(T, F)));
-  masque = 0x7FFF;
-  bm_provisoire();
+  masque = 0x7FFF;   // cœur MiSTer (VDP1_pkg.sv, ColorCalc) : bit 15 = fond | couleur, le second calcul mélange
   trace_verifie("T691 DEMI TRANSP CUMULEE");
 
   // #474 (Sonic Z-treme), #557 (Sokko Seitokai) : les calculs de couleur s'appliquent aussi à
@@ -937,8 +936,7 @@ static void tickets(void) {
 
   debut(0x1234);
   rectangle(ECD | SPD | MSBON | 1, 0xFFFF, 4, 3, 20, 12);
-  att_rect(4, 3, 20, 12, 0x9234);
-  bm_provisoire();
+  att_rect(4, 3, 20, 12, 0x9234);   // cœur MiSTer (VDP1.sv 1656) : MSB ON écrit le fond avec le bit 15, quel que soit le calcul
   trace_verifie("T957 MSB ON ET OMBRE");
 
   // #1036 (Darklight Conflict) : l'origine locale posée par une liste vaut encore pour la
@@ -949,8 +947,7 @@ static void tickets(void) {
   trace();
   n_cmd = 0;
   rectangle(ECD | SPD, 0xFFFF, 0, 0, 3, 2);
-  att_rect(5, 7, 8, 9, 0xFFFF);
-  bm_provisoire();
+  att_rect(5, 7, 8, 9, 0xFFFF);   // cœur MiSTer : LOC_COORD n'est remis à zéro qu'à la mise sous tension
   trace_verifie("T1036 ORIGINE CONSERVEE");
 
   // #1327, #1351, #1363 : l'effacement ne touche que la zone donnée par EWLR et EWRR (4.4).
