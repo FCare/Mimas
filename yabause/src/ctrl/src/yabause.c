@@ -136,6 +136,8 @@ void YabauseTimingReport(void) {
   if (tm_on > 0) YuiMsg("[temps] fil VDP2 : temps processeur de la préparation %.2f s\n", g_tm_prep_cpu_ns / 1e9);
   extern void vknbg_report(void);
   if (tm_on > 0) vknbg_report();
+  extern void kvk_timer_report(void);
+  if (tm_on > 0) kvk_timer_report();
   if (tm_on > 0) YuiMsg("[temps] préparation : fenêtres+fond+couleur de ligne %.2f s, RBG %.2f s, NBG %.2f s\n",
                         g_tm_prep_part_ns[0] / 1e9, g_tm_prep_part_ns[1] / 1e9, g_tm_prep_part_ns[2] / 1e9);
   if (tm_on > 0) YuiMsg("[temps] dont VDP1 (commandes) %.2f s, VDP2 (préparation des plans) %.2f s, fin de tracé VDP2 + composition %.2f s\n",

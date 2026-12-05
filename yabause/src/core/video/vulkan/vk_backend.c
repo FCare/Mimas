@@ -1591,6 +1591,8 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   vkBeginCommandBuffer(cmd, &bi);
+  static KvkGpuTimer frame_timer[KVK_MAX_FRAMES];
+  kvk_timer_begin(&frame_timer[fr - R.frame], cmd, 0);
   {
     /* écritures du VDP1 (calcul, transferts) visibles de la composition */
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -1805,6 +1807,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   }
   R.shown_w = shown->width;
   R.shown_h = shown->height;
+  kvk_timer_end(&frame_timer[fr - R.frame], cmd);
   vkEndCommandBuffer(cmd);
 
   struct retro_vulkan_image img;

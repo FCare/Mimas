@@ -70,8 +70,8 @@ typedef struct {
   s32 limits[4];
 } Vk1ClearPush;
 
-#define VK1_BATCHES 3
-#define VK1_SLOT (8u << 20)                                /* anneau : 8 Mo par lot */
+#define VK1_BATCHES 6
+#define VK1_SLOT (4u << 20)                                /* anneau : 8 Mo par lot */
 #define VK1_LINES_RANGE (NB_LINE_MAX_PER_DRAW * sizeof(cmd_poly))
 #define VK1_LOCAL 8                                        /* local_size de vdp1_compute.c */
 
@@ -87,6 +87,7 @@ typedef struct {
   VkFence fence;
   int recording, submitted;
   VkDeviceSize used;  /* octets utilisés dans la tranche de ce lot */
+  void* timer;        /* mesure du temps GPU (KRONOS_TIMING) */
 } Vk1Batch;
 
 enum { L_DRAW = 0, L_CLEAR, L_WRITE, L_READ, L_COUNT };
@@ -160,6 +161,7 @@ static Vk1Batch* begin(void) {
   VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   vkBeginCommandBuffer(b->cmd, &bi);
+  { static KvkGpuTimer bt[VK1_BATCHES]; kvk_timer_begin(&bt[V.cur], b->cmd, 1); b->timer = &bt[V.cur]; }
   b->recording = 1;
   b->used = 0;
   return b;
@@ -181,6 +183,7 @@ void vk1_flush(int wait) {
   unsigned long long t0 = wait ? now_ns() : 0;
   Vk1Batch* b = &V.batch[V.cur];
   if (b->recording) {
+    if (b->timer) kvk_timer_end((KvkGpuTimer*)b->timer, b->cmd);
     vkEndCommandBuffer(b->cmd);
     submit(b->cmd, b->fence);
     b->recording = 0;

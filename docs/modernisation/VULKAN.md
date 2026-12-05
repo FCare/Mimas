@@ -23,6 +23,37 @@ OpenGL de `libretro.c`, EGL dans `kronos-run`, le chemin OpenGL de l'interface (
 Vérifié : huit jeux de référence identiques sur 6000 images avant et après, banc matériel
 identique à sa référence.
 
+## Rendu par ligne (5 décembre 2026)
+
+Principe : le GPU calcule chaque point avec l'état que le VDP2 avait à cette ligne, sans
+que le processeur prépare de texture ni attende la carte.
+
+| Donnée | D'où elle vient |
+|---|---|
+| Registres | une rangée par ligne dans un tampon de stockage (`vk_nbg_regs.inc` : par adresse matérielle), plus les drapeaux de cycles d'accès VRAM de la ligne |
+| VRAM | tampon de 1 Mo dans la carte ; le fil VDP2 note les blocs de 256 octets modifiés (`vknbg_rec_write`) et ferme une bande à chaque fin de ligne où il y en a (`vknbg_rec_line`) ; au rendu, copie des blocs puis tracé de la bande, dans l'ordre |
+| CRAM | table par ligne déjà existante (`cram`, `cmap`) |
+| Fond, couleur de ligne, fenêtres | relevés à chaque fin de ligne par le fil VDP2 (`vk_line_capture`) |
+| Composition | état calculé par ligne, lignes voisines identiques réunies en bandes (`compose_state`) |
+
+Une image sans changement en cours d'affichage se trace en une passe pour les quatre NBG
+(quatre cibles) et une pour la composition. Chaque changement de VRAM ou d'état de
+composition ajoute une bande, jamais une attente. Le fil principal ne relit jamais la mémoire
+partagée avec la carte (lecture très lente : la table des registres est montée en mémoire
+ordinaire puis copiée).
+
+Rangée r de l'image = état relevé à la ligne r + 1 de l'émulation : la ligne 0 précède
+l'image. Cette règle vaut pour les registres des NBG, les registres par ligne de la
+composition, le décalage de couleur, la table de CRAM et les relevés.
+
+Variables : `KRONOS_VDP2_NBG=cpu` (ancien tracé des cellules), `KRONOS_VDP2_COMPOSE=image`,
+`KRONOS_VDP1_FLUSH=0`, `KRONOS_NBG_FULL=1` (toute la VRAM renvoyée à chaque image, pour
+chercher un défaut de suivi), `KRONOS_NBG_TRACE=N` (registres des plans à la N-ième image
+rendue), `KRONOS_TIMING=1` (temps GPU par tampon de commandes).
+
+Vérifier un changement du programme NBG : banc matériel complet (branche `banc-materiel`),
+puis `frontend/test/jeux.sh` avec et sans `KRONOS_VDP2_NBG=cpu`.
+
 Ce qui suit est l'historique du portage (les chemins `opengl/...` n'existent plus).
 
 ## Recensement du rendu OpenGL actuel (4 décembre 2026)

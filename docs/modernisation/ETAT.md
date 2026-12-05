@@ -521,6 +521,41 @@ change n'est pas forcément une régression : comparer les planches.
     pilote offscreen de SDL ne faisant pas de Vulkan. `kronos-run` reste le test sans fenêtre.
   - Les notes plus haut qui comparent à OpenGL sont de l'historique.
 
+- **Rendu par ligne sur GPU** (5 décembre 2026, demande de Francois : exploiter le GPU, éviter
+  les synchronisations, rendre comme la console à chaque ligne ; détail dans `VULKAN.md`,
+  « Rendu par ligne »).
+  - Plans NBG0 à NBG3 calculés par un programme de fragment (`vulkan/vk_nbg.c`) qui lit les
+    registres de sa ligne et la VRAM de ce moment (copie dans la carte, écritures suivies par
+    blocs de 256 octets, une bande de lignes par fin de ligne où la VRAM a changé). Calcul
+    d'après le manuel corrigé et MiSTer, comme le modèle du banc (`vdp2ref.c`) : troncature
+    des coordonnées, fractions de défilement, tables par ligne et par colonne, mosaïque. Les
+    règles de Kronos sur les cycles d'accès VRAM sont gardées. Le tracé des cellules par le
+    processeur reste disponible (`KRONOS_VDP2_NBG=cpu`) comme référence de comparaison.
+  - Fond, couleur de ligne et fenêtres relevés à la fin de chaque ligne (`vk_line_capture`,
+    vidcs.c) ; composition tracée par bandes de lignes au même état (`compose_state`,
+    vk_backend.c ; `KRONOS_VDP2_COMPOSE=image` pour une seule bande).
+  - Convention : la rangée r de l'image prend l'état relevé à la ligne r + 1 de l'émulation
+    (225 lignes relevées pour 224 affichées). Vérifié par les scènes « T ... LIGNE n » du banc.
+  - Lot du VDP1 envoyé au GPU dès la fin de sa liste de commandes (`KRONOS_VDP1_FLUSH=0` pour
+    l'envoyer à la composition). `KRONOS_TIMING=1` donne le temps GPU par tampon de
+    commandes (horodatages Vulkan).
+  - Vérifié : banc matériel complet (branche `banc-materiel` fusionnée dans un worktree
+    d'essai) : 824 vérifications conformes sur 1139 avec l'ancien tracé, 945 avec le nouveau,
+    aucune perdue. 8 jeux de référence : 6 identiques ; 36 jeux : 30 identiques. Les écarts
+    (VF2, Guardian Heroes, Radiant Silvergun, Fighters Megamix, Sonic R, Golden Axe) sont d'un
+    point au plus sur des plans zoomés ou à défilement par ligne : **à montrer à Francois**.
+    True Pinball et Virtual Mahjong, qui s'arrêtaient avant 4000 images avec l'ancien tracé
+    (mémoire), vont au bout.
+  - Mesuré, VF2, 3000 images : préparation du VDP2 par le processeur 6,5 s → 0,7 s ; rendu
+    dans le fil principal (données par ligne + plans + composition) 1,37 s → 0,39 s. GPU au
+    rythme réel : 0,17 ms par image pour plans, composition et sortie ; 0,20 ms par lot VDP1.
+  - PROVISOIRE : RBG0 et RBG1 toujours préparés par bandes par le processeur puis calculés en
+    compute ; plus de 2 Mo de VRAM réécrits dans une image : le reste part avec l'image
+    suivante ; première image après (re)création du contexte tracée avec la VRAM de fin
+    d'image ; le programme NBG est compilé au premier usage (environ une seconde).
+  - À FAIRE : SPIR-V mis en cache ; RBG sur le même principe ; retirer le tracé des cellules
+    par le processeur quand Francois aura validé les images.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

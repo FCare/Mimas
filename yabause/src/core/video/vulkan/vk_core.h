@@ -46,6 +46,17 @@ void kvk_image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, V
                        VkAccessFlags src_access, VkAccessFlags dst_access,
                        VkPipelineStageFlags src_stage, VkPipelineStageFlags dst_stage);
 
+/* Mesure du temps passé par le GPU sur un tampon de commandes (KRONOS_TIMING) : deux
+   horodatages, lus sans attendre quand le tampon est repris. kind : 0 image (plans NBG,
+   composition, sortie), 1 lots du VDP1 et des RBG. */
+typedef struct {
+  VkQueryPool pool;
+  int pending;
+} KvkGpuTimer;
+void kvk_timer_begin(KvkGpuTimer* t, VkCommandBuffer cmd, int kind);
+void kvk_timer_end(KvkGpuTimer* t, VkCommandBuffer cmd);
+void kvk_timer_report(void);
+
 /* GLSL vers SPIR-V (glslang). stage : VK_SHADER_STAGE_COMPUTE_BIT, _VERTEX_BIT, _FRAGMENT_BIT.
    Renvoie un module, ou VK_NULL_HANDLE (le journal du compilateur est écrit). */
 VkShaderModule kvk_compile_glsl(const char* source, VkShaderStageFlagBits stage, const char* name);

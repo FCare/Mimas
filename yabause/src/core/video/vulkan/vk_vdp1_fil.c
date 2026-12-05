@@ -61,6 +61,16 @@ static YabSem* idle_sem = NULL;
 static volatile int sync_wanted = 0;
 static int sleeping = 0;  /* le fil VDP1 attend un réveil */
 
+/* Fin de la liste de commandes du VDP1 : le lot part tout de suite vers le GPU, qui trace
+   pendant que les SH-2 continuent, au lieu d'attendre la composition en fin d'image (la
+   charge du GPU s'étale dans l'image). KRONOS_VDP1_FLUSH=0 : envoi à la composition. */
+extern void vk1_flush(int wait);
+static void early_flush(void) {
+  static int on = -1;
+  if (on < 0) { const char* e = getenv("KRONOS_VDP1_FLUSH"); on = !(e && *e == '0'); }
+  if (on) vk1_flush(0);
+}
+
 static void apply(const V1Msg* m) {
   switch (m->type) {
     case V1_RAM:
@@ -80,9 +90,9 @@ static void apply(const V1Msg* m) {
     case V1_ADD: { vdp1cmd_struct c = m->cmd; vdp1_add(&c, m->clip); break; }
     case V1_ADD_UP: { vdp1cmd_struct c = m->cmd; vdp1_add_upscale(&c, m->clip); break; }
     case V1_START: startVdp1Render(); break;
-    case V1_END: endVdp1Render(); break;
+    case V1_END: endVdp1Render(); early_flush(); break;
     case V1_START_UP: startVdp1RenderUpscale(); break;
-    case V1_END_UP: endVdp1RenderUpscale(); break;
+    case V1_END_UP: endVdp1RenderUpscale(); early_flush(); break;
   }
 }
 
