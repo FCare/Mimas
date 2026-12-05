@@ -47,6 +47,7 @@ set(SOURCES
   ${SRC}/sys/scsp/src/scspdsp.c
   ${SRC}/sys/scsp/src/scsp.c
   ${SRC}/sys/scu/src/scu.c
+  ${SRC}/sys/scu/src/scudsp.c
   ${SRC}/sys/sh2/src/sh2core.c
   ${SRC}/sys/smpc/src/smpc.c
   ${SRC}/ctrl/src/stv.c

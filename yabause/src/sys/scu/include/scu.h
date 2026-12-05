@@ -280,7 +280,35 @@ typedef struct {
     u32 WA0M;
     u32 RA0M;
     u32 dmy;
+    /* État du DSP depuis la réécriture d'après le cœur MiSTer (scudsp.c). Les champs
+       ci-dessus gardent leur place pour les anciennes sauvegardes ; jmpaddr, delayed,
+       dsp_dma_*, WA0M, RA0M et MUL ne servent plus. PC est le pointeur de lecture du
+       programme, en avance d'une instruction sur IC, comme sur le matériel. */
+    u32 IC;            // instruction lue, exécutée au prochain cycle
+    u8 fS, fZ, fC, fV, fE;
+    u8 fEX, fEP, fES, fLE, fT0;
+    u8 paused;         // le programme attend la fin d'un DMA
+    u8 lps_exe;        // l'instruction en cours est répétée par LPS
+    u8 dma_prg;        // le DMA en cours charge la RAM de programme
+    u8 dma_bank;       // banque de RAM de données du DMA en cours
+    u8 demi_cycle;     // cycle SH-2 impair en attente (le DSP avance un cycle sur deux)
+    u8 ic_latch;       // IC ne correspond plus à ProgramRam[ic_adr] (remis à zéro, ou mot réécrit depuis)
+    u8 ic_adr;         // adresse d'où IC a été lu
+    s32 dma_reste;     // cycles DSP avant la fin du DMA en cours
+    u32 dma_prg_count; // mots lus pour la RAM de programme, pas encore rangés
+    u32 dma_prg_buf[256];
+    u32 RA0B, WA0B;    // adresses de lecture et d'écriture du DMA, en octets (27 bits)
+    u8 dma_add, dma_hold;
   } scudspregs_struct;
+
+/* scudsp.c */
+void ScuDspReset(void);
+void ScuDspRun(u32 sh2_cycles);
+u32 ScuDspReadPort(u32 addr);
+void ScuDspWritePort(u32 addr, u32 val);
+void ScuDspDecodeAll(void);
+void ScuDspFromOldState(void);
+void ScuDspSyncPublic(void);
 
 int ScuInit(void);
 void ScuDeInit(void);

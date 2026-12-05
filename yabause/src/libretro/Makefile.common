@@ -112,6 +112,7 @@ SOURCES_C := \
 	$(SOURCE_DIR)/sys/scsp/src/scspdsp.c \
 	$(SOURCE_DIR)/sys/scsp/src/scsp.c \
 	$(SOURCE_DIR)/sys/scu/src/scu.c \
+	$(SOURCE_DIR)/sys/scu/src/scudsp.c \
 	$(SOURCE_DIR)/sys/sh2/src/sh2core.c \
 	$(SOURCE_DIR)/sys/smpc/src/smpc.c \
 	$(SOURCE_DIR)/ctrl/src/stv.c \
