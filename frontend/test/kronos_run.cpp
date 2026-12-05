@@ -96,6 +96,7 @@ void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
                "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet] [--pace]\n"
+               "          [--son]              ajoute l'empreinte du son à la ligne de résultat\n"
                "          [--banc <préfixe>]   banc matériel (tests/materiel) : s'arrête quand le programme de test\n"
                "                               a fini, écrit <préfixe>.bin (bloc de résultats) et les captures de scènes\n",
                argv0);
@@ -106,7 +107,7 @@ void usage(const char* argv0) {
 int main(int argc, char** argv) {
   std::string core, bios, disc, shot, banc;
   unsigned frames = 600, shot_every = 0, tap_start = 0;
-  bool quiet = false, vulkan = false;
+  bool quiet = false, vulkan = false, son = false;
   bool pace = false;  // --pace : 60 images par seconde (comme un frontal), pour mesurer le processeur consommé au rythme réel
   std::vector<std::pair<std::string, std::string>> options;
   for (int i = 1; i < argc; ++i) {
@@ -121,6 +122,7 @@ int main(int argc, char** argv) {
     else if (a == "--tap-start") tap_start = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--banc") banc = next();
     else if (a == "--quiet") quiet = true;
+    else if (a == "--son") son = true;
     else if (a == "--vulkan") vulkan = true;
     else if (a == "--pace") pace = true;
     else if (a == "--option") {
@@ -153,12 +155,15 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  uint64_t audio_frames = 0;
+  uint64_t audio_frames = 0, audio_hash = 14695981039346656037ull;
   std::string error;
   {
     kronos::LibretroHost host;
     host.quiet = quiet;
-    host.set_audio_sink([&audio_frames](const int16_t*, size_t n) { audio_frames += n; });
+    host.set_audio_sink([&audio_frames, &audio_hash](const int16_t* s, size_t n) {
+      audio_frames += n;
+      for (size_t k = 0; k < n * 2; ++k) audio_hash = (audio_hash ^ static_cast<uint16_t>(s[k])) * 1099511628211ull;   // deux voies par échantillon
+    });
     host.set_directories(tmp.string(), tmp.string());
     for (const auto& [k, v] : options) host.set_option(k, v);
     if (vulkan) {
@@ -239,8 +244,11 @@ int main(int argc, char** argv) {
         std::fclose(out);
       }
     }
-    std::printf("%u images ; dernière image %ux%u ; son %llu échantillons ; empreinte %016llX\n", frames, host.frame_width(),
+    // --son : l'empreinte de tout le son produit s'ajoute en fin de ligne (la ligne par défaut ne change pas).
+    std::printf("%u images ; dernière image %ux%u ; son %llu échantillons ; empreinte %016llX", frames, host.frame_width(),
                 host.frame_height(), static_cast<unsigned long long>(audio_frames), static_cast<unsigned long long>(fnv(last)));
+    if (son) std::printf(" ; empreinte du son %016llX", static_cast<unsigned long long>(audio_hash));
+    std::printf("\n");
   }
   std::error_code ec;
   fs::remove_all(tmp, ec);
