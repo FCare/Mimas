@@ -460,3 +460,11 @@ plus en modes 0 et 2, décalage 7 avec une palette haute en mode 1) ; 4 scènes 
 Six scènes `R CRAM m DECALAGE d` font de même pour RBG0 (CRAOFB), en 16 et 256 couleurs : modèle
 identique à MiSTer ; Kronos en écart sur les six (son décalage d'un point de RBG0 passé x = 160 s'y
 ajoute).
+
+### Cellules en 16 M de couleurs (5 décembre, nuit)
+
+Six scènes `P N0 16MC ...` (NBG0, nom de motif en B0, huit accès aux motifs par cycle en A1), attendu
+du VDP2 de MiSTer simulé. Le modèle donne la même image sur cinq ; sur la sixième (deux mots, motifs
+2 x 2) il diffère sur une cellule dont les données débordent de A1 dans B0, où MiSTer lit autre chose
+(hors du manuel). Kronos rend les bons motifs mais avec le biais connu des couleurs sur 24 bits (+1 ou
++2 par composante) : écart sur les six.

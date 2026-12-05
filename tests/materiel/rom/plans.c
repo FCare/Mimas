@@ -259,6 +259,35 @@ void tests_plans(void) {
             sc_modele(nom, "VDP2 4");
             scene++;
           }
+  // cellules en 16 M de couleurs (NBG0) : huit accès aux motifs par cycle, tous les temps de la banque A1 ;
+  // le nom de motif en B0. Le manuel (table 3.4) n'en laisse pas autant : attendu du VDP2 de MiSTer simulé
+  for (mots = 0; mots < 3; mots++)
+    for (grand = 0; grand < 2; grand++) {
+      u32 page = mots == 2 ? (grand ? 0x1000 : 0x4000) : (grand ? 0x800 : 0x2000), ca = PLAN_A / page;
+      v2w(0x20, 0);
+      remplit_plan(PLAN_A, mots, grand, 4, 1);
+      v2w(0x18, 0x0FFF); v2w(0x1A, 0xFFFF);
+      v2w(0x14, 0x4444); v2w(0x16, 0x4444);
+      pose_cram(0);
+      v2w(0x28, (u16)(grand | (4 << 4))); v2w(0x2A, 0);
+      v2w(0x30, mots == 2 ? 0 : (u16)(0x8000 | (mots == 1 ? 0x4000 : 0) | (mots == 1 && grand ? 0 : 4)));
+      v2w(0x3A, 0);
+      v2w(0x3C, (u16)((ca >> 6) & 7));
+      v2w(0x40, (u16)((ca & 0x3F) * 0x0101)); v2w(0x42, (u16)((ca & 0x3F) * 0x0101));
+      v2w(0x70, (u16)(hasard() & 0x7FF)); v2w(0x72, 0); v2w(0x74, (u16)(hasard() & 0x7FF)); v2w(0x76, 0);
+      v2w(0xF8, 3); v2w(0xFA, 0);
+      v2w(0x20, 0x0001);
+      {
+        const char *m = "P N0 16MC 1M0 1X1 PL0";
+        for (i = 0; m[i]; i++) nom[i] = m[i];
+        nom[i] = 0;
+        nom[10] = mots == 2 ? '2' : '1';
+        nom[12] = mots == 1 ? '1' : '0';
+        if (grand) { nom[14] = '2'; nom[16] = '2'; }
+      }
+      sc_modele_sim(nom, "VDP2 4");
+      scene++;
+    }
 
   // ---- agrandissement, réduction, défilement fractionnaire (5.2) : NBG0 et NBG1, 16 et 256 couleurs
   {

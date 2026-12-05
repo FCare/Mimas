@@ -62,7 +62,7 @@ contenu, avec le même procédé.
 | NBG0 à NBG3 en cellules : motifs 1×1 et 2×2, nom de motif sur 1 mot (avec ou sans retournement) ou 2 mots, 16 et 256 couleurs, tailles de plan 1×1, 2×1, 2×2, cartes, défilement entier et à ses bornes, point 0 transparent ou non | M | fait (144 scènes à contenu aléatoire) |
 | NBG0 et NBG1 en cellules en 2048 et 32 768 couleurs (72 scènes) | M | fait |
 | Bitmaps de NBG0 et NBG1 : quatre tailles, de 16 à 16 M de couleurs, palette, bloc de VRAM, défilement (36 scènes) ; CRAM modes 1 et 2 | M | fait |
-| Cellules en 16 M de couleurs (huit accès par cycle, plus que la table 3.4 n'en laisse après un nom de motif) | M | à étudier |
+| Cellules en 16 M de couleurs (huit accès par cycle, plus que la table 3.4 n'en laisse après un nom de motif) | M | fait (6 scènes, attendu du VDP2 de MiSTer simulé : nom de motif en B0, huit accès aux motifs en A1) |
 | Agrandissement et réduction de NBG0 et NBG1 (incréments de 0,25 à 4, ZMCTL), défilement fractionnaire | M | fait (56 scènes) |
 | Mosaïque sur les quatre NBG, pavés de 1 à 16 points | M | fait (20 scènes) |
 | Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | M | fait (scènes `CY` et `P`, attendu du VDP2 de MiSTer simulé) |
@@ -140,7 +140,7 @@ refus est la liste de ce qui reste.
 | Tranche | Contenu | État |
 |---|---|---|
 | V2-1 | NBG en cellules, 16 et 256 couleurs, tous formats de nom de motif, tailles de plan, cartes, défilement entier | fait |
-| V2-2 | NBG en 2048 et 32 768 couleurs ; bitmaps (tailles, profondeurs jusqu'à 16 M) ; CRAM modes 1 et 2 | fait (reste : cellules en 16 M, décalages d'adresse CRAM non nuls) |
+| V2-2 | NBG en 2048 et 32 768 couleurs ; bitmaps (tailles, profondeurs jusqu'à 16 M) ; CRAM modes 1 et 2 | fait (cellules en 16 M et décalages d'adresse CRAM compris) |
 | V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | fait (76 scènes) ; 60 écarts, tous expliqués dans ECARTS.md |
 | V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | fait (33 scènes, 15 écarts expliqués) |
 | V2-5 | Calcul de couleur dans le modèle (rapport, addition, par le dessus ou le dessous, étendu, fenêtre de calcul), décalage de couleur, ombres, croisés avec trois plans à contenu et des sprites | fait (26 scènes, 4 écarts) ; gradation, écran de ligne et fond par ligne faits le 5 décembre (17 scènes) |
