@@ -630,5 +630,14 @@ Toutes les durées du banc (SMPC, SCSP, WDT) se mesurent au FRT, que Kronos fait
 (0xDE953 tics par image au lieu de 56 150, relevé « FRT TICS PAR IMAGE »). Elles sont maintenant
 rapportées aux tics nominaux d'une image (`bm_tics_vers_reels`, tics mesurés sur deux images) : l'écart
 du FRT reste vérifié à part, et les autres durées ne le répètent plus. Le WDT en minuterie d'intervalle
-(3 vérifications) est conforme pour CKS = 5, à 20 et 35 % près pour CKS = 6 et 7, et varie d'un
-lancement à l'autre (marqué `~*`).
+(3 vérifications ; WTCNT écrit compteur en marche, car MiSTer et Mednafen ignorent l'écriture quand
+TME = 0) est en écart et varie d'un lancement à l'autre (marqué `~*`).
+
+### Corrections du banc signalées par le fil des écarts (6 décembre)
+
+- SMPC simulé : l'entrée D3 (SRES_N, bouton de reset) n'était pas tirée à 1 ; le SMPC voyait le reset
+  enfoncé (SR = 5FH après INTBACK). Corrigé : 4FH, comme Mednafen.
+- Diviseur : un `else` mal rattaché remplaçait les cas limites par des valeurs tirées au hasard ;
+  corrigé, deux cas limites passent en écart (80000000H / 1 en dépassement, et un quotient
+  de 32 bits déclaré en dépassement par Kronos).
+- WDT : WTCNT s'écrit maintenant compteur en marche.
