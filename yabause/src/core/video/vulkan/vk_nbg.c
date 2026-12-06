@@ -204,6 +204,12 @@ void vknbg_fin_image(int nl) {
   vknbg_rec_line(nl);   /* écritures de la dernière ligne : bande de la dernière rangée */
   if (!vk_Vdp2RamSnap) return;
   const Vdp2* r = &vk_Vdp2LinesSnap[nl - 1];
+  /* seulement si la rangée est affichée : en NTSC 224 lignes (VBlankLineCount = 225), la ligne 224
+     a déjà rendu la rangée 223 ; calculer la rangée 224 avançait les accumulateurs d'une ligne de
+     trop, faux si RBG0 s'allume en cours d'image suivante (écart relevé par l'oracle au banc) */
+  const unsigned vres = (vk_Vdp2LinesSnap[0].TVMD >> 4) & 3;
+  const int rangees = vres == 2 ? 256 : vres ? 240 : 224;
+  if (nl - 1 >= rangees) return;
   if (rot_disp && (r->BGON & 0x30)) rot_row(nl - 1, r);
 }
 static void rot_row(int row, const Vdp2* r) {

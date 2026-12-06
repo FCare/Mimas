@@ -2205,7 +2205,10 @@ static void vk_line_capture(int L) {
   if (vk_applied_tvmd < 0 || L < 0 || L >= 270) return;
   Vdp2* r = &Vdp2Lines[L];
   const int sh = (_Ygl->rheight > 256) ? 1 : 0;
-  const int HShift = (_Ygl->rwidth >= 640) ? 0 : 1;
+  /* coordonnées horizontales des fenêtres en points de haute résolution si la ligne est en 640 ou
+     704 points (TVMD de la ligne, MiSTer W0_HIT) : _Ygl->rwidth n'est mis à jour qu'en fin d'image
+     et retardait d'une image au changement de résolution (écart relevé par l'oracle au banc) */
+  const int HShift = (r->TVMD & 2) ? 0 : 1;
   u32 scrAddr;
   if (r->VRSIZE & 0x8000) scrAddr = (((r->BKTAU & 0x7) << 16) | r->BKTAL) * 2;
   else scrAddr = (((r->BKTAU & 0x3) << 16) | r->BKTAL) * 2;
