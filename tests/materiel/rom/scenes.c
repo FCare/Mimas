@@ -236,6 +236,56 @@ void sc_modele_milieu(const char *nom, const char *ref, int ligne, int point, in
   REG32(BM_ETAT + 0x130) = 0;
 }
 
+// Changement par interruption de la minuterie 0 de la SCU (vecteur 43H, niveau 12) à la ligne `ligne`,
+// comme le font les jeux ; liste « KBL1 » pour le modèle (même attendu que sc_modele_coupe).
+static const u32 *it_adr;
+static const u16 *it_nouv;
+static int it_n;
+static void __attribute__((interrupt_handler)) it_t0(void) {
+  int i;
+  for (i = 0; i < it_n; i++) ecrit_coupe(it_adr[i], it_nouv[i]);
+  REG32(0x25FE00A4) = ~0x08u;                    // IST : minuterie 0 servie
+}
+static u32 sr_lit(void) { u32 v; __asm__ volatile("stc sr,%0" : "=r"(v)); return v; }
+static void sr_ecrit(u32 v) { __asm__ volatile("ldc %0,sr" : : "r"(v)); }
+static u32 vbr_lit(void) { u32 v; __asm__ volatile("stc vbr,%0" : "=r"(v)); return v; }
+void sc_modele_it(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv) {
+  volatile u32 *vbr = (volatile u32 *)vbr_lit();
+  u32 anc_v = vbr[0x43], sr = sr_lit(), ims = REG32(0x25FE00A0);
+  int i, f;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+  bm_etat_scene(1);
+  REG32(BM_ETAT + 0x130) = 0x4B424C31;           // "KBL1"
+  REG16(BM_ETAT + 0x134) = (u16)ligne;
+  REG16(BM_ETAT + 0x136) = (u16)n;
+  for (i = 0; i < n; i++) { REG32(BM_ETAT + 0x138 + i * 8) = adr[i]; REG32(BM_ETAT + 0x13C + i * 8) = nouv[i]; }
+  it_adr = adr; it_nouv = nouv; it_n = n;
+  vbr[0x43] = (u32)it_t0;
+  REG32(0x25FE0090) = (u32)ligne;                // T0C
+  REG32(0x25FE0098) = 1;                         // T1MD : minuteries en service
+  REG32(0x25FE00A4) = ~0x08u;
+  REG32(0x25FE00A0) = ims & ~0x08u;              // minuterie 0 démasquée
+  sr_ecrit((sr & ~0xF0u) | 0xB0u);               // masque 11 : le niveau 12 passe
+  for (f = 0; f < 16; f++) {
+    while (!(TVSTAT_C & 8)) {}
+    for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+    while (TVSTAT_C & 8) {}
+    if (f == 4) bm_scene_sans_attente(++numero);
+  }
+  sr_ecrit(sr | 0xF0u);
+  REG32(0x25FE00A0) = ims;
+  REG32(0x25FE0098) = 0;
+  vbr[0x43] = anc_v;
+  sr_ecrit(sr);
+  while (!(TVSTAT_C & 8)) {}
+  for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+  REG32(BM_ETAT + 0x130) = 0;
+}
+
 // ---- mise en place des plans unis ------------------------------------------------------
 // Motif 0x81 : plein de l'indice 1. Plans de NBG0 à NBG3 en VRAM 0x8000, 0xA000, 0xC000,
 // 0xE000 ; NBGn prend la palette 4 + n.

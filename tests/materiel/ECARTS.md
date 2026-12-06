@@ -781,3 +781,11 @@ reliées sur la Saturn ; la NMI est couverte par le SMPC (NMIREQ, CKCHG).
 gestionnaire de l'autovecteur de niveau 6 qui compte et efface SCIPD par SCIRE) ; la minuterie A est
 reliée au niveau 6 par SCILV0-2 et permise par SCIEB. Le 68000 tourne après SNDON, prend
 l'interruption et l'efface. Kronos est conforme.
+
+### Changements du VDP2 par interruption de la SCU (6 décembre)
+
+Deux scènes (`sc_modele_it`) : la minuterie 0 de la SCU (T0C = ligne) déclenche une interruption de
+niveau 12 dont le gestionnaire écrit le défilement X (ligne 100) ou huit couleurs de CRAM (ligne 60),
+comme les jeux ; même attendu que les scènes `T ... LIGNE n` faites par attente active. Kronos n'applique
+pas le défilement changé ainsi (écart sur toute la fin de l'écran, alors que la même écriture faite par
+attente active est conforme) et s'écarte de 218 points sur la CRAM.
