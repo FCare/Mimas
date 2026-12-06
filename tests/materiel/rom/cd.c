@@ -1,7 +1,7 @@
 // Bloc CD (ST-038-R1, interface CD) vu du SH-2 : commandes et réponses. Attendus du manuel, valeurs
 // précises de Mednafen (cdb.cpp) quand le manuel ne les donne pas ; le bloc CD de MiSTer est un SH-1 qui
 // exécute son propre programme, pas encore simulé ici. Le disque de test est porté à 4096 secteurs
-// (construire.sh) : la fin de disque est donc au FAD 150 + 4096.
+// (construire.sh) et suivi d'une piste 2 de 8 secteurs en mode 2 : fin de disque au FAD 150 + 4104.
 #include "banc.h"
 
 #define HIRQ   REG16(0x25890008)
@@ -14,7 +14,8 @@
 #define DONNEE16 REG16(0x25890000)  // le même en 16 bits
 #define CMOK   0x0001
 #define DRDY   0x0002
-#define FIN_DISQUE (150u + 4096u)
+#define PISTE2 (150u + 4096u)          // piste 2 : 8 secteurs en mode 2 (construire.sh)
+#define FIN_DISQUE (PISTE2 + 8u)
 
 static u16 r[4];
 
@@ -77,10 +78,11 @@ void tests_cd(void) {
   for (i = 0; i < 102; i++) { u32 h = DONNEE16; toc[i] = (h << 16) | DONNEE16; }
   commande(0x0600, 0, 0, 0);
   bm_verifie("CD TOC PISTE 1", 0x41000096, toc[0]);
-  bm_verifie("CD TOC PISTE 2 ABSENTE", 0xFFFFFFFF, toc[1]);
+  bm_verifie("CD TOC PISTE 2", 0x41000000 | PISTE2, toc[1]);
+  bm_verifie("CD TOC PISTE 3 ABSENTE", 0xFFFFFFFF, toc[2]);
   bm_verifie("CD TOC PISTE 99 ABSENTE", 0xFFFFFFFF, toc[98]);
   bm_verifie("CD TOC A0 PREMIERE PISTE", 0x41010000, toc[99]);
-  bm_verifie("CD TOC A1 DERNIERE PISTE", 0x41010000, toc[100]);
+  bm_verifie("CD TOC A1 DERNIERE PISTE", 0x41020000, toc[100]);
   bm_verifie("CD TOC A2 FIN DU DISQUE", 0x41000000 | FIN_DISQUE, toc[101]);
   bm_verifie("CD FIN TRANSFERT MOTS", 0x00CC, ((u32)(r[0] & 0xFF) << 16) | r[1]);
   // la même table lue en 32 bits (25818000H) : Mednafen sert la même file d'attente
@@ -168,6 +170,43 @@ void tests_cd(void) {
     }
     bm_verifie("CD LECTURE DE FICHIER", 1024, egaux);
     commande(0x7500, 0, 0, 0);                                  // Abort File
+    commande(0x48FC, 0, 0, 0);
+  }
+  // filtrage sur les sous-en-têtes (piste 2, mode 2) : filtre 0 « fichier = 1 », vrai vers la partition 0,
+  // faux vers la partition 1 (sémantique de Mednafen, TestFilterCond) ; puis copie (65H) et déplacement
+  // (66H) de secteurs de la partition 1 vers le filtre 2 (sans condition, vers la partition 2)
+  {
+    u32 p0, p1, p2;
+    commande(0x48FC, 0, 0, 0);
+    commande(0x3000, 0, 0x0000, 0);                            // le CD vers le filtre 0
+    commande(0x4200, 0x0000, 0x0001, 0x0000);                  // filtre 0 : fichier 1 (canal, masques à 0)
+    commande(0x4401, 0, 0x0000, 0);                            // mode : comparer le fichier
+    commande(0x4603, 0x0001, 0x0000, 0);                       // vrai -> partition 0, faux -> partition 1
+    commande(0x4601, 0x0200, 0x0200, 0);                       // filtre 2 : vrai -> partition 2
+    commande((u16)(0x1080 | (PISTE2 >> 16)), (u16)PISTE2, 0x0080, 0x0008);
+    for (i = 0; i < 2000; i++) { commande(0x5100, 0, 0x0000, 0); p0 = r[3]; commande(0x5100, 0, 0x0100, 0); if (p0 + r[3] >= 8) break; attente_vblank(); }
+    commande(0x5100, 0, 0x0000, 0); p0 = r[3];
+    commande(0x5100, 0, 0x0100, 0); p1 = r[3];
+    bm_verifie("CD FILTRE FICHIER 1 : VRAI", 4, p0);
+    bm_verifie("CD FILTRE FICHIER 1 : FAUX", 4, p1);
+    // premier secteur de la partition 1 : celui de rang 1 (fichier 2)
+    commande(0x6100, 0, 0x0100, 1);
+    for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+    { u32 h = DONNEE16; p2 = (h << 16) | DONNEE16; for (i = 2; i < 1024; i++) (void)DONNEE16; }
+    commande(0x0600, 0, 0, 0);
+    bm_verifie("CD PREMIER FAUX = RANG 1", 0x4D320001, p2);
+    commande(0x6502, 0x0000, 0x0100, 0x0002);                  // copie de 2 secteurs vers le filtre 2
+    for (i = 0; i < 100; i++) attente_vblank();
+    commande(0x5100, 0, 0x0200, 0); p2 = r[3];
+    commande(0x5100, 0, 0x0100, 0); p1 = r[3];
+    bm_verifie("CD COPIE : PARTITION 2", 2, p2);
+    bm_verifie("CD COPIE : SOURCE GARDEE", 4, p1);
+    commande(0x6602, 0x0000, 0x0100, 0x0002);                  // déplacement de 2 secteurs vers le filtre 2
+    for (i = 0; i < 100; i++) attente_vblank();
+    commande(0x5100, 0, 0x0200, 0); p2 = r[3];
+    commande(0x5100, 0, 0x0100, 0); p1 = r[3];
+    bm_verifie("CD DEPLACER : PARTITION 2", 4, p2);
+    bm_verifie("CD DEPLACER : SOURCE", 2, p1);
     commande(0x48FC, 0, 0, 0);
   }
 }

@@ -157,3 +157,6 @@ Les attendus des modèles (vdp2ref, simulations du VDP1 et du VDP2 de MiSTer) so
 `~/.cache/kronos-banc-attendus` (variable BANC_CACHE), commun à toutes les copies du dépôt, sous l'empreinte du modèle et de l'état de la scène : ils
 ne se recalculent que si la scène ou le modèle changent. Une passe ne fait alors plus tourner que
 l'émulateur et la comparaison. Le dossier peut être effacé sans risque.
+
+Le disque de test est une image CUE (`banc.cue`, `banc-pal.cue`) : piste 1 = l'ISO portée à 4096
+secteurs, piste 2 = 8 secteurs en mode 2 aux sous-en-têtes connus (`piste2.bin`), pour le bloc CD.

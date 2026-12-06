@@ -759,3 +759,12 @@ dans Kronos) et remet l'affichage en place. Écarts de Kronos : CKCHG352 et CKCH
 OREG31 (0EH et 0FH attendus), OREG10 ne reflète pas le changement d'horloge (66H puis 26H attendus,
 74H et 34H rendus), et les commandes durent bien moins que les 100 ms du SMPC (durées marquées `~`).
 SYSRES reste hors du banc : il relance toute la machine.
+
+### Bloc CD : piste 2 en mode 2, filtrage, copie et déplacement (6 décembre)
+
+Le disque de test devient une image CUE : piste 1 (l'ISO, 4096 secteurs) puis piste 2, 8 secteurs en
+mode 2 forme 1 aux sous-en-têtes connus (fichier 1 ou 2, canal, sous-mode 08H). Table des matières mise à
+jour (piste 2 au FAD 4246, A1 = piste 2, fin au FAD 4254). 9 vérifications de plus, attendus du manuel et
+de Mednafen (`TestFilterCond`, copie et déplacement vers un filtre) : un filtre « fichier = 1 » envoie
+4 secteurs vers sa connexion vraie et 4 vers la fausse, le premier faux est le secteur de rang 1, la copie
+garde la source, le déplacement la vide. Kronos est conforme sur les 9.

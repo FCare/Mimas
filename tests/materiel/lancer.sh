@@ -28,10 +28,10 @@ if [ "${1:-}" = "--tout" ]; then
   echo "=== PAL"; cat "$depot/banc-materiel-build/sortie-pal.txt"
   [ $c1 -ne 0 ] && exit $c1; exit $c2
 fi
-enregistrer=0; rendu=vulkan; opt="--vulkan"; pal=""; disque=banc.iso
+enregistrer=0; rendu=vulkan; opt="--vulkan"; pal=""; disque=banc.cue
 while [ "${1:-}" = "--enregistrer" ] || [ "${1:-}" = "--vulkan" ] || [ "${1:-}" = "--pal" ]; do
   [ "$1" = "--enregistrer" ] && enregistrer=1
-  [ "$1" = "--pal" ] && { pal="-pal"; disque=banc-pal.iso; }
+  [ "$1" = "--pal" ] && { pal="-pal"; disque=banc-pal.cue; }
   shift
 done
 rendu="$rendu$pal"
