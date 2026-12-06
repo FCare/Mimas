@@ -997,3 +997,12 @@ Virtua Fighter 2 et Sega Rally (jeux en 352 points) démarrent un peu plus tard 
   (Mednafen). Tranche CD : 56 conformes sur 56 ; jeux de référence identiques.
 - Réduction au quart (`Z ... X2AB`, `X400`) : l'attendu suit le manuel et Mednafen (modèle de l'hôte), plus
   MiSTer simulé (règle de Francois, fe8b6296a) : les 8 scènes sont conformes.
+
+### Minuterie 0, V-Blank OUT, coefficients en CRAM (7 décembre, nuit)
+
+- Attendus refaits selon MiSTer et Mednafen, d'accord entre eux (le manuel ne le montre que par une
+  figure) : V-Blank OUT arrive au début de la dernière ligne, le drapeau VBLANK vaut encore 1 à cet instant,
+  HBLANK-IN compte aussi pendant le retour vertical : le drapeau de la minuterie 0 se lève à la ligne T0C - 2.
+  Les scènes `T IT SCU` posent T0C = ligne + 1. Tout est conforme avec le cadencement des lignes fusionné.
+- `K CRAM` : attendu de l'oracle du rendu (manuel et Mednafen ; la simulation de MiSTer s'en écarte),
+  décision de Francois. Nouvelle marque ORA1 (`sc_modele_oracle`), oracle construit par `construire.sh`.

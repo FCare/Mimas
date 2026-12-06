@@ -83,7 +83,7 @@ static void it_minuterie0(void) {
   __asm__ volatile("ldc %0,sr" : : "r"(sr));
   bm_verifie("IT MINUTERIE 0 RECUES", 1, t0_compte >= 3 && t0_compte <= 5);
   bm_releve("IT MINUTERIE 0 NOMBRE", t0_compte);
-  bm_verifie("IT MINUTERIE 0 A LA LIGNE 60", 60, (t0_ligne + 1 >= 60 && t0_ligne <= 61) ? 60 : t0_ligne);   // à une ligne près, comme T0 A LA LIGNE n
+  bm_verifie("IT MINUTERIE 0 T0C 60 LIGNE 58", 58, (t0_ligne + 1 >= 58 && t0_ligne <= 59) ? 58 : t0_ligne);   // T0C - 2, comme T0 A LA LIGNE n   // à une ligne près, comme T0 A LA LIGNE n
 }
 
 static void dma_scu(void) {
@@ -141,10 +141,12 @@ void tests_scu(void) {
     T0C = cibles[k];
     attente_vblank();
     v = ligne_du_drapeau(0x08);
-    // VCNT compte les lignes depuis le haut de l'affichage ; la minuterie 0 compte les HBLANK depuis la
-    // fin du retour vertical : drapeau à la ligne T0C (à une ligne près, le temps de relire)
+    // VCNT compte les lignes depuis le haut de l'affichage ; la minuterie 0 compte les HBLANK-IN depuis
+    // V-Blank-OUT, qui arrive au début de la dernière ligne du retour vertical, et HBLANK-IN compte aussi
+    // pendant le retour vertical : drapeau à la ligne T0C - 2 (MiSTer, VDP2.sv et SCU.sv, et Mednafen,
+    // vdp2.cpp et scu.inc, d'accord ; le manuel ne le montre que par une figure) ; à une ligne près
     bm_verifie(k == 0 ? "T0 A LA LIGNE 40" : k == 1 ? "T0 A LA LIGNE 100" : "T0 A LA LIGNE 200",
-               cibles[k], (v + 1 >= cibles[k] && v <= cibles[k] + 1) ? cibles[k] : v);
+               cibles[k] - 2, (v + 1 >= cibles[k] - 2 && v <= cibles[k] - 1) ? cibles[k] - 2 : v);
   }
   // minuterie 1 : son drapeau remonte à chaque ligne ; deux montées de suite sont sur des lignes voisines
   T1S = 100;
@@ -170,7 +172,9 @@ void tests_scu(void) {
   bm_verifie("VBI A LA LIGNE 224", 224, (v + 1 >= 224 && v <= 225) ? 224 : v);
   bm_verifie("VBI AVEC VBLANK", 8, TVSTAT & 8);
   ligne_du_drapeau(0x02);
-  bm_verifie("VBO SANS VBLANK", 0, TVSTAT & 8);
+  // V-Blank-OUT arrive au début de la dernière ligne, le drapeau VBLANK ne retombe qu'à la ligne 0 : il vaut
+  // encore 1 (MiSTer et Mednafen d'accord ; le manuel ne dit rien du drapeau à cet instant)
+  bm_verifie("VBO AVEC VBLANK ENCORE", 8, TVSTAT & 8);
   IST = ~0x04u;
   {
     u32 i, h = 0;

@@ -88,6 +88,21 @@ void sc_tolerance(u32 t) { modele_tolerance = t; }      // écart admis sur 5 bi
 // Scène à modèle : pas d'image attendue ici, l'état complet est livré au modèle de l'hôte.
 // Scène à modèle dont l'attendu vient du VDP2 du cœur MiSTer simulé (modele/vdp2_mister) plutôt que
 // du modèle écrit d'après le manuel : pour ce que celui-ci ne rend pas (cycles d'accès à la VRAM).
+// Scène dont l'attendu vient de l'oracle du rendu (yabause/src/core/video/oracle, tests/oracle/scene.c) :
+// marque « ORA1 » à la place de « SIM2 ».
+void sc_modele_oracle(const char *nom, const char *ref) {
+  int i;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  bm_etat_scene(1);
+  REG32(BM_ETAT + 0x124) = 0x4F524131;            // "ORA1"
+  for (i = 0; i < 4; i++) attente_vblank();
+  bm_scene(++numero);
+  REG32(BM_ETAT + 0x124) = 0;
+}
+
 void sc_modele_sim(const char *nom, const char *ref) {
   int i;
   sc_debut(nom, ref);
@@ -295,7 +310,10 @@ void sc_modele_it(const char *nom, const char *ref, int ligne, int n, const u32 
   it_adr = adr; it_nouv = nouv; it_n = n;
   it_compte = 0; it_ligne = 0xFFFF;
   vbr[0x43] = (u32)it_t0;
-  REG32(0x25FE0090) = (u32)ligne;                // T0C
+  // T0C : la minuterie 0 lève son drapeau à la fin de la ligne T0C - 2 (MiSTer et Mednafen, rom/scu.c) ;
+  // le gestionnaire écrit pendant ce retour de ligne, le changement vaut à partir de la ligne T0C - 1 :
+  // T0C = ligne + 1 pour qu'il tombe sur la ligne nommée
+  REG32(0x25FE0090) = (u32)(ligne + 1);          // T0C
   REG32(0x25FE0098) = 1;                         // T1MD : minuteries en service
   REG32(0x25FE00A4) = ~0x08u;
   REG32(0x25FE00A0) = 0xBFFF & ~0x08u;           // minuterie 0 seule démasquée (IMS n'est qu'en écriture)

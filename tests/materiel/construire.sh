@@ -38,6 +38,8 @@ done
 
 # Modèle de référence du VDP2, pour l'hôte
 gcc -O2 -Wall -Wextra -o "$sortie/vdp2ref" "$ici/modele/vdp2ref.c"
+# oracle du rendu (attendu des scènes marquées ORA1)
+gcc -O2 -Wall -o "$sortie/vdp2oracle" "$ici/../oracle/scene.c" "$ici/../../yabause/src/core/video/oracle/vdp2_oracle.c" -I"$ici/../../yabause/src/core/video/oracle"
 # Modèle du tracé du VDP1 : le VDP1 du cœur MiSTer simulé par Verilator (Docker) ; sans lui, les
 # scènes « V1 ... » sont rapportées sans attendu
 "$ici/modele/vdp1_mister/construire.sh" "$sortie" || echo "attention : modèle du VDP1 non construit (Docker, copie du cœur MiSTer)"

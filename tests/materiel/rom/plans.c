@@ -916,7 +916,10 @@ void tests_plans(void) {
           v2w(0xE8, 0x0010);                                      // LNCLEN : RBG0
           v2w(0xEC, 0x0010); v2w(0x10C, 0x000C); v2w(0x10E, 0x0008);   // calcul de couleur de RBG0, rapports
         }
-        if (c[k].cram) { sc_modele_sim(nom, "VDP2 6.4"); mode_cram = -1; }
+        // coefficients en CRAM : le modèle du manuel ne les couvre pas et la simulation de MiSTer s'écarte de
+        // Mednafen (ECARTS.md) ; attendu de l'oracle du rendu (manuel et Mednafen, décision de Francois du
+        // 6 décembre 2026)
+        if (c[k].cram) { sc_modele_oracle(nom, "VDP2 6.4"); mode_cram = -1; }
         else sc_modele(nom, "VDP2 6.4");
         scene++;
       }

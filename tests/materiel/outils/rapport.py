@@ -165,6 +165,12 @@ def comparer_une_scene(prefixe, modele, n):
             if not os.path.exists(prog):
                 r["detail"] = "simulation du VDP2 absente (modele/vdp2_mister/construire.sh)"
                 return r
+        elif etat[0x124:0x128] == b"ORA1":
+            # attendu de l'oracle du rendu (tests/oracle/scene.c, construit par construire.sh)
+            prog = os.path.join(os.path.dirname(modele), "vdp2oracle")
+            if not os.path.exists(prog):
+                r["detail"] = "oracle du rendu absent (construire.sh)"
+                return r
         code, sortie_std, erreur = lance_modele(prog, base + ".etat", base + ".modele.ppm")
         if code != 0:
             r["detail"] = erreur.strip() or "échec du modèle"
