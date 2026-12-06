@@ -185,11 +185,18 @@ static inline int32_t rc_coord(uint32_t w16) { return (int32_t)((uint32_t)sext(w
 static inline int32_t mult_rc(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * (int64_t)b) >> 16); }
 static struct { int32_t xst, yst; int64_t kay; } rot_acc[2];
 
+static void rot_row(int row, const Vdp2* r);
 void vknbg_rot_line(int L) {
   if (L <= 0 || L >= (int)NBG_LINES || !vk_Vdp2RamSnap) return;
-  const int row = L - 1;  /* la ligne L de l'émulation affiche la rangée L - 1 */
   const Vdp2* r = &vk_Vdp2LinesSnap[L];
   if (!(r->BGON & 0x30)) return;
+  rot_row(L - 1, r);  /* la ligne L de l'émulation affiche la rangée L - 1 */
+  /* dernière rangée : état de la dernière ligne, accumulateurs avancés d'une ligne de plus (sinon
+     elle gardait les paramètres d'une image précédente ; écart relevé par l'oracle) */
+  const int nl = yabsys.VBlankLineCount < (int)NBG_LINES ? yabsys.VBlankLineCount : (int)NBG_LINES;
+  if (L == nl - 1) rot_row(L, r);
+}
+static void rot_row(int row, const Vdp2* r) {
   for (int s = 0; s < 2; ++s) {
     const uint32_t t = ((((uint32_t)(r->RPTA.part.U & 7) << 16) | r->RPTA.part.L) << 1 & 0x7FF7C) + (s ? 0x80 : 0);
     const int32_t Xst = rc_int_frac(snap32(t), 13), Yst = rc_int_frac(snap32(t + 4), 13), Zst = rc_int_frac(snap32(t + 8), 13);

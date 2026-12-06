@@ -1809,7 +1809,8 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   }
 
   int composed = 0;
-  if ((varVdp2Regs->TVMD & 0x8000) != 0) {
+  /* composition exacte : aussi affichage coupé (le fond si BDCLMD, MiSTer et Mednafen ; l'ancienne rendait du noir) */
+  if ((varVdp2Regs->TVMD & 0x8000) != 0 || vk_compo_exacte()) {
     upload_frame(cmd, fr, varVdp2Regs, new_atlas);
     rt3 = rnd_now();
 
