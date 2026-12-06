@@ -545,3 +545,44 @@ aucune vérification perdue, 127 gagnées (zoom et réduction des NBG, mosaïque
 par colonne, scènes `T ... LIGNE n`). Les onze scènes de réduction instables rendent maintenant la même
 image à chaque lancement : leur marqueur `~` est retiré (8 deviennent conformes). Restent marqués `~` :
 le relevé du FRT, l'heure relue par INTBACK et les durées du SMPC.
+
+## Corrections de l'émulateur (branche `ecarts-banc`, 6 décembre 2026)
+
+Fil chargé de corriger Kronos sur les écarts relevés ici. Banc complet avant : 955 conformes sur
+1194 (NTSC), 958 sur 1203 (PAL) ; après, avec la section SMPC en plus : 1016 sur 1226 et 1019 sur
+1235. Références réenregistrées sur cet état.
+
+| Correctif | Source | Vérifications repassées conformes |
+|---|---|---|
+| CRAM repliée : écriture dans les deux moitiés en mode 0, indice de couleur sur 11 bits, 1024 couleurs doublées en mode 2 | MiSTer et Mednafen (d'accord), figure 3.10 | `O Nn CRAM 0 DECALAGE` (2), `CRAM MODE 0 MOITIE HAUTE` et `BASSE`, `LC BIT 10 IGNORE`, `B N0 2K CRAM MODE 0` |
+| Décalage de couleur rangé exactement (9 bits signés) : il ajoutait 1 à chaque composante de toute image | MiSTer (`Color555To888`, `ColorOffset`), manuel 13 | `B N0 16M` (4), `P N0 16MC` (5), `B N0 256C CRAM MODE 2`, `O Nn CRAM 2 DECALAGE` (4) |
+| VDP1 : en RVB, bit 15 nul = transparent | MiSTer et Mednafen contre le manuel | `V1 NORMAUX` ; les autres scènes V1 ne gardent que les écarts de tracé |
+| Fenêtres aux coordonnées hors de l'écran | MiSTer (`W0_HIT`) | `W0 FIN HORS ECRAN` (2), `T0768`, `T0888`, `T1072`, `T0902` |
+| SMPC : SETTIME, OREG31, octets d'état d'INTBACK, durée des commandes | SMPC de MiSTer simulé, Mednafen | 19 (section SMPC : 32 sur 32 en NTSC) |
+| Rapport de calcul du fond (BKCCRT) sur un fond d'une seule couleur | manuel 12.1, MiSTer | `C PAR LE DESSOUS`, `C DESSOUS AVEC SPRITES`, `C ETENDU PAR LE DESSOUS` |
+| VDP1 : CEF tombe dès l'écriture de PTMR = 1 | MiSTer (`START_DRAW_PEND`) | `DECOUPE SYSTEME 0 0` (dépendait de la ligne où tombait l'écriture) |
+
+Deux défauts du banc trouvés au passage :
+- `rom/trace.c` écrivait FBCR = 0 avant chaque scène V1 depuis 1f858b4fa (changement de tampon à
+  chaque image, donc pendant la relecture) : les 35 scènes V1 sortaient en écart complet. Corrigé ici
+  (mode manuel gardé ; DIE et DIL écrits avec FCM = FCT = 1 et deux retours verticaux d'attente).
+- `CODE DE FIN RVB ECD 1` (`rom/vdp1.c`) attend que 7FFFH soit tracé avec ECD = 1 et SPD = 0, d'après
+  le manuel. MiSTer (`GetPattern` : `TP = ~DATA[15]`, quel que soit ECD) et Mednafen ne le tracent pas :
+  l'attendu est à refaire. La vérification est en écart depuis le correctif du code transparent.
+
+`construire.sh` accepte `BANC_TRANCHES=<masque>` (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé,
+32 cache, 64 SMPC) pour ne jouer que les tranches touchées par un correctif.
+
+### Écarts restants (NTSC, 210)
+
+| Famille | Nombre | Pourquoi ce n'est pas corrigé ici |
+|---|---|---|
+| RBG0, RBG1, RBG0 bitmap, coefficients (`R`, `R1`, `RB`, `K`) | 106 | décalage d'un point passé x = 160 et y = 112, motif de dépassement, décalage CRAM de RBG0, zone 512, mosaïque de RBG1 : le fil « rendu Vulkan seul » refait les RBG par ligne sur le GPU (branche `vulkan-seul`, 9a643afb2) ; aucun fichier RBG n'est touché ici pour ne pas le contredire |
+| Tracé du VDP1 (`V1`, 34 hors entrelacé et rotation) | 34 | anticrénelage, points écrits deux fois, arrondis du Gouraud et des textures déformées : le tracé de Kronos (calcul sur GPU par figure) n'est pas celui du matériel (lignes de Bresenham) ; c'est une réécriture du tracé |
+| VDP1 double entrelacement (`V1 ENTRELACE`, 5), rotation et 8 bits (`V1 ROTATION`, `V1 8 BITS`, 4), `8 BITS POINT` (3), `H8` (10), `T908` | 23 | Kronos garde un tampon de 512 x 256 points agrandi selon le mode (1024 de large en haute résolution, 512 de haut en double entrelacement) au lieu des dispositions du matériel (1024 x 256 octets, 512 x 512 octets, une trame par tampon) ; l'accès du processeur et l'affichage en 8 bits reposent sur cette forme (et sur la correction du ticket 1041 pour les types 8 à F). Un essai limité à l'accès du processeur (tampons d'échange de 1024 x 256) n'a rien changé au banc et n'est pas gardé |
+| Compteurs et drapeaux (`VCNT`, `LIGNES`, `HBLANK DANS VBLANK`, `HCNT`, `FRT`) | 14 | Kronos compte 225 lignes affichées et n'a pas de HBLANK pendant VBLANK ; le rendu par ligne de `vulkan-seul` s'appuie sur ce décompte (rangée r = ligne r + 1) : à faire avec ce fil |
+| Durées de tracé du VDP1 (`D`) | 7 | provisoires, liées au modèle de temps du VDP1 |
+| Réduction au quart (`Z ... X400`, `X2AB`) | 8 | artefact des cycles d'accès VRAM de MiSTer (5 cellules pour 4 lectures), Kronos n'émule pas ces cycles |
+| Gradation (`G`) | 5 | bord gauche : ce que MiSTer calcule avant le bord |
+| Calcul étendu sous l'écran de ligne (`LC ETENDU`, 4), `C ETENDU CONDITION FAUSSE`, ombre MSB (2), `C COULEUR 0 TYPE 0` | 8 | dans le shader de composition, où chaque cas porte des corrections tirées de jeux ; à reprendre un par un avec les jeux concernés sous les yeux |
+| `T CRAM` (2), `CY N0 256C UN SEUL MOTIF`, `P N0 16MC 2M0 2X2 PL0`, `CODE DE FIN RVB ECD 1` | 5 | un point de retard sur un changement de CRAM en cours d'image ; cycles VRAM ; donnée hors du manuel ; attendu du banc à refaire |
