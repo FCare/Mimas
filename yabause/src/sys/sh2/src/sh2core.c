@@ -2512,7 +2512,8 @@ void SH2StateSync(SH2_struct *context, StateIO *io)
    STA32(io, context->AddressArray, 0x100);
    ST32(io, context->target_cycles); ST32(io, context->cycles);
    ST8(io, context->isSleeping);
-   ST16(io, context->instruction);
+   // context->instruction n'est pas écrit : il garde le dernier code DÉCODÉ (pas exécuté),
+   // il dépend donc de ce que la table de code décodé contenait déjà.
    STS16(io, context->branchDepth);
    ST8(io, context->doNotInterrupt);
 

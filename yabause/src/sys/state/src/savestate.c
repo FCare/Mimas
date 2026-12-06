@@ -136,13 +136,12 @@ void StateSyncLegacy(StateIO *io, const char *tag, int (*save)(void **), int (*l
 void YabauseStateSync(StateIO *io);      /* yabause.c : ligne de temps de la machine */
 void MemoryStateSync(StateIO *io);       /* memory.c : RAM de travail, mémoire de sauvegarde */
 void SH2StateSync(SH2_struct *context, StateIO *io);   /* sh2core.c */
-/* Unités pas encore migrées : pont vers leur ancien bloc (structures brutes). */
-static void ScuStateSync(StateIO *io) { StateSyncLegacy(io, "SCU ", ScuSaveState, ScuLoadState); }
-static void SmpcStateSync(StateIO *io) { StateSyncLegacy(io, "SMPC", SmpcSaveState, SmpcLoadState); }
+void ScuStateSync(StateIO *io);              /* scu.c */
+void SmpcStateSync(StateIO *io);             /* smpc.c */
 void Vdp1StateSync(StateIO *io);             /* vdp1.c */
 void Vdp2StateSync(StateIO *io);             /* vdp2.c */
-static void CartStateSync(StateIO *io) { StateSyncLegacy(io, "CART", CartSaveState, CartLoadState); }
-static void Cs2StateSync(StateIO *io) { StateSyncLegacy(io, "CS2 ", Cs2SaveState, Cs2LoadState); }
+void CartStateSync(StateIO *io);             /* cs0.c */
+void Cs2StateSync(StateIO *io);              /* cs2.c */
 void SoundStateSync(StateIO *io);            /* scsp.c */
 int YabauseStateQuantum(int *signal_on);
 

@@ -25,6 +25,7 @@
 
 #include <stdlib.h>
 #include <stddef.h>
+#include "savestate.h"
 #include "scu.h"
 #include "debug.h"
 #include "memory.h"
@@ -1799,117 +1800,93 @@ void ScuSendExternalInterrupt15(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-int ScuSaveState(void ** stream)
+/* Sauvegarde d'état, section « SCU » (docs/SAVESTATE.md) : registres, minuteries,
+   interruptions en attente, moteur de DMA, DSP. Le décodage du programme du DSP est
+   refait au chargement. */
+static void ScuDmaInfoStateSync(scudmainfo_struct *d, StateIO *io)
 {
-   int offset;
-
-   // Version 6 : DSP réécrit (scudsp.c), état étendu.
-   ScuDspSyncPublic();
-   // Version 7 : état du moteur de DMA et interruption présentée au SH-2.
-   offset = MemStateWriteHeader(stream, "SCU ", 7);
-
-   // Write registers and internal variables
-   MemStateWrite((void *)ScuRegs, sizeof(Scu), 1, stream);
-
-   // Write DSP area
-   MemStateWrite((void *)ScuDsp, sizeof(scudspregs_struct), 1, stream);
-
-   MemStateWrite(incFlg, sizeof(int), 4, stream);
-   MemStateWrite((void *)dmastate, sizeof(dmastate), 1, stream);
-   MemStateWrite((void *)&currentInterrupt, sizeof(currentInterrupt), 1, stream);
-
-   return MemStateFinishHeader(stream, offset);
+   STS32(io, d->mode);
+   ST32(io, d->ReadAddress); ST32(io, d->WriteAddress);
+   STS32(io, d->TransferNumber);
+   ST32(io, d->AddValue); ST32(io, d->ModeAddressUpdate);
+   ST32(io, d->ReadAdd); ST32(io, d->WriteAdd);
+   ST32(io, d->InDirectAdress); ST32(io, d->id); ST32(io, d->consumedCycles);
 }
 
-//////////////////////////////////////////////////////////////////////////////
-
-// Taille de l'état du DSP dans les sauvegardes d'avant la version 6.
-#define DSP_OLD_SIZE offsetof(scudspregs_struct, IC)
-
-int ScuLoadState(const void * stream, UNUSED int version, int size)
+void ScuStateSync(StateIO *io)
 {
-   // Avant la version 7, un DMA en cours n'est pas décrit : il est abandonné (ScuDmaCheck).
-   memset(dmastate, 0, sizeof dmastate);
-   currentInterrupt = 0xFF;
-   needEvaluate = 1;
-   // Read registers and internal variables
-   ScuRegs->dma0.id = 1;
-   ScuRegs->dma1.id = 2;
-   ScuRegs->dma2.id = 3;
-   if (version >= 6) {
-      MemStateRead((void *)ScuRegs, sizeof(Scu), 1, stream);
-      MemStateRead((void *)ScuDsp, sizeof(scudspregs_struct), 1, stream);
-      MemStateRead(incFlg, sizeof(int), 4, stream);
-      if (version >= 7) {
-        MemStateRead((void *)dmastate, sizeof(dmastate), 1, stream);
-        MemStateRead((void *)&currentInterrupt, sizeof(currentInterrupt), 1, stream);
-      }
-      ScuDspDecodeAll();
-      return size;
+   Scu *r = ScuRegs;
+   scudspregs_struct *d = ScuDsp;
+   int i;
+
+   ScuDspSyncPublic();   // champs publics du DSP remis d'accord avec son état interne
+
+   ST32(io, r->D0R); ST32(io, r->D0W); ST32(io, r->D0C); ST32(io, r->D0AD); ST32(io, r->D0EN); ST32(io, r->D0MD);
+   ST32(io, r->D1R); ST32(io, r->D1W); ST32(io, r->D1C); ST32(io, r->D1AD); ST32(io, r->D1EN); ST32(io, r->D1MD);
+   ST32(io, r->D2R); ST32(io, r->D2W); ST32(io, r->D2C); ST32(io, r->D2AD); ST32(io, r->D2EN); ST32(io, r->D2MD);
+   ST32(io, r->DSTP); ST32(io, r->DSTA);
+   ST32(io, r->PPAF); ST32(io, r->PPD); ST32(io, r->PDA); ST32(io, r->PDD);
+   ST32(io, r->T0C); ST32(io, r->T1S); ST32(io, r->T1MD);
+   ST32(io, r->IMS); ST32(io, r->IST);
+   ST32(io, r->AIACK); ST32(io, r->ASR0); ST32(io, r->ASR1); ST32(io, r->AREF);
+   ST32(io, r->RSEL); ST32(io, r->VER);
+   ST32(io, r->timer0); ST32(io, r->timer1);
+   for (i = 0; i < 30; i++) {
+      ST8(io, r->interrupts[i].vector); ST8(io, r->interrupts[i].level);
+      ST16(io, r->interrupts[i].mask); ST32(io, r->interrupts[i].statusbit);
    }
-   if (version == 4) {
-      MemStateRead((void *)ScuRegs, sizeof(Scu)-sizeof(scudmainfo_struct)*3, 1, stream);
-      MemStateRead((void *)(&ScuRegs->dma0), sizeof(scudmainfo_struct)-sizeof(u32), 1, stream);
-      MemStateRead((void *)(&ScuRegs->dma1), sizeof(scudmainfo_struct)-sizeof(u32), 1, stream);
-      MemStateRead((void *)(&ScuRegs->dma2), sizeof(scudmainfo_struct)-sizeof(u32), 1, stream);
-      MemStateRead((void *)ScuDsp, DSP_OLD_SIZE, 1, stream);
-      MemStateRead(incFlg, sizeof(int), 4, stream);
-      ScuDspFromOldState();
-      return size;
+   ST32(io, r->NumberOfInterrupts);
+   STS32(io, r->timer1_counter);
+   ST32(io, r->timer0_set); ST32(io, r->timer1_set);
+   STS32(io, r->timer1_preset);
+   STS32(io, r->dma0_time); STS32(io, r->dma1_time); STS32(io, r->dma2_time);
+   STS32(io, r->ITEdge);
+   ScuDmaInfoStateSync(&r->dma0, io);
+   ScuDmaInfoStateSync(&r->dma1, io);
+   ScuDmaInfoStateSync(&r->dma2, io);
+
+   // DSP
+   STA32(io, d->ProgramRam, 256);
+   for (i = 0; i < 4; i++) STA32(io, d->MD[i], 64);
+   ST32(io, d->ProgControlPort.all);
+   ST8(io, d->PC); ST8(io, d->TOP); ST16(io, d->LOP);
+   STS32(io, d->jmpaddr); STS32(io, d->delayed);
+   ST8(io, d->DataRamPage); ST8(io, d->DataRamReadAddress);
+   STBYTES(io, d->CT, 4);
+   STS32(io, d->RX); STS32(io, d->RY);
+   ST32(io, d->RA0); ST32(io, d->WA0);
+   STS64(io, d->AC.all); STS64(io, d->P.all); STS64(io, d->ALU.all); STS64(io, d->MUL.all);
+   ST32(io, d->dsp_dma_instruction);
+   STS32(io, d->dsp_dma_wait);
+   ST32(io, d->dsp_dma_size);
+   ST32(io, d->WA0M); ST32(io, d->RA0M); ST32(io, d->dmy);
+   ST32(io, d->IC);
+   ST8(io, d->fS); ST8(io, d->fZ); ST8(io, d->fC); ST8(io, d->fV); ST8(io, d->fE);
+   ST8(io, d->fEX); ST8(io, d->fEP); ST8(io, d->fES); ST8(io, d->fLE); ST8(io, d->fT0);
+   ST8(io, d->paused); ST8(io, d->lps_exe); ST8(io, d->dma_prg); ST8(io, d->dma_bank);
+   ST8(io, d->demi_cycle); ST8(io, d->ic_latch); ST8(io, d->ic_adr);
+   STS32(io, d->dma_reste);
+   ST32(io, d->dma_prg_count);
+   STA32(io, d->dma_prg_buf, 256);
+   ST32(io, d->RA0B); ST32(io, d->WA0B);
+   ST8(io, d->dma_add); ST8(io, d->dma_hold);
+
+   // Moteur de DMA et interruptions
+   for (i = 0; i < 3; i++) {
+      scudmastate_struct *m = &dmastate[i];
+      STS32(io, m->actif); STS32(io, m->indirect); STS32(io, m->final);
+      STS32(io, m->read_add); STS32(io, m->write_add);
+      STS32(io, m->read_bus); STS32(io, m->write_bus); STS32(io, m->table_bus);
+      ST32(io, m->read_base); ST32(io, m->read_sub);
+      ST32(io, m->write_addr); ST32(io, m->count);
+      ST32(io, m->table_addr);
+      ST64(io, m->buffer);
+      ST32(io, m->tab);
    }
-   if (version < 3) {
-     MemStateRead((void *)ScuRegs, sizeof(Scu)-sizeof(scudmainfo_struct)*3, 1, stream);
-     ScuRegs->dma0.TransferNumber = 0;
-     ScuRegs->dma1.TransferNumber = 0;
-     ScuRegs->dma2.TransferNumber = 0;
+   ST8(io, currentInterrupt); ST8(io, needEvaluate);
+   ST8(io, accessCPUBus); ST8(io, accessVdp1Ram);
 
-     u32 ssize = DSP_OLD_SIZE
-       - sizeof(ScuDsp->dsp_dma_instruction)
-       - sizeof(ScuDsp->dsp_dma_wait)
-       - sizeof(ScuDsp->dsp_dma_size)
-       - sizeof(ScuDsp->WA0M)
-       - sizeof(ScuDsp->RA0M)
-       - sizeof(ScuDsp->dmy);
-
-     MemStateRead((void *)ScuDsp, ssize, 1, stream);
-
-     ScuDsp->dsp_dma_instruction = 0;
-     ScuDsp->dsp_dma_wait = 0;
-     ScuDsp->dsp_dma_size = 0;
-     ScuDsp->WA0M = 0;
-     ScuDsp->RA0M = 0;
-   }
-   else if (version == 3) {
-
-     MemStateRead((void *)ScuRegs, sizeof(Scu), 1, stream);
-
-     u32 ssize = DSP_OLD_SIZE
-       - sizeof(ScuDsp->dsp_dma_instruction)
-       - sizeof(ScuDsp->dsp_dma_wait)
-       - sizeof(ScuDsp->dsp_dma_size)
-       - sizeof(ScuDsp->WA0M)
-       - sizeof(ScuDsp->RA0M)
-       - sizeof(ScuDsp->dmy);
-
-     MemStateRead((void *)ScuDsp, ssize, 1, stream);
-     ScuDsp->dsp_dma_instruction = 0;
-     ScuDsp->dsp_dma_wait = 0;
-     ScuDsp->dsp_dma_size = 0;
-     ScuDsp->WA0M = 0;
-     ScuDsp->RA0M = 0;
-
-   }
-   else {
-     MemStateRead((void *)ScuRegs, sizeof(Scu), 1, stream);
-     MemStateRead((void *)ScuDsp, DSP_OLD_SIZE, 1, stream);
-   }
-
-
-   if (version >= 2) {
-     MemStateRead(incFlg, sizeof(int), 4, stream);
-   }
-   ScuDspFromOldState();
-   return size;
+   if (io->loading) ScuDspDecodeAll();
 }
 
 //////////////////////////////////////////////////////////////////////////////

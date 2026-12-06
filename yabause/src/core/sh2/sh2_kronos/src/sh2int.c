@@ -1081,7 +1081,9 @@ void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr) {
    qui attend la prochaine instruction, fonctions de sauvegarde du BIOS détournées). Ils sont
    écrits comme une liste (zone, indice, genre). Le reste de la table se déduit de la mémoire :
    au chargement tout est remis à « pas encore décodé », puis les crochets sont reposés.
-   Zone 8 (adresses sans mémoire) : les entrées qu'une écriture a sorties de SH2undecoded. */
+   Zone 8 (adresses sans mémoire) : non écrite. Une écriture y fait passer l'entrée de
+   SH2undecoded à decode, ce qui ne compte que pour un processeur qui exécuterait du code
+   hors de toute mémoire ; au chargement elle revient à SH2undecoded. */
 static opcode_func hookOfKind(u32 kind) {
   if (kind == 0) return decode;
   if (kind == 1) return decodeInt;
@@ -1126,7 +1128,7 @@ void SH2KronosStateHooks(SH2_struct *context, StateIO *io) {
       opcode_func f;
       ST8(io, zone); ST32(io, idx); ST8(io, kind);
       f = hookOfKind(kind);
-      if (zone < 9 && idx < (u32)cacheSize[zone] && f != NULL) cacheSet(cpu, (int)zone, idx, f);
+      if (zone < 8 && kind != 0 && idx < (u32)cacheSize[zone] && f != NULL) cacheSet(cpu, (int)zone, idx, f);
       else io->error = 1;
     }
     return;
@@ -1134,7 +1136,7 @@ void SH2KronosStateHooks(SH2_struct *context, StateIO *io) {
   // écriture : première passe pour compter, seconde pour écrire
   for (pass = 0; pass < 2; pass++) {
     if (pass == 1) ST32(io, count);
-    for (cid = 0; cid < 9; cid++) {
+    for (cid = 0; cid < 8; cid++) {
       u32 page, j;
       for (page = 0; page < zonePages(cid); page++) {
         if (codePages[cpu][cid][page] == 0) continue;
@@ -1144,8 +1146,7 @@ void SH2KronosStateHooks(SH2_struct *context, StateIO *io) {
           int kind;
           if (idx >= (u32)cacheSize[cid]) break;
           f = cacheCode[cpu][cid][idx];
-          if (cid == 8) kind = (f != SH2undecoded) ? 0 : -1;
-          else kind = (f != decode) ? kindOfHook(f) : -1;
+          kind = (f != decode) ? kindOfHook(f) : -1;
           if (kind < 0) continue;
           if (pass == 0) count++;
           else { u32 zone = (u32)cid, at = idx, k = (u32)kind; ST8(io, zone); ST32(io, at); ST8(io, k); }
