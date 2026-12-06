@@ -36,7 +36,6 @@
 #include "vidcs.h"
 #include "vdp1_compute.h"
 #include "vk_vdp1.h"
-#include "vk_rbg.h"
 #include "vk_nbg.h"
 extern void vk_vdp1_sync(void);
 /* Filtres d'agrandissement et lignes de balayage d'OpenGL (déclarations Vulkan par
@@ -118,7 +117,6 @@ typedef struct {
   VkDescriptorSet comp_set;  /* composition : plans et uniformes de cette image */
   VkDescriptorSet blit_set;  /* filtre de sortie : lit la composition */
   VkDescriptorSet up_set;    /* agrandissement : composition et table hq4x */
-  VkDescriptorSet rbg_set[2]; /* tracé des plans RBG : leur image calculée */
   KvkBuffer upload;    /* données par ligne puis atlas */
   KvkBuffer vertices;  /* positions puis coordonnées de texture des plans */
   KvkBuffer ubo;       /* uniformes de la composition */
@@ -861,12 +859,6 @@ static int vk_render_init(void) {
   vkAllocateDescriptorSets(g_vk.device, &dai, &R.layer_set);
   write_image_desc(R.layer_set, 1, R.cram.view);
   write_image_desc(R.layer_set, 2, R.cmap.view);
-  for (unsigned f = 0; f < R.nframes; ++f)
-    for (int k = 0; k < 2; ++k) {
-      vkAllocateDescriptorSets(g_vk.device, &dai, &R.frame[f].rbg_set[k]);
-      write_image_desc(R.frame[f].rbg_set[k], 1, R.cram.view);
-      write_image_desc(R.frame[f].rbg_set[k], 2, R.cmap.view);
-    }
   dai.pSetLayouts = &R.blit_set_layout;
   for (unsigned f = 0; f < R.nframes; ++f) vkAllocateDescriptorSets(g_vk.device, &dai, &R.frame[f].blit_set);
   dai.pSetLayouts = &R.up_set_layout;
@@ -1072,7 +1064,6 @@ static void vk_render_deinit(void) {
   buffer_destroy(&disp_stage);
   disp_pending = 0;
   if (!g_vk.device || !R.ready) return;
-  vkrbg_deinit();
   vk1_deinit();
   vkDeviceWaitIdle(g_vk.device);
   vknbg_deinit();
@@ -1177,7 +1168,6 @@ int YglInit(int width, int height, unsigned int depth) {
   (void)depth;
   g_ygl_backend.tm_realloc = vk_tm_realloc;
   g_ygl_backend.program_change = vk_program_change;
-  g_ygl_backend.rbg_update = RBGGenerator_update;
   if (_Ygl == NULL) _Ygl = (Ygl*)calloc(1, sizeof(Ygl));
   else memset(_Ygl, 0, sizeof(Ygl));
   _Ygl->rwidth = 320;
@@ -1459,75 +1449,6 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs, i
 /* DrawVDP2Screen : trace les quadrilatères d'un plan dans sa cible. Renvoie 1 si
    quelque chose a été tracé (sinon la cible n'est même pas effacée, comme en
    OpenGL, et le plan n'entre pas dans la composition). */
-static int draw_screen(VkCommandBuffer cmd, KvkFrame* fr, int id, size_t* voff) {
-  /* RBG : les quadrilatères lisent l'image calculée par rbg_compute (interuput_texture). */
-  YglLevel* level = &_Ygl->vdp2levels[id];
-  int ret = 0;
-  if (level->prgcurrent == 0) return 0;
-  int any = 0;
-  for (int j = 0; j < level->prgcurrent + 1 && j < level->prgcount; ++j)
-    if (level->prg[j].currentQuad != 0) any = 1;
-  if (any) {
-    VkClearValue clear = {{{0.0f, 0.0f, 0.0f, 0.0f}}};
-    VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    rbi.renderPass = R.layer_pass;
-    rbi.framebuffer = R.layer_fb[id];
-    const unsigned tw = R.layer[id].width, th = R.layer[id].height;
-    rbi.renderArea.extent.width = tw;
-    rbi.renderArea.extent.height = th;
-    rbi.clearValueCount = 1;
-    rbi.pClearValues = &clear;
-    vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-    VkViewport vp = {0.0f, 0.0f, (float)tw, (float)th, 0.0f, 1.0f};
-    VkRect2D sc = {{0, 0}, {tw, th}};
-    vkCmdSetViewport(cmd, 0, 1, &vp);
-    vkCmdSetScissor(cmd, 0, 1, &sc);
-    float push[18];
-    memcpy(push, &_Ygl->rbgModelView.m[0][0], 16 * sizeof(float));
-    push[16] = _Ygl->vdp2hdensity;
-    /* Ygl_uniformNormalCram : u_emu_height = rheight / height pour les RBG, 1 sinon */
-    push[17] = (id == RBG0 || id == RBG1) ? (float)_Ygl->rheight / (float)_Ygl->height : 1.0f;
-    for (int j = 0; j < level->prgcurrent + 1 && j < level->prgcount; ++j) {
-      YglProgram* p = &level->prg[j];
-      if (p->currentQuad == 0) continue;
-      if (p->band_y1 <= p->band_y0) continue;  /* bande vide (rendu par bandes) */
-      const size_t pos_bytes = (size_t)p->currentQuad * sizeof(float);
-      const size_t tc_bytes = pos_bytes * 2;
-      if (*voff + pos_bytes + tc_bytes > fr->vertices.size) break;  /* PROVISOIRE : tampon plein, le reste est perdu */
-      memcpy((char*)fr->vertices.mapped + *voff, p->quads, pos_bytes);
-      memcpy((char*)fr->vertices.mapped + *voff + pos_bytes, p->textcoords, tc_bytes);
-      const int cram = (p->prgid == PG_VDP2_NORMAL_CRAM || p->prgid == PG_VDP2_MOSAIC_CRAM);
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, cram ? R.pipe_cram : R.pipe_normal);
-      {
-        /* rendu par bandes : le programme ne trace que ses lignes */
-        VkRect2D bsc = sc;
-        if (p->band_y0 != 0 || p->band_y1 != YGL_BAND_ALL) {
-          const int lines = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
-          int y0 = (int)((long)th * p->band_y0 / lines), y1 = (int)((long)th * p->band_y1 / lines);
-          if (y0 < 0) y0 = 0;
-          if (y1 > (int)th) y1 = (int)th;
-          if (y1 < y0) y1 = y0;
-          bsc.offset.y = y0;
-          bsc.extent.height = (uint32_t)(y1 - y0);
-        }
-        vkCmdSetScissor(cmd, 0, 1, &bsc);
-      }
-      VkDescriptorSet set = p->interuput_texture ? fr->rbg_set[(p->interuput_texture - 1) & 1] : R.layer_set;
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, R.layer_layout, 0, 1, &set, 0, NULL);
-      vkCmdPushConstants(cmd, R.layer_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);
-      VkBuffer bufs[2] = {fr->vertices.buffer, fr->vertices.buffer};
-      VkDeviceSize offs[2] = {*voff, *voff + pos_bytes};
-      vkCmdBindVertexBuffers(cmd, 0, 2, bufs, offs);
-      vkCmdDraw(cmd, (uint32_t)(p->currentQuad / 2), 1, 0, 0);
-      *voff += (pos_bytes + tc_bytes + 255) & ~(size_t)255;
-      ret = 1;
-    }
-    vkCmdEndRenderPass(cmd);
-  }
-  for (int j = 0; j < level->prgcount; ++j) level->prg[j].currentQuad = 0;
-  level->prgcurrent = 0;
-  return ret;
-}
 
 static void clear_levels(void) {
   for (int i = 0; i < SPRITE; ++i) {
@@ -1759,34 +1680,20 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     upload_frame(cmd, fr, varVdp2Regs, new_atlas);
     rt3 = rnd_now();
 
-    for (int k = 0; k < 2; ++k)
-      write_image_desc_layout(fr->rbg_set[k], 0, vkrbg_view(k) ? vkrbg_view(k) : R.dummy.view,
-                              vkrbg_view(k) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     int drawScreen[enBGMAX] = {0};
-    size_t voff = 0;
-    /* Plans NBG calculés par le GPU, ligne par ligne (vk_nbg.c) ; sinon -1 : quadrilatères
-       préparés par le processeur. */
-    int nbg_mask = -1;
-    if (vknbg_active()) {
-      VkNbgTargets nt = {{R.layer[NBG0].view, R.layer[NBG1].view, R.layer[NBG2].view, R.layer[NBG3].view},
-                         R.layer[NBG0].width, R.layer[NBG0].height, R.layer_gen, R.cram.view, R.cmap.view, R.sampler,
-                         {R.layer[RBG0].view, R.layer[RBG1].view}, R.layer[RBG0].width, R.layer[RBG0].height};
-      nbg_mask = vknbg_render(cmd, (unsigned)(fr - R.frame), R.nframes, &nt);
-      if (nbg_mask >= 0 && vknbg_rbg_active()) {
-        /* couleur de ligne tirée des coefficients (KTCTL, KLCE) : 1 = RBG0, 2 = RBG1 */
-        const Vdp2* r1 = &Vdp2Lines[1];
-        _Ygl->useLineColorOffset[0] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[0] : 0;
-        _Ygl->useLineColorOffset[1] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[1] : 0;
-      }
+    /* Plans NBG et RBG calculés par le GPU, ligne par ligne (vk_nbg.c) ; -1 : rien de tracé. */
+    VkNbgTargets nt = {{R.layer[NBG0].view, R.layer[NBG1].view, R.layer[NBG2].view, R.layer[NBG3].view},
+                       R.layer[NBG0].width, R.layer[NBG0].height, R.layer_gen, R.cram.view, R.cmap.view, R.sampler,
+                       {R.layer[RBG0].view, R.layer[RBG1].view}, R.layer[RBG0].width, R.layer[RBG0].height};
+    const int nbg_mask = vknbg_render(cmd, (unsigned)(fr - R.frame), R.nframes, &nt);
+    if (nbg_mask >= 0) {
+      /* couleur de ligne tirée des coefficients (KTCTL, KLCE) : 1 = RBG0, 2 = RBG1 */
+      const Vdp2* r1 = &Vdp2Lines[1];
+      _Ygl->useLineColorOffset[0] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[0] : 0;
+      _Ygl->useLineColorOffset[1] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[1] : 0;
     }
     for (int i = 0; i < SPRITE; i++) {
-      if (nbg_mask >= 0 && (i <= NBG3 || vknbg_rbg_active())) {
-        drawScreen[i] = (nbg_mask >> i) & 1;
-        YglLevel* lv = &_Ygl->vdp2levels[i];
-        for (int j = 0; j < lv->prgcount; ++j) lv->prg[j].currentQuad = 0;
-        lv->prgcurrent = 0;
-      } else
-        drawScreen[i] = draw_screen(cmd, fr, i, &voff);
+      drawScreen[i] = nbg_mask >= 0 ? (nbg_mask >> i) & 1 : 0;
       if ((Vdp2External.disptoggle & (1 << i)) == 0) drawScreen[i] = 0;
     }
 
@@ -1821,24 +1728,10 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     for (int i = 0; i < 6; ++i)
       write_image_desc(fr->comp_set, (uint32_t)(1 + i), prio_layer[i] ? R.layer[prio_layer[i] - 1].view : R.dummy.view);
     {
-      /* coefficients de couleur de ligne des RBG (YglBlitTexture : 1 = RBG0, 2 = RBG1) */
-      int use0 = 0, use1 = 0;
+      /* couleurs de ligne tirées des coefficients de RBG0 et RBG1 : cibles de vk_nbg.c */
       for (int k = 0; k < 2; ++k) {
-        const int lo = drawScreen[k ? RBG1 : RBG0] ? (int)_Ygl->useLineColorOffset[k] : 0;
-        if (lo && lo == (int)_Ygl->linecolorcoef_tex[0]) use0 = 1;
-        if (lo && lo == (int)_Ygl->linecolorcoef_tex[1]) use1 = 1;
-      }
-      if (nbg_mask >= 0 && vknbg_rbg_active()) {
-        /* RBG calculés par vk_nbg.c : leurs couleurs de ligne sont ses cibles */
-        for (int k = 0; k < 2; ++k) {
-          const int used = drawScreen[k ? RBG1 : RBG0] && _Ygl->useLineColorOffset[k] && vknbg_lncl_view(k);
-          write_image_desc(fr->comp_set, (uint32_t)(9 + k), used ? vknbg_lncl_view(k) : R.dummy.view);
-        }
-      } else {
-      write_image_desc_layout(fr->comp_set, 9, use0 && vkrbg_lncl_view(0) ? vkrbg_lncl_view(0) : R.dummy.view,
-                              use0 && vkrbg_lncl_view(0) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-      write_image_desc_layout(fr->comp_set, 10, use1 && vkrbg_lncl_view(1) ? vkrbg_lncl_view(1) : R.dummy.view,
-                              use1 && vkrbg_lncl_view(1) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        const int used = drawScreen[k ? RBG1 : RBG0] && _Ygl->useLineColorOffset[k] && vknbg_lncl_view(k);
+        write_image_desc(fr->comp_set, (uint32_t)(9 + k), used ? vknbg_lncl_view(k) : R.dummy.view);
       }
     }
     if (vk1_ready()) {

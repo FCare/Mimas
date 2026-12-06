@@ -130,13 +130,11 @@ list(APPEND SOURCES
   ${SRC}/core/video/vulkan/vk_core.c
   ${SRC}/core/video/vulkan/vk_backend.c
   ${SRC}/core/video/vulkan/vk_vdp1.c
-  ${SRC}/core/video/vulkan/vk_rbg.c
   ${SRC}/core/video/vulkan/vk_nbg.c
   ${SRC}/core/video/vulkan/vk_vdp2_snap.c
   ${SRC}/core/video/vulkan/vk_vdp1_fil.c
   ${SRC}/core/video/vulkan/vidcs.c
   ${SRC}/core/video/vulkan/vdp1_compute.c
-  ${SRC}/core/video/vulkan/rbg_compute.cpp
   ${SRC}/core/video/vulkan/vidshared.c
   ${SRC}/core/video/vulkan/yglcache.c
   ${SRC}/core/video/vulkan/ygl_quads.c
