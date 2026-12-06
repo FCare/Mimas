@@ -59,6 +59,7 @@ extern void vk1x_ligne(const V1xLigne* l);
 extern void vk1x_flush_lot(void);
 extern int vk1x_lot_vide(void);
 extern void vk1x_note_coupe_vram(void);
+extern int vk1x_vram_lue(u32 adr, int taille);
 
 #define V1_RING 8192
 static V1Msg* ring = NULL;
@@ -87,9 +88,9 @@ static void apply(const V1Msg* m) {
     case V1_XCMD: vk1x_cmd(&m->x.xc); return;
     case V1_XLIGNE: vk1x_ligne(&m->x.xl); return;
     case V1_RAM:
-      /* PROVISOIRE : toute écriture en VRAM pendant un lot du tracé exact le clôt, pour que
-         les lignes déjà rangées lisent la VRAM d'avant (coupure plus fine : à faire) */
-      if (!vk1x_lot_vide()) { vk1x_note_coupe_vram(); vk1x_flush_lot(); }
+      /* une écriture dans une rangée de texture lue par une ligne du lot ouvert le clôt d'abord :
+         les lignes déjà rangées lisent la VRAM d'avant */
+      if (vk1x_vram_lue(m->addr, m->size)) { vk1x_note_coupe_vram(); vk1x_flush_lot(); }
       if (m->size == 1) T1WriteByte(vk1_ram, m->addr, (u8)m->val);
       else if (m->size == 2) T1WriteWord(vk1_ram, m->addr, (u16)m->val);
       else T1WriteLong(vk1_ram, m->addr, m->val);

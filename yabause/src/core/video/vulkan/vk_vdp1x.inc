@@ -36,6 +36,7 @@ static struct {
   u32 n_cmds, n_lines;
   int frame;
   u32 tvm;
+  u32 blocs[2048 / 32];      /* blocs de 256 octets de VRAM lus par les lignes du lot */
   /* mesures */
   unsigned long long lots, lignes, coupes_vram;
 } X;
@@ -222,6 +223,16 @@ void vk1x_flush_lot(void) {
   vk1x_disp(cmd, X_RESOLUTION, X.frame, &pc, VK1X_MOTS / 64);
   barrier(cmd);
   X.n_cmds = X.n_lines = 0;
+  memset(X.blocs, 0, sizeof(X.blocs));
+}
+
+/* Une écriture du processeur dans la VRAM du VDP1 touche-t-elle une rangée de texture lue par
+   une ligne du lot ouvert ? (Les tables de couleurs et de Gouraud sont déjà recopiées par le
+   marcheur.) */
+int vk1x_vram_lue(u32 adr, int taille) {
+  u32 b0 = (adr & 0x7FFFF) >> 8, b1 = ((adr + (u32)taille - 1) & 0x7FFFF) >> 8;
+  if (X.n_lines == 0) return 0;
+  return ((X.blocs[b0 >> 5] >> (b0 & 31)) & 1) || ((X.blocs[b1 >> 5] >> (b1 & 31)) & 1);
 }
 
 /* Fil VDP1 : une commande du marcheur (les lignes qui suivent s'y rapportent). */
@@ -245,6 +256,13 @@ void vk1x_ligne(const V1xLigne* l) {
   X.lot_lines[X.n_lines] = *l;
   X.lot_lines[X.n_lines].cmd = X.n_cmds - 1;
   X.n_lines++;
+  if (l->spr_read) {
+    /* octets de la rangée : tex_base en mots, largeur selon le mode de couleur */
+    const V1xCmd* c = &X.lot_cmds[X.n_cmds - 1];
+    u32 cm = (c->pmod >> 3) & 7, w = c->w;
+    u32 debut = (l->tex_base << 1) & 0x7FFFF, n = cm <= 1 ? (w + 1) / 2 : cm <= 4 ? w : 2 * w, b;
+    for (b = debut >> 8; b <= ((debut + n - 1) >> 8); b++) X.blocs[(b & 2047) >> 5] |= 1u << (b & 31);
+  }
 }
 
 void vk1x_report(void) {
