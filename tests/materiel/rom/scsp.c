@@ -31,6 +31,41 @@ static void minuterie(const char *nom, volatile u16 *reg, u16 bit, u16 ctl, u16 
   bm_verifie(nom, attendu, (mesure + marge >= attendu && mesure <= attendu + marge) ? attendu : mesure);
 }
 
+// attente de `us` microsecondes de temps émulé (FRT ramené au temps émulé)
+static void attend_us(u32 us) {
+  u32 t = 0, cible = (u32)(((unsigned long long)us * 26874000ull) / 8000000ull);
+  u16 av = frc(), tt;
+  while (bm_tics_vers_reels(t) < cible) { tt = frc(); t += (u16)(tt - av); av = tt; }
+}
+
+// Une tranche jouée et suivie par MSLC (100408H) : CA (bits 10-7) = nombre d'échantillons lus depuis SA,
+// par pas de 4096 ; SGC (bits 6-5) = état de l'enveloppe (0 attaque, 1 décroissance 1, 2 décroissance 2,
+// 3 relâchement). Tranche 0 : PCM 16 bits en 10000H, boucle normale 0 à FFFFH, hauteur 1 (44 100
+// échantillons par seconde), attaque instantanée (AR = 31), D1R = 0, sortie coupée (DISDL = 0).
+static void tranche(void) {
+  volatile u16 *t = (volatile u16 *)0x25B00000;
+  u32 i, v;
+  for (i = 0; i < 16; i++) t[i] = 0;
+  t[0] = (u16)((1u << 5) | 0x1);                               // LPCTL = 1 (boucle normale), SA[19:16] = 1
+  t[1] = 0x0000; t[2] = 0x0000; t[3] = 0xFFFF;                 // SA[15:0], LSA, LEA
+  t[4] = 0x001F;                                               // AR = 31, D1R = D2R = 0
+  t[5] = 0x001F;                                               // RR = 31, DL = 0
+  t[8] = 0x0000;                                               // OCT = 0, FNS = 0
+  t[0] = (u16)(t[0] | 0x1800);                                 // KYONB = 1, KYONEX = 1
+  attend_us(2000);
+  SREG(0x408) = 0x0000;                                        // MSLC = 0
+  v = SREG(0x408);
+  bm_verifie("TRANCHE ETAT APRES ATTAQUE", 1, (v >> 5) & 3);
+  attend_us(140000 - 2000);                                    // 6174 échantillons : CA = 1
+  bm_verifie("TRANCHE CA A 140 MS", 1, (SREG(0x408) >> 7) & 15);
+  attend_us(330000 - 140000);                                  // 14 553 échantillons : CA = 3
+  bm_verifie("TRANCHE CA A 330 MS", 3, (SREG(0x408) >> 7) & 15);
+  t[0] = (u16)((t[0] & ~0x0800) | 0x1000);                     // KYONB = 0, KYONEX = 1 : relâchement
+  attend_us(2000);
+  bm_verifie("TRANCHE ETAT RELACHEMENT", 3, (SREG(0x408) >> 5) & 3);
+  for (i = 0; i < 16; i++) t[i] = 0;
+}
+
 void tests_scsp(void) {
   static const u32 adr[4] = {0x00000, 0x12344, 0x40000, 0x7FFFC};
   u32 i;
@@ -82,4 +117,5 @@ void tests_scsp(void) {
     bm_verifie("MCIPD UN ECHANTILLON", 23, d <= 23 + 10 ? 23 : d);
   }
   MCIRE_ = 0x07FF;
+  tranche();
 }

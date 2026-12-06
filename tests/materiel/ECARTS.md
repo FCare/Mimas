@@ -656,3 +656,12 @@ le rend).
 5 vérifications (`rom/sh2.c`) : interruption du diviseur par le vecteur de VCRDIV, retenue par un masque
 du SR égal ou supérieur à son niveau, et, les deux en attente, le diviseur (niveau 10) servi avant la
 comparaison du FRT (niveau 6). Kronos est conforme.
+
+### SCSP : une tranche suivie par MSLC (6 décembre)
+
+4 vérifications (`rom/scsp.c`) : la tranche 0 joue un PCM 16 bits en boucle à 44 100 échantillons par
+seconde ; MSLC (100408H) la désigne et CA rend le nombre d'échantillons lus par pas de 4096, SGC l'état de
+l'enveloppe (manuel, et Mednafen : `CurrentAddr >> 12`, `EnvPhase`). Attendus : état 1 (décroissance 1)
+juste après une attaque instantanée, CA = 1 à 140 ms, CA = 3 à 330 ms, état 3 après le relâchement.
+Kronos rend l'état 3 après l'attaque, CA = 11 puis 13, et l'état 0 au relâchement : son moniteur de
+tranche ne suit pas la tranche jouée. Valeurs marquées `~` (statut seul comparé).
