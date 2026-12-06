@@ -2399,7 +2399,9 @@ static void vk_band_cut(int planes, int line);
 static void vk_band_end(int display, int redo);
 static int vk_applied_tvmd = -1;  /* TVMD de la résolution en place (Vdp2SetResolution) */
 
-void VIDCSVdp2Draw(void)
+/* Préparation par lignes en route : sans elle, les écritures en VRAM/CRAM et les lignes ne
+   sont pas relevées et l'image est tracée d'après l'état de fin d'image. */
+static void vk_vdp2_ensure_init(void)
 {
   static int init = 0;
   if (!init) {
@@ -2408,6 +2410,40 @@ void VIDCSVdp2Draw(void)
     vk_vdp2_init();
     init = 1;
   }
+}
+
+/* Résolution du VDP2 mise en place pour tvmd (fil VDP2 arrêté). */
+static void vk_apply_resolution(int tvmd)
+{
+  vk_vdp2_sync();
+  Vdp2SetResolution(tvmd);
+  vk_applied_tvmd = tvmd;
+  if (_Ygl->rwidth > YglTM_vdp2->width) {
+    int new_width = _Ygl->rwidth;
+    int new_height = YglTM_vdp2->height;
+    YglTMDeInit(&YglTM_vdp2);
+    YglTM_vdp2 = YglTMInit(new_width, new_height);
+  }
+  YglTmPull(YglTM_vdp2, 0);
+}
+
+/* Sauvegarde d'état (vdp2.c, Vdp2StateSync) : après un chargement, le rendu doit être
+   dans l'état où l'exécution continue l'aurait laissé à la fin de l'image : préparation par
+   lignes en route (sinon la première image est tracée d'après l'état de fin d'image) et
+   résolution en place (sinon la première fin d'image refait tout depuis l'état vivant). */
+void VIDCSStateVdp2Loaded(void)
+{
+  int tvmd;
+  vk_vdp2_ensure_init();
+#include "vk_live_begin.h"
+  tvmd = Vdp2Regs->TVMD;
+#include "vk_live_end.h"
+  vk_apply_resolution(tvmd);
+}
+
+void VIDCSVdp2Draw(void)
+{
+  vk_vdp2_ensure_init();
   YglCheckFBSwitch(1);
   /* La préparation de cette image a commencé à la ligne 0 avec la résolution en place.
      Si TVMD a changé, on arrête le fil VDP2, on applique la nouvelle résolution et la fin
@@ -2419,16 +2455,7 @@ void VIDCSVdp2Draw(void)
   const int display = (Vdp2Regs->TVMD & 0x8000) != 0;
 #include "vk_live_end.h"
   if (tvmd != vk_applied_tvmd) {
-    vk_vdp2_sync();
-    Vdp2SetResolution(tvmd);
-    vk_applied_tvmd = tvmd;
-    if (_Ygl->rwidth > YglTM_vdp2->width) {
-      int new_width = _Ygl->rwidth;
-      int new_height = YglTM_vdp2->height;
-      YglTMDeInit(&YglTM_vdp2);
-      YglTM_vdp2 = YglTMInit(new_width, new_height);
-    }
-    YglTmPull(YglTM_vdp2, 0);
+    vk_apply_resolution(tvmd);
     redo = 1;
   }
   vk_vdp2_frame_end(display, redo);

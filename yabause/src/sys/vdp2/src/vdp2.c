@@ -1318,6 +1318,8 @@ static void Vdp2RegsStateSync(Vdp2 *r, StateIO *io)
   ST16(io, r->COAR); ST16(io, r->COAG); ST16(io, r->COAB); ST16(io, r->COBR); ST16(io, r->COBG); ST16(io, r->COBB);
 }
 
+extern void VIDCSStateVdp2Loaded(void);   /* vulkan/vidcs.c */
+
 void Vdp2StateSync(StateIO *io)
 {
    Vdp2RegsStateSync(Vdp2Regs, io);
@@ -1337,6 +1339,7 @@ void Vdp2StateSync(StateIO *io)
       g_vdp2_msg_resync = 1;
       Vdp2Ram_Updated = 1;
       nbAddrToUpdate = 1;
+      VIDCSStateVdp2Loaded();
    }
 }
 
