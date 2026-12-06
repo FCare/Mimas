@@ -38,7 +38,9 @@ Ce que l'oracle prend à chacun :
 | Coefficients : lecture par point ou par ligne, banque non réservée = 0, CRAM, mode 2, couleur de ligne | MiSTer `CTData`, Mednafen `SetupRotVars` (concordants) | |
 | Coefficient mode 3 (Xp) | manuel et Mednafen | MiSTer décode sans brancher : PROVISOIRE |
 | Motif de dépassement (OVPNR) | MiSTer et Mednafen (nom de motif d’un mot complété par PNCNR ; sans effet en bitmap) | |
-| Cycles d'accès à la VRAM des NBG et RBG | Mednafen (`TileFetcher::Start`) | MiSTer lit au cycle : PROVISOIRE, à confronter à `vdp2sim` |
+| Cycles d'accès à la VRAM des NBG et RBG | Mednafen (`TileFetcher::Start`) : banques permises selon CYCxx et RDBS ; motif d'une banque sans accès lu à 0 | banque de noms de motif sans accès : rien d'affiché (MiSTer simulé, scènes « CY » du banc ; Mednafen affiche le motif 0) ; quatrième accès aux motifs en T7 en réduction au quart : non modélisé (MiSTer prend un autre motif) |
+| Fenêtres, aucune fenêtre en service en logique ET | MiSTer (jamais actif) | le manuel corrigé et Mednafen disent « tout l'écran actif » : MiSTer l'emporte selon la règle, point à faire trancher par Francois |
+| Gradation, colonnes 0 et 1 | non modélisé | MiSTer y mêle des points calculés avant le bord gauche |
 | Défilement par colonne | MiSTer (une entrée par cellule, première pour la cellule en partie visible) | repris de `vdp2ref` |
 
 ## La file de commandes par ligne
@@ -99,6 +101,44 @@ enregistrement (`V1xCmd`, `V1xLigne`). Le mode B n'écrit aucun tracé : il tien
 Ce qui dépend de `vdp1-exact` : `vdp1_exact.h` (types `V1xCmd`, `V1xLigne`, `V1xMemoire`,
 fonction `v1x_tracer_ligne`), les crochets `g_v1x_*` de `vdp1.c`. Rien dans l'oracle du VDP2 ne
 change : seul `vk_oracle.c` gagne une source de points.
+
+## Validation de l'oracle sur les scènes du banc
+
+`tests/oracle/lancer.sh <dossier d'états>` rend chaque état de scène (`.etat`, format KBE1 du banc
+matériel) avec l'oracle et le compare au VDP2 de MiSTer simulé (`vdp2sim`, référence prioritaire)
+et au modèle du manuel (`vdp2ref`). Sur 824 états d'une passe du banc (780 du VDP2) :
+
+- contre MiSTer simulé : 744 identiques au point près sur 772 ; les 28 autres sont des cas connus :
+  15 scènes de coefficients lus par ligne (la simulation rend RBG0 transparent, défaut connu du banc,
+  `MISTER.md` ; l'oracle y est identique au modèle du manuel), 8 réductions au-delà des limites
+  (X 2,AB ou 4 avec Y 7,FF ou 4 : quatrième motif lu en T7), 4 gradations (colonnes 0 et 1), 1 NBG0
+  en 256 couleurs avec un seul accès aux motifs ;
+- contre le modèle du manuel : 776 identiques sur 780 ; les 4 autres sont les scènes de cycles
+  d'accès où MiSTer donne raison à l'oracle.
+
+## Composition exacte du rendu Vulkan (correction issue de l'oracle)
+
+Premier essai (Sega Rally, 682 images) : 324 images en écart, toutes d'un à cinq crans par
+composante. Cause : l'ancienne composition (`vdp2_compose_glsl.c`, héritée d'OpenGL) calcule en
+flottants, avec des rapports k / 31 au lieu de (31 − k) / 32 et (k + 1) / 32 tronqués, des poids
+2/3 - 1/3 au calcul étendu, et arrondit au plus proche ; le fond par ligne y portait le décalage de
+couleur sans saturation haute.
+
+Remplacée par `vulkan/vk_compose_exacte.inc` : transcription GLSL de la composition de MiSTer, en
+entiers (même logique que l'oracle, écrite à part). Les plans calculés par `vk_nbg.c` sortent un
+format exact (couleur 24 bits ou indice de CRAM, priorité, calcul permis, palette) au lieu d'une
+couleur déjà résolue avec le bit de calcul dans le bit bas du bleu ; la composition lit les
+registres de chaque rangée dans le même tampon que les plans (fenêtres, mots de couleur de ligne
+et de fond relevés à chaque ligne par `vidcs.c`). `KRONOS_VDP2_COMPOSE=ancienne` (ou
+`KRONOS_VDP2_RBG=cpu`) garde l'ancienne composition et l'ancien format.
+
+Autres écarts corrigés côté Vulkan : NBG éteints selon les couleurs et la réduction de NBG0/NBG1
+(MiSTer, que NBG0/NBG1 soient en service ou non) ; calcul spécial mode 3 toujours permis pour un
+point RVB ; code de fonction spéciale d'un point RVB pris sur la couleur 24 bits ; couleur de ligne
+des coefficients prise que le point de RBG0 soit affiché ou non ; paramètres de rotation de la
+dernière rangée (ils restaient ceux d'une image précédente) ; affichage coupé : fond si BDCLMD.
+
+Après correction, Sega Rally (1500 images, une sur cinq comparée) : 196 images identiques sur 196.
 
 ## Mode de comparaison
 
