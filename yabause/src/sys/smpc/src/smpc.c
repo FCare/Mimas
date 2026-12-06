@@ -724,7 +724,8 @@ static void processCommand(void) {
 void SmpcExec(s32 t) {
   if (intback_wait_for_vblankout != 0)
   {
-    if (yabsys.LineCount == yabsys.MaxLineCount - 1)
+    // après VBLANK-OUT, qui tombe à la déciligne 12 de la dernière ligne (yabause.c, VLINE_STEP)
+    if ((yabsys.LineCount == yabsys.MaxLineCount - 1 && yabsys.DecilineCount > 12) || yabsys.LineCount == 0)
     {
       intback_wait_for_vblankout = 0;
       SmpcInternalVars->timing = 1;

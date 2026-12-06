@@ -758,6 +758,27 @@ multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Prop
     36 jeux de `JEUX_DE_TEST.md` (4000 images) ; banc matériel identique (1323 conformes sur
     1384) ; déterminisme stable.
 
+## Cadencement des lignes du VDP2 (branche `vdp2-lignes`, 6 décembre 2026)
+
+Sources : manuel du VDP2 (chapitre 2) et de la SCU (2.2), VDP2.sv de MiSTer, vdp2.cpp, vdp1.cpp et
+scu.inc de Mednafen (règle des sources du 6 décembre). Une ligne de Kronos L montre la rangée L - 1 ;
+la ligne du VDP2 commence à la déciligne 12 (`VLINE_STEP`, `yabause.c`), après HBLANK-IN.
+- VBLANK-IN au début de la ligne 224, 240 ou 256 (avant : une ligne plus tard) ; VBLANK-OUT au début
+  de la dernière ligne (avant : deux lignes plus tôt) ; drapeau VBLANK de TVSTAT jusqu'au début de la
+  ligne 0 ; échange des tampons du VDP1 au premier HBLANK-IN après VBLANK-OUT (ligne 0 de Kronos).
+- VCNT : numéro de ligne du VDP2, saut vers 1E6H... 1FFH au début de la synchronisation verticale
+  (MiSTer et Mednafen, contre la table 2.4 du manuel) ; double densité : V << 1 plus la trame.
+- HBLANK-IN vers la SCU à chaque ligne, retour vertical compris (minuterie 0 et 1 comprises).
+- VRESO : NTSC 224/240 (bit 5 ignoré), PAL 256 avec 10 ou 11 ; VBlankLineCount = lignes + 1 (257 en
+  PAL 256, borné à 256 avant).
+- Vérifié : mode exact identique à la référence à un cycle sur les huit jeux de `tests/ordonnanceur`
+  (traces réenregistrées : changement voulu de la référence) ; mode par défaut, six empreintes
+  inchangées, Virtua Fighter 2 et 3D Baseball décalés dans le temps (mêmes scènes, planche vue),
+  empreintes réenregistrées ; banc matériel : LIGNES AFFICHEES, VCNT ENTREE, SORTIE et MAX AFFICHAGE
+  conformes en 224 et 240 lignes ; scènes T conformes.
+- À FAIRE : trames de 262 et 263 lignes en entrelacé ; écran exclusif (HRESO 4 à 7) ; géométrie de la
+  ligne (1817 cycles quel que soit le nombre de points).
+
 ## Bus au cycle et étape D (branche `bus-cycle-exact`, 6 décembre 2026)
 
 Détail, mesures et sources : `docs/BUS_CYCLE_ETAPE_D.md`. Mode exact de l'ordonnanceur
