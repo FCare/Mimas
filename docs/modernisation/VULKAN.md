@@ -62,6 +62,55 @@ puis `frontend/test/jeux.sh` avec et sans `KRONOS_VDP2_NBG=cpu`.
 
 Ce qui suit est l'historique du portage (les chemins `opengl/...` n'existent plus).
 
+## Mode sans synchro et relecture de l'image (6 décembre 2026)
+
+**Mode sans synchro** de l'interface autonome (mesure des images par seconde réelles avec
+affichage) : `kronos --no-vsync <disque>` pour une session, ou menu Affichage > « Sans synchro
+(vitesse maximale) », enregistré dans `kronos.ini` (`no_vsync=1`). L'émulation n'est plus
+cadencée (une image émulée par image affichée, pas d'attente dans la boucle) et la chaîne
+d'images prend MAILBOX, sinon IMMEDIATE, repli FIFO ; elle est recréée à l'image suivante si
+le mode retenu change (`VkDisplay::set_no_vsync`). Les images par seconde réelles s'affichent
+dans le titre de la fenêtre et la barre de menus. Avec synchro, rien ne change : la boucle cadence
+à 59,94/50 et la présentation ne bloque pas sur la synchronisation verticale (MAILBOX d'abord,
+choix d'avant). Le son est joué trop vite et tronqué en mode sans synchro (au-delà de 0,15 s en
+attente, il est jeté). Mesure scriptée : `kronos --no-vsync --quit-after N --fps-from M [--fps-log]`.
+Sur la machine de Francois (RTX 2060 SUPER, Wayland), seul IMMEDIATE est proposé.
+
+**File Vulkan partagée** : l'affichage de l'interface soumettait et présentait sur la file du
+cœur sans tenir son verrou, alors que le fil VDP1 du cœur y soumet ses lots en même temps
+(`VkQueue` doit être protégée par l'appelant). Il prend maintenant
+`LibretroHost::vulkan_queue_mutex()` pour la soumission, la présentation, la recréation de la
+chaîne d'images et les `vkDeviceWaitIdle`.
+
+**Relecture (`read_rgb`, kronos-run)** : relire chaque image faisait tomber l'intro de Sega
+Rally de ~138 à 22-37 im/s. Découpage (`KRONOS_TIMING=1`) : préparation 0,8 ms, attente du GPU
+1,1 ms, **lecture de la mémoire mappée 17 ms**. La mémoire était `HOST_VISIBLE | HOST_COHERENT`
+sans `HOST_CACHED` : combinée en écriture, chaque lecture du processeur traverse le bus. Ce
+n'était donc ni du travail GPU en retard ni une synchronisation bloquante. Corrigé dans
+`frontend/host/vulkan_host.cpp` : mémoire `HOST_CACHED` (invalidée si non cohérente), tampon,
+mémoire mappée, tampon de commandes et barrière gardés d'une relecture à l'autre, attente de la
+barrière de la copie au lieu de `vkQueueWaitIdle`. Mesuré dos à dos sur l'intro (images 1100 à
+3650, machine chargée par d'autres campagnes, charge 10 à 20) : relecture 21,5 ms → 0,46 ms ;
+kronos-run avec relecture 32,6 → 109 im/s ; sans relecture 156 (avant) et 148 (après), même
+empreinte d'image. L'écart restant avec relecture (109 contre ~150) vient de l'attente du GPU à
+chaque image, qui supprime le recouvrement CPU/GPU ; une relecture différée (barrière attendue
+une image plus tard) le rattraperait mais demande que l'appelant accepte l'image N-1.
+Interface en mode sans synchro, avec affichage : 116 im/s (IMMEDIATE, charge 16 à 26). Même choix de mémoire pour la capture de
+fenêtre de l'interface (`--capture`).
+
+Synchronisations du cœur par image, relevées (`KRONOS_VK_TRACE=1`, `KRONOS_TIMING=1`) sur
+l'intro de Sega Rally : une soumission d'image par l'hôte, ~0,5 lot VDP1 par image soumis par
+le fil VDP1 dès la fin de sa liste, attente de la barrière de l'image N-3 seulement
+(`wait_sync_index`, 0,05 s en tout sur 3650 images), aucune attente dans la boucle sur les lots
+VDP1 (10 attentes, toutes aux changements de taille). Les `vkDeviceWaitIdle` du cœur sont tous
+hors de la boucle (création, changement de taille, sauvegarde d'état). Temps GPU : image
+(plans NBG, composition, sortie) 0,1 ms ; lots VDP1 4,3 ms en moyenne, 21 ms au plus (horodatages
+Vulkan) : c'est le prochain poste GPU à regarder, sans effet sur la cadence tant qu'il reste
+sous le temps d'une image.
+
+Outils : `kronos-run --fps-from N` (images par seconde de l'image N à la fin, fenêtres d'une
+seconde) et `--readback` (relecture de chaque image, avec son temps moyen).
+
 ## Recensement du rendu OpenGL actuel (4 décembre 2026)
 
 Tout le rendu vit dans `yabause/src/core/video/opengl` : environ 16 800 lignes, dont

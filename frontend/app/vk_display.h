@@ -20,6 +20,12 @@ class VkDisplay {
   ImTextureID texture_for(const retro_vulkan_image* image, unsigned width, unsigned height);
   // Instance et périphérique à donner à l'hôte libretro.
   LibretroHost::VulkanSetup setup() const;
+  // Mode sans synchro : présentation qui n'attend jamais la synchronisation verticale
+  // (MAILBOX, sinon IMMEDIATE, repli FIFO). La chaîne d'images est recréée à la
+  // prochaine image si le mode de présentation retenu change.
+  void set_no_vsync(bool on);
+  // Nom du mode de présentation en service (pour l'affichage des images par seconde).
+  const char* present_mode_name() const;
   // Capture de la dernière image rendue dans la fenêtre (RVB, de haut en bas).
   bool capture(std::vector<uint8_t>* rgb, int* w, int* h);
 

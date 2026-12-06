@@ -192,8 +192,9 @@ change n'est pas forcément une régression : comparer les planches.
   s'applique qu'en mode entrelacé.
   - Vérifié : VF2 (704x448 entrelacé), filtres adaptatif et bob, même empreinte qu'OpenGL ;
     options maillage amélioré et bandes améliorées sur Sega Rally, même empreinte qu'OpenGL.
-  - À FAIRE : filtres bilinéaire, bicubique, lignes de balayage et agrandisseurs (hq4x...),
-    inaccessibles depuis les options libretro actuelles.
+  - Lignes de balayage et agrandisseurs (hq4x, 4xBRZ, 6xBRZ) : faits ensuite (9faa781f6, voir
+    « Filtres de l'ancienne interface » plus bas) ; bilinéaire et bicubique : faits le 6 décembre
+    (branche `filtres-reductions`, voir le même paragraphe).
 
 - **Étape 5, déterminisme.** Deux causes trouvées :
   - le 68000 et le SCSP tournaient dans leur propre fil (`ScspAsynMainCpu`), une image entière
@@ -225,6 +226,15 @@ change n'est pas forcément une régression : comparer les planches.
   s'enchaînent avec des dépendances de sous-passe explicites.
   - Vérifié (sur llvmpipe, voir ci-dessous) : 4xBRZ et 6xBRZ lissent comme attendu, lignes de
     balayage visibles, interface autonome en 4xBRZ.
+  - **Bilinéaire et bicubique** (6 décembre 2026, branche `filtres-reductions`) : valeurs 1 et 2
+    de `kronos_video_filter_type` (anciens `AA_BILINEAR_FILTER`, `AA_BICUBIC_FILTER` d'OpenGL),
+    menu Affichage > Filtre de sortie de l'interface. Interpolation faite dans le shader
+    (`output_glsl.c` : 4 ou 16 points lus par texelFetch, l'échantillonneur reste au plus
+    proche) ; bicubique = noyau de Mitchell-Netravali B = 0, C = 0,75 de l'ancien filtre
+    OpenGL. Sortie de 4 fois l'image (2 fois au-delà de 300 lignes), 1 fois derrière un
+    agrandisseur. Vérifié sur la carte : Guardian Heroes image 1500, 1280x896, lissage visible,
+    orientation juste (écart moyen 1,6 au centre des points) ; sans filtre, empreinte inchangée.
+    Captures : `~/workspace/kronos-claude-filtres-captures/filtres-bilineaire-bicubique-planche.png`.
   - À VÉRIFIER : hq4x donne des bords proches d'un simple agrandissement ; à comparer à
     OpenGL. En OpenGL (libretro), ces filtres restent sans effet visible : l'image est
     ramenée à la taille du jeu.
@@ -673,6 +683,38 @@ Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé 
   justifié, à reporter dans l'attendu du banc par le fil qui le tient) et FRT TICS PAR IMAGE
   (relevé, 1 tic).
 
+## Mode sans synchro et relecture rapide (branche `no-vsync`, 6 décembre 2026)
+
+- Interface autonome : `--no-vsync` ou menu Affichage > « Sans synchro (vitesse maximale) »
+  (`no_vsync=1` dans `kronos.ini`) : émulation non cadencée, présentation MAILBOX, sinon
+  IMMEDIATE, repli FIFO ; images par seconde réelles dans le titre. Intro de Sega Rally avec
+  affichage : 116 im/s (machine chargée). Le son n'est pas utilisable dans ce mode (mesure).
+- Relecture de l'image par l'hôte (`read_rgb`) : 21,5 ms → 0,46 ms ; kronos-run avec relecture
+  sur l'intro de Sega Rally 32,6 → 109 im/s. Cause : mémoire mappée non mise en cache. Détail
+  dans `VULKAN.md`, « Mode sans synchro et relecture de l'image ».
+- L'affichage de l'interface tient le verrou de la file Vulkan partagée avec le cœur.
+- `kronos-run --fps-from N` et `--readback` pour mesurer.
+
+## Tracé exact du VDP1 (branche `vdp1-exact`, 6 décembre 2026)
+
+Demande de Francois : un tracé du VDP1 identique au VDP1 de MiSTer au point près, écritures
+multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Proposition et état :
+`docs/modernisation/VDP1_EXACT.md` (section 9) ; banc : `tests/vdp1` (LISEZMOI.md).
+
+- Port C de l'automate de MiSTer (`sys/vdp1/src/vdp1_exact.c`) : 10 000 états aléatoires sur
+  10 000 identiques à MiSTer simulé, écriture par écriture. Le marcheur tourne dans le fil des
+  SH-2 et envoie les lignes au fil VDP1 ; le GPU trace chaque ligne et applique les écritures de
+  chaque mot du tampon dans l'ordre (`vdp1x_glsl.h`, `vk_vdp1x.inc`).
+- Fusionné dans `modernisation` le 6 décembre 2026 sur accord de Francois. Banc matériel : 1323 conformes sur 1384 (1278 avec l'ancien tracé), aucun recul hors quatre
+  relevés tirés du manuel que MiSTer contredit (arrondi de la demi-transparence, anticrénelage de
+  la ligne à 45°) : attendus changés.
+- PROVISOIRE : durées des commandes calées sur MiSTer simulé (écart médian 1 à 6 %), la simulation
+  servant les mémoires sans attente ; coupure du lot à une écriture en VRAM sur une texture en lecture ; mémoire de la file
+  de motifs estimée pour les rangées d'un motif.
+- Section VDP1 des sauvegardes d'état en version 5.
+- Restent en écart (comme avant) : tampon du VDP1 en 8 bits et en rotation, scènes de double
+  entrelacement du banc.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
@@ -869,7 +911,36 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   caches du SH7604 conforme. `lancer.sh --tout` fait les deux passes en parallèle (2 min 30) et
   les scènes sont comparées en parallèle. PROVISOIRE : onze scènes de réduction de NBG0/NBG1
   rendues différemment d'un lancement à l'autre par Kronos (marquées `~` dans les références,
-  statut seul comparé) ; cause à trouver dans le rendu Vulkan (`tests/materiel/ECARTS.md`).
+  statut seul comparé) ; réglé depuis, voir « Réductions des NBG : déterminisme » ci-dessous.
+
+- **Réductions des NBG : déterminisme** (6 décembre 2026, branche `filtres-reductions`).
+  - Cause : l'ancien tracé des cellules par le processeur (retiré en 7cdae5e85) dessinait chaque
+    cellule en quadrilatère texturé tiré d'un atlas et échantillonnait au centre du point d'écran,
+    soit (compteur + 0,5) × incrément. En réduction exacte (×1/2, ×1/4, et certaines positions de
+    X2AB avec fraction) chaque échantillon tombe pile sur la frontière de deux points de l'atlas : le
+    point retenu dépend de l'arrondi flottant des coordonnées interpolées, donc de la position de la
+    cellule dans l'atlas et du découpage en bandes, qui variaient d'un lancement à l'autre (atlas et
+    cache des motifs remplis par le fil VDP2). D'où des points isolés différents le long des bords de
+    cellules. Le déclencheur exact de la variation de la liste de quadrilatères n'a pas été isolé : ce
+    code n'existe plus.
+  - Correction : le calcul des NBG ligne par ligne sur le GPU (b6fd2a833, `vk_nbg.c`) prend la
+    coordonnée du manuel en entiers, partie fractionnaire jetée, sans atlas ni cache ni dépendance au
+    fil : déterministe par construction. Aucun nouvel état émulé (rien à ajouter aux KSS).
+  - Preuve : tranche « plans » du banc (`BANC_TRANCHES=4`, 615 scènes) jouée 5 fois avec le cœur de
+    la branche, une prise du verrou par passe : les 615 captures identiques octet pour octet entre les
+    5 passes. Le cœur 7cc2e4720 avec `KRONOS_VDP2_NBG=cpu` (ancien tracé), 2 passes : 6 scènes de
+    réduction diffèrent (`Z N0 016C X200 Y200 E/F`, `Z N0 016C X2AB Y7FF E/F`, `Z N1 016C X400 Y400 F`,
+    `Z N1 256C X200 Y200 E`), toutes de la liste des onze ; aucune autre. Planche :
+    `~/workspace/kronos-claude-filtres-captures/reductions-determinisme-avant-apres.png`.
+  - Sources : réduction à la moitié (8 scènes `X200`) : Kronos = modèle du manuel = VDP2 de MiSTer
+    simulé (`vdp2sim`, 0 point d'écart) ; Mednafen fait le même calcul (`T_DrawNBG` : `xc >> 8`,
+    `xc += xcinc`). Réduction au quart (8 scènes `X400`, `X2AB`) : Kronos = manuel = Mednafen ; MiSTer
+    diverge, la 3e cellule de chaque groupe de 8 points prend la palette et le retournement de la 2e
+    (et sur NBG1 la 4e cellule n'est pas affichée). Règle retrouvée au point près sur les 8 scènes ;
+    dans le code de MiSTer elle vient d'un indice de place partagé avec la réduction à la moitié en
+    256 couleurs, ce qui ressemble à une erreur du cœur : Kronos n'a pas été aligné, DÉCISION DE
+    FRANCOIS ATTENDUE (`tests/materiel/MISTER.md`). Planche :
+    `~/workspace/kronos-claude-filtres-captures/reduction-quart-kronos-mister.png`.
 
 ## Écarts du banc matériel corrigés (branche `ecarts-banc`, 6 décembre 2026)
 

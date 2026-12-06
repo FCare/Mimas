@@ -5,7 +5,8 @@
 #include "vk_core.h"
 #include "core.h"
 
-/* 1 : plans NBG calculés par le GPU ; 0 (KRONOS_VDP2_NBG=cpu) : cellules tracées par le processeur. */
+/* Toujours 1 : les plans NBG ne sont calculés que par le GPU (tracé des cellules par le
+   processeur retiré en 7cdae5e85, KRONOS_VDP2_NBG=cpu n'existe plus). */
 int vknbg_active(void);
 
 /* Registres d'affichage identiques (les compteurs HCNT, VCNT et l'état TVSTAT, qui changent à

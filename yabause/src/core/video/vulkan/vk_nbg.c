@@ -24,8 +24,8 @@
     composition (couleur résolue par la CRAM, bit de calcul de couleur dans le bit bas du
     bleu, rapport et priorité dans l'alpha).
 
-    KRONOS_VDP2_NBG=cpu : ancien tracé des cellules par le processeur (vidcs.c), gardé
-    comme référence de comparaison.
+    L'ancien tracé des cellules par le processeur (KRONOS_VDP2_NBG=cpu) a été retiré
+    (7cdae5e85) ; pour comparer, construire 7cc2e4720.
 */
 #include <stdlib.h>
 #include <string.h>
