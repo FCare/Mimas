@@ -196,3 +196,44 @@ clair ; à relire contre le manuel corrigé :
   ce qui s'affiche) ; écriture d'un octet dans le tampon du VDP1 (mode B) : mémoire ordinaire, un
   octet seul écrit (manuel : le tampon est une mémoire adressable à l'octet ; Kronos remplace le mot,
   écart de Kronos hors du rendu).
+
+## Résultats (6 décembre 2026, soir)
+
+Banc matériel NTSC, toutes les images composées comparées (`ORACLE=1 tests/materiel/lancer.sh`) :
+
+| Étape | Images identiques sur 21091 |
+|---|---|
+| départ de cette session | 19032 |
+| oracle : dernière rangée NTSC rendue une seule fois | 20919 |
+| Vulkan : fenêtres en haute résolution selon le TVMD de la ligne ; accumulateurs RBG en fin d'image | 20992 |
+| règle du manuel (fenêtres en ET, RPRCTL) | 20992 (banc : 1287 conformes, 1281 avant) |
+
+Restent 99 images, connues :
+- 36 images de l'écran de fin du banc (`20792` et suivantes) : tampon du VDP1 en mode rotation (TVM 2
+  et 3) ; l'oracle ne lit pas encore le tampon par les paramètres de rotation (à faire : MiSTer
+  `FB_DISP_A` avec `OUT_RX`/`OUT_RY`, mot `00xx` en TVM 3) ;
+- 19 images (`11742` à `11760`) : une cellule de NBG0 dont les motifs débordent sur une banque sans
+  accès aux motifs (hors du manuel ; MiSTer lit autre chose, l'oracle lit 0 comme Mednafen) ;
+- 32 images (`19266` à `19281`, `19416` à `19431`) : un seul point de NBG0 en écart, non expliqué ;
+- des images isolées (`4500`, `7934`, `9418`, `12961` à `13101`, `19051` à `19130`, `19814`) :
+  changements en cours d'image au moment où une scène est posée.
+
+Avec le tracé exact du VDP1 (branche d'essai rendu-oracle + vdp1-exact, mode B) : tampon du VDP1 du
+GPU identique à celui de l'oracle sur 20823 images comparées sur 20832 ; écarts : effacement réduit
+à un point (corrigé depuis dans l'oracle selon le manuel) et les sprites en 8 bits haute résolution,
+que le tracé exact du GPU ne range pas encore dans la disposition matérielle (constat pour vdp1-exact).
+
+Jeux de `JEUX_DE_TEST.md` (`tests/oracle/jeux.sh`, 2400 images, une image composée sur 20) :
+identiques : Quake, Albert Odyssey, Burning Rangers, Daytona USA CCE, Street Racer, Elevator Action²,
+Grandia, X-Men vs. Street Fighter, Mega Man X4, Radiant Silvergun, Virtual Mahjong ; Sega Rally
+(mode B) identique. Écarts : Panzer Dragoon II (1 image : dernière rangée PAL), Golden Axe The Duel
+(15 images : dernière rangée PAL, voir ETAT.md, VBlankLineCount borné à 256), Sonic R (5 images,
+texte « PRESS START », calcul de couleur : à examiner).
+
+Relancer :
+
+```bash
+ORACLE=1 tests/materiel/lancer.sh                                  # banc, journal banc-materiel-build/<copie>/oracle-vulkan/oracle.log
+tests/oracle/jeux.sh ~/.cache/kronos-oracle/jeux 2400 20 -- "Sonic R (Europe)" "Golden Axe - The Duel (Europe)"
+KRONOS_ORACLE=/chemin KRONOS_ORACLE_DEPUIS=<image composée> KRONOS_ORACLE_CAPTURES=4 build/frontend/kronos-run ...
+```
