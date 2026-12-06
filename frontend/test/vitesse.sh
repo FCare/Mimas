@@ -5,18 +5,17 @@
 # figent dans <sortie>/bin conviennent). Pour chaque passe et chaque dossier : temps
 # « SH-2+SCU » de la boucle principale, temps processeur de la boucle, empreinte.
 # À lancer machine calme : garder le minimum des passes (sous charge, 10 % d'écart d'une
-# passe à l'autre). Le script prend le verrou des campagnes pour qu'aucune ne démarre pendant
-# la mesure (KRONOS_SANS_VERROU=1 pour s'en passer).
+# passe à l'autre). Le script prend tous les emplacements de campagne (kronos-verrou --tout)
+# pour qu'aucune ne tourne pendant la mesure (KRONOS_SANS_VERROU=1 pour s'en passer).
 # Les KRONOS_* de l'environnement passent au cœur (KRONOS_TIMING vaut 1 par défaut).
 set -uo pipefail
 G="${1:?jeu}"; F="${2:?images}"; N="${3:?passes}"; shift 3
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
 ulimit -v 6000000
 export KRONOS_RTC="${KRONOS_RTC:-915148800}" KRONOS_TIMING="${KRONOS_TIMING:-1}"
-if [ -z "${KRONOS_SANS_VERROU:-}" ]; then
-  mkdir -p "$HOME/.cache"
-  exec 9>"$HOME/.cache/kronos-campagne.lock"
-  flock 9
+if [ -z "${KRONOS_SANS_VERROU:-}" ] && [ -z "${KRONOS_VERROU_PRIS:-}" ]; then
+  # Relance le script sous kronos-verrou --tout (une seule prise pour toute la mesure).
+  KRONOS_VERROU_PRIS=1 exec kronos-verrou --tout "$0" "$G" "$F" "$N" "$@"
 fi
 for r in $(seq 1 "$N"); do
   for b in "$@"; do

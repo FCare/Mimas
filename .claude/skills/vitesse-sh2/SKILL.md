@@ -58,8 +58,9 @@ les trois : l'avance rapide des boucles d'attente gagnait 5 % sur le premier et 
    d'avant puis d'après (`KRONOS_BIN=<dossier>`), `diff` des `empreintes.txt`.
 6. `frontend/test/determinisme.sh <sortie> 3000`.
 
-Les scripts 4 à 6 prennent le verrou `~/.cache/kronos-campagne.lock` : une seule campagne
-lourde à la fois sur la machine. `ulimit -v 6000000` est posé par les scripts.
+Les scripts de jeux prennent un emplacement de campagne par kronos-run avec `kronos-verrou`
+(`outils/kronos-verrou`, 16 emplacements partagés équitablement entre les fils) ;
+`vitesse.sh` les prend tous (`kronos-verrou --tout`) pour mesurer sur une machine calme. `ulimit -v 6000000` est posé par les scripts.
 
 # Finir
 

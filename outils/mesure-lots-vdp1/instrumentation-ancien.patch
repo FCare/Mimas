@@ -1,0 +1,160 @@
+diff --git a/yabause/src/core/video/vulkan/vdp1_compute.c b/yabause/src/core/video/vulkan/vdp1_compute.c
+index f004ffc72..48ec3bc50 100644
+--- a/yabause/src/core/video/vulkan/vdp1_compute.c
++++ b/yabause/src/core/video/vulkan/vdp1_compute.c
+@@ -850,6 +850,7 @@ static void drawPolygonLine(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, u3
+ 		.y = MIN(A.y, B.y)
+ 	};
+ 	if (outside) return;
++	{ extern int g_an_type; g_an_type = (int)type; }
+ 	vdp1_dispatch_lines(cmd_pol, nbTotalLines, nbLines, (type==DISTORTED)||(type==POLYGON), Bound, dx, dy);
+ }
+ 
+diff --git a/yabause/src/core/video/vulkan/vk_vdp1.c b/yabause/src/core/video/vulkan/vk_vdp1.c
+index f8dea59bf..84fb8f0b0 100644
+--- a/yabause/src/core/video/vulkan/vk_vdp1.c
++++ b/yabause/src/core/video/vulkan/vk_vdp1.c
+@@ -141,6 +141,55 @@ static void vk1_buffer_destroy(Vk1Buffer* b) {
+   memset(b, 0, sizeof(*b));
+ }
+ 
++
++/* ===== ANALYSE (non commitée) : horodatage GPU de chaque commande des lots VDP1 ===== */
++#include <stdio.h>
++#include "yabause.h"
++#define AN_MAXQ 8192
++typedef struct { int kind, type, dx, dy, n, prog; unsigned frame; } AnMeta;
++static VkQueryPool an_pool[VK1_BATCHES];
++static int an_n[VK1_BATCHES];
++static AnMeta an_meta[VK1_BATCHES][AN_MAXQ];
++static FILE* an_f;
++static double an_period = 1.0;
++static unsigned an_seq;
++int g_an_type = -1;
++static int an_on(void) { static int on = -1; if (on < 0) on = getenv("KRONOS_AN_FILE") != NULL; return on; }
++static void an_begin(int bi, VkCommandBuffer cmd) {
++  if (!an_on()) return;
++  if (!an_pool[bi]) {
++    VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
++    qi.queryType = VK_QUERY_TYPE_TIMESTAMP; qi.queryCount = AN_MAXQ;
++    vkCreateQueryPool(g_vk.device, &qi, NULL, &an_pool[bi]);
++    VkPhysicalDeviceProperties pp; vkGetPhysicalDeviceProperties(g_vk.gpu, &pp); an_period = pp.limits.timestampPeriod;
++  }
++  vkCmdResetQueryPool(cmd, an_pool[bi], 0, AN_MAXQ);
++  vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, an_pool[bi], 0);
++  an_n[bi] = 1;
++}
++static void an_mark(VkCommandBuffer cmd, int kind, int dx, int dy, int n) {
++  if (!an_on()) return;
++  int bi = V.cur;
++  if (an_n[bi] <= 0 || an_n[bi] >= AN_MAXQ) return;
++  vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, an_pool[bi], (uint32_t)an_n[bi]);
++  AnMeta* m = &an_meta[bi][an_n[bi]++];
++  m->kind = kind; m->type = g_an_type; m->dx = dx; m->dy = dy; m->n = n; m->prog = V.prog; m->frame = yabsys.frame_count;
++}
++static void an_harvest(int bi) {
++  if (!an_on() || an_n[bi] <= 1) { an_n[bi] = 0; return; }
++  if (!an_f) an_f = fopen(getenv("KRONOS_AN_FILE"), "w");
++  static uint64_t v[AN_MAXQ];
++  if (vkGetQueryPoolResults(g_vk.device, an_pool[bi], 0, (uint32_t)an_n[bi], sizeof(v), v, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
++    an_seq++;
++    for (int i = 1; i < an_n[bi]; ++i) {
++      const AnMeta* m = &an_meta[bi][i];
++      fprintf(an_f, "%u %u %d %d %d %d %d %d %.0f\n", an_seq, m->frame, m->kind, m->type, m->prog, m->dx, m->dy, m->n, (double)(v[i] - v[i - 1]) * an_period);
++    }
++    fprintf(an_f, "%u T %.0f\n", an_seq, (double)(v[an_n[bi] - 1] - v[0]) * an_period);
++  }
++  an_n[bi] = 0;
++}
++/* ===== fin ANALYSE ===== */
+ static void submit(VkCommandBuffer cmd, VkFence fence) {
+   VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+   si.commandBufferCount = 1;
+@@ -156,6 +205,7 @@ static Vk1Batch* begin(void) {
+   if (b->submitted) {
+     vkWaitForFences(g_vk.device, 1, &b->fence, VK_TRUE, UINT64_MAX);
+     b->submitted = 0;
++    an_harvest(V.cur);
+   }
+   vkResetFences(g_vk.device, 1, &b->fence);
+   vkResetCommandBuffer(b->cmd, 0);
+@@ -165,6 +215,7 @@ static Vk1Batch* begin(void) {
+   { static KvkGpuTimer bt[VK1_BATCHES]; kvk_timer_begin(&bt[V.cur], b->cmd, 1); b->timer = &bt[V.cur]; }
+   b->recording = 1;
+   b->used = 0;
++  an_begin(V.cur, b->cmd);
+   return b;
+ }
+ 
+@@ -184,6 +235,7 @@ void vk1_flush(int wait) {
+   unsigned long long t0 = wait ? now_ns() : 0;
+   Vk1Batch* b = &V.batch[V.cur];
+   if (b->recording) {
++    an_mark(b->cmd, 9, 0, 0, 0);  /* reste du lot (RBG...) */
+     if (b->timer) kvk_timer_end((KvkGpuTimer*)b->timer, b->cmd);
+     vkEndCommandBuffer(b->cmd);
+     submit(b->cmd, b->fence);
+@@ -196,6 +248,7 @@ void vk1_flush(int wait) {
+       if (V.batch[i].submitted) {
+         vkWaitForFences(g_vk.device, 1, &V.batch[i].fence, VK_TRUE, UINT64_MAX);
+         V.batch[i].submitted = 0;
++        an_harvest(i);
+       }
+     g_wait_ns += now_ns() - t0;
+   }
+@@ -312,6 +365,7 @@ void vk1_deinit(void) {
+   if (!V.ready) return;
+   vk1_report();
+   vk1_flush(1);
++  if (an_f) fclose(an_f);
+   vkDeviceWaitIdle(g_vk.device);
+   VkDevice d = g_vk.device;
+   for (int i = 0; i < NB_PRG; ++i)
+@@ -467,6 +521,7 @@ void vdp1_upload_ram(void) {
+     barrier(b->cmd);
+     VkBufferCopy region = {off, (VkDeviceSize)vdp1Ram_update_start, size};
+     vkCmdCopyBuffer(b->cmd, V.ring.buffer, V.ram.buffer, 1, &region);
++    an_mark(b->cmd, 5, (int)size, 0, 0);
+   }
+   vdp1Ram_update_start = 0x80000;
+   vdp1Ram_update_end = 0x0;
+@@ -508,6 +563,7 @@ void vdp1_dispatch_lines(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, int a
+     barrier(b->cmd);
+     bind_and_push(b->cmd, V.prog, L_DRAW, V.set[L_DRAW][V.frame], 2, dyn, &pc, sizeof(pc));
+     vkCmdDispatch(b->cmd, (uint32_t)((dx + 7) / 8), (uint32_t)((dy + 7) / 8), 1);
++    an_mark(b->cmd, 0, dx, dy, n);
+   }
+ }
+ 
+@@ -525,6 +581,7 @@ void vdp1_dispatch_cmd(vdp1cmd_struct* cmd, point tl, int wx, int wy) {
+   barrier(b->cmd);
+   bind_and_push(b->cmd, V.prog, L_DRAW, V.set[L_DRAW][V.frame], 2, dyn, &pc, sizeof(pc));
+   vkCmdDispatch(b->cmd, (uint32_t)wx, (uint32_t)wy, 1);
++  an_mark(b->cmd, 1, wx, wy, 0);
+ }
+ 
+ /* startVdp1Render : fige le programme, le tampon d'image et les uniformes. */
+@@ -583,6 +640,7 @@ void vdp1_clear(int id, float* col, int* lim) {
+   barrier(b->cmd);
+   bind_and_push(b->cmd, CLEAR, L_CLEAR, V.set[L_CLEAR][id & 1], 0, NULL, &pc, sizeof(pc));
+   vkCmdDispatch(b->cmd, (uint32_t)(_Ygl->vdp1width / VK1_LOCAL), (uint32_t)(_Ygl->vdp1height / VK1_LOCAL), 1);
++  an_mark(b->cmd, 2, _Ygl->vdp1width, _Ygl->vdp1height, 0);
+ }
+ 
+ /* Données du processeur (vdp1AccessTex) vers le tampon d'image en cours de tracé. */
+@@ -594,6 +652,7 @@ void vdp1_write(void) {
+   barrier(b->cmd);
+   bind_and_push(b->cmd, WRITE, L_WRITE, V.set[L_WRITE][_Ygl->drawframe & 1], 0, NULL, &pc, sizeof(pc));
+   vkCmdDispatch(b->cmd, (uint32_t)(_Ygl->vdp1width / VK1_LOCAL), (uint32_t)(_Ygl->vdp1height / VK1_LOCAL), 1);
++  an_mark(b->cmd, 3, _Ygl->vdp1width, _Ygl->vdp1height, 0);
+ }
+ 
+ /* Relecture par le processeur : le tracé en attente part et on l'attend. */
+@@ -631,6 +690,7 @@ void vk1_upload_access(int frame, const u32* data) {
+   region.imageExtent.height = 256;
+   region.imageExtent.depth = 1;
+   vkCmdCopyBufferToImage(b->cmd, V.ring.buffer, V.access[frame & 1].image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
++  an_mark(b->cmd, 6, 512, 256, 0);
+ }
+ 
+ int get_vdp1_tex(int id) { return id + 1; }
