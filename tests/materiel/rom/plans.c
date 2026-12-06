@@ -513,6 +513,9 @@ void tests_plans(void) {
       {"C ETENDU SANS SPR CRAM 1", 0x0407, 0x2000, 0, 0, 0, 0, 0, 0, 0, 1}, {"C ETENDU SANS SPR CRAM 2", 0x0407, 0x2000, 0, 0, 0, 0, 0, 0, 0, 2},
       {"C ETENDU MELES CRAM 1", 0x0447, 0x2020, 0, 0, 0, 3, 0, 0, 0, 1}, {"C ETENDU MELES CRAM 2", 0x0447, 0x2020, 0, 0, 0, 3, 0, 0, 0, 2},
       {"LC ETENDU CRAM 1", 0x0427, 0, 0, 0, 0, 0, 0, 0x07, 1, 1}, {"LC ETENDU CRAM 2", 0x0427, 0, 0, 0, 0, 0, 0, 0x07, 1, 2},
+      // décalage de couleur (13) sur des couleurs de CRAM modes 1 et 2 (RVB 5 et 8 bits) : attendu du cœur MiSTer simulé
+      {"C DECALAGE CRAM 1", 0, 0, 0, 0x006F, 0, 0, 0, 0, 0, 1}, {"C DECALAGE CRAM 2", 0, 0, 0, 0x006F, 0, 0, 0, 0, 0, 2},
+      {"C DECALAGE ET CALCUL CRAM 2", 0x0047, 0x2000, 0, 0x006F, 0, 0, 0, 0, 0, 2},
       {"LC FOND PAR LIGNE", 0, 0, 0, 0, 0, 0, 0, 0, 2}, {"LC FOND PAR LIGNE ET CALCUL", 0x0007, 0, 0, 0, 0, 0, 0, 0, 2},
       // gradation (12.2) : bord gauche selon le cœur MiSTer
       {"G GRADATION NBG0", 0xA001, 0, 0, 0, 0, 0, 0, 0, 0}, {"G GRADATION NBG1", 0xC003, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -640,6 +643,51 @@ void tests_plans(void) {
     v2w(0xEA, 0); v2w(0xEE, 0); v2w(0xEC, 0); v2w(0x24, 0); v2w(0x26, 0);
     v2w(0x108, 0); v2w(0x10A, 0);
     v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
+  }
+
+  // fonctions spéciales sur des bitmaps (10.3, 11.2, 12.3) : bits BMPR et BMCC de BMPNA. NBG0 et NBG1 en
+  // bitmaps de 256 couleurs (512 x 256, banques A0 et A1), NBG0 un cran sous NBG1.
+  {
+    static const struct { const char *nom; u16 sfprmd, sfccmd, sfcode, ccctl, bmpna; } f[] = {
+      {"S BITMAP PRIORITE BMPR", 0x0001, 0, 0, 0, 0x0020}, {"S BITMAP PRIORITE BMPR NUL", 0x0001, 0, 0, 0, 0x0000},
+      {"S BITMAP PRIORITE PAR POINT", 0x0002, 0, 0xA55A, 0, 0x0020},
+      {"S BITMAP CALCUL BMCC", 0, 0x0001, 0, 0x0001, 0x0010}, {"S BITMAP CALCUL BMCC NUL", 0, 0x0001, 0, 0x0001, 0x0000},
+      {"S BITMAP CALCUL PAR POINT", 0, 0x0002, 0x3CC3, 0x0001, 0x0010},
+      {"S BITMAP NBG1 BMPR ET BMCC", 0x0004, 0x0004, 0, 0x0002, 0x3000},
+    };
+    unsigned k;
+    v2w(0x20, 0);
+    for (i = 0; i < 0x40000; i += 4) REG32(VRAM2 + i) = hasard();
+    for (k = 0; k < sizeof f / sizeof f[0]; k++) {
+      v2w(0x20, 0);
+      mode_cram = -1;
+      v2w(0x0E, 0x0300);
+      for (i = 0; i < 0x400; i++) REG16(CRAM + i * 2) = (u16)hasard();
+      mode_cram = -1;
+      v2w(0x10, 0x4444); v2w(0x12, 0x4444); v2w(0x14, 0x5555); v2w(0x16, 0x5555);
+      v2w(0x18, 0xFFFF); v2w(0x1A, 0xFFFF); v2w(0x1C, 0xFFFF); v2w(0x1E, 0xFFFF);
+      v2w(0x28, 0x1212);                                         // NBG0 et NBG1 : bitmaps 512 x 256, 256 couleurs
+      v2w(0x2A, 0);
+      v2w(0x2C, f[k].bmpna);
+      v2w(0x3C, 0x0010);                                         // MPOFN : NBG1 dans le bloc 20000H
+      v2w(0x70, (u16)(hasard() & 0x1FF)); v2w(0x72, 0); v2w(0x74, (u16)(hasard() & 0xFF)); v2w(0x76, 0);
+      v2w(0x80, (u16)(hasard() & 0x1FF)); v2w(0x82, 0); v2w(0x84, (u16)(hasard() & 0xFF)); v2w(0x86, 0);
+      v2w(0xF8, 0x0504); v2w(0xFA, 0);                           // NBG0 4, NBG1 5
+      v2w(0x108, 0x140A);
+      v2w(0x24, 0); v2w(0x26, f[k].sfcode);
+      v2w(0xEA, f[k].sfprmd); v2w(0xEE, f[k].sfccmd);
+      v2w(0xEC, f[k].ccctl);
+      v2w(0x20, 0x0003);
+      for (i = 0; f[k].nom[i]; i++) nom[i] = f[k].nom[i];
+      nom[i] = 0;
+      sc_tolerance(f[k].ccctl ? 1 : 0);
+      sc_modele(nom, "VDP2 11.2 12.3");
+      scene++;
+    }
+    v2w(0x20, 0);
+    v2w(0xEA, 0); v2w(0xEE, 0); v2w(0xEC, 0); v2w(0x26, 0); v2w(0x2C, 0); v2w(0x3C, 0); v2w(0x28, 0);
+    v2w(0x108, 0);
+    for (i = 0x10; i < 0x20; i += 2) v2w(i, 0xFFFF);
   }
 
   // ---- RBG0 (chapitre 6), sans table de coefficients. Les transformations sont choisies pour
