@@ -256,8 +256,10 @@ static void nbg_cellule(const Ln* ln, const Ecran* s, int n, unsigned X, unsigne
   pn &= 0x7FFFF;
   /* Mednafen (TileFetcher) : banque sans cycle d'accès aux noms de motif de cet écran, nom lu à 0
      (PROVISOIRE : MiSTer lit la banque au cycle prévu, non modélisé ici) */
-  unsigned mot = 0, mot2 = 0;
-  if (ln->nt_ok[n][(pn >> 17) & 3]) { mot = v16(ln, pn); if (!one) mot2 = v16(ln, pn + 2); }
+  /* banque sans cycle d'accès aux noms de motif de cet écran : rien n'est affiché (MiSTer, scène
+     « CY N0 SANS NOM DE MOTIF » du banc ; Mednafen lit un nom nul et affiche le motif 0) */
+  if (!ln->nt_ok[n][(pn >> 17) & 3]) { p->on = 0; return; }
+  const unsigned mot = v16(ln, pn), mot2 = one ? 0 : v16(ln, pn + 2);
   unsigned car, pal, hf, vf, pr, scc;
   nom_motif(s->pncn, s->chsz, s->chcn, mot, mot2, &car, &pal, &hf, &vf, &pr, &scc);
   const uint32_t dcc = lire_motif(ln, car, s->chsz, s->chcn, X, Y, hf, vf, ln->cg_ok[n]);
@@ -745,10 +747,12 @@ void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
   uint32_t prev1 = 0, prev2 = 0;
   int bprev1 = 0, bprev2 = 0;
 
+  /* gradation, colonnes 0 et 1 : MiSTer y mêle des valeurs calculées avant le bord gauche, que ni
+     le manuel ni ce modèle ne reproduisent (écart connu, PROVISOIRE ; banc : scènes « GRADATION ») */
   for (int x = 0; x < ln->L; ++x) {
     /* sprite */
     Spr sd;
-    sprite_donnee(ln, e->vdp1 ? e->vdp1[x] : 0, &sd);
+    sprite_donnee(ln, (e->vdp1 && x >= 0) ? e->vdp1[x] : 0, &sd);
     const int wn = sd.wn && ((spctl >> 4) & 1);
     const int ccw = fenetre_active(ln, R(0xD6) >> 8, x, wn);   /* fenêtre de calcul de couleur */
     const unsigned sprin = (R(0xF0 + (sd.pr >> 1) * 2) >> ((sd.pr & 1) * 8)) & 7;
@@ -866,6 +870,7 @@ void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
       col = r;
     }
     if (fst.sd) col = demi(col);
+    if (x < 0) continue;
     s->rgb[x] = col;
     s->couche[x] = (uint8_t)fst.couche;
   }
