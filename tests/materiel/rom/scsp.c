@@ -7,6 +7,10 @@
 #define SREG(a)  REG16(0x25B00000 + (a))
 #define TIMA_    SREG(0x418)
 #define TIMB_    SREG(0x41A)
+#define TIMC_    SREG(0x41C)
+#define SCIEB_   SREG(0x41E)
+#define SCIPD_   SREG(0x420)
+#define SCIRE_   SREG(0x422)
 #define MCIPD_   SREG(0x42C)
 #define MCIRE_   SREG(0x42E)
 #define FRC_H REG8(0xFFFFFE12)
@@ -88,6 +92,21 @@ void tests_scsp(void) {
   minuterie("MINUTERIE A TIM FE CTL 3", &TIMA_, 0x0040, 3, 0xFE);
   minuterie("MINUTERIE A TIM F8 CTL 7", &TIMA_, 0x0040, 7, 0xF8);
   minuterie("MINUTERIE B TIM E0 CTL 1", &TIMB_, 0x0080, 1, 0xE0);
+  minuterie("MINUTERIE C TIM C0 CTL 2", &TIMC_, 0x0100, 2, 0xC0);
+  // côté 68000 (arrêté) : SCIPD voit les mêmes demandes (bit 6, minuterie A), effacées par SCIRE ;
+  // le bit 5 de SCIPD s'écrit à 1 (demande manuelle) ; SCIEB se relit
+  SCIRE_ = 0x07FF;
+  TIMA_ = 0x00F0;
+  attend_bit(0x0040);
+  bm_verifie("SCIPD MINUTERIE A", 0x40, SCIPD_ & 0x40);
+  SCIRE_ = 0x0040;
+  bm_verifie("SCIRE EFFACE MINUTERIE A", 0, SCIPD_ & 0x40);
+  SCIPD_ = 0x0020;
+  bm_verifie("SCIPD DEMANDE MANUELLE", 0x20, SCIPD_ & 0x20);
+  SCIRE_ = 0x07FF;
+  SCIEB_ = 0x0155;
+  bm_verifie("SCIEB RELU", 0x0155, SCIEB_ & 0x07FF);
+  SCIEB_ = 0;
   // MCIRE remet le drapeau à 0
   MCIRE_ = 0x0040;
   bm_verifie("MCIRE EFFACE LE DRAPEAU A", 0, (u32)(MCIPD_ & 0x0040));

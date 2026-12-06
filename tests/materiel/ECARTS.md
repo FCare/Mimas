@@ -665,3 +665,9 @@ l'enveloppe (manuel, et Mednafen : `CurrentAddr >> 12`, `EnvPhase`). Attendus : 
 juste après une attaque instantanée, CA = 1 à 140 ms, CA = 3 à 330 ms, état 3 après le relâchement.
 Kronos rend l'état 3 après l'attaque, CA = 11 puis 13, et l'état 0 au relâchement : son moniteur de
 tranche ne suit pas la tranche jouée. Valeurs marquées `~` (statut seul comparé).
+
+### SCSP : timer C et demandes vers le 68000 (6 décembre)
+
+Minuterie C (marquée `~*`, comme A et B) ; côté 68000 : SCIPD voit la demande de la minuterie A, SCIRE
+l'efface, le bit 5 de SCIPD s'écrit (demande manuelle) et SCIEB se relit. Kronos est conforme sur ces
+quatre registres.
