@@ -205,7 +205,7 @@ réelles peuvent être plus longues (`tests/materiel/ECARTS.md`, V1-5).
 | Sujet | MiSTer | Mednafen | Manuel |
 |---|---|---|---|
 | Pas de Gouraud | diviseur 5.12, départ avec fraction | Bresenham par composante | non précisé |
-| Demi-transparence | `a/2 + b/2`, MSB = fond OU origine | `(a + b) >> 1`, MSB de l'origine | non précisé |
+| Demi-transparence | `a/2 + b/2`, MSB = fond OU origine | `(a + b) >> 1`, MSB de l'origine | « half the sum » : `(a + b) / 2` (suivi depuis le 6 décembre au soir) |
 | Gouraud + ombre (CCB 5) | fond inchangé | écrit 0 | non précisé |
 | Pré-découpe, échange des bouts | toute ligne qui entre dans la zone quand une arête entière est dehors en x | lignes horizontales seulement | « lignes verticales et horizontales » |
 | Arrêt d'une ligne sortie de la zone | zone système, sens de marche | zone utilisateur en mode intérieur, sinon système | non précisé |
@@ -525,11 +525,20 @@ garder l'ancien tracé en repli.
 - Les tables de couleurs et de Gouraud ne sont relues que par les commandes qui s'en servent ; les
   autres gardent les anciennes valeurs.
 
-### Changement d'attendus du banc matériel
+### Règle d'arbitrage (Francois, 6 décembre 2026 au soir)
 
-Trois relevés tirés du manuel (`DEMI TRANSP SUR FOND MSB 1`, `GOURAUD DEMI TRANSP`, `T691 DEMI
-TRANSP CUMULEE`) prennent l'arrondi de MiSTer, `a/2 + b/2` (Mednafen et l'ancien attendu :
-`(a + b) / 2`) ; `LIGNE DIAGONALE 45` attend les points d'anticrénelage de MiSTer, en (i, i − 1).
+Le manuel corrigé fait foi ; s'il n'est pas clair, MiSTer ; s'il est clair mais que MiSTer et
+Mednafen s'accordent précisément contre lui, MiSTer et Mednafen. Appliquée au tracé exact :
+- **demi-transparence** (CCB 3 et 7) : le manuel écrit « one half (average) the sum », soit
+  `(a + b) / 2` par composante, comme Mednafen ; MiSTer seul prend `a/2 + b/2`. Le tracé exact et la
+  simulation de MiSTer du banc (`tests/materiel/modele/vdp1_mister/adapte.py`) suivent le manuel ;
+- **anticrénelage des lignes et polylignes** : le manuel ne le décrit que pour les sprites déformés
+  et les polygones et ne dit rien des lignes ; pas clair, MiSTer fait foi (points d'anticrénelage,
+  Mednafen n'en met pas). `LIGNE DIAGONALE 45` attend donc les points en (i, i − 1) ;
+- **code transparent RVB** (bit 15 nul) : MiSTer et Mednafen d'accord contre le manuel, inchangé ;
+- arrondis du Gouraud, file de motifs, pré-découpe, CCB 5 : le manuel ne dit rien, MiSTer.
+
+Banc matériel après ces choix : 1331 conformes sur 1384.
 
 ### Mesures
 

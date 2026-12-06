@@ -16,6 +16,26 @@ def remplace(a, b):
 # et 14 à 0) s'accordent pour ne jamais tracer un point dont le bit 15 est nul ; on garde MiSTer
 # (décision de Francois : MiSTer et Mednafen d'accord l'emportent sur la doc). Code de fin : 7FFFH,
 # celui de MiSTer, qui prime sur Mednafen (bit 15 à 0 et bit 14 à 1).
+#
+# Demi-transparence (CCB 3 et 7, fond au bit 15 à 1) : le manuel corrigé écrit « one half (average)
+# the sum of the data of the original graphic and the background », soit (a + b) / 2 par
+# composante, comme Mednafen ; MiSTer prend a/2 + b/2 (une unité de moins quand les deux sont
+# impairs). Règle de Francois (6 décembre 2026, soir) : un manuel clair l'emporte sur MiSTer seul.
+remplace("""	function bit [15:0] ColorCalc(""", """	function RGB_t ColorAvg(input RGB_t CA, input RGB_t CB);
+		RGB_t CR;
+		bit [5:0] R, G, B;
+		R = {1'b0,CA.R} + {1'b0,CB.R};
+		G = {1'b0,CA.G} + {1'b0,CB.G};
+		B = {1'b0,CA.B} + {1'b0,CB.B};
+		CR.R = R[5:1]; CR.G = G[5:1]; CR.B = B[5:1];
+		return CR;
+	endfunction
+
+	function bit [15:0] ColorCalc(""")
+remplace("""			3'b011: begin A = BACK[15] ? ORIG_HALF : ORIG_ONE; B = BACK[15] ? BACK_HALF : '0;       MSB = BACK[15] | ORIG[15]; end""",
+         """			3'b011: begin A = BACK[15] ? ColorAvg(ORIG_ONE, BACK_ONE) : ORIG_ONE; B = '0;       MSB = BACK[15] | ORIG[15]; end""")
+remplace("""			3'b111: begin A = BACK[15] ? GOUR_HALF : GOUR_ONE; B = BACK[15] ? BACK_HALF : '0;       MSB = BACK[15] | ORIG[15]; end""",
+         """			3'b111: begin A = BACK[15] ? ColorAvg(GOUR_ONE, BACK_ONE) : GOUR_ONE; B = '0;       MSB = BACK[15] | ORIG[15]; end""")
 open(os.path.join(sys.argv[2], "VDP1_pkg.sv"), "w").write(s)
 s = open(os.path.join(sys.argv[1], "VDP1.sv")).read()
 remplace("input      [ 7: 0] DBG_EXT\n",

@@ -662,6 +662,7 @@ multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Prop
   servant les mémoires sans attente ; coupure du lot à une écriture en VRAM sur une texture en lecture ; mémoire de la file
   de motifs estimée pour les rangées d'un motif.
 - Section VDP1 des sauvegardes d'état en version 5.
+- Règle de Francois du 6 décembre au soir (manuel corrigé d'abord) : demi-transparence en `(a + b) / 2` (manuel et Mednafen contre MiSTer), dans le tracé exact et dans la simulation de MiSTer du banc ; anticrénelage des lignes gardé (manuel muet, MiSTer). Banc : 1331 conformes sur 1384.
 - Restent en écart (comme avant) : tampon du VDP1 en 8 bits et en rotation, scènes de double
   entrelacement du banc.
 
