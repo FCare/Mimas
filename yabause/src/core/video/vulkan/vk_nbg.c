@@ -1018,11 +1018,39 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
     if (at >= 0 && (int)++fr_ == at)
       for (int l = 0; l < nl; l += 200) {
         const uint32_t* q = rows + (size_t)l * NBG_ROW;
+        for (int k0 = 0; k0 < 144; k0 += 8) {
+          char buf[200]; int o = 0;
+          for (int k = k0; k < k0 + 8; ++k) o += snprintf(buf + o, sizeof(buf) - o, " %03X=%04X", k * 2, q[k] & 0xFFFF);
+          YuiMsg("[nbg] ligne %d :%s\n", l, buf);
+        }
         YuiMsg("[nbg] ligne %d BGON %04X CHCTLA %04X CHCTLB %04X PNCN %04X %04X %04X %04X PLSZ %04X MZCTL %04X ZMCTL %04X SCRCTL %04X\n", l, q[0x10], q[0x14], q[0x15], q[0x18], q[0x19], q[0x1A], q[0x1B], q[0x1D], q[0x11], q[0x4C], q[0x4D]);
         YuiMsg("[nbg]   N0 sc %03X.%04X %03X.%04X zm %X.%04X %X.%04X  N1 sc %03X.%04X %03X.%04X zm %X.%04X %X.%04X LSTA %04X%04X %04X%04X VCSTA %04X%04X drapeaux %X %X %X %X\n",
                q[0x38], q[0x39], q[0x3A], q[0x3B], q[0x3C], q[0x3D], q[0x3E], q[0x3F], q[0x40], q[0x41], q[0x42], q[0x43], q[0x44], q[0x45], q[0x46], q[0x47],
                q[0x50], q[0x51], q[0x52], q[0x53], q[0x4E], q[0x4F], q[144], q[145], q[146], q[147]);
       }
+  }
+  { /* KRONOS_VDP2_DUMP=N:fichier : état de la N-ième image rendue au format du modèle de
+       référence du banc (tests/materiel/modele/vdp2ref.c, « KBE1 ») ; tampon de sprites vide.
+       Outil de débogage : comparer une scène de jeu au modèle du manuel. */
+    static int at = -2; static unsigned fr2 = 0; static char path[256];
+    if (at == -2) {
+      const char* e = getenv("KRONOS_VDP2_DUMP");
+      at = -1;
+      if (e && strchr(e, ':')) { at = atoi(e); snprintf(path, sizeof(path), "%s", strchr(e, ':') + 1); }
+    }
+    if (at >= 0 && (int)++fr2 == at) {
+      extern u8* vk_Vdp2ColorRamSnap;
+      static u8 st[0xC2000];
+      uint32_t regs[VK_NBG_NREGS];
+      memset(st, 0, sizeof(st));
+      memcpy(st, "KBE1", 4);
+      vk_nbg_pack_regs(&vk_Vdp2LinesSnap[nl > 1 ? 1 : 0], regs);
+      for (int k = 0; k < VK_NBG_NREGS; ++k) { st[4 + k * 2] = (u8)(regs[k] >> 8); st[5 + k * 2] = (u8)regs[k]; }
+      for (int k = 0; k < 0x1000; ++k) st[0x200 + k] = T2ReadByte(vk_Vdp2ColorRamSnap, (u32)k);
+      memcpy(st + 0x42000, vk_Vdp2RamSnap, 0x80000);
+      FILE* f = fopen(path, "wb");
+      if (f) { fwrite(st, 1, sizeof(st), f); fclose(f); YuiMsg("[nbg] état écrit dans %s\n", path); }
+    }
   }
   /* VRAM : blocs des bandes, à la suite des registres */
   { static int dbg = -1; if (dbg < 0) dbg = getenv("KRONOS_NBG_FULL") != NULL; if (dbg) N.need_full = 1; }
