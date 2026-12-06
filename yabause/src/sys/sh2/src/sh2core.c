@@ -602,8 +602,18 @@ void SH2BusSetASR0(u32 asr0) {
 u8 g_bus_arb = 0;
 u32 g_bus_free_q = 0;
 unsigned long long g_bus_claims[2];   // statistiques (KRONOS_SCHED_STATS, yabause.c)
+/* KRONOS_BTRACE=<fichier> KRONOS_ITRACE_FRAME=<image> : chaque prise du bus partagé (processeur,
+   instant de la demande et du début en quarts de cycle, durée), pour l'étude des divergences. */
+static FILE *btraceFile; static int btraceOn = -1; static u32 btraceFrame;
 void SH2BusClaim(SH2_struct *sh, u32 occQ) {
   g_bus_claims[sh->isslave]++;
+  if (btraceOn) {
+    if (btraceOn < 0) { const char *f = getenv("KRONOS_BTRACE"); btraceOn = f && (btraceFile = fopen(f, "w")); btraceFrame = getenv("KRONOS_ITRACE_FRAME") ? (u32)atoi(getenv("KRONOS_ITRACE_FRAME")) : 0; }
+    if (btraceOn && yabsys.frame_count == btraceFrame) {
+      const u32 nq = ((sh->cycles + (u32)sh->frameOff) << 2) + sh->busQ;
+      fprintf(btraceFile, "C %d %u %u %u pc %08x stall %d repl %d\n", sh->isslave, nq, ((s32)(g_bus_free_q - nq) > 0) ? g_bus_free_q : nq, occQ, sh->regs.PC, sh->dmaStall, sh->inReplayable);
+    }
+  }
   const u32 now = ((sh->cycles + (u32)sh->frameOff) << 2) + sh->busQ;
   u32 start = now;
   if ((s32)(g_bus_free_q - now) > 0) { start = g_bus_free_q; SH2BusQuarters(sh, start - now); }
