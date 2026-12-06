@@ -227,15 +227,24 @@ void bm_fin(void) {
   bloc[1] = 1;
 }
 
+// BM_TRANCHES (construire.sh, variable BANC_TRANCHES) : masque des tranches à jouer, pour ne relancer
+// que les tests touchés par un correctif (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé, 32 cache,
+// 64 SMPC). Les verdicts d'une passe partielle ne se comparent pas à la référence enregistrée.
+#ifndef BM_TRANCHES
+#define BM_TRANCHES 0x7F
+#endif
 void principal(void) {
   bm_init();
-  tests_vdp1();
-  tests_scenes();
-  tests_plans();
-  tests_registres();
-  tests_trace();
-  tests_cache();
-  tests_smpc();
+  if (BM_TRANCHES & 1) tests_vdp1();
+  else {                                           // les tranches suivantes comptent sur le mode manuel du VDP1
+    attente_vblank(); REG16(0x25D00002) = 3; attente_vblank(); attente_vblank();
+  }
+  if (BM_TRANCHES & 2) tests_scenes();
+  if (BM_TRANCHES & 4) tests_plans();
+  if (BM_TRANCHES & 8) tests_registres();
+  if (BM_TRANCHES & 16) tests_trace();
+  if (BM_TRANCHES & 32) tests_cache();
+  if (BM_TRANCHES & 64) tests_smpc();
   bm_fin();
   for (;;) attente_vblank();
 }
