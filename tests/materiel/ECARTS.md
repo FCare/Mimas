@@ -836,3 +836,11 @@ seconde, 12 secteurs, 26 ou 28 unités par secteur parcouru, un secteur de plus 
 350 ms en moyenne, sur des courses bien plus longues que les 4096 secteurs du disque de test. Trois
 recherches (+10, +4096, -4096 secteurs), attendus 109 à 126 ms à 25 % près : Kronos rend l'état PAUSE dès
 le premier sondage (2 ms) : sa recherche est instantanée. Valeurs marquées `~` (sondage toutes les 2 ms).
+
+Corrigé dans Kronos le même jour (demande de Francois : « fait en sorte que le temps de search soit
+représentatif ») : `cs2.c` calcule la durée d'une recherche (commande Seek Disc par adresse et départ
+de Play Disc) avec le même modèle que Mednafen, au lieu de son modèle radial pour Play et de rien pour
+Seek. Seek passe par l'état SEEK puis PAUSE au bout de cette durée. Les trois recherches du banc sont
+conformes. Jeux de référence : NiGHTS, Virtua Fighter 2 et 3D Baseball changent d'empreinte (chargements
+décalés dans le temps, images comparées une à une, aucun défaut visible) ; nouvelles empreintes
+enregistrées.

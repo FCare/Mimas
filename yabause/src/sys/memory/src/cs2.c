@@ -861,6 +861,18 @@ static int Cs2Exec_CMD_unit(u32 timing) {
   return 0;
 }
 
+// Temps de recherche du lecteur, modèle de Mednafen (cdb.cpp : démarrage 255 500, 12 secteurs, 26 ou 28 unités
+// par secteur parcouru vers l'avant ou l'arrière, un secteur de plus vers l'arrière ou au-delà de 150 secteurs,
+// un secteur de sous-code ; unités de 44 100 x 256 par seconde, un secteur en double vitesse = 75 264) ; sous la
+// borne du manuel matériel de Sega (accès moyen sur un tiers de course : 500 ms au plus). En microsecondes.
+static int cs2_recherche_pause;   /* commande Seek : l'état passe à PAUSE à la fin de la recherche */
+static u32 cs2_duree_recherche_us(u32 de, u32 vers) {
+  long long d = (long long)vers - (long long)(de == 0xFFFFFFFF ? 150 : de);
+  unsigned long long u = 255500ull + 12ull * 75264ull + (unsigned long long)(d < 0 ? -d : d) * (d < 0 ? 28u : 26u)
+                         + ((d < 0 || d >= 150) ? 75264ull : 0) + 75264ull;
+  return (u32)(u * 1000000ull / 11289600ull);
+}
+
 static void Cs2Exec_unit(u32 timing) {
    Cs2Area->_statuscycles += timing * 3;
    Cs2Area->_periodiccycles += timing * 3;
@@ -1004,6 +1016,12 @@ static void Cs2Exec_unit(u32 timing) {
          }
          case CDB_STAT_SEEK:
     		 {
+    			 if (cs2_recherche_pause) {   /* fin d'une commande Seek */
+    				 cs2_recherche_pause = 0;
+    				 setStatus(CDB_STAT_PAUSE);
+    				 Cs2SetTiming(0);
+    				 break;
+    			 }
     			 if (!Cs2Area->isbufferfull){
     				 setStatus(CDB_STAT_PLAY);
              Cs2Area->_periodiccycles = 0;
@@ -1783,7 +1801,11 @@ void Cs2PlayDisc(void) {
     }
 
     CDLOG("FAD and playendFad are separated from %f µm\n", abs(nbFAD-nbplayendFAD) * 1.6);
-    Cs2Area->_periodictiming = (int)(800.0 / 37500.0 *  abs(nbFAD-nbplayendFAD) * 1.6 * 3);
+    (void)nbFAD; (void)nbplayendFAD;
+    /* temps de recherche de la position courante à la position de départ (modèle de Mednafen) */
+    Cs2Area->_periodiccycles = 0;
+    Cs2Area->_periodictiming = cs2_duree_recherche_us(current_fad, Cs2Area->FAD) * 3;
+    cs2_recherche_pause = 0;
     CDLOG("Wait %d ms\n", Cs2Area->_periodictiming);
   }
   setStatus(CDB_STAT_SEEK);      // need to be seek
@@ -1826,7 +1848,14 @@ void Cs2SeekDisc(void) {
 
      sdFAD = ((Cs2Area->reg.CR1 & 0xFF) << 16) | Cs2Area->reg.CR2;
      sdFAD = (sdFAD & 0xFFFFF);
-    setStatus(CDB_STAT_PAUSE);
+    {
+      /* la recherche prend du temps : état SEEK, puis PAUSE à la fin (Cs2Exec_unit) */
+      const u32 us = cs2_duree_recherche_us(Cs2Area->FAD, sdFAD);
+      setStatus(CDB_STAT_SEEK);
+      Cs2Area->_periodiccycles = 0;
+      Cs2Area->_periodictiming = us * 3;
+      cs2_recherche_pause = 1;
+    }
     for (i = 0; i < 99; i++){
        u32 tfad = Cs2Area->TOC[i] & 0x00FFFFFF;
        if (tfad >= sdFAD){

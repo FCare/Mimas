@@ -65,16 +65,16 @@ static int lit_secteur(u32 fad) {
 // l'arrière), un secteur de plus si le saut est vers l'arrière ou de 150 secteurs et plus, puis un secteur
 // pour relire le sous-code. Spécification de Sega : temps d'accès moyen sur un tiers de course de 500 ms
 // au plus pour le lecteur double vitesse (manuel matériel de la Saturn) : bornée ici à 500 ms.
+// sondage à chaque image (le FRT, qui fait le tour en peu de temps, ne mesure pas bien à travers les
+// commandes qui attendent CMOK) : durée en images entières, convertie en µs (16 683 µs par image NTSC)
 static u32 attend_pause_us(void) {
-  u32 t = 0, n;
-  u16 av = frc(), tt;
-  for (n = 0; n < 2000; n++) {
-    u32 w = bm_tics_vers_reels(t) + 6720;         // 2 ms de temps émulé (6720 tics nominaux) entre deux Get Status
-    while (bm_tics_vers_reels(t) < w) { tt = frc(); t += (u16)(tt - av); av = tt; }
+  u32 n;
+  for (n = 1; n < 120; n++) {
+    attente_vblank();
     commande(0x0000, 0, 0, 0);
     if (((r[0] >> 8) & 0x0F) == 0x01) break;
   }
-  return (u32)(((unsigned long long)bm_tics_vers_reels(t) * 8000000ull) / 26874000ull);
+  return n * ((REG16(0x25F80004) & 1) ? 20000u : 16683u);
 }
 static u32 recherche_us(u32 fad) {
   commande((u16)(0x1180 | ((fad >> 16) & 0x7F)), (u16)fad, 0, 0);
@@ -271,7 +271,7 @@ void tests_cd(void) {
       recherche_us(c[k].de);
       us = recherche_us(c[k].vers);
       att = mednafen_us((int)c[k].vers - (int)c[k].de);
-      marge = att / 4;
+      marge = 34000;                              // deux images : sondage à l'image près, des deux côtés
       bm_verifie(c[k].nom, att, (us + marge >= att && us <= att + marge) ? att : us);
       bm_verifie(k == 0 ? "CD RECHERCHE +10 SOUS 500 MS" : k == 1 ? "CD RECHERCHE +4096 SOUS 500 MS" : "CD RECHERCHE -4096 SOUS 500 MS", 1, (u32)(us <= 500000));
     }
