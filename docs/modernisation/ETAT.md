@@ -633,6 +633,69 @@ Résultats :
   elle est maintenant entière) ; Astra Superstars (640 x 448) : seul le fond animé change de phase ;
 - sauvegardes d'état : VF2, True Pinball et Burning Rangers identiques sur 100 images après chargement.
 
+## Son et 68000 exacts (branche `son-68k`, 6 décembre 2026)
+
+Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé contre MiSTer ;
+68000 avec erreurs d'adresse, interruptions et STOP exacts.
+
+- **SCSP en mode exact** (par défaut ; `KRONOS_SCSP_MODE=horizons` : ancien fil son d'une
+  ligne) : le 68000 et le SCSP avancent dans le fil principal et sont rattrapés à la date de
+  l'accès avant tout accès d'un SH-2 ou de la SCU aux registres du SCSP ou à la mémoire son,
+  et à la fin de chaque tranche ; les débordements de minuterie autorisés dans MCIEB bornent
+  la tranche, l'interruption vers la SCU tombe donc à sa date ; celles que lève le 68000
+  (MCIPD bit 5) ou la fin d'un DMA partent au plus tard à la fin de la tranche (128 cycles
+  SH-2 au plus). Temps du son : cycles du 68000 depuis le début de l'image ; date d'un SH-2 :
+  `SH2_struct.cycles`, au prorata des durées de l'image. Limite : sur une tranche, l'esclave
+  passe après le maître ; un accès de l'esclave daté avant la fin de la tranche du maître voit
+  le son à la date déjà atteinte (jamais de retour en arrière).
+- **Points de contact avec l'ordonnanceur** (fil « bus et SH-2 exacts au cycle ») :
+  `sh2RunSpan` borne la tranche par `ScspExactNextEvent(MSH2->cycles)` et appelle
+  `ScspExactSyncTo(MSH2->cycles)` après `ScuExec` ; `YabauseEmulate` appelle
+  `ScspExactFrameBegin` (somme de la table des décilignes sur l'image) au début et
+  `ScspExactFrameEnd` à la fin (à la place du rendez-vous de ligne) ; les accès SH-2 dans
+  `scsp.c` datent par `context->cycles` (par `MSH2->cycles` pour la SCU). `SyncSh2And68k`
+  (50 cycles par accès à la mémoire son) n'est pas touché.
+- **Minuteries et interruptions du SCSP** d'après `SCSP.sv` : compteur de cadence commun,
+  interruption au passage de FF à 00 (MiSTer et Mednafen d'accord : un top de plus que la
+  formule du manuel), remise à 0 ; niveau vers le 68000 recalculé et qui retombe, priorités de
+  MiSTer (10, 8, 7, 6, 5, 4 ; puis 9, 3-0 : PROVISOIRE, sources que MiSTer n'émule pas) ;
+  vers la SCU, front montant de MCIPD & MCIEB ; bit 5 de SCIPD et MCIPD écrit tel quel.
+  Kronos ne faisait que monter le niveau du 68000 (Musashi l'effaçait à la prise).
+- **68000** (`tests/m68k`) : erreurs d'adresse 178 112 / 178 112 tests identiques à FX68K ;
+  interruptions et STOP 12 720 / 12 720 scénarios identiques à FX68K (prise au dernier cycle
+  de bus, acquittement synchronisé sur E, STOP sans coût pour l'hôte).
+- **DSP du SCSP** (`tests/scsp-dsp`) contre `SCSP.sv` simulé : décaleur sur 26 bits, accès à
+  la mémoire seulement après les pas impairs, mot lu converti à IWT selon le NOFL d'il y a
+  deux pas, écriture qui charge le mot lu (PROVISOIRE), lecture repliée au-delà de 40000H
+  mots, instruction armée par son dernier mot (DSP_MPRO_SET). Mednafen diffère maintenant.
+- **Arbitrage** (règle de Francois du 6 décembre 2026, soir : manuel d'abord ; s'il n'est pas
+  clair, MiSTer ; s'il est clair et que MiSTer et Mednafen sont d'accord contre lui, eux) :
+
+  | Choix | Manuel ST-077-R2 | MiSTer | Mednafen | Retenu |
+  |---|---|---|---|---|
+  | Durée des minuteries | formule (FFH - TIM) cycles, mais table 4.37 : 1 à 256 cycles, soit (100H - TIM) : pas clair | 100H - TIM | 100H - TIM | MiSTer et Mednafen |
+  | Cadence des minuteries | 1 top tous les 2^TxCTL échantillons | compteur commun | compteur commun | MiSTer |
+  | Bit 5 de SCIPD / MCIPD écrit à 0 | clair : « 0 est sans effet » (table 4.38) | recopie le bit | sans effet | **manuel** (changé) |
+  | Priorités des interruptions vers le 68000 | muet | 10, 8, 7, 6, 5, 4 | OU des niveaux | MiSTer |
+  | Niveau qui retombe à l'acquittement | implicite (SCIRE efface la demande) | oui | oui | MiSTer et Mednafen |
+  | Front vers la SCU | muet (côté SCU) | front | niveau | MiSTer |
+  | DSP : six corrections | muet sauf « au plus 64 accès mémoire par échantillon » | voir `tests/scsp-dsp/LISEZMOI.md` | | MiSTer (manuel pour les 64 accès) |
+  | 68000 (erreurs d'adresse, interruptions, STOP) | manuels Sega muets ; référence : FX68K, tiré du microcode | | | FX68K |
+- **Sauvegardes** : section SCSP version 2 (`docs/SAVESTATE.md`) ; `savestate.sh` : VF2 et
+  Guardian Heroes identiques sur 300 images après chargement, aller-retour identique.
+- **Non-régression** (6000 images, contre la base d75bd894e) : NiGHTS, Daytona, Guardian Heroes,
+  Sega Rally, Virtual Hydlide, Alone in the Dark identiques ; VF2 (démo de combat, l'horloge du
+  combat décalée d'une image à partir de l'image 2500, même scène : planche
+  `~/workspace/kronos-deps/captures/son-68k-vf2-avant-apres.png`) et 3D Baseball (seule
+  l'image 6000 diffère, un joueur à une image d'écart : `son-68k-3dbaseball-avant-apres.png`)
+  décalés, dans les deux modes (exact et horizons) : l'effet vient des minuteries, des
+  interruptions ou du 68000, pas du rattrapage. Le son change sur tous les jeux.
+- **Banc matériel** (NTSC) : 1276 conformes sur 1384 contre 1278 pour la base ; seules
+  différences : MINUTERIE A TIM FE CTL 3 et TIM F8 CTL 7 passent en écart (le manuel compte
+  FFH - TIM cycles, MiSTer et Mednafen d'accord en comptent un de plus : écart à la doc
+  justifié, à reporter dans l'attendu du banc par le fil qui le tient) et FRT TICS PAR IMAGE
+  (relevé, 1 tic).
+
 ## Mode sans synchro et relecture rapide (branche `no-vsync`, 6 décembre 2026)
 
 - Interface autonome : `--no-vsync` ou menu Affichage > « Sans synchro (vitesse maximale) »

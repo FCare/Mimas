@@ -63,8 +63,12 @@ static INLINE unsigned clz(u32 v)
 #endif
 }
 
+#ifdef SCSPDSP_TRACE
+int scspdsp_trace = 0;
+#endif
 void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
 {
+  const int addr_step = addr;
   u16* sound_ram_16 = (u16*)sound_ram;
   u64 mul_temp = 0;
   int nofl = 0;
@@ -74,7 +78,9 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
   u32 address = 0;
   s32 shift_temp = 0;
 
-  inst.all = scsp_dsp.mpro[addr];
+  /* MiSTer : tant que le dernier mot d'une instruction n'a pas été écrit depuis la remise à
+     zéro, le pas exécute une instruction nulle */
+  inst.all = dsp->mpro_set[addr] ? dsp->mpro[addr] : 0;
 
   const unsigned TEMPWriteAddr = (inst.part.twa + dsp->mdec_ct) & 0x7F;
   const unsigned TEMPReadAddr = (inst.part.tra + dsp->mdec_ct) & 0x7F;
@@ -106,16 +112,21 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
 
   int ShifterOutput;
 
-  ShifterOutput = (u32)sign_x_to_s32(26, dsp->shift_reg) << (inst.part.shift0 ^ inst.part.shift1);
-
-  if (!inst.part.shift1)
+  /* Décaleur (DSPShifter de SCSP_pkg.sv, MiSTer) : le décalage d'un bit se fait dans les 26 bits
+     du registre (le bit 25 est perdu), puis la saturation lit le signe au bit 25 et les bits 24-23
+     du résultat. Kronos et Mednafen décalaient sur 32 bits et gardaient le signe d'origine : la
+     saturation partait dans l'autre sens quand le bit 24 différait du signe. */
   {
-    if(ShifterOutput > 0x7FFFFF)
+    const u32 a = dsp->shift_reg & 0x3FFFFFF;
+    const u32 t = (inst.part.shift0 ^ inst.part.shift1) ? ((a << 1) & 0x3FFFFFF) : a;
+    const u32 sign = (t >> 25) & 1, hi = (t >> 23) & 3;
+    if (!inst.part.shift1 && !sign && hi != 0)
       ShifterOutput = 0x7FFFFF;
-    else if(ShifterOutput < -0x800000)
+    else if (!inst.part.shift1 && sign && hi != 3)
       ShifterOutput = 0x800000;
+    else
+      ShifterOutput = (int)(t & 0xFFFFFF);
   }
-  ShifterOutput &= 0xFFFFFF;
 
   if (inst.part.ewt)
     dsp->efreg[inst.part.ewa] = (ShifterOutput >> 8);
@@ -146,24 +157,29 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
   dsp->shift_reg = (dsp->product + SGAOutput) & 0x3FFFFFF;
   //
   //
+  /* Mémoire du son (SCSP.sv de MiSTer) :
+     - le mot lu arrive dans DSP_INP_REG au début du deuxième pas après celui de l'accès ; il est
+       converti au moment de IWT, selon le NOFL de l'instruction d'il y a deux pas ;
+     - un accès ne part qu'après un pas impair (le bus de la mémoire est aux voix pendant les
+       autres) : MRD ou MWT sur un pas pair est perdu ; le manuel ST-077 (4.1, cycles de la
+       mémoire) dit que « le DSP accède à la mémoire au plus 64 fois » par échantillon, ce que
+       MiSTer respecte et Mednafen (128) non ;
+     - une écriture charge aussi DSP_INP_REG (le mot écrit) ; au-delà de 40000H mots, rien n'est
+       écrit et la lecture voit l'adresse repliée (A18-A1).
+     Kronos et Mednafen accédaient à chaque pas, convertissaient à la lecture et lisaient 0 au-delà
+     de la RAM. PROVISOIRE pour le mot chargé par une écriture : vu sur la simulation de MiSTer.
+     Le manuel ST-077 ne décrit pas ces détails (seulement la liste des mémoires du DSP, 5.2) :
+     on suit MiSTer (règle de Francois : manuel muet, MiSTer). */
+  if (dsp->latch_cnt && --dsp->latch_cnt == 0)
+    dsp->inp_reg = sound_ram_16[dsp->latch_addr];
+
   if (inst.part.iwt)
   {
-    dsp->mems[inst.part.iwa] = dsp->read_value;
+    const u16 v = dsp->inp_reg;
+    dsp->mems[inst.part.iwa] = dsp->nofl2 ? ((u32)v << 8) & 0xFFFFFF : (u32)float_to_int(v) & 0xFFFFFF;
   }
-
-  if (dsp->read_pending)
-  {
-    // La RAM du son fait 40000H mots ; au-delà, rien n'est branché : on lit 0.
-    u16 tmp = (dsp->io_addr & 0x40000) ? 0 : sound_ram_16[dsp->io_addr];
-    dsp->read_value = (dsp->read_pending == 2) ? (tmp << 8) : float_to_int(tmp);
-    dsp->read_pending = 0;
-  }
-  else if (dsp->write_pending)
-  {
-    if (!(dsp->io_addr & 0x40000))
-      sound_ram_16[dsp->io_addr] = dsp->write_value;
-    dsp->write_pending = 0;
-  }
+  dsp->nofl2 = dsp->nofl1;
+  dsp->nofl1 = inst.part.nofl;
   {
     u16 addr;
 
@@ -183,14 +199,15 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
 
     dsp->io_addr = (addr + (dsp->rbp << 12)) & 0x7FFFF;
 
-    if (inst.part.mrd)
+    if ((addr_step & 1) && (inst.part.mrd || inst.part.mwt))
     {
-      dsp->read_pending = 1 + inst.part.nofl;
-    }
-    if (inst.part.mwt)
-    {
-      dsp->write_pending = 1;
-      dsp->write_value = inst.part.nofl ? (ShifterOutput >> 8) : int_to_float(ShifterOutput);
+      if (inst.part.mwt && !(dsp->io_addr & 0x40000))
+        sound_ram_16[dsp->io_addr] = inst.part.nofl ? (u16)(ShifterOutput >> 8) : int_to_float(ShifterOutput);
+#ifdef SCSPDSP_TRACE
+      if (scspdsp_trace) printf("K pas %d %s adr %05X\n", addr_step, inst.part.mwt ? "ecrit" : "lit", dsp->io_addr);
+#endif
+      dsp->latch_addr = dsp->io_addr & 0x3FFFF;
+      dsp->latch_cnt = 2;
     }
     if (inst.part.adrl)
     {
