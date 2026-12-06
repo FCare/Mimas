@@ -591,7 +591,7 @@ Delete Sector Data. Écarts de Kronos :
 `rom/scsp.c`, 13 vérifications, le 68000 arrêté par SNDOFF. Attendus du manuel ST-077 : durée d'une
 minuterie = (FFH - TIM) x cycle de comptage, cycle = 22,6757 µs x 2^TxCTL (table 4.36).
 Conformes : mémoire du son en 32, 16 et 8 bits (octet voisin intact), MCIRE qui efface le drapeau,
-demande d'interruption vers le SCU (bit 6 de IST, seulement avec MCIEB), drapeau d'un échantillon (bit 10).
+demande d'interruption vers le SCU (bit 6 de IST, seulement avec MCIEB), drapeau d'un échantillon (bit 10, verdict variable dans Kronos : marqué `~*`).
 Écarts de Kronos : les drapeaux des minuteries A et B (MCIPD bits 6 et 7) ne montent pas au bon moment
 et sans rapport régulier avec la durée attendue (une fois les durées ramenées au temps émulé, voir
 plus bas : 16 µs au lieu de 340 µs pour TIMA = F0H, 2,2 ms au lieu de 2,9 ms pour TIMA = 80H). Le SCSP de
