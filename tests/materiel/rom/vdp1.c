@@ -441,10 +441,11 @@ static void att_sprite16(int l, int h, int px, int py, int fin, int transp, int 
     for (x = 0; x < l; x++) {
       u16 t = tex16[y][x];
       int dx = (retourne & 1) ? l - 1 - x : x, dy = (retourne & 2) ? h - 1 - y : y;
-      if (fin && t == 0x7FFF) {
+      if (fin == 1 && t == 0x7FFF) {
         if (++codes == 2) break;
         continue;
       }
+      if (fin == 2 && t == 0x7FFF) continue;   // pas de fin de ligne, mais point non tracé (voir ECD 1)
       if (transp && t == 0) continue;
       att_point(px + dx, py + dy, t);
     }
@@ -503,7 +504,9 @@ static void sprites(void) {
 
   debut(0);
   sprite(NORMAL, MODE(5) | ECD, 0, 16, 6, 5, 4);
-  att_sprite16(16, 6, 5, 4, 0, 1, 0);
+  // le manuel trace 7FFFH quand ECD = 1 ; MiSTer (VDP1.sv : un point RVB au bit 15 à 0 est transparent
+  // sans SPD) et Mednafen ne le tracent pas, et la ligne continue : ils font foi
+  att_sprite16(16, 6, 5, 4, 2, 1, 0);
   trace_verifie("CODE DE FIN RVB ECD 1");
 
   // Modes de couleur (6.x « Color Mode »)

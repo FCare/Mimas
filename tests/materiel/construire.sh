@@ -21,6 +21,7 @@ mkdir -p "$sortie/cd"
 # sans lui, la section SMPC est sautée
 "$ici/modele/smpc_mister/construire.sh" "$sortie" >/dev/null || { echo "attention : simulation du SMPC non construite (Docker, copie du cœur MiSTer)"; echo "#define SMPC_SANS_ATTENDU" > "$sortie/smpc_attendus.h"; }
 CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Wno-missing-field-initializers -fno-strict-aliasing -I$sortie"
+[ -n "${BANC_TRANCHES:-}" ] && CFLAGS="$CFLAGS -DBM_TRANCHES=$BANC_TRANCHES"   # passe partielle (voir rom/banc.c)
 objets=()
 for s in "$ici"/rom/*.c; do
   o="$sortie/$(basename "$s" .c).o"
