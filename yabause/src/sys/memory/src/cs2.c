@@ -1623,6 +1623,10 @@ void Cs2EndDataTransfer(void) {
      Cs2Area->reg.CR4 = 0;
   }
 
+  // fin du transfert d'informations aussi (table des matières, fichiers) : sinon un transfert
+  // laissé à moitié détournait les lectures 32 bits des données suivantes
+  Cs2Area->infotranstype = -1;
+
   // stop any transfers that may be going(this is still probably wrong), and
   // set/clear the appropriate flags
 
@@ -2459,6 +2463,7 @@ void Cs2GetSectorData(void)
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
    Cs2Area->datatranstype = CDB_DATATRANSTYPE_GETSECTOR;
+   Cs2Area->infotranstype = -1;  // un seul transfert à la fois (Mednafen : une seule file)
    Cs2Area->datatranspartition = Cs2Area->partition + gsdbufno;
    Cs2Area->datatranspartitionnum = (u8)gsdbufno;
    Cs2Area->datatransoffset = 0;
@@ -2554,6 +2559,7 @@ void Cs2GetThenDeleteSectorData(void)
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
    Cs2Area->datatranstype = CDB_DATATRANSTYPE_GETDELSECTOR;
+   Cs2Area->infotranstype = -1;  // un seul transfert à la fois (Mednafen : une seule file)
    Cs2Area->datatranspartition = Cs2Area->partition + gtdsdbufno;
    Cs2Area->datatransoffset = 0;
    Cs2Area->datanumsecttrans = 0;
@@ -2602,6 +2608,7 @@ void Cs2PutSectorData(void) {
          // Setup Data Transfer
          Cs2Area->cdwnum = 0;
          Cs2Area->datatranstype = CDB_DATATRANSTYPE_PUTSECTOR;
+   Cs2Area->infotranstype = -1;  // un seul transfert à la fois (Mednafen : une seule file)
          Cs2Area->datatranspartition = Cs2Area->partition + psdbufno;
          Cs2Area->datatranspartitionnum = (u8)psdbufno;
          Cs2Area->datatransoffset = 0;
