@@ -1018,7 +1018,36 @@ void YabauseStateSync(StateIO *io) {
   STS32(io, g_sh2_signal);
 }
 
+/* Étape D, mode exact (KRONOS_SCHED=exact, docs/BUS_CYCLE_ETAPE_D.md) : même entrelacement que la
+   référence à un cycle (KRONOS_STEP=1), où chaque tour d'un cycle fait avancer le maître, puis
+   l'esclave, puis la SCU d'un cycle. Un SH-2 dont l'instruction suivante commence à l'instant t
+   l'exécute au tour t + 1, le maître avant l'esclave : la référence exécute donc les instructions
+   dans l'ordre de leur instant de départ, maître d'abord à égalité, et la SCU a avancé jusqu'à t
+   quand une instruction commence à t. Le mode exact fait la même chose sans passer par chaque
+   cycle : il prend le SH-2 dont l'instruction suivante commence le plus tôt, fait avancer la SCU
+   jusqu'à cet instant (ScuExec est additif quand aucune instruction ne s'exécute entre deux
+   tours), puis exécute l'instruction (SH2Exec(sh, 1), comme un tour de la référence). */
+static int sched_mode = -1;   /* 0 : quantum (défaut), 1 : exact */
+static INLINE u32 sh2Now(const SH2_struct *sh) { return sh->cycles + (u32)sh->frameOff; }
+static void sh2RunSpanExact(int nb_cycles) {
+  const u32 end = ScuNow() + (u32)nb_cycles;
+  for (;;) {
+    SH2_struct *sh = MSH2;
+    u32 t = sh2Now(MSH2);
+    if (yabsys.IsSSH2Running) { const u32 ts = sh2Now(SSH2); if ((s32)(ts - t) < 0) { sh = SSH2; t = ts; } }
+    if ((s32)(t - end) >= 0) break;
+    if ((s32)(t - ScuNow()) > 0) ScuExec(t - ScuNow());
+    SH2Exec(sh, 1);
+  }
+  if ((s32)(end - ScuNow()) > 0) ScuExec(end - ScuNow());
+  /* écart à la fin de la tranche, comme sh2ExecuteSync le laisse (temps de l'image suivante) */
+  MSH2->cdiff = (int)(s32)(end - sh2Now(MSH2));
+  if (yabsys.IsSSH2Running) SSH2->cdiff = (int)(s32)(end - sh2Now(SSH2));
+}
+
 static void sh2RunSpan(int nb_cycles) {
+    if (sched_mode < 0) { const char *e = getenv("KRONOS_SCHED"); sched_mode = (e && !strcmp(e, "exact")) ? 1 : 0; }
+    if (sched_mode == 1) { sh2RunSpanExact(nb_cycles); return; }
     /* Quantum d'entrelacement : par défaut, l'intervalle jusqu'au prochain événement de la
        ligne, 128 cycles au plus (décision de Francois, 4 décembre 2026 : le découpage fixe à 32 cycles
        coûtait 15 à 27 % du temps des SH-2 sans rien garantir). KRONOS_STEP=n : quantum fixe
@@ -1313,6 +1342,11 @@ void YabauseStartSlave(void) {
 
    }
 
+   /* l'esclave démarre maintenant : son temps de l'image (cycles + frameOff) part de celui de la
+      SCU, et il est dû dès la tranche suivante (avant : il gardait le retard accumulé à l'arrêt
+      jusqu'à la fin de l'image, ce qui faussait les instants vus par le moteur de DMA) */
+   SSH2->cdiff = 0;
+   SSH2->frameOff = (s32)(ScuNow() - SSH2->cycles);
    yabsys.IsSSH2Running = 1;
 }
 
