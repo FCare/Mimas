@@ -774,3 +774,10 @@ garde la source, le déplacement la vide. Kronos est conforme sur les 9.
 4 vérifications (`rom/sh2.c`) : voie 1 vers le registre d'émission de la SCI, à la demande TXI, octet par
 octet ; TE, TCR, SAR et DAR après la fin. Kronos est conforme. Les demandes externes (DREQ) ne sont pas
 reliées sur la Saturn ; la NMI est couverte par le SMPC (NMIREQ, CKCHG).
+
+### SCSP : interruption reçue par le 68000 (6 décembre)
+
+3 vérifications (`rom/scsp.c`) : un petit programme 68000 en mémoire du son (boucle qui compte,
+gestionnaire de l'autovecteur de niveau 6 qui compte et efface SCIPD par SCIRE) ; la minuterie A est
+reliée au niveau 6 par SCILV0-2 et permise par SCIEB. Le 68000 tourne après SNDON, prend
+l'interruption et l'efface. Kronos est conforme.

@@ -102,6 +102,42 @@ static void dma(void) {
   for (i = 0; i < 16; i++) REG16(0x25B00700 + i * 2) = 0;
 }
 
+// Le 68000 reçoit-il l'interruption du SCSP ? Petit programme 68000 en mémoire du son : boucle qui
+// compte en 1000H, gestionnaire de l'autovecteur de niveau 6 qui compte en 1004H et efface SCIPD par SCIRE.
+// La minuterie A (bit 6) est reliée au niveau 6 par SCILV0-2 (bit 6 : 0, 1, 1) et permise par SCIEB.
+static void smpc_cmd(u8 c) {
+  while (REG8(0x20100063) & 1) {}
+  REG8(0x20100063) = 1; REG8(0x2010001F) = c;
+  while (REG8(0x20100063) & 1) {}
+}
+static void it_68000(void) {
+  static const u16 boucle[] = {0x46FC, 0x2000, 0x52B8, 0x1000, 0x60FA};
+  static const u16 gest[] = {0x52B8, 0x1004, 0x33FC, 0x0040, 0x0010, 0x0422, 0x4E73};
+  u32 i, n1, n2;
+  bm_ref("SCSP 68000");
+  smpc_cmd(0x07);                                              // SNDOFF
+  for (i = 0; i < 0x2000; i += 4) REG32(0x25A00000 + i) = 0;
+  REG32(0x25A00000) = 0x0007F000;                              // SSP
+  REG32(0x25A00004) = 0x00000400;                              // PC
+  REG32(0x25A00078) = 0x00000500;                              // autovecteur de niveau 6
+  for (i = 0; i < sizeof boucle / 2; i++) REG16(0x25A00400 + i * 2) = boucle[i];
+  for (i = 0; i < sizeof gest / 2; i++) REG16(0x25A00500 + i * 2) = gest[i];
+  SCIRE_ = 0x07FF; SCIEB_ = 0x0040;
+  SREG(0x424) = 0x00; SREG(0x426) = 0x40; SREG(0x428) = 0x40; // SCILV0, SCILV1, SCILV2
+  smpc_cmd(0x06);                                              // SNDON
+  attend_us(20000);
+  n1 = REG32(0x25A01000);
+  bm_verifie("68000 EN MARCHE", 1, (u32)(n1 != 0));
+  TIMA_ = 0x00F0;
+  attend_us(5000);
+  n2 = REG32(0x25A01004);
+  bm_verifie("68000 INTERRUPTION NIVEAU 6", 1, (u32)(n2 >= 1));
+  bm_verifie("68000 SCIPD EFFACE PAR LUI", 0, SCIPD_ & 0x40);
+  smpc_cmd(0x07);
+  SCIEB_ = 0; SCIRE_ = 0x07FF;
+  SREG(0x426) = 0; SREG(0x428) = 0;
+}
+
 void tests_scsp(void) {
   static const u32 adr[4] = {0x00000, 0x12344, 0x40000, 0x7FFFC};
   u32 i;
@@ -170,4 +206,5 @@ void tests_scsp(void) {
   MCIRE_ = 0x07FF;
   tranche();
   dma();
+  it_68000();
 }
