@@ -61,6 +61,7 @@ static int trace;
 static int as_avant = 1;
 static uint32_t derniere_lecture; static int nouvelle_lecture, ir_vers_ird, debut_micro, front_t3, bus_demande;
 static int as_fin;
+static long as_debut = -1;   // début (chute de AS) du dernier cycle de bus
 static int point = 1;   // où relever l'état après le passage à l'instruction suivante
 static void demi(void) {
   top->enPhi1 = phase == 0; top->enPhi2 = phase == 1;
@@ -77,6 +78,7 @@ static void demi(void) {
     if (as_avant && !top->ASn && top->eRWn) { derniere_lecture = a; nouvelle_lecture = 1; }
     if (trace && as_avant && !top->ASn) fprintf(stderr, "  cycle %ld : %s %06X %04X (%s)\n", cycles, top->eRWn ? "lit" : "ecrit", a, top->eRWn ? top->iEdb : top->oEdb, mem == ram ? "test" : "chargement");
     as_fin = !as_avant && top->ASn;
+    if (as_avant && !top->ASn) as_debut = cycles;
     as_avant = top->ASn;
   }
   top->eval();
@@ -126,6 +128,7 @@ int main(int argc, char **argv) {
     fseek(f, 0, SEEK_END); const long taille = ftell(f); fseek(f, 0, SEEK_SET);
     std::vector<uint8_t> buf((size_t)taille); if (fread(buf.data(), 1, (size_t)taille, f) != (size_t)taille) { fclose(f); continue; } fclose(f);
     FILE *res = trace ? nullptr : fopen((std::string(sortie) + "/" + nom + ".fx").c_str(), "wb");   // pas de résultats partiels en mode trace
+    FILE *dernier = trace ? nullptr : fopen((std::string(sortie) + "/" + nom + ".dernier").c_str(), "wb");
     uint32_t n; memcpy(&n, buf.data(), 4);
     const uint8_t *p = buf.data() + 4;
     unsigned long c[4] = { 0 }; int montres = 0;
@@ -134,7 +137,7 @@ int main(int argc, char **argv) {
       p = lire(p, &t);
       if (trace && getenv("FX_TEST") && (int)k != atoi(getenv("FX_TEST"))) continue;
       if (trace && !getenv("FX_TEST") && k >= 2) break;
-      uint32_t fin[NREG] = { 0 }; long duree = -1; int ok = 0;
+      uint32_t fin[NREG] = { 0 }; long duree = -1, debut_dernier = -1; int ok = 0;
       const uint32_t ssp = t.dep[R_SSP], cadre = (ssp - 6) & 0xFFFFFF;
       // La pile superviseur doit être paire et le cadre du RTE hors des vecteurs de départ.
       if (!(ssp & 1) && cadre >= 8 && cadre <= 0xFFFFF0) {
@@ -171,7 +174,7 @@ int main(int argc, char **argv) {
         //           deux cycles après D.
         // Les registres sont relevés au chargement du micro-mot qui suit D : le dernier micro-mot
         // de l'instruction a alors tout écrit, et la suivante n'a encore rien fait.
-        int lus = 0, etape = 0, releve = 0, attend_bus = 0; long t0 = -1, td = -1, tfin = -1;
+        int lus = 0, etape = 0, releve = 0, attend_bus = 0; long t0 = -1, td = -1, tfin = -1, dernier_bus = -1;
         const uint32_t pc2 = (t.dep[R_PC] + 2) & 0xFFFFFF;
         uint32_t adr_bus = 0xFFFFFFFF;
         for (long garde = 0; garde < 4000 && etape < 4; garde++) {
@@ -191,8 +194,8 @@ int main(int argc, char **argv) {
             td = cycles; etape = 3;
             if (!top->ASn && !as_fin) attend_bus = 1;                 // cycle de bus en cours : il appartient à l'instruction
             else if (bus_demande) attend_bus = 1;                     // son dernier micro-mot en lance un
-            else tfin = td + 2;
-          } else if (etape == 3 && attend_bus && as_fin) { attend_bus = 0; tfin = cycles; }
+            else { tfin = td + 2; dernier_bus = as_debut; }
+          } else if (etape == 3 && attend_bus && as_fin) { attend_bus = 0; tfin = cycles; dernier_bus = as_debut; }
           if (etape == 3 && !releve && front_t3 && cycles > td) releve = 2;
           if (releve == 2) {
             releve = 1;
@@ -204,7 +207,7 @@ int main(int argc, char **argv) {
           }
           if (etape == 3 && releve == 1 && tfin >= 0 && cycles >= tfin) { duree = tfin - t0; etape = 4; }
         }
-        if (etape == 4) ok = 1;
+        if (etape == 4) { ok = 1; debut_dernier = dernier_bus >= t0 ? dernier_bus - t0 : -1; }
       }
       // comparaison à la suite
       unsigned m = 0;
@@ -229,10 +232,14 @@ int main(int argc, char **argv) {
         if (ok) for (uint32_t x : ecrits) { bool vu = false; for (uint32_t y : uniques) if (y == x) vu = true; if (!vu) uniques.push_back(x); }
         ne = (uint16_t)uniques.size();
         fwrite(&etat, 1, 1, res); fwrite(fin, 4, NREG, res); fwrite(&d, 4, 1, res); fwrite(&ne, 2, 1, res);
+        // À part (.dernier) : date du début du dernier cycle de bus de l'instruction, depuis son
+        // début (-1 : aucun) ; c'est là que le 68000 décide de prendre une interruption.
+        if (dernier) { const int16_t v = (int16_t)debut_dernier; fwrite(&v, 2, 1, dernier); }
         for (uint32_t x : uniques) { fwrite(&x, 4, 1, res); fwrite(&ram[x], 1, 1, res); }
       }
     }
     if (res) fclose(res);
+    if (dernier) fclose(dernier);
     printf("%-12s %7u %8lu %8lu %8lu %8lu\n", nom.c_str(), n, c[0], c[1], c[2], c[3]);
     fflush(stdout);
     tot[4] += n; for (int j = 0; j < 4; j++) tot[j] += c[j];

@@ -12,7 +12,8 @@
 # Puis Musashi, tel que Kronos le compile, et le 68000 de Mednafen s'il est là, passent les
 # mêmes tests (une seconde).
 #
-# Réussit si Musashi n'a aucun écart (résultat ou durée) hors erreurs d'adresse et si
+# Réussit si Musashi n'a aucun écart (résultat ou durée), erreurs d'adresse comprises, si les
+# scénarios d'interruption et de STOP donnent les mêmes dates que FX68K (irq_banc) et si
 # l'empreinte de ses résultats est celle de reference/empreinte.txt.
 set -uo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
@@ -42,6 +43,14 @@ if [ $mister -eq 1 ] || [ ! -f "$base/fx/res/DIV0.fx" ]; then
   fi
 fi
 [ -f "$base/fx/res/DIV0.fx" ] && fx=(--fx "$base/fx/res")
+# Interruptions et STOP : scénarios joués sur FX68K (mister/irq.cpp), une fois, refaits avec --mister.
+if [ $mister -eq 1 ] || [ ! -s "$base/fx/irq.txt" ]; then
+  if "$ici/mister/construire_irq.sh" "$base/fx" >/dev/null; then
+    ( cd "$base/fx" && ./irq > irq.txt )
+  else
+    echo "FX68K non simulé pour les interruptions (Docker ou copie du cœur MiSTer absents)."
+  fi
+fi
 
 "$sortie/banc" "$base/sst2" "${fx[@]}" --detail 300 --durees --resume "$sortie/ecarts.tsv" > "$sortie/rapport.txt"
 grep -B3 '^instruction' "$sortie/rapport.txt" | head -n 6
@@ -50,10 +59,15 @@ echo "Rapport complet : $sortie/rapport.txt"
 empreinte="$(tail -n 1 "$sortie/rapport.txt")"
 echec=0
 read -r _ _ _ _ duree ecart _ <<< "$(grep '^TOTAL' "$sortie/rapport.txt")"
-if [ "$duree" != "0" ] || [ "$ecart" != "0" ]; then
+grep '^ERREURS' "$sortie/rapport.txt"
+read -r _ _ _ _ _ _ ae_duree _ _ _ ae_ecart _ <<< "$(grep '^ERREURS' "$sortie/rapport.txt")"
+if [ "$duree" != "0" ] || [ "$ecart" != "0" ] || [ "${ae_duree:-0}" != "0" ] || [ "${ae_ecart:-0}" != "0" ]; then
   echec=1
   echo "MUSASHI A DES ÉCARTS :"
   sed -n '/^=== Sortes/,/^$/p' "$sortie/rapport.txt" | head -n 14 | cut -c1-220
+fi
+if [ -s "$base/fx/irq.txt" ]; then
+  "$sortie/irq_banc" "$base/fx/irq.txt" --detail 5 || echec=1
 fi
 if [ $enregistrer -eq 1 ]; then
   mkdir -p "$ici/reference"

@@ -106,9 +106,17 @@ static void M68KMusashiSetMSP(u32 val) {
 static void M68KMusashiSetFetch(u32 low_adr, u32 high_adr, pointer fetch_adr) {
 }
 
+/* Niveau des lignes IPL présenté par le SCSP : un état, qui retombe à 0 quand
+   l'interruption est acquittée (scsp_check_interrupt). */
 static void FASTCALL M68KMusashiSetIRQ(s32 level) {
-   if (level > 0)
-      m68k_set_irq(level);
+   m68k_set_irq(level > 0 ? (unsigned)level : 0);
+}
+
+/* Même chose, le niveau étant apparu ago cycles avant l'horloge actuelle du 68000 (qui a pu
+   dépasser la date du SCSP en finissant une instruction). Pendant une instruction (écriture du
+   68000 lui-même), la date est celle de l'accès. */
+void M68KMusashiSetIRQAgo(s32 level, s32 ago) {
+   m68k_set_irq_ago(level > 0 ? (unsigned)level : 0, (m68ki_in_execute || ago < 0) ? 0 : (unsigned)ago);
 }
 
 static void FASTCALL M68KMusashiWriteNotify(u32 address, u32 size) {
@@ -179,6 +187,19 @@ void M68KMusashiStateSync(StateIO *io) {
 	ST32(io, m68ki_cpu.stopped);
 	ST32(io, m68ki_cpu.pref_addr); ST32(io, m68ki_cpu.pref_data);
 	ST32(io, m68ki_cpu.instr_mode); ST32(io, m68ki_cpu.run_mode);
+	if (io->version >= 2) {
+		/* Section SCSP version 2 : horloge et prise des interruptions au cycle près */
+		extern uint m68ki_irq_delay;
+		extern int m68ki_last_ir;
+		extern unsigned long long m68ki_last_start;
+		ST64(io, m68ki_clock);
+		STS64(io, m68ki_ipl_time);
+		STS32(io, m68ki_irq_check); STS32(io, m68ki_nmi);
+		ST64(io, m68ki_stop_clock);
+		STS32(io, m68ki_last_ir);
+		ST64(io, m68ki_last_start);
+		ST32(io, m68ki_irq_delay);
+	}
 }
 
 M68K_struct M68KMusashi = {
