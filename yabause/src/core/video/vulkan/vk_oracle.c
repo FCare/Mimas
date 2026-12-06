@@ -76,6 +76,7 @@ static struct {
   uint32_t* img;
   uint8_t* couche;
   uint16_t regs_rangee[512][VDP2O_NREGS];   /* registres de chaque rangée rendue (diagnostic) */
+  uint16_t v1_rangee[512][VDP2O_LMAX];      /* points du VDP1 lus pour chaque rangée (diagnostic) */
   int w, h, dbl, trame, pret;
   long numero;              /* numéro de l'image composée */
   long images, identiques, differentes, ignorees;
@@ -245,6 +246,8 @@ static void rangee(int v, const uint16_t* r0, const u8* fb, unsigned fw, unsigne
     memcpy(&O.img[(size_t)e.y * VDP2O_LMAX], s.rgb, (size_t)w * 4);
     memcpy(&O.couche[(size_t)e.y * VDP2O_LMAX], s.couche, (size_t)w);
     memcpy(O.regs_rangee[e.y], r, sizeof(O.regs_rangee[e.y]));
+    if (e.vdp1) memcpy(O.v1_rangee[e.y], e.vdp1, (size_t)w * 2);
+    else memset(O.v1_rangee[e.y], 0, sizeof(O.v1_rangee[e.y]));
   }
 }
 
@@ -444,6 +447,8 @@ void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
     snprintf(f, sizeof(f), "%s/ecart-%06ld.regs.txt", O.dossier, numero);
     FILE* t = fopen(f, "w");
     if (t) {
+      fprintf(t, "# point du VDP1 lu en (%d, %d) : %04X ; rangée : ", px, py, O.v1_rangee[py][px]);
+      for (int x = 0; x < O.w; ++x) fprintf(t, "%04X%s", O.v1_rangee[py][x], x + 1 < O.w ? " " : "\n");
       fprintf(t, "# registres du VDP2 de la rangée %d (adresse : valeur)\n", py);
       for (int i = 0; i < VDP2O_NREGS; ++i) fprintf(t, "%03X: %04X%s", i * 2, O.regs_rangee[py][i], (i % 8) == 7 ? "\n" : "  ");
       /* toutes les rangées, une ligne chacune (registres 000 à ...) */
