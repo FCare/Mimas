@@ -93,11 +93,11 @@ zstd ni LZ4 n'y sont. Fin de fichier : `KSSE` + CRC32 de tout ce qui précède.
 | `MEM ` | RAM haute, RAM basse, mémoire de sauvegarde interne |
 | `CART` | type de cartouche, RAM d'extension, RAM de sauvegarde, flash de l'Action Replay |
 | `CS2 ` | bloc CD entier : registres, minuteries, filtres, partitions, 200 secteurs, répertoire, MPEG |
-| `MSH2`, `SSH2` | registres, modules internes, cache du SH7604 (données, étiquettes, validité, LRU, lignes gardées), compteurs, temps de bus, crochets de la table de code décodé |
+| `MSH2`, `SSH2` | registres, modules internes, cache du SH7604 (données, étiquettes, validité, LRU, lignes gardées), compteurs, temps de bus, crochets de la table de code décodé ; version 2 : registre TEMP du FRT |
 | `SCSP` | 68000 (état du cœur Musashi), voix, registres, DSP, RAM son, son du CD en attente, avancement dans l'image |
 | `SCU ` | registres, minuteries, interruptions, moteur de DMA, DSP |
 | `SMPC` | registres, INTBACK en cours, ports, horloge |
-| `VDP1` | registres, VRAM, avancement du tracé, les deux tampons d'image (16 bits, 512 x 256) et leurs drapeaux ; version 2 : les textures du rendu telles quelles (tampons et maillages) |
+| `VDP1` | registres, VRAM, avancement du tracé, les deux tampons d'image (16 bits, 512 x 256) et leurs drapeaux ; version 2 : les textures du rendu telles quelles (tampons et maillages) ; version 3 : EDSR déjà décalé par une demande de tracé tombée dans les deux dernières lignes |
 | `VDP2` | les 131 registres, VRAM, CRAM, cycles d'accès, parité de trame |
 | `AFFI` | image affichée (RGBA), seulement en entrelacé double densité ; hors de l'empreinte de l'état |
 
@@ -229,7 +229,7 @@ archives> <dossier de modèles>` passe tous les `.yss` des tickets.
   mesuré pour le retour arrière des frontaux libretro.
 - Hôte gros-boutiste : RAM à convertir, non fait (aucun hôte visé ne l'est).
 
-## Résultats (6 décembre 2026, commits 578edc262 et 81233a39f)
+## Résultats (6 décembre 2026, commits 578edc262 et 81233a39f ; revérifié après fusion dans `modernisation`, be8820200)
 
 `frontend/test/savestate.sh`, recompilateur et interpréteur : sauvegarde à l'image N, puis
 K images comparées une à une (empreinte de chaque section, de l'image affichée et du son),
