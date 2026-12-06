@@ -656,6 +656,8 @@ void tests_plans(void) {
       {"S BITMAP NBG1 BMPR ET BMCC", 0x0004, 0x0004, 0, 0x0002, 0x3000},
     };
     unsigned k;
+    u16 cyc[8], ramctl = v2r(0x0E);
+    for (k = 0; k < 8; k++) cyc[k] = v2r(0x10 + k * 2);
     v2w(0x20, 0);
     for (i = 0; i < 0x40000; i += 4) REG32(VRAM2 + i) = hasard();
     for (k = 0; k < sizeof f / sizeof f[0]; k++) {
@@ -687,7 +689,8 @@ void tests_plans(void) {
     v2w(0x20, 0);
     v2w(0xEA, 0); v2w(0xEE, 0); v2w(0xEC, 0); v2w(0x26, 0); v2w(0x2C, 0); v2w(0x3C, 0); v2w(0x28, 0);
     v2w(0x108, 0);
-    for (i = 0x10; i < 0x20; i += 2) v2w(i, 0xFFFF);
+    for (k = 0; k < 8; k++) v2w(0x10 + k * 2, cyc[k]);   // état laissé tel que les scènes suivantes l'attendent
+    v2w(0x0E, ramctl);
   }
 
   // ---- RBG0 (chapitre 6), sans table de coefficients. Les transformations sont choisies pour

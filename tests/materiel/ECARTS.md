@@ -944,3 +944,8 @@ l'ALFO, FM à MDL 9 et A. Écarts de Kronos (`scsp.c`) :
   pas toutes les 4096 échantillons.
 - MIDI : un octet écrit dans MOBUF ne part jamais (MOEMP reste à 0) ; Mednafen le fait partir au rythme
   du MIDI et la sortie redevient vide.
+
+Changements de CRAM en cours de ligne (`T CRAM MILIEU DE LIGNE`, `T IT SCU CRAM LIGNE 60`) : Kronos les rend
+différemment d'un lancement à l'autre (conformes ou non, nombre de points variable, déjà avant les ajouts
+de ce jour) ; marqués `~*` dans les références. PROVISOIRE : cause à chercher dans le relevé par ligne du
+rendu Vulkan.
