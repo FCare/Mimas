@@ -26,6 +26,7 @@ void tests_smpc(void) {
     else if (o->op == S_ATTEND) {
       // val x 100 cycles du SMPC (4 MHz) = val x 25 µs, soit val x 84 tics à φ/8 (26,87 MHz)
       u32 t = 0, b = (u32)o->val * 84;
+      b = (u32)(((unsigned long long)b * b) / (bm_tics_vers_reels(b) ? bm_tics_vers_reels(b) : 1));   // en tics mesurés
       u16 av = frc(), tt;
       while (t < b) { tt = frc(); t += (u16)(tt - av); av = tt; }
     } else if (o->op == S_LIT) {
@@ -38,7 +39,7 @@ void tests_smpc(void) {
       u16 av = frc(), tt;
       while (SMPC(0x63) & 1) { tt = frc(); t += (u16)(tt - av); av = tt; if (t > 50000000u) break; }
       tt = frc(); t += (u16)(tt - av);
-      c = (u32)(((unsigned long long)t * 32000000ull) / 26874000ull);
+      c = (u32)(((unsigned long long)bm_tics_vers_reels(t) * 32000000ull) / 26874000ull);
       if (o->nom) {
         u32 a = smpc_attendu[n];
         // à 25 % près (et au moins 40 cycles : la lecture de SF en boucle a son propre temps)

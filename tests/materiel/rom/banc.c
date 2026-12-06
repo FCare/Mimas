@@ -251,3 +251,24 @@ void principal(void) {
   bm_fin();
   for (;;) attente_vblank();
 }
+
+// Durées mesurées au FRT (φ/8) ramenées au temps émulé : le FRT de l'émulateur peut ne pas tourner au
+// bon rythme (vérifié à part, « FRT TICS PAR IMAGE ») ; on mesure ses tics sur deux images et on rapporte
+// chaque durée aux tics nominaux d'une image (263 ou 313 lignes de 427 points de 4 φ).
+static u32 tics_par_image;
+u32 bm_tics_vers_reels(u32 t) {
+  if (!tics_par_image) {
+    u32 tot = 0, j;
+    u16 av, tt;
+    REG8(0xFFFFFE16) = 0;
+    while (!(REG16(0x25F80004) & 8)) {}
+    while (REG16(0x25F80004) & 8) {}
+    av = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+    for (j = 0; j < 2; j++) {
+      while (!(REG16(0x25F80004) & 8)) { tt = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13)); tot += (u16)(tt - av); av = tt; }
+      while (REG16(0x25F80004) & 8) { tt = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13)); tot += (u16)(tt - av); av = tt; }
+    }
+    tics_par_image = tot / 2 ? tot / 2 : 1;
+  }
+  return (u32)(((unsigned long long)t * ((REG16(0x25F80004) & 1) ? 66826u : 56150u)) / tics_par_image);
+}

@@ -19,8 +19,8 @@ static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
 static u32 attend_bit(u16 bit) {
   u32 t = 0;
   u16 av = frc(), tt;
-  while (!(MCIPD_ & bit)) { tt = frc(); t += (u16)(tt - av); av = tt; if (t > 3360000u) break; }
-  return (u32)(((unsigned long long)t * 8000000ull) / 26874000ull);
+  while (!(MCIPD_ & bit)) { tt = frc(); t += (u16)(tt - av); av = tt; if (t > 50000000u) break; }
+  return (u32)(((unsigned long long)bm_tics_vers_reels(t) * 8000000ull) / 26874000ull);
 }
 
 static void minuterie(const char *nom, volatile u16 *reg, u16 bit, u16 ctl, u16 tim) {
