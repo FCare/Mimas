@@ -243,6 +243,58 @@ Le fil son borne la tranche de `sh2RunSpan` par `ScspExactNextEvent` puis la fai
    s'y ajouterait : à retirer en mode exact (`g_bus_arb`) ;
 6. `savestate.c` : conflit de lignes seulement dans la table (SYS v2 et SCU v2 ici, SCSP v2 là-bas).
 
+## Mode par défaut aligné sur le mode exact (décision de Francois, 6 décembre au soir)
+
+« Le mode exact doit être la référence. » Inventaire des différences de comportement entre le mode
+par défaut (quantum) et le mode exact, hors vitesse pure, et ce qui en est fait :
+
+| Différence | Nature | Décision |
+|---|---|---|
+| Écriture vers la capture d'entrée du FRT de l'autre SH-2 : +10 cycles à la tranche de celui qui écrit (Scorcher) | rustine sans source | **retirée** (tous modes) |
+| Accès de l'esclave +1,6 cycle (banc à deux SH-2) | mesure | tous modes |
+| Créneaux de la VRAM du VDP2 et de la mémoire du SCSP sur les lectures et écritures du SH-2 | mesure, manuel | tous modes |
+| +50 cycles par accès à la mémoire du son (`SyncSh2And68k`) | rustine (« 128 accès par échantillon ») | **retirée**, remplacée par les créneaux du SCSP |
+| Réévaluation des interruptions de la SCU demandée par un SH-2 : au pas de l'accès (`ScuCpuEvaluate`) | précision | tous modes |
+| Minuteries internes lues : amenées à l'instant de l'accès (au lieu de la fin de la dernière tranche) | précision | tous modes |
+| Son daté en temps de l'image (`cycles + frameOff`) | cohérence des deux SH-2 | tous modes |
+| Partage du bus (`SH2BusClaim`, `dmacReserve`) | demande l'ordre du temps | mode exact seulement (le quantum n'exécute pas les accès dans l'ordre) |
+| Quantum resserré à 16 cycles après une écriture en RAM par la zone sans cache (`g_sh2_signal`, Mass Destruction) | réglage de l'entrelacement du quantum | gardé dans le mode par défaut : c'est la granularité du quantum, pas un comportement de la machine ; le mode exact n'en a pas besoin |
+| SCU avancée cycle par cycle quand le DSP tourne, lectures directes de la RAM haute du recompilateur coupées | granularité, vitesse | mode exact seulement |
+
+Vérification (mode par défaut) : bancs tests/sh2, tests/scu, tests/scu-dsp au vert ; Scorcher
+(Europe), 4000 images, sans l'allongement : même écran titre à l'image 2000, même menu de pause en
+course à l'image 4000 ; jeux de référence (6000 images) : Daytona, Guardian Heroes, Virtual Hydlide,
+Alone in the Dark inchangés ; NiGHTS, Virtua Fighter 2, Sega Rally, 3D Baseball décalés dans le temps
+(mêmes scènes, planche regardée), empreintes réenregistrées. Mode exact : Sega Rally (1500 images)
+identique à la référence à un cycle après ces changements.
+
+## Avance privée de l'esclave (mode exact)
+
+Faite (`aheadWindow`, `aheadHook`, `yabause.c` ; arrêt avant tout accès partagé `SH2AheadBlock`,
+`sh2core.h`, `memory.c`, `sh2int.c`). Quand la fenêtre de l'esclave s'arrête sur l'instant du maître,
+il continue par l'interpréteur rejouable tant que ses instructions restent privées (succès de cache,
+registres, lectures des registres internes) ; la première qui sortirait sur le bus est défaite et
+attend. Si le maître écrit la capture d'entrée de l'esclave ou si la SCU lui présente un niveau
+d'interruption pendant ce temps, l'esclave revient à l'état copié au début de l'avance et l'effet
+est différé jusqu'à l'instant où il est arrivé. `KRONOS_SCHED_AHEAD=1` l'active ; elle n'est pas
+encore active par défaut. Avec elle, Burning Rangers (1500 images) et VF2 (600) sont identiques à la
+référence (Burning Rangers : 15,9 s de SH-2+SCU contre 44,0 s pour la référence) ; Sega Rally diverge
+à l'image 1076 et Astal à l'image 737 (la ligne de pile de l'esclave est dans son cache en mode
+exact et pas dans la référence : le retour arrière ou la reprise d'une instruction laisse un effet
+sur le cache, cause non trouvée ; piste : une interruption prise au milieu de la boucle de
+l'interpréteur rejouable, dont l'entrée n'est pas rejouable).
+Correctif trouvé en chemin (tous modes) : un DMAC du SH-2 mis en marche au milieu d'un appel à
+`SH2Exec` ne compte que les cycles depuis l'écriture qui le met en marche (`dmacArm`) ; Sega Rally
+divergeait sinon à l'image 881 avec l'avance. Après ce correctif : mode exact sans avance identique à
+la référence sur Sega Rally, Astal, Burning Rangers (1500 images) et VF2 (600) ; mode par défaut,
+seule l'empreinte de VF2 change (même combat, décalé ; réenregistrée).
+Outils : `KRONOS_AHEAD_TRACE=<image>` (retours arrière, effets appliqués) ; `KRONOS_ITRACE` garde
+les instructions d'une avance jusqu'à ce qu'elle soit acquise et les oublie si elle est défaite.
+
+Mesures (1500 images, `KRONOS_SCHED_STATS=1`) : Burning Rangers, 5 millions d'avances de 89 cycles
+en moyenne, 206 retours arrière ; les fenêtres du maître passent de quelques cycles à 58 cycles ;
+SH-2+SCU 19,0 s contre 29,8 s sans avance ; traces identiques à la référence à un cycle.
+
 ## Reste à faire
 
 - Esclave qui garde le bus sur des accès enchaînés (écart au banc à deux SH-2).
@@ -253,7 +305,7 @@ Le fil son borne la tranche de `sh2RunSpan` par `ScspExactNextEvent` puis la fai
 - Tampon d'écriture de la SCU partagé entre les deux SH-2.
 - Durée du DMA du DSP de la SCU (`scudsp.c`, PROVISOIRE) et son effet sur le bus : à mesurer sur la
   SCU de MiSTer (banc `banc_scu.sv`, programme DSP à écrire).
-- Avance « privée » d'un SH-2 au-delà de l'instant de l'autre (voir « Longueur des fenêtres ») :
-  le gain attendu du mode exact avec les deux SH-2 actifs.
+- Avance privée du maître (seul l'esclave avance aujourd'hui) ; avance par le recompilateur au lieu
+  de l'interpréteur rejouable.
 - Défauts en BIOS, écritures en BIOS et quelques cas de mot du tableau des temps d'accès : encore
   déduits par proportion (`sh2core.c`).

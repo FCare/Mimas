@@ -386,8 +386,12 @@ int SH2KronosIsHook(opcode_func f)
   return 0;
 }
 
+FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs);
+static sh2regs_struct aheadRegs;
+static void interpAhead(SH2_struct *context, u32 cycles) { SH2KronosInterpreterExecSave(context, cycles, &aheadRegs); }
 int SH2KronosInterpreterInit(void)
 {
+   SH2AheadExecHook = interpAhead;
 
    int i,j;
    SH2SetExecSet(0);
@@ -533,11 +537,20 @@ static INLINE void SH2UBCInterrupt(SH2_struct *context, u32 flag)
    l'interpréteur pendant cette image (temps de l'image, processeur, PC, R0-R15, SR), pour trouver
    la première instruction où deux ordonnancements divergent (mode exact contre référence). */
 static FILE *itraceFile; static int itraceOn = -1; static u32 itraceFrame;
+static char itraceAhead[1 << 20]; static int itraceAheadLen;
 static void itrace(SH2_struct *c) {
   if (itraceOn < 0) { const char *f = getenv("KRONOS_ITRACE"); itraceOn = f && (itraceFile = fopen(f, "w")); itraceFrame = getenv("KRONOS_ITRACE_FRAME") ? (u32)atoi(getenv("KRONOS_ITRACE_FRAME")) : 0; }
   if (!itraceOn || yabsys.frame_count != itraceFrame) return;
   { int i; u32 h = 0; for (i = 0; i < 16; i++) h = h * 31 + c->regs.R[i];
+    if (c == g_ahead_cpu) {   // avance privée : gardé jusqu'à ce qu'elle soit acquise (ou défaite)
+      char line[64]; const int n = snprintf(line, sizeof line, "%u %d %08x %08x %03x %08x\n", c->cycles + (u32)c->frameOff, c->isslave, c->regs.PC, h, c->regs.SR.all, c->regs.R[0]);
+      if (itraceAheadLen + n < (int)sizeof itraceAhead) { memcpy(itraceAhead + itraceAheadLen, line, n); itraceAheadLen += n; }
+    } else
     fprintf(itraceFile, "%u %d %08x %08x %03x %08x\n", c->cycles + (u32)c->frameOff, c->isslave, c->regs.PC, h, c->regs.SR.all, c->regs.R[0]); }
+}
+void SH2ItraceAhead(int keep) {   // yabause.c : avance acquise (1) ou défaite (0)
+  if (keep && itraceOn > 0 && itraceAheadLen) fwrite(itraceAhead, 1, itraceAheadLen, itraceFile);
+  itraceAheadLen = 0;
 }
 #define ITRACE(c) do { if (itraceOn) itrace(c); } while (0)
 FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
@@ -599,6 +612,15 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
     context->inReplayable = 0;
     if(context->isBlocked != 0) {
       memcpy(&context->regs, oldRegs, sizeof(sh2regs_struct));
+      if (g_ahead_stop) {
+        /* avance privée (yabause.c) : l'instruction voulait sortir ; elle est défaite et attendra que
+           l'autre processeur ait rattrapé son instant */
+        context->busQ = busQ0; context->busUntil = busUntil0; context->scuUntil = scuUntil0;
+        context->cycles = context->instrStart;
+        context->isBlocked = 0;
+        context->target_cycles = 0;
+        return;
+      }
       if (context->dmaStall) {
         /* Attente de la fin d'un DMA du SCU (SH2DmaStall) : l'instruction est reprise de façon que
            son accès au bus tombe à l'instant où le DMA rend le bus ; ce qu'elle avait compté

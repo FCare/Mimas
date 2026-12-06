@@ -4983,7 +4983,7 @@ void SyncSh2And68k(SH2_struct *context){
     // 28437500 / 4410 / 128 = 50
     /* bus partagé (g_bus_arb : mode exact, référence à un cycle) : l'attente de la mémoire du son
        est comptée par les créneaux du SCSP (scspSlotWait, sh2core.c) */
-    if (!g_bus_arb) SH2Core->AddCycle(context, 50);
+    (void)0;   /* plus de +50 cycles par accès : créneaux du SCSP comptés par scspSlotWait (sh2core.c), tous modes */
 
     if (!g_scsp_horizon && mem_access_counter++ >= 128) {
       YabThreadYield();
@@ -5731,7 +5731,7 @@ static INLINE void ScspExactSync(SH2_struct *context)
     /* bus partagé (mode exact et référence à un cycle, bus-cycle-exact) : temps de l'image =
        cycles + frameOff, le même pour les deux SH-2 (l'esclave démarré en cours d'image a un frameOff) */
     const SH2_struct *c = context ? context : MSH2;
-    ex_run_to(ex_sh2_to_snd(g_bus_arb ? c->cycles + (u32)c->frameOff : c->cycles));
+    ex_run_to(ex_sh2_to_snd(c->cycles + (u32)c->frameOff));
   }
 }
 
