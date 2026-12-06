@@ -1,6 +1,7 @@
 // SCSP (ST-077-R2) vu du SH-2 : mémoire du son, minuteries et drapeaux d'interruption vers le processeur
-// principal (MCIPD, MCIRE). Attendus du manuel : durée d'une minuterie = (FFH - TIM) x cycle de comptage,
-// cycle = 22,6757 µs x 2^TxCTL (table 4.36). Le 68000 est arrêté (SMPC, SNDOFF) pendant ces essais.
+// principal (MCIPD, MCIRE). Durée d'une minuterie : le manuel donne (FFH - TIM) x cycle de comptage ; MiSTer et
+// Mednafen comptent un cycle de plus (chargement de TIM au premier cycle, drapeau à FFH), ils font foi :
+// (100H - TIM) x cycle, cycle = 22,6757 µs x 2^TxCTL (table 4.36). Le 68000 est arrêté (SMPC, SNDOFF) pendant ces essais.
 #include "banc.h"
 
 #define SON(a)   REG32(0x25A00000 + (a))
@@ -28,7 +29,7 @@ static u32 attend_bit(u16 bit) {
 }
 
 static void minuterie(const char *nom, volatile u16 *reg, u16 bit, u16 ctl, u16 tim) {
-  u32 attendu = (u32)((255u - tim) * 226757ull * (1u << ctl) / 10000u), mesure, marge = attendu / 10 + 25;
+  u32 attendu = (u32)((256u - tim) * 226757ull * (1u << ctl) / 10000u), mesure, marge = attendu / 10 + 25;
   MCIRE_ = 0x07FF;
   *reg = (u16)((ctl << 8) | tim);
   mesure = attend_bit(bit);

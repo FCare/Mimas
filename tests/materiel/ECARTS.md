@@ -801,3 +801,9 @@ simulation de MiSTer, partie d'un reset avec l'écran déjà éteint, n'a jamais
 et rend du noir dans les deux cas. Kronos rend du noir dans les deux cas : écart sur BDCLMD = 1.
 Correction du banc au passage : la marque « SIM2 » d'une scène est effacée au début de la suivante
 (`bm_etat_scene`), plus à la fin de la sienne.
+
+### SCSP : durée des minuteries (6 décembre)
+
+Signalé par le fil son-68k : le manuel compte FFH - TIM cycles avant le drapeau, MiSTer et Mednafen un de
+plus (TIM chargé au premier cycle, drapeau quand le compteur atteint FFH). Ils concordent et font foi :
+l'attendu devient (100H - TIM) x cycle.
