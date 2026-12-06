@@ -1110,7 +1110,7 @@ void tests_plans(void) {
       int haute = (m[k].tvmd & 2) != 0;
       if (((m[k].tvmd >> 4) & 3) == 2 && !(REG16(0x25F80004) & 1)) continue;   // 256 lignes hors PAL : interdit
       v2w(0x20, 0);
-      if (m[k].spr) {
+      if (m[k].spr == 1) {
         static const u16 spr[8] = {0x0200, 0x4A01, 0x9202, 0xDA03, 0x2204, 0x6A05, 0xB206, 0xFA07};
         barres(spr, 40, 183);
       }
@@ -1137,12 +1137,13 @@ void tests_plans(void) {
       // haute résolution : types de sprites de 8 bits (le VDP1 envoie un octet haut à FFH, qu'un type de 16 bits
       // prendrait pour un sprite opaque sur tout l'écran)
       v2w(0xE0, haute ? 0x0008 : 0x0000);
-      if (m[k].spr) { v2w(0xF0, 0x0606); v2w(0xF2, 0x0606); }
+      if (m[k].spr == 1) { v2w(0xF0, 0x0606); v2w(0xF2, 0x0606); }
       v2w(0x00, m[k].tvmd);
       v2w(0x20, 0x0003);
       for (i = 0; m[k].nom[i]; i++) nom[i] = m[k].nom[i];
       nom[i] = 0;
-      if (m[k].spr) { sc_modele_sim(nom, "VDP2 3.1"); vide_sprites(); v2w(0xF0, 0); v2w(0xF2, 0); }
+      if (m[k].spr == 2) sc_modele_sim(nom, "VDP2 3.1");
+      else if (m[k].spr) { sc_modele_sim(nom, "VDP2 3.1"); vide_sprites(); v2w(0xF0, 0); v2w(0xF2, 0); }
       else sc_modele(nom, "VDP2 3.1");
       scene++;
       v2w(0x00, 0x8000);

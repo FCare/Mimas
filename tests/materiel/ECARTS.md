@@ -807,3 +807,11 @@ Correction du banc au passage : la marque « SIM2 » d'une scène est effacée a
 Signalé par le fil son-68k : le manuel compte FFH - TIM cycles avant le drapeau, MiSTer et Mednafen un de
 plus (TIM chargé au premier cycle, drapeau quand le compteur atteint FFH). Ils concordent et font foi :
 l'attendu devient (100H - TIM) x cycle.
+
+### Moniteur exclusif (6 décembre, essai)
+
+Quatre scènes en HRESO 4 à 7 ont été essayées puis retirées : Kronos sort 224 lignes au lieu de 480
+(capture 320 x 224, 352 x 224, 640 x 224, 704 x 224), donc il ne gère pas ce mode ; mais le montage de
+simulation du VDP2 de MiSTer ne sert pas la VRAM au bon moment à ce rythme de points (image noire, 160
+points par ligne), et le modèle ne couvre pas le mode : pas encore d'attendu sûr. À reprendre en réglant
+le service de la VRAM du montage pour HRESO[2] = 1.
