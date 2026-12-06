@@ -205,6 +205,15 @@ void tests_scsp(void) {
     bm_verifie("MCIPD UN ECHANTILLON", 23, d <= 23 + 10 ? 23 : d);
   }
   MCIRE_ = 0x07FF;
+  // MIDI (100404H, octet haut) sans appareil branché : entrée vide (MIEMP, bit 8) et sortie vide (MOEMP,
+  // bit 11) ; un octet envoyé dans MOBUF (100406H) part au rythme du MIDI (31 250 bit/s, 320 µs) et la
+  // sortie redevient vide (drapeaux de Mednafen, scsp.h)
+  bm_ref("SCSP MIDI");
+  bm_verifie("MIDI REPOS MIEMP ET MOEMP", 0x09, (SREG(0x404) >> 8) & 0x1F);
+  SREG(0x406) = 0x00F8;
+  attend_us(5000);
+  bm_verifie("MIDI SORTIE VIDEE", 0x09, (SREG(0x404) >> 8) & 0x1F);
+  bm_ref("SCSP ST-077");
   tranche();
   dma();
   it_68000();

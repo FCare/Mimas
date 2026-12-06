@@ -118,7 +118,7 @@ contenu, avec le même procédé.
 |---|---|---|
 | Registres communs, timers A, B, C, interruptions vers le 68000 et le SH-2 | V, T | commencé (`rom/scsp.c`, 13 vérifications : mémoire du son en 8, 16 et 32 bits, minuteries A et B, MCIRE, demande d'interruption vers le SCU, intervalle d'un échantillon, tranche suivie par MSLC (4) ; attendus du manuel) ; timer C, registres d'interruption du 68000 (SCIPD, SCIRE, SCIEB) ; DMA (6) ; interruption reçue par le 68000 (3) ; enveloppes, LFO et FM en détail dans `rom/scsp_tranche.c` |
 | Tranches : enveloppe, LFO, boucles, FM, relecture par CA et EG | V | fait (`rom/scsp_tranche.c`, 34 : sortie relue par le DSP dans EFREG ; TL, SDIR, IMXL, MIXS, PCM 8 bits, SBCTL, SSCTL, attaque, EGHOLD, KRS, décroissance, DL, relâchement, hauteur, quatre boucles, ALFO, PLFO, FM) ; les sorties vers le DAC (DISDL, DIPAN, EFSDL, EFPAN, MVOL) ne se voient pas du SH-2 |
-| DSP du SCSP, MIDI, DMA du SCSP | V | DSP fait dans le banc à part `tests/scsp-dsp` ; MIDI et DMA à faire |
+| DSP du SCSP, MIDI, DMA du SCSP | V | DSP fait dans le banc à part `tests/scsp-dsp` ; DMA (`rom/scsp.c`, 5) ; MIDI sans appareil : drapeaux au repos et sortie vidée (2) |
 | 68000 : le jeu SingleStepTests de saturnVulkan est à porter comme `tests/sh2` | hôte | fait dans le banc à part `tests/m68k` (FX68K de MiSTer simulé) |
 
 ## CD-block (ST-038-R1)

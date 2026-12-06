@@ -942,3 +942,5 @@ l'ALFO, FM à MDL 9 et A. Écarts de Kronos (`scsp.c`) :
 - MDL de 1 à 4 module déjà (le manuel, table 4.17 : aucun décalage de 0 à 4).
 - Attaque lente trop rapide : à AR 2, Kronos fait deux pas en 2 ms (280H vers 233H) au lieu d'au plus un
   pas toutes les 4096 échantillons.
+- MIDI : un octet écrit dans MOBUF ne part jamais (MOEMP reste à 0) ; Mednafen le fait partir au rythme
+  du MIDI et la sortie redevient vide.
