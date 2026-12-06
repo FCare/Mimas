@@ -523,9 +523,14 @@ static u16 busMiss[SH2_MEMKINDS] =  {   0,  263,    229,       29,      // défa
 // comme par le BIOS. Lecture : le processeur attend la fin de l'accès sur le bus A ou B. Écriture :
 // le SCU la prend dans un tampon et le processeur continue ; l'accès suivant à une zone du SCU
 // attend que le tampon se vide (occupation, en cycles, mesurée sur des écritures enchaînées).
-// PROVISOIRE : cibles du bus B prêtes tout de suite (créneaux de la VRAM du VDP2, VDP1 occupé,
-// SCSP non modélisés) ; bloc CD : attente de YGR019.sv avec la FIFO prête ; mêmes valeurs
-// cache allumé ou éteint ; un seul tampon par processeur (le SCU est en fait partagé).
+// Cibles du bus B : ces valeurs les supposent prêtes tout de suite. Avec le bus partagé (g_bus_arb,
+// mode exact) s'ajoutent les créneaux de la VRAM du VDP2 (SH2VramWaitHook, mesurés sur le VDP2 de
+// MiSTer) et ceux de la mémoire du SCSP (scspSlotWait, d'après SCSP.sv). VDP1 : le processeur passe
+// avant le tracé (VDP1.sv, VS_IDLE sert CPU_VRAM_RPEND/WPEND d'abord ; Mednafen, vdp1.cpp
+// Read/Write_CheckDrawSlowdown : c'est le tracé qui ralentit) : pas d'attente ajoutée ; la latence
+// de la SDRAM qui tient la VRAM du VDP1 dans MiSTer n'est pas celle de la console et n'est pas reprise.
+// Bloc CD : attente de YGR019.sv avec la FIFO prête. Mêmes valeurs cache allumé ou éteint.
+// À FAIRE : un seul tampon d'écriture par processeur (celui de la SCU est partagé).
 // Bus A, CS0 (genre 7) et CS1 avec la zone vide (genre 11) : valeurs du tableau pour les attentes
 // du BIOS (ASR0 = 1FF01FF0H), recalculées à chaque écriture de ASR0 (SH2BusSetASR0).
 //                                         SCU   CD    CD port  CS0   VDP1  VDP2  SCSP  CS1
@@ -589,7 +594,32 @@ void SH2BusClaim(SH2_struct *sh, u32 occQ) {
   if ((s32)(g_bus_free_q - now) > 0) { start = g_bus_free_q; SH2BusQuarters(sh, start - now); }
   g_bus_free_q = start + occQ;
 }
+/* SCSP vu du bus B, d'après SCSP.sv du cœur MiSTer (lu, pas simulé : À FAIRE, le module a neuf
+   mémoires d'Altera à remplacer). La mémoire du SCSP sert un accès par créneau de quatre fronts de
+   son horloge (22,5792 MHz ; CYCLE1_CE) ; une lecture de la SCU (SCU_RPEND) prend le premier créneau
+   que ni la voix (WD_READ) ni le DSP ne prend et RDY revient six fronts après le début du créneau
+   (MEM_DEV_LATCH = 4 au CYCLE0_CE suivant, puis SCU_RRDY au CYCLE0_CE d'après). Une écriture est
+   faite au créneau suivant (MS_SCU_WAIT jusqu'au CYCLE1_CE) ; la seconde moitié d'une écriture longue
+   attend la première (BBUS_WRITE8_LH attend BRDYS). Mednafen (scu.inc, BBusRW_DB) compte une durée
+   fixe (lecture 24 cycles, écriture 13 à 17) : il diffère, MiSTer est retenu.
+   À FAIRE : voix et DSP qui prennent des créneaux (état du fil son, non lu ici) ; phase de l'horloge
+   du SCSP prise nulle au début de l'émulation. */
+static u64 busFrameBase;   // début de l'image, en cycles depuis le début de l'émulation (section SYS)
+static u32 scspFreq(void) {
+  return (yabsys.CurSH2FreqType == CLKTYPE_28MHZ) ? (yabsys.IsPal ? 28437500u : 28636360u) : (yabsys.IsPal ? 26687500u : 26846587u);
+}
+// Nombre de cycles du SH-2, depuis t (cycles de l'image), jusqu'au début du prochain créneau du SCSP
+// plus extra fronts de son horloge.
+static u32 scspSlotWait(u32 t, u32 extra_ce) {
+  const u64 f = scspFreq(), abs_t = busFrameBase + t;
+  const u64 ce = (abs_t * 22579200u + f - 1) / f;            // premier front à partir de t
+  const u64 slot = (ce + 3) & ~(u64)3;                        // début du créneau suivant
+  const u64 when = ((slot + extra_ce) * f + 22579199u) / 22579200u;
+  return (u32)(when - abs_t);
+}
+u64 *SH2BusFrameBase(void) { return &busFrameBase; }
 void SH2BusFrameStart(u32 frame_cycles) {
+  busFrameBase += frame_cycles;
   g_bus_free_q = ((s32)(g_bus_free_q - (frame_cycles << 2)) > 0) ? g_bus_free_q - (frame_cycles << 2) : 0;
 }
 
@@ -617,6 +647,12 @@ void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr) {
       if (size == 4) w += SH2VramWaitHook(t + w + 2, (addr & 0x7FFFF) | 2);
       q += 4 * w;
     }
+    if (kind == 10) {   // SCSP : créneau de sa mémoire (scspSlotWait)
+      const u32 t = sh->cycles + (u32)sh->frameOff + ((sh->busQ + 3) >> 2) + 4;   // quatre mots d'adresse de 8 bits (BBUS_ADDR8_*)
+      u32 w = scspSlotWait(t, 6);
+      if (size == 4) w += scspSlotWait(t + w + 4, 6);
+      q += 4 * w;
+    }
     SH2BusClaim(sh, q);
   }
   SH2BusQuarters(sh, q);
@@ -635,8 +671,16 @@ void SH2BusWrite(SH2_struct *sh, int kind, int size) {
     if ((s32)(sh->scuUntil - sh->cycles) > 0) sh->cycles = sh->scuUntil;
     {
       // le cycle de bus vers la SCU dure jusqu'à la prise de l'écriture dans son tampon (3 cycles, MiSTer)
-      if (g_bus_arb) SH2BusClaim(sh, 12 + sq);
-      sh->scuUntil = sh->cycles + (size == 4 ? scuWriteL[kind - 4] : scuWriteW[kind - 4]) + ((sq + 3) >> 2);
+      u32 extra = 0;
+      if (g_bus_arb) {
+        SH2BusClaim(sh, 12 + sq);
+        if (kind == 10) {   // SCSP : écriture faite au créneau suivant (scspSlotWait) ; mot long : deux
+          const u32 t = sh->cycles + (u32)sh->frameOff + 6;
+          extra = scspSlotWait(t, 4);
+          if (size == 4) extra += scspSlotWait(t + extra + 2, 4);
+        }
+      }
+      sh->scuUntil = sh->cycles + (size == 4 ? scuWriteL[kind - 4] : scuWriteW[kind - 4]) + ((sq + 3) >> 2) + extra;
     }
     return;
   }

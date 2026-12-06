@@ -2,7 +2,8 @@
 ! instruction (ou paire d'instructions), encadrée par deux écritures de marque en zone CS1 ;
 ! le banc date ces marques en cycles du processeur. Chaque essai tourne deux fois : la
 ! seconde passe trouve son code dans le cache (quand le cache est allumé).
-! Le programme démarre en ROM (CS0), puis se recopie en RAM haute et recommence (r11 = 1).
+! Le programme démarre en ROM (CS0), puis se recopie en RAM haute et recommence (r11 = 1), puis
+! en RAM basse (r11 = 2).
 ! RAFR = 1 : registres de bus du maître avec rafraîchissement de la SDRAM, 0 : sans.
 
     .section .text
@@ -81,6 +82,7 @@ constantes:
     .long   0x06000000              ! (40) destination de la copie
     .long   fin - principal         ! (44) taille à copier
     .long   constantes - principal  ! (48) distance du début du programme aux constantes
+    .long   0x00200000              ! (52) destination du troisième tour (RAM basse)
 
     .macro  ESSAI num, n, i1, i2
     mov     #2, r12
@@ -137,9 +139,14 @@ essais:
     ESSAI   27, 16, "mov.l @r6, r0", RIEN
     ESSAI   28, 8, "mov.l @r2, r0", nop
     ! ---- recopie en RAM haute et second tour ------------------------------------------
+    mov     r11, r0
+    cmp/eq  #2, r0
+    bt      termine
+    mov.l   @(40, r15), r1          ! destination : RAM haute au premier tour
     tst     r11, r11
-    bf      termine
-    mov.l   @(40, r15), r1          ! destination
+    bt      3f
+    mov.l   @(52, r15), r1          ! puis RAM basse (coût de la lecture des instructions, cache éteint)
+3:
     mov.l   @(44, r15), r3          ! taille
     mov.l   @(48, r15), r0
     mov     r15, r2
@@ -152,9 +159,10 @@ copie:
     add     #-4, r3
     cmp/pl  r3
     bt      copie
-    mov     #100, r13               ! marque : second tour (code en RAM haute)
+    mov     #100, r13               ! marque : second tour (code en RAM haute), 101 : troisième (RAM basse)
+    add     r11, r13
     mov.l   r13, @r14
-    mov     #1, r11
+    add     #1, r11
     jmp     @r4
     nop
 termine:

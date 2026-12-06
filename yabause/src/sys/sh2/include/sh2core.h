@@ -633,6 +633,7 @@ extern u8 g_bus_arb;
 extern u32 g_bus_free_q;
 void SH2BusClaim(SH2_struct *sh, u32 occQ);              // attend le bus partagé, le tient occQ quarts
 void SH2BusFrameStart(u32 frame_cycles);                 // début d'image : le temps repart de zéro
+u64 *SH2BusFrameBase(void);                              // début de l'image depuis le début de l'émulation (phase du SCSP)
 void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur le bus
 void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr);   // id., adresse connue (attentes de la VRAM du VDP2)
 extern u32 (*SH2VramWaitHook)(u32 t, u32 addr);   // attente de la VRAM du VDP2 (vdp2.c), NULL sans VDP2

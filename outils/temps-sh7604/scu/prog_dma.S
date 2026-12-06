@@ -253,6 +253,59 @@ constantes:
 6:
     .endm
 
+
+! DMA indirect, niveau 0 : table de n entrées en RAM haute (0x06060000), chacune bus B (VDP2) ->
+! bus C, 16 octets ; durée comparée à n DMA directs (essai 1) : coût de la lecture de la table.
+    .macro  INDIR num, n
+    mov.l   1f, r4                  ! table
+    mov.l   2f, r5                  ! source (VDP2)
+    mov.l   3f, r6                  ! destination (RAM haute)
+    mov     #\n, r7
+10: mov     #16, r0
+    mov.l   r0, @r4                 ! compte
+    mov.l   r6, @(4, r4)            ! destination
+    mov     r5, r0
+    dt      r7
+    bf      11f
+    mov.l   4f, r8
+    or      r8, r0                  ! dernière entrée : bit 31
+11: mov.l   r0, @(8, r4)            ! source
+    add     #12, r4
+    add     #16, r5
+    add     #16, r6
+    tst     r7, r7
+    bf      10b
+    mov.l   5f, r1                  ! registres du niveau 0
+    mov.l   1f, r0
+    mov.l   r0, @(4, r1)            ! D0W = table
+    mov.l   6f, r0
+    mov.l   r0, @(12, r1)           ! D0AD
+    mov.l   7f, r0
+    mov.l   r0, @(20, r1)           ! D0MD : indirect, lancement par D0EN
+    mov.l   8f, r2
+    mov     #\num, r13
+    mov.l   r13, @r14
+    mov.l   r2, @(16, r1)           ! D0EN = 101H
+    mov.l   @(12, r15), r3
+9:  mov.l   @r10, r0
+    tst     r3, r0
+    bf      9b
+    mov     #\num + 64, r13
+    mov.l   r13, @r14
+    bra     12f
+    nop
+    .align  2
+1:  .long   0x26060000
+2:  .long   0x05E00000
+3:  .long   0x06070000
+4:  .long   0x80000000
+5:  .long   0x25FE0000
+6:  .long   0x102
+7:  .long   0x01000007
+8:  .long   0x101
+12:
+    .endm
+
     .align  4
 essais:
     ! bus B (VDP2) -> bus C (RAM haute), lecture +4, écriture +4
@@ -308,6 +361,9 @@ essais:
     DMAC    55, 0x26040000, 0x26050000, 256, 0x5A01
     DMAC    56, 0x26040000, 0x26050000, 64, 0x5601
     DMAC    57, 0x26040000, 0x26050000, 16, 0x5E01
+    INDIR   60, 1
+    INDIR   61, 2
+    INDIR   62, 4
     mov     #127, r13
     mov.l   r13, @r14
 3:  bra     3b

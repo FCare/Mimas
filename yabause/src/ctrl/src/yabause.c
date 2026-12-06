@@ -1016,7 +1016,7 @@ void YabauseStateSync(StateIO *io) {
   STS32(io, yabsys.vdp1cycles);
   STS32(io, signal_left);
   STS32(io, g_sh2_signal);
-  if (io->version >= 2) ST32(io, g_bus_free_q);   // bus partagé des SH-2 (sh2core.c)
+  if (io->version >= 2) { ST32(io, g_bus_free_q); ST64(io, *SH2BusFrameBase()); }   // bus partagé des SH-2, phase du SCSP (sh2core.c)
 }
 
 /* Étape D, mode exact (KRONOS_SCHED=exact, docs/BUS_CYCLE_ETAPE_D.md) : même entrelacement que la

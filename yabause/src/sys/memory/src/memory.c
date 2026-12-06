@@ -647,10 +647,14 @@ void MappedMemoryInit()
    { int a; memset(sh2CachedArea, 0, sizeof(sh2CachedArea));
      for (a = 0; a < 0x1000; a++) sh2CachedArea[a] = 1;   // toute la partition 000 (8.3)
      /* temps d'accès (sh2core.c) et coût d'une lecture d'instruction cache éteint, en quarts
-        de cycle (sh2int.c) : CACHE_SH2.md. PROVISOIRE : les autres zones ne coûtent rien de plus. */
+        de cycle (sh2int.c) : CACHE_SH2.md. Les autres zones (code hors du BIOS et des RAM de
+        travail, que les jeux n'exécutent pas) ne coûtent rien de plus : À FAIRE si un jeu le fait. */
      memset(sh2MemKind, 0, sizeof(sh2MemKind)); memset(sh2FetchQ, 0, 0x1000);
      for (a = 0x00; a < 0x10; a++) { sh2MemKind[a] = 1; sh2FetchQ[a] = 38; }   // BIOS : mesuré avec l'attente de DCC.sv
-     for (a = 0x20; a < 0x30; a++) { sh2MemKind[a] = 2; sh2FetchQ[a] = 33; }   // RAM basse : PROVISOIRE, proportion 7/8 du BIOS
+     /* RAM basse : mesuré (outils/temps-sh7604, prog.S, troisième tour : code recopié en RAM basse,
+        cache éteint, attente de DCC.sv) : 16 NOP en 151 cycles, soit 8,44 cycles de lecture par
+        instruction (BIOS 10,56 - 1, RAM haute 5,375 - 1, ce que donnent 38 et 17) */
+     for (a = 0x20; a < 0x30; a++) { sh2MemKind[a] = 2; sh2FetchQ[a] = 34; }
      for (a = 0x600; a < 0x800; a++) { sh2MemKind[a] = 3; sh2FetchQ[a] = 17; }
      /* derrière le SCU (outils/temps-sh7604/scu) */
      for (a = 0x200; a < 0x400; a++) sh2MemKind[a] = 7;   // bus A, CS0 (cartouche)

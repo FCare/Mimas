@@ -291,9 +291,10 @@ static u32 ScuDmaRead32(int bus, u32 a) {
    MiSTer 4 + ...) et sur le CD (8 par mot, MiSTer 10) : MiSTer est retenu.
    Le SCSP impose sa propre attente (créneaux de sa mémoire, SCSP.sv : SCU_RRDY/SCU_WRDY), non
    simulée dans le banc : 13 cycles par mot de Mednafen, au-dessus du minimum de 5 côté SCU.
-   PROVISOIRE : VDP1 et VDP2 prêts tout de suite (créneaux d'accès à la VRAM du VDP2, VDP1 occupé
-   à tracer : non modélisés) ; mode rafale du bus A (ASR bits 2-3, formule de Mednafen) ; écriture
-   en CS2 (8, Mednafen) ; lecture de la table du mode indirect (12 octets, coût du bus de la table). */
+   VDP1 prêt tout de suite : le processeur et le DMA passent avant le tracé (VDP1.sv, VS_IDLE).
+   À FAIRE : créneaux de la VRAM du VDP2 pour le DMA (le processeur les a en mode exact, vdp2.c ; le
+   DMA écrit par la file du VDP2, non mesurée) ; mode rafale du bus A (ASR bits 2-3, formule de
+   Mednafen, aucun jeu connu) ; écriture en CS2 (8, Mednafen). */
 #define SCU_DMA_START 10   // cycles de mise en route d'un transfert
 static u32 ScuDmaSide16(u32 a, int write, int step) {   // cycles par mot de 16 bits côté bus A ou B
   a &= 0x07FFFFFF;
@@ -312,7 +313,13 @@ static u32 ScuDmaQpb(u32 ra, u32 wa, int write_add) {
   const u32 r = ScuDmaSide16(ra, 0, 1), w = ScuDmaSide16(wa, 1, write_add);
   return 2 * (r > w ? r : w);   // quarts de cycle par octet
 }
-static u32 ScuDmaTableQ(int bus) { return bus == 2 ? 12 * 2 : 12 * 2 * (bus == 0 ? 20 : 1); }   // PROVISOIRE
+/* Mode indirect (prog_dma.S, essais 60 à 62 : 1, 2, 4 entrées de 16 octets, bus B -> bus C, table en
+   RAM haute) : activité des bus 32, 77, 167 cycles contre 21 par transfert direct. Lecture de la table
+   (trois mots longs sur le bus C) : 11 cycles ; d'une entrée à la suivante : 24 cycles (table comprise),
+   soit 13 de remise en route. Table sur le bus A ou B : 20 quarts plus six mots de 16 bits au coût du
+   côté (déduit, non mesuré). */
+#define SCU_DMA_NEXT 13   // remise en route entre deux entrées du mode indirect
+static u32 ScuDmaTableQ(int bus) { return bus == 2 ? 44 : 20 + 4 * 6 * (bus == 0 ? 20 : 1); }
 
 static int ScuDmaBegin(scudmastate_struct *d, u32 ra, u32 wa, u32 bc) {
   const int rb = ScuDmaBus(ra), wb = ScuDmaBus(wa);
@@ -434,7 +441,7 @@ static u32 ScuDmaDurationQ(const scudmastate_struct *d0) {
   int guard = 0;
   while (d.indirect && !d.final && guard++ < 4096) {
     if (!ScuDmaNextIndirect(&d)) break;
-    q += SCU_DMA_START * 4 + ScuDmaTableQ(d.table_bus) + d.count * d.qpb;
+    q += SCU_DMA_NEXT * 4 + ScuDmaTableQ(d.table_bus) + d.count * d.qpb;
   }
   return q;
 }
@@ -534,7 +541,7 @@ static void ScuDmaAdvance(u32 t) {
       if (!d->count || !n) {
         if (d->indirect && !d->final) {
           if (!ScuDmaNextIndirect(d)) d->actif = 0;
-          else dmaTq += SCU_DMA_START * 4 + ScuDmaTableQ(d->table_bus);
+          else dmaTq += SCU_DMA_NEXT * 4 + ScuDmaTableQ(d->table_bus);
         } else {
           d->actif = 0;
         }

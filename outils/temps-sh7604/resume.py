@@ -12,13 +12,14 @@ noms = {1: "16 NOP", 2: "16 lectures RAM haute, ligne en cache", 3: "16 lectures
         26: "cache éteint : 16 écritures RAM basse", 27: "cache éteint : 16 lectures ROM", 28: "cache éteint : 8 x (lecture RAM haute + NOP)",
         21: "cache éteint : 16 NOP", 22: "cache éteint : 16 lectures RAM haute", 23: "cache éteint : 16 écritures RAM haute",
         24: "cache éteint : 16 lectures RAM basse", 25: "cache éteint : 16 MOV Rm,Rn"}
-tour, debut, res = 0, {}, [{}, {}]
+tour, debut, res = 0, {}, [{}, {}, {}]
 for l in sys.stdin:
     c, m = (int(x) for x in l.split())
     if m == 100: tour = 1; continue
+    if m == 101: tour = 2; continue
     if m == 127: break
     if m < 64: debut[m] = c
     else: res[tour][m - 64] = c - debut[m - 64]     # la seconde passe écrase la première
-print("%-62s %8s %8s" % ("essai (seconde passe, cycles)", "en ROM", "en RAM"))
+print("%-62s %8s %8s %9s" % ("essai (seconde passe, cycles)", "en ROM", "en RAM", "RAM basse"))
 for k in sorted(noms):
-    print("%-62s %8s %8s" % (noms[k], res[0].get(k, "-"), res[1].get(k, "-")))
+    print("%-62s %8s %8s %9s" % (noms[k], res[0].get(k, "-"), res[1].get(k, "-"), res[2].get(k, "-")))
