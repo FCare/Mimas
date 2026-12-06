@@ -572,6 +572,7 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
     //Not sure it has a functionnal effect anyway
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
     u32 id = cacheId[(context->regs.PC >> 20) & 0xFFF];
+    context->unitStart = context->cycles;
     ITRACE(context);
     SH2InstrFetch(context, context->regs.PC);
     cacheCode[context->isslave][id][(context->regs.PC >> 1) & cacheMask[id]](context);
@@ -596,16 +597,19 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
       context->timersEnd = context->cycles;
       units++;
     }
+    const u8 dni0 = context->doNotInterrupt;   // avance privée défaite : la chaîne non interruptible reste à finir
     context->doNotInterrupt = 0;
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
     memcpy(oldRegs, &context->regs, sizeof(sh2regs_struct));
     const u8 busQ0 = context->busQ;
     const u32 busUntil0 = context->busUntil, scuUntil0 = context->scuUntil;
+    const u32 fetchNext0 = context->fetchNext;   // une instruction rejouée relit comme la première fois (SH2CacheFetch)
     context->instrStart = context->cycles;
     int id = (context->regs.PC >> 20) & 0xFFF;
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
     context->inReplayable = 1;
+    context->unitStart = context->cycles;
     ITRACE(context);
     SH2InstrFetch(context, context->regs.PC);
     if(context->isBlocked == 0) { u16 opcode = krfetchlist[id](context, context->regs.PC); opcodeTable[opcode](context); }
@@ -616,7 +620,10 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
         /* avance privée (yabause.c) : l'instruction voulait sortir ; elle est défaite et attendra que
            l'autre processeur ait rattrapé son instant */
         context->busQ = busQ0; context->busUntil = busUntil0; context->scuUntil = scuUntil0;
+        context->fetchNext = fetchNext0;
         context->cycles = context->instrStart;
+        context->doNotInterrupt = dni0;
+        if (dni0) g_ahead_chain = context->timersEnd + (u32)context->frameOff;   // début de la chaîne (yabause.c)
         context->isBlocked = 0;
         context->target_cycles = 0;
         return;
@@ -626,6 +633,7 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
            son accès au bus tombe à l'instant où le DMA rend le bus ; ce qu'elle avait compté
            avant est refait. */
         context->busQ = busQ0; context->busUntil = busUntil0; context->scuUntil = scuUntil0;
+        context->fetchNext = fetchNext0;
         context->cycles = context->dmaStallTo;
         context->dmaStall = 0;
         SH2UpdateBlockedState(context);

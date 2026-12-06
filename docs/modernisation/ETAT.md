@@ -633,6 +633,23 @@ Résultats :
   elle est maintenant entière) ; Astra Superstars (640 x 448) : seul le fond animé change de phase ;
 - sauvegardes d'état : VF2, True Pinball et Burning Rangers identiques sur 100 images après chargement.
 
+## Rendu oracle (branche `rendu-oracle`, 6 décembre 2026)
+
+Modèle logiciel de référence du VDP2 et de la composition (`core/video/oracle/vdp2_oracle.c`), qui
+rejoue la même file de commandes par ligne que le rendu Vulkan et compare au point près
+(`KRONOS_ORACLE=<dossier>`) ; points du VDP1 relus du rendu (mode A) ou tracés sur le processeur
+par le code de vdp1-exact (mode B, actif à la fusion de vdp1-exact). Détail, sources et résultats :
+`docs/RENDU_ORACLE.md`.
+
+- Banc matériel : 20992 images identiques sur 21091 ; banc 1287 conformes sur 1384 (1281 avant).
+- Écarts de Vulkan corrigés : composition exacte (MiSTer, entiers), DISP rétabli au retour vertical,
+  fenêtres en haute résolution, accumulateurs de rotation, fenêtres sans aucune fenêtre en service en
+  ET, RPRCTL (`vdp2.c` remet le registre à 0 après lecture, manuel).
+- PROVISOIRE : dernière rangée en PAL 256 lignes (VBlankLineCount borné à 256 au lieu de 257 dans
+  `vdp2.c` : le retour vertical tombe dans la ligne de la dernière rangée ; Golden Axe The Duel, un cran
+  de couleur sur la dernière rangée pendant les fondus) ; tampon du VDP1 en mode rotation non lu par
+  l'oracle ; Sonic R (« PRESS START ») à examiner.
+
 ## Son et 68000 exacts (branche `son-68k`, 6 décembre 2026)
 
 Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé contre MiSTer ;
@@ -747,7 +764,9 @@ Détail, mesures et sources : `docs/BUS_CYCLE_ETAPE_D.md`. Mode exact de l'ordon
 (`KRONOS_SCHED=exact`) : mêmes traces que la référence à un cycle, par fenêtres, recompilateur
 compris ; bus partagé des deux SH-2 et du DMAC, créneaux de la VRAM du VDP2 (VDP2 de MiSTer
 simulé) et de la mémoire du SCSP, en mode exact seulement. Lecture d'instruction en RAM basse et
-mode indirect de la SCU mesurés (tous modes).
+mode indirect de la SCU mesurés (tous modes). Avance privée de l'esclave, active par défaut en mode
+exact (`KRONOS_SCHED_AHEAD=0` l'éteint) : huit jeux identiques à la référence sur 1500 images, avec et
+sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-jeux.sh enr avance`).
 - PROVISOIRE : esclave qui garde le bus sur des accès enchaînés (MiSTer) non reproduit ; DMA de la
   SCU vers la VRAM du VDP2 sans créneaux ; SCSP d'après lecture de `SCSP.sv` (voix et DSP non pris
   en compte) ; durée du DMA du DSP de la SCU (`scudsp.c`).

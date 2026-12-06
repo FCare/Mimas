@@ -49,6 +49,7 @@ build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so -
                                                        # (--fps-from N : im/s mesurées ; --readback : relit chaque image)
 build/frontend/test-manettes                           # manettes de l'interface (branchement à chaud, correspondance, saisie) sur des manettes virtuelles, sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
+frontend/test/perf.sh <sortie> avant=<binaires> apres=<binaires>   # performance machine calme (prend les 8 emplacements jeu par jeu) ; synthèse : frontend/test/perf_analyse.py <sortie> avant,apres
 tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (1 min 30) : interpréteur et dynarec, à relancer après tout changement de l'un ou de l'autre
 frontend/test/sh2-dynarec.sh "<jeu>" [images]        # dynarec SH-2 (cœur par défaut) contre l'interpréteur (KRONOS_SH2=interp) : traces par image et temps
 tests/sh2/arm64.sh                                    # le banc sur ARM64, sous qemu dans Docker
@@ -59,6 +60,8 @@ tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 s, 3 min
 tests/vdp1/lancer.sh [n] [graine] [famille]          # tracé exact du VDP1 (1 min pour 1000 états) : port C de l'automate contre le VDP1 de MiSTer simulé, écriture par écriture ; à relancer après tout changement de vdp1_exact.c (pour le shader vdp1x_glsl.h : banc matériel et jeux)
 tests/console.sh [copie]                              # toute la console en un appel : bancs SH-2, SCU, DSP de la SCU, DSP du SCSP, 68000 et banc matériel, avec un résumé
 tests/materiel/lancer.sh [--pal] [copie]              # banc matériel (5 min, --tout pour NTSC et PAL) : disque de test qui vérifie toute la console vue du SH-2 contre la doc Sega ; à relancer après tout changement du matériel émulé
+ORACLE=1 tests/materiel/lancer.sh                    # idem, chaque image aussi rendue par l'oracle logiciel et comparée au point près à Vulkan (docs/RENDU_ORACLE.md)
+tests/oracle/jeux.sh <sortie> [images] [pas] -- "<jeu>"...  # oracle contre Vulkan sur des jeux ; tests/oracle/lancer.sh : oracle contre MiSTer simulé sur les scènes du banc
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
 make -C yabause/src/libretro

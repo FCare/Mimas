@@ -643,6 +643,8 @@ void ScuFrameStart(void) {
   scuNow = 0;
 }
 u32 ScuNow(void) { return scuNow; }
+// KRONOS_ETRACE (yabause.c) : réévaluation des interruptions en attente, -1 sinon
+int ScuEvalPending(void) { return needEvaluate ? (int)scuEvalAt : -1; }
 
 //////////////////////////////////////////////////////////////////////////////
 static void ScuExecBody(u32 timing);
@@ -1515,8 +1517,21 @@ static void ScuCpuEvaluate(SH2_struct *sh) {
   scuEvalAt = sh ? sh->cycles + (u32)sh->frameOff : scuNow;
   if (g_exact_mode) SH2ExactBreak();
 }
+/* Mode exact : la SCU avance par morceaux (yabause.c, scuAdvanceTo au début de chaque fenêtre) ; une
+   fenêtre longue d'un SH-2 la laisse à son début. Avant qu'une écriture change son état (départ du
+   DSP, minuteries...), elle est amenée à l'instant de l'instruction, comme dans la référence à un
+   cycle où la SCU est à l'instant du tour où l'instruction commence. Rien ne peut arriver dans la SCU
+   entre les deux : ScuNextEvent borne la fenêtre. Quake (image 1236, avance privée de l'esclave) :
+   le DSP lancé par le maître partait au début de sa fenêtre, quelques cycles trop tôt. */
+static void ScuCatchUp(SH2_struct *sh) {
+  if (g_exact_mode && sh) {
+    const u32 t = sh->unitStart + (u32)sh->frameOff;
+    if ((s32)(t - scuNow) > 0) ScuExec(t - scuNow);
+  }
+}
 void FASTCALL ScuWriteByte(SH2_struct *sh, u8* mem, u32 addr, u8 val) {
    addr &= 0xFF;
+   ScuCatchUp(sh);
    switch(addr) {
       case 0xA7:
          ScuRegs->IST &= (0xFFFFFF00 | val);
@@ -1540,6 +1555,7 @@ void FASTCALL ScuWriteWord(SH2_struct *sh, u8* mem, u32 addr, UNUSED u16 val) {
 
 void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
    addr &= 0xFF;
+   ScuCatchUp(sh);
   LOG("scu: write %08X:%08X\n", addr, val);
    switch(addr) {
       case 0:

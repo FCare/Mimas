@@ -176,6 +176,7 @@ static void be_cyc_addr(int t) { a64_rrr(A_ADD, A_CYC, A_CYC, t); }
 static void be_cyc_add(int n) { if (n) a64_addi(A_CYC, A_CYC, (u32)n); }
 static void be_cyc_store(void) { a64_mem(A_STR, 2, A_CYC, A_CTX, OFF_CYC); }
 static void be_cyc_load(void) { a64_mem(A_LDR, 2, A_CYC, A_CTX, OFF_CYC); }
+static void be_st_cyc(u32 off) { a64_mem(A_STR, 2, A_CYC, A_CTX, off); }
 static patch_t be_cyc_check(void) {
   a64_mem(A_LDR, 2, A_S0, A_CTX, OFF_TGT); a64_cmp(A_CYC, A_S0);
   EI(0x54000002u); return E - 4;                   /* b.hs */

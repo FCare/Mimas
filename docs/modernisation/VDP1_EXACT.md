@@ -425,8 +425,8 @@ cycles (longueurs de ligne et pré-découpe, sans Gouraud ni texture).
    polygone réduit, polyligne demi-transparente) ; scènes de durée `D` comparées à la simulation à
    tolérance près (elles sont aujourd'hui marquées `~*`).
 7. **Jeux** : `frontend/test/jeux.sh` sur les 36 jeux et les 8 de référence, comparaison point
-   par point avant et après, chaque jeu sous sa propre prise de
-   `flock ~/.cache/kronos-campagne.lock` ; planche des différences à faire valider par Francois.
+   par point avant et après, chaque jeu dans son propre emplacement
+   de campagne (`kronos-verrou`) ; planche des différences à faire valider par Francois.
 
 ## 6. Estimation de performance
 
@@ -541,6 +541,8 @@ Mednafen s'accordent précisément contre lui, MiSTer et Mednafen. Appliquée au
 Banc matériel après ces choix : 1331 conformes sur 1384.
 
 ### Mesures
+
+Script : `frontend/test/vdp1-mesure.sh <sortie> [images] [jeux]` (deux lancements par jeu sous `kronos-verrou`, tableau en sortie).
 
 Temps GPU des lots VDP1 et RBG (le travail RBG est le même des deux côtés), 4000 images, RTX 2060
 SUPER, ancien tracé → tracé exact, après la résolution linéaire (coupe à la dernière écriture qui
