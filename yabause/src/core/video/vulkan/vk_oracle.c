@@ -390,6 +390,18 @@ void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
     /* registres de la rangée du premier écart, par adresse */
     char f[1100];
     snprintf(f, sizeof(f), "%s/ecart-%06ld.regs.txt", O.dossier, numero);
+    if (getenv("KRONOS_ORACLE_MEMOIRE")) {
+      /* diagnostic : CRAM et VRAM de l'oracle à la fin du rejeu, et la CRAM vivante */
+      extern u8* Vdp2ColorRam;
+      snprintf(f, sizeof(f), "%s/ecart-%06ld.cram", O.dossier, numero);
+      FILE* m = fopen(f, "wb");
+      if (m) {
+        fwrite(O.cram, 1, 0x1000, m);
+        for (int i = 0; i < 0x800; ++i) { const u16 w = T2ReadWord(Vdp2ColorRam, i * 2); fputc(w >> 8, m); fputc(w & 0xFF, m); }
+        fclose(m);
+      }
+    }
+    snprintf(f, sizeof(f), "%s/ecart-%06ld.regs.txt", O.dossier, numero);
     FILE* t = fopen(f, "w");
     if (t) {
       fprintf(t, "# registres du VDP2 de la rangée %d (adresse : valeur)\n", py);
