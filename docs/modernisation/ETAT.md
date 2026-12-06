@@ -747,6 +747,9 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   cache et du bus hors des sauvegardes. À FAIRE : le dynarec a perdu une partie de son avance
   (succès de cache des instructions et des données traités par appel de fonction).
 
+- SMPC (6 décembre, demande de Francois) : SR après INTBACK reporte les modes des ports P2MD et P1MD
+  d'IREG1 (Kronos les prenait d'IREG0, et pas du tout pour un INTBACK des périphériques seuls) ;
+  vérifié par le banc matériel (`MANETTES 0 OCTET SR`).
 - Reprise de `modernisation` (909c35ab9, 5 décembre au soir) : banc en Vulkan seul (OpenGL
   abandonné), références NTSC (1131 vérifications, 818 conformes) et PAL (1140, 824) ; banc des
   caches du SH7604 conforme. `lancer.sh --tout` fait les deux passes en parallèle (2 min 30) et

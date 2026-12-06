@@ -747,4 +747,6 @@ manettes), les manettes se vérifient d'après le manuel ST-169. Ajoutés : SR a
 périphériques (C0H : PDL = 1, NPE = 0, ports en 15 octets), port 1 en mode 0 octet (figure 3.11 : les
 données du port 1 sont retirées, OREG0 commence par le port 2 ; SR = C3H), et le mode direct du SH-2
 (IOSEL1, TH et TR en sortie, table 3.36 : les quatre quartets d'une manette standard au repos).
-Kronos est conforme partout, sauf SR en mode 0 octet (C0H : les bits P1MD n'y sont pas reportés).
+Kronos est conforme partout. SR en mode 0 octet était faux (C0H) : Kronos tirait les modes des ports
+d'IREG0 au lieu d'IREG1, et ne les prenait pas pour un INTBACK des périphériques seuls ; corrigé dans
+`smpc.c` (demande de Francois). L'essai du mode 0 octet écrivait d'abord un IREG1 faux (0BH), corrigé (3AH).

@@ -88,7 +88,7 @@ void tests_smpc(void) {
     for (k = 0; k < 2; k++) attente_vblank();
     // port 1 en mode 0 octet (P1MD = 11) : ses données sont retirées, OREG0 commence par le port 2 (figure 3.11)
     while (SMPC(0x63) & 1) {}
-    SMPC(0x01) = 0x00; SMPC(0x03) = 0x0B; SMPC(0x05) = 0xF0;
+    SMPC(0x01) = 0x00; SMPC(0x03) = 0x3A; SMPC(0x05) = 0xF0;   // P1MD = 11, PEN, OPE
     SMPC(0x63) = 1; SMPC(0x1F) = 0x10;
     for (k = 0; k < 4; k++) attente_vblank();
     bm_verifie("MANETTES 0 OCTET ETAT", 0xF1, SMPC(0x21));

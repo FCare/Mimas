@@ -511,7 +511,7 @@ static void SmpcINTBACK(void) {
       SMPCLOG("non peripheral require controlers %d\n", (SmpcRegs->IREG[1]&0x8)!=0);
       SmpcInternalVars->firstPeri = ((SmpcRegs->IREG[1] & 0x8) >> 3);
       for(int i=0;i<31;i++) SmpcRegs->OREG[i] = 0xff;
-      m_pmode = (SmpcRegs->IREG[0]>>4);
+      m_pmode = (SmpcRegs->IREG[1] >> 4) & 0xF;   // P2MD, P1MD (IREG1 bits 7-4), reportés dans SR (manuel SMPC)
       SmpcINTBACKStatus();
       SmpcRegs->SR = 0x40 | (SmpcInternalVars->firstPeri << 5); // the low nibble is undefined(or 0xF)
       SmpcRegs->SF = (SmpcRegs->IREG[1]&0x8)!=0;
@@ -521,6 +521,7 @@ static void SmpcINTBACK(void) {
   if (SmpcRegs->IREG[1] & 0x8) {
       SMPCLOG("controlers only\n");
       SmpcInternalVars->firstPeri = ((SmpcRegs->IREG[1] & 0x8) >> 3);
+      m_pmode = (SmpcRegs->IREG[1] >> 4) & 0xF;
       SmpcINTBACKPeripheral();
       ScuSendSystemManager();
       SmpcRegs->SF = (SmpcRegs->SR & 0x20)!=0;
