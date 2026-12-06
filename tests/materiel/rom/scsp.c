@@ -57,4 +57,29 @@ void tests_scsp(void) {
   MCIRE_ = 0x0040;
   bm_verifie("MCIRE EFFACE LE DRAPEAU A", 0, (u32)(MCIPD_ & 0x0040));
   MCIRE_ = 0x07FF;
+  // demande d'interruption vers le SH-2 : avec MCIEB bit 6, la minuterie A met à 1 le bit 6 (Sound
+  // Request) de l'état des interruptions du SCU (IST, ST-097) ; masquée dans IMS, elle ne part pas
+  {
+    u32 ims = REG32(0x25FE00A0);
+    REG32(0x25FE00A0) = ims | 0x40;
+    REG32(0x25FE00A4) = ~0x40u;                                // efface IST bit 6
+    SREG(0x42A) = 0x0040;                                      // MCIEB : minuterie A
+    MCIRE_ = 0x07FF;
+    TIMA_ = 0x00F0;
+    attend_bit(0x0040);
+    for (i = 0; i < 1000; i++) {}
+    bm_verifie("SCU IST SOUND REQUEST", 0x40, REG32(0x25FE00A4) & 0x40);
+    SREG(0x42A) = 0;
+    MCIRE_ = 0x07FF;
+    REG32(0x25FE00A4) = ~0x40u;
+    bm_verifie("SCU IST SANS MCIEB", 0, REG32(0x25FE00A4) & 0x40);
+    REG32(0x25FE00A0) = ims;
+  }
+  // bit 10 de MCIPD : un échantillon (22,7 µs) ; il remonte au plus un échantillon après son effacement
+  MCIRE_ = 0x0400;
+  {
+    u32 d = attend_bit(0x0400);
+    bm_verifie("MCIPD UN ECHANTILLON", 23, d <= 23 + 10 ? 23 : d);
+  }
+  MCIRE_ = 0x07FF;
 }
