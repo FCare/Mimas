@@ -186,9 +186,13 @@ static inline int32_t mult_rc(int32_t a, int32_t b) { return (int32_t)(((int64_t
 static struct { int32_t xst, yst; int64_t kay; } rot_acc[2];
 
 static void rot_row(int row, const Vdp2* r);
+static int rot_disp;   /* affichage en service (MiSTer DISP_INT : pas de lecture des paramètres sinon) */
 void vknbg_rot_line(int L) {
   if (L <= 0 || L >= (int)NBG_LINES || !vk_Vdp2RamSnap) return;
   const Vdp2* r = &vk_Vdp2LinesSnap[L];
+  if (L == 1) rot_disp = (vk_Vdp2LinesSnap[0].TVMD & 0x8000) != 0;
+  if (!(r->TVMD & 0x8000)) rot_disp = 0;
+  if (!rot_disp) return;
   if (!(r->BGON & 0x30)) return;
   rot_row(L - 1, r);  /* la ligne L de l'émulation affiche la rangée L - 1 */
 }
@@ -200,7 +204,7 @@ void vknbg_fin_image(int nl) {
   vknbg_rec_line(nl);   /* écritures de la dernière ligne : bande de la dernière rangée */
   if (!vk_Vdp2RamSnap) return;
   const Vdp2* r = &vk_Vdp2LinesSnap[nl - 1];
-  if (r->BGON & 0x30) rot_row(nl - 1, r);
+  if (rot_disp && (r->BGON & 0x30)) rot_row(nl - 1, r);
 }
 static void rot_row(int row, const Vdp2* r) {
   for (int s = 0; s < 2; ++s) {
@@ -1041,9 +1045,15 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
      précède l'image : 225 lignes relevées pour 224 affichées) : elle prend les registres
      relevés à la fin de la ligne r + 1. Vérifié au banc matériel (changements en cours
      d'image, attendus du cœur MiSTer). */
+  /* Affichage (TVMD.DISP) : coupé aussitôt, rétabli seulement au retour vertical suivant (MiSTer
+     DISP_INT, Mednafen InternalVB) : l'état d'entrée est celui de la ligne 0 (après le retour
+     vertical), puis une rangée dont la ligne coupe l'affichage le coupe jusqu'à la fin de l'image.
+     Écart relevé par l'oracle au banc matériel (scènes mises en place affichage coupé). */
+  int disp_int = (vk_Vdp2LinesSnap[0].TVMD & 0x8000) != 0;
   for (int i = 0; i < nl; ++i) {
     uint32_t* row = rows + (size_t)i * NBG_ROW;
     const Vdp2* r = &vk_Vdp2LinesSnap[i + 1 < nl ? i + 1 : nl - 1];
+    if (!(r->TVMD & 0x8000)) disp_int = 0;
     if (i > 0 && i + 1 < nl && vk_regs_same(r, r - 1)) {
       memcpy(row, row - NBG_ROW, NBG_ROW * 4);
     } else {
@@ -1067,6 +1077,7 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
       row[191] = vk_cap_bkraw[q];
     }
     if (rbg_on && (r->BGON & 0x30)) memcpy(row + 152, vk_rot_rows[i], 32 * 4);   /* paramètres de rotation */
+    row[0] = disp_int ? (row[0] | 0x8000u) : (row[0] & ~0x8000u);
   }
   if (!rbg_on) rbg_mask = 0;
 

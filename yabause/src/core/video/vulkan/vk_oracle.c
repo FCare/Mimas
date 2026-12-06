@@ -220,8 +220,15 @@ extern u8* vk1_state_read(int frame, int kind, unsigned* w, unsigned* h);
 
 static void fini(u8* fb, size_t fin, const uint16_t* regs0, int rendre, long numero);
 /* Rend la rangée de la ligne v (rangée d'image 2v + trame en double densité). */
-static void rangee(int v, const uint16_t* r, const u8* fb, unsigned fw, unsigned fh, int huit, int nlignes) {
+static int disp_int;   /* affichage en service pour l'image (MiSTer DISP_INT) */
+static void rangee(int v, const uint16_t* r0, const u8* fb, unsigned fw, unsigned fh, int huit, int nlignes) {
   if (v < 0 || v >= nlignes) return;
+  /* TVMD.DISP : coupé aussitôt, rétabli seulement au retour vertical suivant (MiSTer DISP_INT, mis à
+     1 pendant le retour vertical ; Mednafen InternalVB, recalculé en fin de retour vertical) */
+  uint16_t r[VDP2O_NREGS];
+  memcpy(r, r0, sizeof(r));
+  if (!(r[0] & 0x8000)) disp_int = 0;
+  if (!disp_int) r[0] &= 0x7FFF;
   Vdp2oEntree e;
   e.vram = O.vram;
   e.cram = O.cram;
@@ -284,6 +291,7 @@ void vk_oracle_rendre(long numero) {
           vdp2o_dimensions(r, &O.w, &O.h, &O.dbl);
           nlignes = O.dbl ? O.h / 2 : O.h;
           O.trame = ((r[0x02] >> 1) & 1) ? 0 : 1;   /* bit ODD de TVSTAT : rangées paires si 1 */
+          disp_int = (r[0] & 0x8000) != 0;
           break;
         }
         if (!regs0 || !rendre) break;
@@ -438,6 +446,13 @@ void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
     if (t) {
       fprintf(t, "# registres du VDP2 de la rangée %d (adresse : valeur)\n", py);
       for (int i = 0; i < VDP2O_NREGS; ++i) fprintf(t, "%03X: %04X%s", i * 2, O.regs_rangee[py][i], (i % 8) == 7 ? "\n" : "  ");
+      /* toutes les rangées, une ligne chacune (registres 000 à ...) */
+      fprintf(t, "# toutes les rangées : rangée puis registres depuis 000\n");
+      for (int y = 0; y < O.h && y < 512; ++y) {
+        fprintf(t, "%3d:", y);
+        for (int i = 0; i < VDP2O_NREGS; ++i) fprintf(t, " %04X", O.regs_rangee[y][i]);
+        fprintf(t, "\n");
+      }
       fclose(t);
     }
   }
