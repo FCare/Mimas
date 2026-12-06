@@ -49,6 +49,7 @@ void Vdp2StateSync(StateIO *io);             /* vdp2.c */
 void CartStateSync(StateIO *io);             /* cs0.c */
 void Cs2StateSync(StateIO *io);              /* cs2.c */
 void SoundStateSync(StateIO *io);            /* scsp.c */
+void DisplayStateSync(StateIO *io);          /* vdp2.c : image affichée (pas la machine) */
 int YabauseStateQuantum(int *signal_on);
 
 static void msh2_sync(StateIO *io) { SH2StateSync(MSH2, io); }
@@ -58,20 +59,22 @@ typedef struct {
   const char *tag;
   uint16_t version;
   void (*sync)(StateIO *io);
+  int machine;   /* 0 : hors de l'empreinte de l'état (affichage) */
 } Unit;
 
 static const Unit units[] = {
-  {"SYS ", 1, YabauseStateSync},
-  {"MEM ", 1, MemoryStateSync},
-  {"CART", 1, CartStateSync},
-  {"CS2 ", 1, Cs2StateSync},
-  {"MSH2", 1, msh2_sync},
-  {"SSH2", 1, ssh2_sync},
-  {"SCSP", 1, SoundStateSync},
-  {"SCU ", 1, ScuStateSync},
-  {"SMPC", 1, SmpcStateSync},
-  {"VDP1", 1, Vdp1StateSync},
-  {"VDP2", 1, Vdp2StateSync},
+  {"SYS ", 1, YabauseStateSync, 1},
+  {"MEM ", 1, MemoryStateSync, 1},
+  {"CART", 1, CartStateSync, 1},
+  {"CS2 ", 1, Cs2StateSync, 1},
+  {"MSH2", 1, msh2_sync, 1},
+  {"SSH2", 1, ssh2_sync, 1},
+  {"SCSP", 1, SoundStateSync, 1},
+  {"SCU ", 1, ScuStateSync, 1},
+  {"SMPC", 1, SmpcStateSync, 1},
+  {"VDP1", 2, Vdp1StateSync, 1},
+  {"VDP2", 1, Vdp2StateSync, 1},
+  {"AFFI", 1, DisplayStateSync, 0},
 };
 #define NB_UNITS (sizeof(units) / sizeof(units[0]))
 
@@ -206,9 +209,11 @@ int YabStateSave(void **buffer, size_t *size) {
     wr32(p + 12, (uint32_t)io.size);
     wr32(p + 16, crc);
     n += KSS_SECTION_HEADER_SIZE + stored;
-    memcpy(summary, u->tag, 4);
-    wr32(summary + 4, crc);
-    state_crc = KssCrc32(state_crc, summary, 8);
+    if (u->machine) {
+      memcpy(summary, u->tag, 4);
+      wr32(summary + 4, crc);
+      state_crc = KssCrc32(state_crc, summary, 8);
+    }
   }
   free(io.buf);
   if (err) { free(out); return err; }
@@ -230,6 +235,7 @@ int YabStateFingerprint(char *out, size_t out_size) {
   for (i = 0; i < NB_UNITS; i++) {
     uint8_t summary[8];
     uint32_t crc;
+    if (!units[i].machine) continue;   /* affichage : ni relu à chaque image ni compté */
     if ((err = unit_raw(&units[i], &io)) != 0) break;
     crc = KssCrc32(0, io.buf, io.size);
     memcpy(summary, units[i].tag, 4);

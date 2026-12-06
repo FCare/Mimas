@@ -1781,6 +1781,8 @@ static void FASTCALL Vdp1ReadCommand(vdp1cmd_struct *cmd, u32 addr, u8* ram) {
    rien à la machine : l'ancien code relisait le tampon par Vdp1FrameBuffer16bReadByte, qui
    décompte le temps du VDP1 à chaque octet. */
 extern void VIDCSStateVdp1FB(int frame, u16 *pix, int loading);   /* vulkan/vk_backend.c */
+extern u8 *VIDCSStateVdp1RawRead(int frame, int kind, unsigned *w, unsigned *h);
+extern void VIDCSStateVdp1RawPending(int frame, int kind, u8 *data, unsigned w, unsigned h);
 
 void Vdp1StateSync(StateIO *io)
 {
@@ -1830,6 +1832,27 @@ void Vdp1StateSync(StateIO *io)
       STS32(io, _Ygl->shallVdp1Erase[j]);
       STS32(io, _Ygl->vdp1IsNotEmpty[j]);
       STS32(io, _Ygl->FBDirty[j]);
+   }
+
+   // Version 2 : textures du rendu telles quelles (haute résolution entrelacée : 1024 x 512,
+   // les deux trames ; précision étendue du Gouraud). Appliquées après la mise en place de la
+   // résolution (VIDCSStateVdp2Loaded) ; sinon le tampon de 16 bits ci-dessus sert seul.
+   if (io->version >= 2) {
+      int k;
+      for (j = 0; j < 2; j++)
+         for (k = 0; k < 2; k++) {
+            unsigned rw = 0, rh = 0;
+            u8 *raw = NULL;
+            u32 w, h;
+            if (!io->loading) raw = VIDCSStateVdp1RawRead(j, k, &rw, &rh);
+            w = rw; h = rh;
+            ST32(io, w); ST32(io, h);
+            if (w > 4096 || h > 4096) { io->error = 1; return; }
+            if (io->loading && w && h) raw = (u8 *)malloc((size_t)w * h * 4);
+            if (w && h && raw) STBYTES(io, raw, (size_t)w * h * 4);
+            if (io->loading && raw && !io->error) { VIDCSStateVdp1RawPending(j, k, raw, w, h); raw = NULL; }
+            free(raw);
+         }
    }
 
    if (io->loading) {

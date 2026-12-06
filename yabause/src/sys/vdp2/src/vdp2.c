@@ -1319,6 +1319,8 @@ static void Vdp2RegsStateSync(Vdp2 *r, StateIO *io)
 }
 
 extern void VIDCSStateVdp2Loaded(void);   /* vulkan/vidcs.c */
+extern int VIDCSStateDisplayRead(u8 **pix, unsigned *w, unsigned *h);       /* vulkan/vk_backend.c */
+extern void VIDCSStateDisplayRestore(const u8 *pix, unsigned w, unsigned h);
 
 void Vdp2StateSync(StateIO *io)
 {
@@ -1340,7 +1342,28 @@ void Vdp2StateSync(StateIO *io)
       Vdp2Ram_Updated = 1;
       nbAddrToUpdate = 1;
       VIDCSStateVdp2Loaded();
+      VIDCSStateDisplayRestore(NULL, 0, 0);   /* la section AFFI, si elle est là, la remplit */
    }
+}
+
+/* Section « AFFI » : image affichée, utile seulement en entrelacé double densité (l'autre
+   trame de la première image après un chargement). Pas un état de la machine : hors de
+   l'empreinte de l'état (savestate.c). */
+void DisplayStateSync(StateIO *io)
+{
+   u8 *pix = NULL;
+   u32 w = 0, h = 0;
+   if (!io->loading) {
+      unsigned rw = 0, rh = 0;
+      VIDCSStateDisplayRead(&pix, &rw, &rh);
+      w = rw; h = rh;
+   }
+   ST32(io, w); ST32(io, h);
+   if (w > 4096 || h > 4096) { io->error = 1; return; }
+   if (io->loading && w && h) pix = (u8 *)malloc((size_t)w * h * 4);
+   if (w && h && pix) STBYTES(io, pix, (size_t)w * h * 4);
+   if (io->loading && !io->error) VIDCSStateDisplayRestore(pix, w, h);
+   free(pix);
 }
 
 //////////////////////////////////////////////////////////////////////////////

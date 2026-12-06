@@ -60,6 +60,41 @@ def lire(chemin):
     return e, sections
 
 
+def lire_brut(chemin):
+    """Rend (en-tête brut, sections) : pour réécrire un fichier (outils/yss2kss.py)."""
+    e, sections = lire(chemin)
+    d = open(chemin, "rb").read(160)
+    return d, sections
+
+
+# Sections hors de l'empreinte de l'état (affichage) : voir la table des unités de savestate.c
+HORS_EMPREINTE = ("AFFI",)
+
+
+def ecrire(entete, sections, reserve=b""):
+    """Fichier .kss à partir d'un en-tête modèle et de (nom, version, charge brute)."""
+    corps = bytearray()
+    empreinte = 0
+    for nom, ver, charge in sections:
+        crc = zlib.crc32(charge)
+        z = zlib.compress(charge, 6)
+        drapeaux = 0
+        stocke = charge
+        if len(charge) > 64 and len(z) < len(charge):
+            drapeaux, stocke = 1, z
+        corps += nom.encode("ascii") + struct.pack("<HBBIII", ver, drapeaux, 0, len(stocke), len(charge), crc) + stocke
+        if nom not in HORS_EMPREINTE:
+            empreinte = zlib.crc32(nom.encode("ascii") + struct.pack("<I", crc), empreinte)
+    h = bytearray(entete[:160])
+    struct.pack_into("<I", h, 84, len(sections))
+    struct.pack_into("<I", h, 108, 160 + len(corps) + 8)
+    struct.pack_into("<I", h, 112, empreinte)
+    h[148:156] = (reserve + bytes(8))[:8]
+    struct.pack_into("<I", h, 156, zlib.crc32(bytes(h[:156])))
+    out = bytes(h) + bytes(corps)
+    return out + b"KSSE" + struct.pack("<I", zlib.crc32(out))
+
+
 def info(chemin):
     e, sections = lire(chemin)
     print(f"format   : version {e['format']}")

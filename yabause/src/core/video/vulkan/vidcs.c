@@ -2431,6 +2431,7 @@ static void vk_apply_resolution(int tvmd)
    dans l'état où l'exécution continue l'aurait laissé à la fin de l'image : préparation par
    lignes en route (sinon la première image est tracée d'après l'état de fin d'image) et
    résolution en place (sinon la première fin d'image refait tout depuis l'état vivant). */
+extern void VIDCSStateVdp1RawApply(void);
 void VIDCSStateVdp2Loaded(void)
 {
   int tvmd;
@@ -2439,6 +2440,7 @@ void VIDCSStateVdp2Loaded(void)
   tvmd = Vdp2Regs->TVMD;
 #include "vk_live_end.h"
   vk_apply_resolution(tvmd);
+  VIDCSStateVdp1RawApply();   /* textures du VDP1 à la taille de cette résolution */
 }
 
 void VIDCSVdp2Draw(void)

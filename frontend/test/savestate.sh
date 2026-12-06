@@ -12,7 +12,8 @@
 # usage : frontend/test/savestate.sh <dossier de travail> [N, défaut 900] [K, défaut 300] [jeu...]
 #   jeu : nom d'archive redump sans .zip ; par défaut trois jeux de la campagne.
 #   Pour le BIOS : N = 200 (l'animation de démarrage), sur n'importe quel disque.
-#   COEURS="dynarec interp" (défaut), KRONOS_BIN=<dossier> pour des binaires déjà compilés.
+#   COEURS="dynarec interp" (défaut), KRONOS_BIN=<dossier> pour des binaires déjà compilés,
+#   PARALLELE=<n> essais en même temps (défaut 2).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 OUT="${1:?dossier de travail}"
@@ -25,8 +26,10 @@ export KRONOS_RTC="${KRONOS_RTC:-915148800}"
 GAMES=("$@")
 [ ${#GAMES[@]} -eq 0 ] && GAMES=("Virtua Fighter 2 (USA)" "Guardian Heroes (USA)" "Daytona USA (USA)")
 COEURS="${COEURS:-dynarec interp}"
+# Essais en même temps (1,3 Go de mémoire chacun ; la machine est partagée avec d'autres fils)
+PARALLELE="${PARALLELE:-2}"
 mkdir -p "$OUT/bin"
-ulimit -v 6000000
+ulimit -v 8000000
 if [ -z "${KRONOS_SANS_VERROU:-}" ]; then
   mkdir -p "$HOME/.cache"
   exec 9>"$HOME/.cache/kronos-campagne.lock"
@@ -56,6 +59,7 @@ for g in "${GAMES[@]}"; do
   for c in $COEURS; do
     i=$((i + 1))
     echo "$g|$c" > "$OUT/e$i.nom"
+    while [ "$(jobs -rp | wc -l)" -ge "$PARALLELE" ]; do wait -n; done
     un_essai "$g" "$c" "$OUT/e$i" &
   done
 done
