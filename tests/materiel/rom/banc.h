@@ -99,6 +99,7 @@ void bm_etat_tampon(void);                 // copie le tampon de tracé du VDP1 
 void bm_etat_scene(int avec);              // avec = 1 : copie registres, CRAM et VRAM ; 0 : pas d'état pour cette scène
 void tests_cache(void);
 void tests_smpc(void);
+void tests_smpc_fin(void);   // fin du script du SMPC (CDOFF, CDON), après le CD et le SCSP
 void tests_cd(void);
 void tests_scsp(void);
 void tests_sh2(void);

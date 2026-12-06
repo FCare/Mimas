@@ -5,9 +5,11 @@
 #ifndef SMPC_SCRIPTS_H
 #define SMPC_SCRIPTS_H
 
-enum { S_FIN, S_ECRIT, S_LIT, S_SF, S_ATTEND };
+enum { S_FIN, S_ECRIT, S_LIT, S_SF, S_ATTEND, S_PAUSE };
 // S_ECRIT : écrit val dans reg ; S_LIT : lit reg (un résultat) ; S_SF : attend SF = 0 (un résultat :
-// durée en cycles du SMPC à 4 MHz, comparée à 25 % près) ; S_ATTEND : attend val x 100 cycles du SMPC.
+// durée en cycles du SMPC à 4 MHz, comparée à 25 % près) ; S_ATTEND : attend val x 100 cycles du SMPC ;
+// S_PAUSE : sur le disque, la suite n'est jouée qu'à la fin du banc (après le CD et le SCSP), la
+// simulation enchaîne.
 struct smpc_op { unsigned char op, reg, val; const char *nom; };
 
 #define COM(c) {S_ECRIT, 0x63, 1, 0}, {S_ECRIT, 0x1F, c, 0}
@@ -62,6 +64,15 @@ static const struct smpc_op smpc_script[] = {
   {S_ECRIT, 0x01, 0x01, 0}, {S_ECRIT, 0x03, 0x00, 0}, {S_ECRIT, 0x05, 0xF0, 0},
   COM(0x10), FIN_COM(0),
   {S_LIT, 0x35, 0, "SNDON OREG10 ETAT 1"},
+  // fin du banc : CDOFF (09H) puis CDON (08H), une fois le bloc CD essayé
+  {S_PAUSE, 0, 0, 0},
+  COM(0x09), FIN_COM("CDOFF DUREE"),
+  {S_LIT, 0x5F, 0, "CDOFF OREG31"},
+  COM(0x08), FIN_COM("CDON DUREE"),
+  {S_LIT, 0x5F, 0, "CDON OREG31"},
+  {S_ECRIT, 0x01, 0x01, 0}, {S_ECRIT, 0x03, 0x00, 0}, {S_ECRIT, 0x05, 0xF0, 0},
+  COM(0x10), FIN_COM(0),
+  {S_LIT, 0x37, 0, "CDON OREG11 ETAT 2"},
   {S_FIN, 0, 0, 0},
 };
 

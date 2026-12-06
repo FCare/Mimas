@@ -12,16 +12,19 @@
 
 static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
 
-void tests_smpc(void) {
 #ifndef SMPC_SANS_ATTENDU
+static const struct smpc_op *reprise = smpc_script;
+static unsigned n;
+// joue le script jusqu'à S_PAUSE ou S_FIN
+static void joue(void) {
   const struct smpc_op *o;
-  unsigned n = 0;
   bm_section("SMPC");
   bm_ref("SMPC");
   TCR_ = 0;                                       // compteur libre à φ/8
   // le programme de démarrage peut avoir laissé une commande en cours
   while (SMPC(0x63) & 1) {}
-  for (o = smpc_script; o->op != S_FIN; o++) {
+  for (o = reprise; o->op != S_FIN; o++) {
+    if (o->op == S_PAUSE) { reprise = o + 1; return; }
     if (o->op == S_ECRIT) SMPC(o->reg) = o->val;
     else if (o->op == S_ATTEND) {
       // val x 100 cycles du SMPC (4 MHz) = val x 25 µs, soit val x 84 tics à φ/8 (26,87 MHz)
@@ -49,6 +52,19 @@ void tests_smpc(void) {
       n++;
     }
   }
+  reprise = o;
+}
+#endif
+
+void tests_smpc_fin(void) {
+#ifndef SMPC_SANS_ATTENDU
+  joue();
+#endif
+}
+
+void tests_smpc(void) {
+#ifndef SMPC_SANS_ATTENDU
+  joue();
 #endif
   // INTBACK des périphériques seuls (IREG1 = 0AH : PEN, OPE, ports en mode 15 octets). Attendu tiré du
   // manuel (ST-169, données des périphériques) pour une manette numérique au repos sur chaque port, ce que

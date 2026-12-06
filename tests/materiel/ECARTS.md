@@ -546,7 +546,9 @@ encore la manette que la simulation lui présente (ports lus F0H, aucun périph�
 33 vérifications, 12 conformes. Écarts de Kronos (confirmés dans `smpc.c`) :
 - SETTIME (16H) n'est pas traité : l'horloge relue par INTBACK reste l'heure de l'hôte (ces lignes,
   qui changent d'un lancement à l'autre, sont marquées `~`), et OREG31 garde la commande précédente.
-- SSHON et SSHOFF n'écrivent pas OREG31 (2 et 3 attendus).
+- SSHON et SSHOFF n'écrivent pas OREG31 (2 et 3 attendus) ; CDOFF et CDON non plus (9 et 8), et
+  OREG11 ne montre pas l'état du CD après CDON (42H attendu, 0 rendu). CDOFF et CDON sont joués à la fin
+  du banc, après le CD et le SCSP (`S_PAUSE` dans le script).
 - SNDON et SNDOFF ne changent pas le bit SNDRES de OREG10 ; OREG10 vaut 34H (2EH puis 2FH attendus),
   OREG11 vaut 0 (42H attendu), OREG8 (cartouche) 0 (1 attendu), SR après INTBACK 40H (4FH attendu).
 - Toutes les commandes finissent en une dizaine de cycles du SMPC ; MiSTer en met de 120 (SSHOFF,
