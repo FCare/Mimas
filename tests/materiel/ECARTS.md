@@ -678,3 +678,9 @@ quatre registres.
 du son et les coefficients du DSP (COEF, 100700H). Conformes : mémoire vers registres, DEXE remis à 0 à
 la fin, bit 4 de MCIPD (fin de DMA), source intacte avec DGATE. Écarts de Kronos : dans le sens registres
 vers mémoire (DDIR = 1), rien n'est écrit en mémoire du son, ni la copie ni les zéros de DGATE.
+
+### SCU dans la machine : minuteries (6 décembre)
+
+5 vérifications (`rom/scu.c`, tranche 2048) : drapeau de la minuterie 0 (IST bit 3) à la ligne T0C (40,
+100, 200, à une ligne près), drapeau de la minuterie 1 à chaque ligne, et seulement sur la ligne de T0C
+avec T1MD bit 8. Kronos est conforme.

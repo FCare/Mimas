@@ -101,6 +101,7 @@ void tests_cache(void);
 void tests_smpc(void);
 void tests_cd(void);
 void tests_scsp(void);
-void tests_sh2(void);    // rom/sh2.c : DIVU, DMAC, FRT du SH7604   // rom/scsp.c : SCSP vu du SH-2 (mémoire du son, minuteries)     // rom/cd.c : bloc CD (commandes et réponses)   // rom/smpc.c : commandes du SMPC contre le SMPC de MiSTer simulé
+void tests_sh2(void);
+void tests_scu(void);    // rom/scu.c : minuteries de la SCU dans la machine    // rom/sh2.c : DIVU, DMAC, FRT du SH7604   // rom/scsp.c : SCSP vu du SH-2 (mémoire du son, minuteries)     // rom/cd.c : bloc CD (commandes et réponses)   // rom/smpc.c : commandes du SMPC contre le SMPC de MiSTer simulé
 
 #endif

@@ -7,7 +7,7 @@
 // 64 bits : ces deux cas ne sont joués qu'avec la tranche 1024 (BANC_TRANCHES), sinon la passe entière
 // est perdue. Voir ECARTS.md.
 #ifndef BM_TRANCHES
-#define BM_TRANCHES 0x3FF
+#define BM_TRANCHES 0xBFF
 #endif
 #define PLANTAGES ((BM_TRANCHES & 1024) != 0)
 
