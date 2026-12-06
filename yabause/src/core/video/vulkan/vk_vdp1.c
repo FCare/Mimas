@@ -54,6 +54,7 @@ typedef struct {
   s32 bound[2];
   u32 is8bit, antialiased;
   s32 nbLines, nbLineDraw;
+  s32 dieLine;  /* double entrelacement : parité des lignes tracées (DIL), -1 sans DIE */
 } Vk1LinePush;
 typedef struct {
   s32 usrClip[4];
@@ -485,6 +486,16 @@ void vdp1_dispatch_lines(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, int a
   pc.antialiased = (u32)antialiased;
   pc.bound[0] = Bound.x;
   pc.bound[1] = Bound.y;
+  if (pc.dieLine >= 0) {
+    /* double entrelacement : lignes du tampon dont la ligne de tracé 2y + DIL est dans la
+       boîte [Bound.y, Bound.y + dy - 1] */
+    const int d = pc.dieLine;
+    const int fy0 = (Bound.y - d + 1) >> 1;
+    const int fy1 = (Bound.y + dy - 1 - d) >> 1;
+    if (fy1 < fy0) return;
+    pc.bound[1] = fy0;
+    dy = fy1 - fy0 + 1;
+  }
   pc.nbLines = nbTotalLines;
   for (int i = 0; i < nbLines; i += NB_LINE_MAX_PER_DRAW) {
     int n = MIN(NB_LINE_MAX_PER_DRAW, (nbLines - i));
@@ -529,6 +540,9 @@ void startVdp1Render(void) {
   V.line.usrClip[1] = Vdp1Regs->userclipY1;
   V.line.usrClip[2] = Vdp1Regs->userclipX2;
   V.line.usrClip[3] = Vdp1Regs->userclipY2;
+  /* DIE et DIL pris au départ du tracé (vdp1.c). Le tracé agrandi (2X, 4X) garde l'ancien
+     tracé de toutes les lignes dans un tampon de double hauteur (vidcs.c, Vdp1SetTextureRatio). */
+  V.line.dieLine = (Vdp1Regs->drawFBCR & 0x8) ? ((Vdp1Regs->drawFBCR >> 2) & 1) : -1;
 }
 
 void endVdp1Render(void) {

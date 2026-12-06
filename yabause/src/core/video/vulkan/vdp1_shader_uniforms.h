@@ -11,7 +11,7 @@
 #define VDP1_LINE_UNIFORMS \
 "layout(push_constant) uniform VDP1LinePush {\n" \
 "  ivec4 usrClip; ivec2 sysClip; ivec2 bound;\n" \
-"  bool is8bit; bool antialiased; int nbLines; int nbLineDraw;\n" \
+"  bool is8bit; bool antialiased; int nbLines; int nbLineDraw; int dieLine;\n" \
 "};\n"
 
 #define VDP1_UPSCALE_DRAW_UNIFORMS \

@@ -63,7 +63,6 @@ extern GLuint GetCSVDP1fb(int id);
 
 static Vdp2 baseVdp2Regs;
 
-static int vdp1_interlace = 0;
 
 int GlWidth = 320;
 int GlHeight = 224;
@@ -1767,14 +1766,13 @@ static void Vdp1SetTextureRatio(int vdp2widthratio, int vdp2heightratio)
     break;
   }
 
-  // Is double-interlace enabled?
-  if (Vdp1Regs->FBCR & 0x8) {
-    vdp1h = 2;
-    vdp1_interlace = (Vdp1Regs->FBCR & 0x4) ? 2 : 1;
-  }
-  else {
-    vdp1_interlace = 0;
-  }
+  // Double entrelacement (FBCR DIE) : au tracé exact (échelle 1), le tampon garde sa
+  // disposition matérielle de 512 x 256 (ligne de tracé y rangée à la ligne y/2, seules les
+  // lignes de la parité de DIL tracées, vk_vdp1.c) et la rangée R de l'image en double densité
+  // montre la ligne R/2 du tampon affiché, comme sans DIE (MiSTer, Mednafen). Le tracé agrandi
+  // (2X, 4X) garde l'ancien procédé : toutes les lignes, tampon de double hauteur.
+  _Ygl->vdp1die = (Vdp1Regs->FBCR & 0x8) ? 1 : 0;
+  if (_Ygl->vdp1die && _Ygl->vdp1ratio > 1.0f) vdp1h = 2;
   _Ygl->vdp1wdensity = vdp1w;
   _Ygl->vdp1hdensity = vdp1h;
 

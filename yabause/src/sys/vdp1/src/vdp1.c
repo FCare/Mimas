@@ -1473,6 +1473,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
      // CEF <- 0
      Vdp1Regs->COPR = 0;
      Vdp1Regs->lCOPR = 0;
+     Vdp1Regs->drawFBCR = Vdp1Regs->FBCR & 0xC;   // DIE et DIL pris au départ du tracé
      if (VIDCore->startVdp1Render) VIDCore->startVdp1Render();
   }
 
@@ -1875,6 +1876,13 @@ void Vdp1StateSync(StateIO *io)
       if (io->loading) edsrShifted = shifted;
    } else if (io->loading) {
       edsrShifted = 0;
+   }
+
+   // Version 4 : DIE et DIL pris au départ du tracé (double entrelacement du VDP1).
+   if (io->version >= 4) {
+      ST16(io, Vdp1Regs->drawFBCR);
+   } else if (io->loading) {
+      Vdp1Regs->drawFBCR = Vdp1Regs->FBCR & 0xC;
    }
 
    if (io->loading) {

@@ -64,7 +64,10 @@ typedef struct {
    u16 userclipX2;
    u16 userclipY2;
 
-
+   // FBCR tel que le VDP1 l'a pris au début du tracé en cours (bits DIE et DIL) : le VDP1
+   // de MiSTer copie DIE et DIL au départ du tracé et à l'échange des tampons (VDP1.sv),
+   // une écriture de FBCR pendant le tracé ne change donc pas les lignes tracées.
+   u16 drawFBCR;
 } Vdp1;
 
 // struct for Vdp1 part that shouldn't be saved

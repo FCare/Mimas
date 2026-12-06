@@ -1286,6 +1286,9 @@ void YglChangeResolution(int w, int h) {
     default: scale = 1;
   }
   if (scale == 0) scale = 1;
+  /* double entrelacement du VDP1 : tampon de double hauteur au seul tracé agrandi (vidcs.c,
+     Vdp1SetTextureRatio) */
+  _Ygl->vdp1hdensity = (_Ygl->vdp1die && scale > 1) ? 2 : 1;
   _Ygl->rwidth = w;
   _Ygl->rheight = h;
   _Ygl->height = uh * scale;
@@ -1573,7 +1576,13 @@ static void fill_uniforms(KvkBlitUniforms* u, int nb_modes, const int* modescree
   u->win1_mode = Win1_mode;
   u->win_op = Win_op;
   if (_Ygl->interlace == NORMAL_INTERLACE) u->nbFrame = 2;
-  else u->nbFrame = (((varVdp2Regs->TVSTAT >> 1) & 0x1) == 0) ? 1 : 0;
+  /* entrelacé : la composition ne trace que les rangées de la trame qui vient d'être affichée
+     (bit ODD de TVSTAT, mis à VBlankOUT) et rejette celles de parité nbFrame. ODD = 1 : rangées
+     paires (MiSTer VDP2.sv, WSCRNY = {SCRNY, ~ODD} ; Mednafen vdp2.cpp, InterlaceField = !Odd).
+     Les rangées étaient inversées ; sans conséquence tant que le VDP1 traçait toutes les lignes
+     en double densité, visible depuis qu'il ne trace que celles de DIL (VF2 : rangées 2k et
+     2k + 1 échangées). */
+  else u->nbFrame = (((varVdp2Regs->TVSTAT >> 1) & 0x1) == 0) ? 0 : 1;
   YglMatrix m;
   float mX = 0.0f, mY = 0.0f;
   YglLoadIdentity(&m);

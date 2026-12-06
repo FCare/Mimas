@@ -488,6 +488,7 @@ typedef struct {
 
    float vdp1wdensity;
    float vdp1hdensity;
+   int vdp1die;   /* FBCR DIE vu à la dernière mise en place de la résolution (vidcs.c) */
 
    float vdp2wdensity;
    float vdp2hdensity;
