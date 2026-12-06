@@ -747,7 +747,9 @@ Détail, mesures et sources : `docs/BUS_CYCLE_ETAPE_D.md`. Mode exact de l'ordon
 (`KRONOS_SCHED=exact`) : mêmes traces que la référence à un cycle, par fenêtres, recompilateur
 compris ; bus partagé des deux SH-2 et du DMAC, créneaux de la VRAM du VDP2 (VDP2 de MiSTer
 simulé) et de la mémoire du SCSP, en mode exact seulement. Lecture d'instruction en RAM basse et
-mode indirect de la SCU mesurés (tous modes).
+mode indirect de la SCU mesurés (tous modes). Avance privée de l'esclave, active par défaut en mode
+exact (`KRONOS_SCHED_AHEAD=0` l'éteint) : huit jeux identiques à la référence sur 1500 images, avec et
+sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-jeux.sh enr avance`).
 - PROVISOIRE : esclave qui garde le bus sur des accès enchaînés (MiSTer) non reproduit ; DMA de la
   SCU vers la VRAM du VDP2 sans créneaux ; SCSP d'après lecture de `SCSP.sv` (voix et DSP non pris
   en compte) ; durée du DMA du DSP de la SCU (`scudsp.c`).

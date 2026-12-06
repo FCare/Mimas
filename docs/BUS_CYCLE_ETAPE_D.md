@@ -276,8 +276,8 @@ il continue par l'interpréteur rejouable tant que ses instructions restent priv
 registres, lectures des registres internes) ; la première qui sortirait sur le bus est défaite et
 attend. Si le maître écrit la capture d'entrée de l'esclave ou si la SCU lui présente un niveau
 d'interruption pendant ce temps, l'esclave revient à l'état copié au début de l'avance et l'effet
-est différé jusqu'à l'instant où il est arrivé. `KRONOS_SCHED_AHEAD=1` l'active ; elle n'est pas
-encore active par défaut. Avec elle, Astal, Burning Rangers (1500 images) et VF2 (600) sont
+est différé jusqu'à l'instant où il est arrivé. Active par défaut en mode exact depuis le
+6 décembre 2026 (`KRONOS_SCHED_AHEAD=0` l'éteint). Avant les deux derniers correctifs ci-dessous, Astal, Burning Rangers (1500 images) et VF2 (600) sont
 identiques à la référence (Burning Rangers : 18,3 s de SH-2+SCU contre 43,0 s pour la référence,
 Astal 12,0 s contre 35,2 s) ; Sega Rally diverge encore à l'image 1141.
 Défauts trouvés et corrigés en la validant :
@@ -297,6 +297,24 @@ Correctif trouvé en chemin (tous modes) : un DMAC du SH-2 mis en marche au mili
 divergeait sinon à l'image 881 avec l'avance. Après ce correctif : mode exact sans avance identique à
 la référence sur Sega Rally, Astal, Burning Rangers (1500 images) et VF2 (600) ; mode par défaut,
 seule l'empreinte de VF2 change (même combat, décalé ; réenregistrée).
+Deux derniers correctifs (6 décembre 2026) :
+- chaîne non interruptible : une instruction défaite par l'avance alors qu'elle suivait sans
+  interruption possible la précédente (`doNotInterrupt`) la garde ; l'esclave compte alors pour
+  l'instant du début de la chaîne (`chainT`) et la finit dès que le maître a passé cet instant, comme
+  la référence qui l'exécute dans la même tranche (Sega Rally, image 1142 : le maître prenait le bus
+  avant le défaut de cache de l'esclave) ;
+- SCU amenée à l'instant d'une écriture d'un SH-2 (`ScuCatchUp`, `scu.c`, mode exact, tous les
+  cas) : la SCU avance par morceaux et une fenêtre longue la laissait à son début ; le DSP lancé par
+  le maître partait quelques cycles trop tôt (Quake, image 1236). Ce défaut touchait aussi le mode
+  exact sans avance : Quake y divergeait de la référence à l'image 1251.
+Résultat : sur les huit jeux de `tests/ordonnanceur` (1500 images), mode exact avec et sans avance
+identiques à la référence à un cycle. SH-2+SCU (avance / exact sans avance / référence) : Sega Rally
+15,0 / 25,9 / 38,2 s ; VF2 11,7 / 21,8 / 32,7 ; Burning Rangers 16,7 / 32,1 / 46,7 ; Astal
+12,7 / 23,7 / 35,1 ; Mass Destruction 12,4 / 18,6 / 31,5 ; Doom 11,5 / 31,0 / 43,5 ; Quake
+11,3 / 15,5 / 31,7 ; Grandia 13,1 / 25,2 / 49,8.
+Les traces de la référence sont dans `tests/ordonnanceur/references` ; `frontend/test/sched-jeux.sh
+enr avance` compare sans relancer la référence ; `frontend/test/sched-ecart.sh` trouve la première
+instruction qui diverge (voir `tests/ordonnanceur/LISEZMOI.md`).
 Outils : `KRONOS_AHEAD_TRACE=<image>` (retours arrière, effets appliqués) ; `KRONOS_ITRACE` garde
 les instructions d'une avance jusqu'à ce qu'elle soit acquise et les oublie si elle est défaite.
 

@@ -936,6 +936,7 @@ static void sh2_trace_frame(void) {
    docs/modernisation/ORDONNANCEUR.md). Une tranche « au même état » rend le SH-2 avec
    exactement les registres qu'il avait en entrant, PC compris : il attend. */
 extern scudspregs_struct * ScuDsp;
+int ScuEvalPending(void);   // scu.c
 unsigned long long g_sched_ici[2];   /* captures d'entrée du FRT : [0] vers le maître, [1] vers l'esclave */
 static int sched_on = -1;
 static struct {
@@ -1065,7 +1066,8 @@ static void exact_report(void) {
    d'interruption que la SCU lui présente. Si cela arrive, l'esclave revient à l'état copié au début
    de l'avance (aheadSnap) et l'effet est différé jusqu'à ce qu'il rejoigne l'instant où il est
    arrivé (ce que ferait la référence : ses instructions qui commencent avant ne le voient pas).
-   KRONOS_SCHED_AHEAD=1 pour l'activer (pas encore par défaut). */
+   Active par défaut en mode exact (identique à la référence à un cycle sur les huit jeux de
+   tests/ordonnanceur) ; KRONOS_SCHED_AHEAD=0 pour l'éteindre. */
 void SH2ItraceAhead(int keep);   // sh2int.c (KRONOS_ITRACE)
 static int ahead_on = -1;
 static SH2_struct *exact_running;            // SH-2 dont une fenêtre est en cours
@@ -1162,8 +1164,8 @@ static void scuAdvanceTo(u32 t) {
 }
 static void sh2RunSpanExact(int nb_cycles) {
   const u32 end = ScuNow() + (u32)nb_cycles;
-  /* avance privée : KRONOS_SCHED_AHEAD=1 tant qu'elle n'est pas validée partout (Sega Rally diverge) */
-  if (ahead_on < 0) { const char *e = getenv("KRONOS_SCHED_AHEAD"); ahead_on = (e && *e == '1'); if (ahead_on) SH2AheadHook = aheadHook; }
+  /* avance privée : par défaut, KRONOS_SCHED_AHEAD=0 pour l'éteindre */
+  if (ahead_on < 0) { const char *e = getenv("KRONOS_SCHED_AHEAD"); ahead_on = !(e && *e == '0'); if (ahead_on) SH2AheadHook = aheadHook; }
   { extern u8 g_ahead_nodata; static int nd = -1; if (nd < 0) { nd = getenv("KRONOS_AHEAD_NODATA") != NULL; g_ahead_nodata = (u8)nd; } }
   for (;;) {
     SH2_struct *sh = MSH2, *other = yabsys.IsSSH2Running ? SSH2 : NULL;
@@ -1204,7 +1206,8 @@ static void sh2RunSpanExact(int nb_cycles) {
     { static int et = -1; static u32 ef, e0, e1;   // KRONOS_ETRACE=image:de:à : décisions du mode exact (étude)
       if (et < 0) { const char *e = getenv("KRONOS_ETRACE"); et = e && sscanf(e, "%u:%u:%u", &ef, &e0, &e1) == 3; }
       if (et && yabsys.frame_count == ef && t >= e0 && t <= e1)
-        fprintf(stderr, "[exact] %s t=%u autre=%d limite=%u scu=%u\n", sh->isslave ? "esclave" : "maître", t, other ? (int)sh2Now(other) : -1, limit, ScuNow()); }
+        fprintf(stderr, "[exact] %s t=%u autre=%d limite=%u scu=%u évt-scu=%u son=%d dsp=%d%d%d/%02x éval=%d ist=%08x\n", sh->isslave ? "esclave" : "maître", t, other ? (int)sh2Now(other) : -1, limit, ScuNow(), h,
+                g_scsp_exact ? (int)ScspExactNextEvent(t) : -1, ScuDsp->fEX, ScuDsp->fES, ScuDsp->fT0, ScuDsp->PC, ScuEvalPending(), ScuRegs->IST); }
     exactWindow(sh, limit);
     /* avance privée de l'esclave : sa fenêtre s'est arrêtée sur l'instant du maître, sans autre raison */
     ahead_ok = ahead_on && other && sh == SSH2 && !g_exact_break && !pendCap && !pendIrl
