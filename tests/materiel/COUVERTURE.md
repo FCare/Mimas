@@ -116,7 +116,7 @@ contenu, avec le même procédé.
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Registres communs, timers A, B, C, interruptions vers le 68000 et le SH-2 | V, T | commencé (`rom/scsp.c`, 13 vérifications : mémoire du son en 8, 16 et 32 bits, minuteries A et B, MCIRE, demande d'interruption vers le SCU, intervalle d'un échantillon, tranche suivie par MSLC (4) ; attendus du manuel) ; timer C, registres d'interruption du 68000 (SCIPD, SCIRE, SCIEB) ; restent DMA du SCSP, interruption effective du 68000, enveloppes et FM en détail |
+| Registres communs, timers A, B, C, interruptions vers le 68000 et le SH-2 | V, T | commencé (`rom/scsp.c`, 13 vérifications : mémoire du son en 8, 16 et 32 bits, minuteries A et B, MCIRE, demande d'interruption vers le SCU, intervalle d'un échantillon, tranche suivie par MSLC (4) ; attendus du manuel) ; timer C, registres d'interruption du 68000 (SCIPD, SCIRE, SCIEB) ; DMA (6) ; restent interruption effective du 68000, enveloppes et FM en détail |
 | Tranches : enveloppe, LFO, boucles, FM, relecture par CA et EG | V | à faire |
 | DSP du SCSP, MIDI, DMA du SCSP | V | DSP fait dans le banc à part `tests/scsp-dsp` ; MIDI et DMA à faire |
 | 68000 : le jeu SingleStepTests de saturnVulkan est à porter comme `tests/sh2` | hôte | fait dans le banc à part `tests/m68k` (FX68K de MiSTer simulé) |

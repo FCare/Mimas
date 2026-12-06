@@ -671,3 +671,10 @@ tranche ne suit pas la tranche jouée. Valeurs marquées `~` (statut seul compar
 Minuterie C (marquée `~*`, comme A et B) ; côté 68000 : SCIPD voit la demande de la minuterie A, SCIRE
 l'efface, le bit 5 de SCIPD s'écrit (demande manuelle) et SCIEB se relit. Kronos est conforme sur ces
 quatre registres.
+
+### SCSP : DMA (6 décembre)
+
+6 vérifications (`rom/scsp.c`, formats et sémantique de Mednafen, `RunDMA`) : 16 mots entre la mémoire
+du son et les coefficients du DSP (COEF, 100700H). Conformes : mémoire vers registres, DEXE remis à 0 à
+la fin, bit 4 de MCIPD (fin de DMA), source intacte avec DGATE. Écarts de Kronos : dans le sens registres
+vers mémoire (DDIR = 1), rien n'est écrit en mémoire du son, ni la copie ni les zéros de DGATE.

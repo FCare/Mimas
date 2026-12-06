@@ -70,6 +70,38 @@ static void tranche(void) {
   for (i = 0; i < 16; i++) t[i] = 0;
 }
 
+// DMA du SCSP (100412H à 100416H, formats de Mednafen) : 16 mots entre la mémoire du son et les
+// coefficients du DSP (COEF, 100700H, bits 15-3) ; DGATE remplit de zéros. Attente de la fin : DEXE à 0.
+static void dma_scsp(u32 mem, u32 reg, u32 mots, int dir, int gate) {
+  u32 i;
+  SREG(0x412) = (u16)(mem & 0xFFFE);
+  SREG(0x414) = (u16)(((mem >> 16) & 0xF) << 12 | (reg & 0xFFE));
+  SREG(0x416) = (u16)((gate << 14) | (dir << 13) | (1u << 12) | ((mots * 2) & 0xFFE));
+  for (i = 0; i < 1000000; i++) if (!(SREG(0x416) & 0x1000)) break;
+}
+static void dma(void) {
+  u32 i, ok;
+  for (i = 0; i < 16; i++) REG16(0x25A30000 + i * 2) = (u16)(0x1238 + i * 0x0418);
+  for (i = 0; i < 16; i++) REG16(0x25B00700 + i * 2) = 0;
+  MCIRE_ = 0x07FF;
+  dma_scsp(0x30000, 0x700, 16, 0, 0);
+  bm_verifie("DMA DEXE A ZERO A LA FIN", 0, SREG(0x416) & 0x1000);
+  bm_verifie("DMA FIN : MCIPD BIT 4", 0x10, MCIPD_ & 0x10);       // Mednafen : SCIPD et MCIPD bit 4
+  MCIRE_ = 0x07FF;
+  for (ok = 0, i = 0; i < 16; i++) ok += (REG16(0x25B00700 + i * 2) & 0xFFF8) == ((0x1238 + i * 0x0418) & 0xFFF8);
+  bm_verifie("DMA MEMOIRE VERS COEF", 16, ok);
+  for (i = 0; i < 16; i++) REG16(0x25A31000 + i * 2) = 0xFFFF;
+  dma_scsp(0x31000, 0x700, 16, 1, 0);
+  for (ok = 0, i = 0; i < 16; i++) ok += (REG16(0x25A31000 + i * 2) & 0xFFF8) == ((0x1238 + i * 0x0418) & 0xFFF8);
+  bm_verifie("DMA COEF VERS MEMOIRE", 16, ok);
+  for (i = 0; i < 16; i++) REG16(0x25A32000 + i * 2) = 0x5555;
+  dma_scsp(0x32000, 0x700, 16, 1, 1);
+  for (ok = 0, i = 0; i < 16; i++) ok += REG16(0x25A32000 + i * 2) == 0;
+  bm_verifie("DMA DGATE REMPLIT DE ZEROS", 16, ok);
+  bm_verifie("DMA DGATE SOURCE INTACTE", 0x1238 & 0xFFF8, REG16(0x25B00700) & 0xFFF8);
+  for (i = 0; i < 16; i++) REG16(0x25B00700 + i * 2) = 0;
+}
+
 void tests_scsp(void) {
   static const u32 adr[4] = {0x00000, 0x12344, 0x40000, 0x7FFFC};
   u32 i;
@@ -137,4 +169,5 @@ void tests_scsp(void) {
   }
   MCIRE_ = 0x07FF;
   tranche();
+  dma();
 }
