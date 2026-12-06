@@ -4,6 +4,11 @@
 // (construire.sh) et suivi d'une piste 2 de 8 secteurs en mode 2 : fin de disque au FAD 150 + 4104.
 #include "banc.h"
 
+#define FRC_H REG8(0xFFFFFE12)
+#define FRC_L REG8(0xFFFFFE13)
+#define TCR_  REG8(0xFFFFFE16)
+static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
+
 #define HIRQ   REG16(0x25890008)
 #define HIRQM  REG16(0x2589000C)
 #define CR1    REG16(0x25890018)
@@ -207,6 +212,25 @@ void tests_cd(void) {
     commande(0x5100, 0, 0x0100, 0); p1 = r[3];
     bm_verifie("CD DEPLACER : PARTITION 2", 4, p2);
     bm_verifie("CD DEPLACER : SOURCE", 2, p1);
+    commande(0x48FC, 0, 0, 0);
+  }
+  // débit de lecture : en vitesse double (150 secteurs par seconde, manuel), les 8 secteurs de la piste 2
+  // arrivent en 53 ms une fois la lecture partie. Sondage à chaque image : de la première image où au moins
+  // un secteur est là à celle où les 8 y sont, 2 à 5 images (8 / 150 s = 3,2 images, plus le jeu du sondage)
+  {
+    u32 k, premier = 0, tous = 0;
+    commande(0x48FC, 0, 0, 0);
+    commande(0x3000, 0, 0x0000, 0);
+    commande(0x4603, 0x00FF, 0x0000, 0);
+    commande((u16)(0x1080 | (PISTE2 >> 16)), (u16)PISTE2, 0x0080, 0x0008);
+    for (k = 1; k < 600; k++) {
+      attente_vblank();
+      commande(0x5100, 0, 0x0000, 0);
+      if (r[3] >= 1 && !premier) premier = k;
+      if (r[3] >= 8) { tous = k; break; }
+    }
+    bm_verifie("CD DEBIT : 8 SECTEURS", 1, (u32)(tous && tous - premier >= 2 && tous - premier <= 5));
+    bm_releve("CD DEBIT : IMAGES", tous - premier);
     commande(0x48FC, 0, 0, 0);
   }
 }
