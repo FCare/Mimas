@@ -173,9 +173,39 @@ static void frt(void) {
   bm_verifie("FRT OCFA EFFACE", 0, (u32)(FTCSR & 0x08));
 }
 
+// WDT en minuterie d'intervalle : écriture par mot (A5H, valeur) en FFFFFE80H (WTCSR) et (5AH, valeur)
+// pour WTCNT ; OVF (bit 7 de WTCSR) monte au passage de FFH à 00H. Horloge φ / 2^k (CKS : 2, 64, 128,
+// 256, 512, 1024, 4096, 8192). Durée attendue : (256 - départ) x diviseur / φ.
+static void wdt(void) {
+  static const u16 div[8] = {2, 64, 128, 256, 512, 1024, 4096, 8192};
+  static const u8 cks[3] = {5, 6, 7};
+  u32 k;
+  bm_ref("SH7604 WDT");
+  TCR_ = 0;
+  for (k = 0; k < 3; k++) {
+    u32 t = 0, attendu, mesure, marge;
+    u16 av, tt;
+    u8 depart = 0xC0;
+    REG16(0xFFFFFE80) = 0xA500;                               // arrêt, mode intervalle
+    REG16(0xFFFFFE80) = 0x5A00 | depart;                      // WTCNT
+    (void)REG8(0xFFFFFE80);
+    REG16(0xFFFFFE80) = (u16)(0xA500 | 0x20 | cks[k]);        // TME = 1, WT/IT = 0, OVF effacé
+    av = (u16)((FRC_H << 8) | FRC_L);
+    while (!(REG8(0xFFFFFE80) & 0x80)) { tt = (u16)((FRC_H << 8) | FRC_L); t += (u16)(tt - av); av = tt; if (t > 50000000u) break; }
+    // en tics du FRT (φ / 8)
+    attendu = (256u - depart) * div[cks[k]] / 8u;
+    mesure = bm_tics_vers_reels(t);
+    marge = attendu / 10 + 20;
+    bm_verifie(k == 0 ? "WDT OVF CKS 5" : k == 1 ? "WDT OVF CKS 6" : "WDT OVF CKS 7", attendu,
+               (mesure + marge >= attendu && mesure <= attendu + marge) ? attendu : mesure);
+    REG16(0xFFFFFE80) = 0xA500;
+  }
+}
+
 void tests_sh2(void) {
   bm_section("SH7604 PERIPHERIQUES");
   frt();
   dmac();
   divu();
+  wdt();
 }

@@ -590,10 +590,11 @@ Delete Sector Data. Écarts de Kronos :
 minuterie = (FFH - TIM) x cycle de comptage, cycle = 22,6757 µs x 2^TxCTL (table 4.36).
 Conformes : mémoire du son en 32, 16 et 8 bits (octet voisin intact), MCIRE qui efface le drapeau,
 demande d'interruption vers le SCU (bit 6 de IST, seulement avec MCIEB), drapeau d'un échantillon (bit 10).
-Écarts de Kronos : les drapeaux des minuteries A et B (MCIPD bits 6 et 7) montent bien trop tard et sans
-rapport régulier avec la durée attendue : 340 µs attendus, 39,5 ms mesurées (TIMA = F0H) ; 2,9 ms
-attendues, 63 ms mesurées (TIMA = 80H). Le SCSP de Kronos avance par paquets (fil du son), pas au
-rythme des échantillons. Ces lignes changent d'un lancement à l'autre : marquées `~`.
+Écarts de Kronos : les drapeaux des minuteries A et B (MCIPD bits 6 et 7) ne montent pas au bon moment
+et sans rapport régulier avec la durée attendue (une fois les durées ramenées au temps émulé, voir
+plus bas : 16 µs au lieu de 340 µs pour TIMA = F0H, 2,2 ms au lieu de 2,9 ms pour TIMA = 80H). Le SCSP de
+Kronos avance par paquets (fil du son), pas au rythme des échantillons. Leur verdict change d'un
+lancement à l'autre : marquées `~*`.
 
 ## Reprises du fil des écarts (6 décembre, matin)
 
@@ -622,3 +623,12 @@ console ; le SH7604 de MiSTer n'est pas encore branché sur ces essais).
 Le banc a aussi gagné : un bloc de résultats de 1915 entrées (1023 avant, au bord de la limite) et, dans
 `lancer.sh`, un arrêt explicite quand kronos-run n'écrit pas de résultats, au lieu de relire ceux de la
 passe précédente.
+
+### Durées ramenées au temps émulé (6 décembre)
+
+Toutes les durées du banc (SMPC, SCSP, WDT) se mesurent au FRT, que Kronos fait tourner bien trop vite
+(0xDE953 tics par image au lieu de 56 150, relevé « FRT TICS PAR IMAGE »). Elles sont maintenant
+rapportées aux tics nominaux d'une image (`bm_tics_vers_reels`, tics mesurés sur deux images) : l'écart
+du FRT reste vérifié à part, et les autres durées ne le répètent plus. Le WDT en minuterie d'intervalle
+(3 vérifications) est conforme pour CKS = 5, à 20 et 35 % près pour CKS = 6 et 7, et varie d'un
+lancement à l'autre (marqué `~*`).
