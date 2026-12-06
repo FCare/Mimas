@@ -164,7 +164,7 @@ qui ralentit). Pas d'attente ajoutée.
 - Mode exact contre référence à un cycle (`frontend/test/sched-exact.sh`, traces des deux SH-2 et
   des RAM de travail à chaque image) : voir le tableau de vitesse.
 - Sauvegardes d'état (`frontend/test/savestate.sh`, Sega Rally, 600 + 200 images) : mode par défaut,
-  recompilateur et interpréteur : identique (suite et aller-retour) ; mode exact : RESULTAT_SS_EXACT.
+  recompilateur et interpréteur : identique (suite et aller-retour) ; mode exact (recompilateur et interpréteur) : identique.
 - Banc matériel (`tests/materiel/lancer.sh`) : 1384 vérifications, 1272 conformes : aucune vérification ne passe de conforme à écart par rapport
   à la référence enregistrée ; 31 passent d'écart à conforme (DIVU 64 bits, SMPC, CRAM en mode 0,
   code de fin VDP1 : la référence du worktree date d'avant des corrections de `modernisation`).
@@ -180,9 +180,18 @@ Temps « SH-2+SCU » (`KRONOS_TIMING=1`), machine partagée avec d'autres fils (
 
 | Jeu, images | référence à 1 cycle | mode exact | traces | quantum (défaut) |
 |---|---|---|---|---|
-| Virtua Fighter 2, 600 | 6,79 s | 1,92 s | identiques | – |
-| Astal, 1500 | 22,91 s | 19,01 s | identiques | – |
-| TABLEAU_SUITE
+| Virtua Fighter 2, 600 | 6,79 s | 1,92 s | identiques (revérifié après les derniers changements : 8,70 / 3,54 s) | – |
+| Astal, 1500 | 22,91 s | 19,01 s | identiques (revérifié : 26,17 / 15,27 s) | – |
+| Sega Rally, 1200 | 24,6 s | 12,5 s | identiques jusqu'à l'image 1174 | 4,4 s |
+| Burning Rangers, 1500 | 29,5 s | 25,5 s | identiques jusqu'à l'image 885 | – |
+
+Divergences qui restent (première instruction différente relevée par `KRONOS_ITRACE`) : Sega Rally
+image 1175 et Burning Rangers image 886, toutes deux sur le partage du bus entre les deux SH-2.
+Dans les deux cas, le mode exact laisse passer sur le bus l'accès du maître avant celui de
+l'esclave alors que l'instruction de l'esclave commence plus tôt (Sega Rally : esclave 0x06017AE6 à
+28129, maître 0x06010280 à 28133 ; référence 19 et 29 cycles, mode exact 34 et 17). Cause non
+trouvée ; piste : un accès de l'esclave rejoué par `ExecSave` (DMA de la SCU en cours) ou dont la
+fenêtre s'est arrêtée au milieu de l'instruction, ce qui ferait avancer son temps sans son accès.
 
 Mode par défaut, huit jeux, 3000 images, somme des temps SH-2+SCU : 111,7 s avant, 114,7 s après
 (dans le bruit de la machine chargée). Chemin court des succès de cache (`SH2CacheReadFast`), Sega Rally, 1500 images, deux passes :
