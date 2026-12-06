@@ -51,6 +51,11 @@ static const struct smpc_op smpc_script[] = {
   // SSHOFF (03H) : arrête l'esclave ; OREG31 = numéro de commande
   COM(0x03), FIN_COM("SSHOFF DUREE"),
   {S_LIT, 0x5F, 0, "SSHOFF OREG31"},
+  // SSHON (02H) puis SSHOFF : l'esclave démarre (programme du BIOS) puis s'arrête
+  COM(0x02), FIN_COM("SSHON DUREE"),
+  {S_LIT, 0x5F, 0, "SSHON OREG31"},
+  COM(0x03), FIN_COM(0),
+  {S_LIT, 0x5F, 0, "SSHOFF APRES SSHON OREG31"},
   // SNDON (06H) : relance le 68000 ; état 1 relu ensuite
   COM(0x06), FIN_COM("SNDON DUREE"),
   {S_LIT, 0x5F, 0, "SNDON OREG31"},
