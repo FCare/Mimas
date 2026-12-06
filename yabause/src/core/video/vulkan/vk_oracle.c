@@ -43,6 +43,14 @@
 
 extern Ygl* _Ygl;
 
+/* Points du VDP1 en mode B (vk_oracle_vdp1.c) */
+extern int vk_oracle_v1_init(void);
+extern void vk_oracle_v1_resync(void);
+extern const uint16_t* vk_oracle_v1_rangee(int y, int w);
+extern long vk_oracle_v1_comparer_tampon(int* px, int* py);
+extern int vk_oracle_v1_mode(void);
+extern void vk_oracle_v1_bilan(FILE* log);
+
 enum { O_VRAM = 0, O_CRAM = 1, O_LIGNE = 2, O_FIN = 3, O_RESYNC = 4 };
 typedef struct { uint8_t type, size; uint16_t line; uint32_t addr, val; } OMsg;
 
@@ -71,6 +79,8 @@ static struct {
   int w, h, dbl, trame, pret;
   long numero;              /* numéro de l'image composée */
   long images, identiques, differentes, ignorees;
+  long mode_a;              /* rangées dont les points du VDP1 viennent du rendu (mode A) */
+  long v1_ecart, v1_px, v1_py, v1_images;   /* tracé du VDP1 comparé directement (mode B, 16 bits) */
 } O = {-1};
 
 #define O_MAX_MSG (1u << 22)
@@ -99,7 +109,8 @@ int vk_oracle_actif(void) {
       O.besoin_resync = 1;
       O.etat = 1;
       atexit(vk_oracle_bilan);
-      if (O.log) fprintf(O.log, "# rendu oracle : comparaison image par image avec le rendu Vulkan\n");
+      const int b = vk_oracle_v1_init();
+      if (O.log) fprintf(O.log, "# rendu oracle : comparaison image par image avec le rendu Vulkan ; points du VDP1 : mode %c\n", b ? 'B' : 'A');
     }
   }
   return O.etat;
@@ -144,6 +155,7 @@ void vk_oracle_resync(const u8* vram, const u8* cram_t2) {
     s[0x80000 + i * 2 + 1] = (uint8_t)w;
   }
   O.besoin_resync = 0;
+  vk_oracle_v1_resync();
   pousser(O_RESYNC, 0, 0, 0, (uint32_t)O.nsnaps++);
 }
 
@@ -217,7 +229,8 @@ static void rangee(int v, const uint16_t* r, const u8* fb, unsigned fw, unsigned
   e.ligne = v;
   e.trame = O.trame;
   e.y = O.dbl ? 2 * v + O.trame : v;
-  e.vdp1 = vdp1_rangee(fb, fw, fh, huit, e.y, O.w);
+  e.vdp1 = vk_oracle_v1_rangee(e.y, O.w);
+  if (!e.vdp1) { e.vdp1 = vdp1_rangee(fb, fw, fh, huit, e.y, O.w); O.mode_a++; }
   Vdp2oSortie s;
   vdp2o_ligne(&O.ctx, &e, &s);
   if (e.y < 512) {
@@ -237,7 +250,15 @@ void vk_oracle_rendre(long numero) {
   if (fin == 0) return;
   const int rendre = numero >= O.depuis && (numero % O.pas) == 0;
   unsigned fw = 0, fh = 0;
-  u8* fb = rendre ? vk1_state_read(_Ygl->readframe, 0, &fw, &fh) : NULL;
+  /* tampon du rendu relu si les points viennent du mode A (mode B absent ou ne sachant pas lire) */
+  u8* fb = rendre && !vk_oracle_v1_rangee(0, 1) ? vk1_state_read(_Ygl->readframe, 0, &fw, &fh) : NULL;
+  O.v1_ecart = -1;
+  if (rendre) {
+    int px = 0, py = 0;
+    O.v1_ecart = vk_oracle_v1_comparer_tampon(&px, &py);
+    O.v1_px = px;
+    O.v1_py = py;
+  }
   const int huit = (Vdp1Regs->TVMR & 1) != 0;
   const uint16_t* regs0 = NULL, *rlast = NULL;
   int nlignes = 224;
@@ -369,6 +390,10 @@ void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
     }
   }
   if (O.log && (O.images % 60) == 0) fflush(O.log);
+  if (O.v1_ecart > 0) {
+    O.v1_images++;
+    if (O.log) fprintf(O.log, "image %ld : tampon du VDP1 : %ld mots en écart (oracle contre GPU), premier en x %ld, y %ld\n", numero, O.v1_ecart, O.v1_px, O.v1_py);
+  }
   if (n == 0) {
     O.identiques++;
     if (O.log) fprintf(O.log, "image %ld : identique\n", numero);
@@ -415,5 +440,8 @@ void vk_oracle_bilan(void) {
   if (O.etat != 1 || !O.log) return;
   fprintf(O.log, "# bilan : %ld images comparées, %ld identiques, %ld en écart, %ld impossibles\n", O.images, O.identiques,
           O.differentes, O.ignorees);
+  if (vk_oracle_v1_mode() == 'B')
+    fprintf(O.log, "# tampon du VDP1 en écart (oracle contre GPU) sur %ld images ; rangées lues en mode A : %ld\n", O.v1_images, O.mode_a);
+  vk_oracle_v1_bilan(O.log);
   fflush(O.log);
 }

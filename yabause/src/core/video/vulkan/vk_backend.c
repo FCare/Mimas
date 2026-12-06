@@ -2061,8 +2061,10 @@ static void vdp1_ensure(void) {
 GLuint GetCSVDP1fb(int id) { return (GLuint)(id == 0 ? get_vdp1_tex(_Ygl->readframe) : get_vdp1_mesh(_Ygl->readframe)); }
 
 /* Même logique que yglcs.c. */
+extern void vk_oracle_v1_effacer(int id);
 int VIDCSEraseWriteVdp1(int id) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
+  vk_oracle_v1_effacer(id);  /* rendu oracle, mode B (sans effet sinon) */
   float col[4] = {0.0f};
   if (!vk1_ready()) return 0;
   _Ygl->vdp1_stencil_mode = 0;
