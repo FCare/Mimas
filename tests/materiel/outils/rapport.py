@@ -56,6 +56,37 @@ def lire_ppm(chemin):
     return int(champs[1]), int(champs[2]), d[pos:]
 
 
+_empreintes = {}
+
+
+def lance_modele(prog, etat, sortie):
+    """Lance un modèle (vdp2ref, vdp2sim, vdp1ref) sur un état de scène, à travers un cache : l'attendu est
+    rangé sous l'empreinte du programme et de l'état, et ne se recalcule que si l'un des deux change.
+    Rend (code de retour, sortie standard, erreur)."""
+    import hashlib
+    import os
+    import shutil
+    import subprocess
+    if prog not in _empreintes:
+        _empreintes[prog] = hashlib.sha256(open(prog, "rb").read()).hexdigest()
+    cle = hashlib.sha256((_empreintes[prog] + hashlib.sha256(open(etat, "rb").read()).hexdigest()).encode()).hexdigest()
+    cache = os.path.join(os.path.dirname(prog), "cache-attendus")
+    ppm, txt = os.path.join(cache, cle + ".ppm"), os.path.join(cache, cle + ".txt")
+    if os.path.exists(ppm) and os.path.exists(txt):
+        shutil.copyfile(ppm, sortie)
+        return 0, open(txt).read(), ""
+    m = subprocess.run([prog, etat, sortie], capture_output=True, text=True)
+    if m.returncode == 0:
+        os.makedirs(cache, exist_ok=True)
+        tmp = "%s.%d" % (ppm, os.getpid())
+        shutil.copyfile(sortie, tmp)
+        with open(txt + ".%d" % os.getpid(), "w") as f:
+            f.write(m.stdout)
+        os.replace(txt + ".%d" % os.getpid(), txt)
+        os.replace(tmp, ppm)
+    return m.returncode, m.stdout, m.stderr
+
+
 def comparer_une_scene(prefixe, modele, n):
     """Compare une scène capturée à son attendu ; rend son dictionnaire de résultat."""
     import os
@@ -85,15 +116,15 @@ def comparer_une_scene(prefixe, modele, n):
             if not os.path.exists(v1):
                 r["detail"] = "modèle du VDP1 absent (modele/vdp1_mister/construire.sh)"
                 return r
-            m = subprocess.run([v1, base + ".etat", base + ".modele.ppm"], capture_output=True, text=True)
-            if m.returncode != 0:
-                r["detail"] = m.stderr.strip() or "échec du modèle du VDP1"
+            code, sortie_std, erreur = lance_modele(v1, base + ".etat", base + ".modele.ppm")
+            if code != 0:
+                r["detail"] = erreur.strip() or "échec du modèle du VDP1"
                 return r
             if etat[0x10:0x14] == b"DUR1":
                 # scène de durée (V1-5) : durée mesurée (tics du FRT / tics par image) contre cycles du VDP1
                 # simulé / cycles par image ; écart admis : 10 %
                 mesure, image = struct.unpack(">II", etat[0x14:0x1C])
-                cycles = int(m.stdout.split()[1]) if m.stdout.startswith("cycles") else 0
+                cycles = int(sortie_std.split()[1]) if sortie_std.startswith("cycles") else 0
                 mesure_i = mesure / image if image else 0.0       # en images
                 attendu_i = cycles / 898408.0                      # 263 lignes de 3416 cycles
                 r["ecarts"] = 0 if attendu_i and abs(mesure_i - attendu_i) <= 0.1 * attendu_i else 1
@@ -133,9 +164,9 @@ def comparer_une_scene(prefixe, modele, n):
             if not os.path.exists(prog):
                 r["detail"] = "simulation du VDP2 absente (modele/vdp2_mister/construire.sh)"
                 return r
-        m = subprocess.run([prog, base + ".etat", base + ".modele.ppm"], capture_output=True, text=True)
-        if m.returncode != 0:
-            r["detail"] = m.stderr.strip() or "échec du modèle"
+        code, sortie_std, erreur = lance_modele(prog, base + ".etat", base + ".modele.ppm")
+        if code != 0:
+            r["detail"] = erreur.strip() or "échec du modèle"
             return r
         _, _, pm = lire_ppm(base + ".modele.ppm")
         attendu = [(pm[i] >> 3) | ((pm[i + 1] >> 3) << 5) | ((pm[i + 2] >> 3) << 10) for i in range(0, len(pm), 3)]
