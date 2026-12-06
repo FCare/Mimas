@@ -37,7 +37,7 @@ def lire(chemin):
     releves = {}
     taille = 8 + 4 * ZL * ZH
     for i in range(n_releves):
-        r = d[0x10000 + i * taille: 0x10000 + (i + 1) * taille]
+        r = d[0x1DF00 + i * taille: 0x1DF00 + (i + 1) * taille]
         entree, origine = struct.unpack(">II", r[:8])
         mots = struct.unpack(">%dH" % (2 * ZL * ZH), r[8:])
         releves[entree] = (origine >> 16, origine & 0xFFFF, mots[:ZL * ZH], mots[ZL * ZH:])

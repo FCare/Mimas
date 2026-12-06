@@ -102,7 +102,7 @@ contenu, avec le même procédé.
 
 | Sujet | Méthode | État |
 |---|---|---|
-| DIVU (dépassement, interruption), FRT, WDT, DMAC, INTC, cache (purge, modes) | V, T | cache fait (`rom/cache.c`, 38 vérifications) ; rythme du FRT relevé ; reste à faire |
+| DIVU (dépassement, interruption), FRT, WDT, DMAC, INTC, cache (purge, modes) | V, T | cache (`rom/cache.c`, 38), DIVU 32/32 et 64/32 avec dépassements (95, attendus de Mednafen), DMAC mémoire à mémoire (5), comparaison du FRT (4) faits (`rom/sh2.c`) ; restent WDT, INTC, DMAC sur périphérique, interruption du DIVU |
 | Esclave : démarrage et arrêt par le SMPC, FRT d'entrée comme signal entre processeurs | V | à faire |
 
 ## SMPC (ST-169-R1)

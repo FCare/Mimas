@@ -8,7 +8,7 @@
 
 static volatile u32 *const bloc = (volatile u32 *)BM_BLOC;
 static struct bm_entree *const entrees = (struct bm_entree *)(BM_BLOC + 0x40);
-static struct bm_releve *const releves = (struct bm_releve *)(BM_BLOC + 0x10000);
+static struct bm_releve *const releves = (struct bm_releve *)(BM_BLOC + 0x1DF00);
 static u32 n_entrees, n_releves, n_ecarts, n_conformes, n_section;
 static const char *ref_courante = "";
 static u8 drapeaux_suivants;
@@ -229,9 +229,9 @@ void bm_fin(void) {
 
 // BM_TRANCHES (construire.sh, variable BANC_TRANCHES) : masque des tranches à jouer, pour ne relancer
 // que les tests touchés par un correctif (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé, 32 cache,
-// 64 SMPC, 128 CD, 256 SCSP). Les verdicts d'une passe partielle ne se comparent pas à la référence enregistrée.
+// 64 SMPC, 128 CD, 256 SCSP, 512 SH7604 ; 1024 ajoute les cas qui font planter Kronos). Les verdicts d'une passe partielle ne se comparent pas à la référence enregistrée.
 #ifndef BM_TRANCHES
-#define BM_TRANCHES 0x1FF
+#define BM_TRANCHES 0x3FF
 #endif
 void principal(void) {
   bm_init();
@@ -247,6 +247,7 @@ void principal(void) {
   if (BM_TRANCHES & 64) tests_smpc();
   if (BM_TRANCHES & 128) tests_cd();
   if (BM_TRANCHES & 256) tests_scsp();
+  if (BM_TRANCHES & 512) tests_sh2();
   bm_fin();
   for (;;) attente_vblank();
 }

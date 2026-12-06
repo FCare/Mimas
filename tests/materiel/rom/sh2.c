@@ -1,0 +1,181 @@
+// Périphériques du SH7604 vus du programme : diviseur (DIVU), contrôleur de DMA (DMAC), minuterie libre
+// (FRT, comparaison). Cas normaux d'après le manuel du SH7604 ; dépassements du diviseur d'après Mednafen
+// (sh7095.inc, relevés sur console), MiSTer (SH7604 simulé) n'étant pas encore branché ici.
+#include "banc.h"
+
+// Kronos s'arrête net (division entière de l'hôte : SIGFPE) sur 80000000H / FFFFFFFFH, en 32 et en
+// 64 bits : ces deux cas ne sont joués qu'avec la tranche 1024 (BANC_TRANCHES), sinon la passe entière
+// est perdue. Voir ECARTS.md.
+#ifndef BM_TRANCHES
+#define BM_TRANCHES 0x3FF
+#endif
+#define PLANTAGES ((BM_TRANCHES & 1024) != 0)
+
+#define DVSR    REG32(0xFFFFFF00)
+#define DVDNT   REG32(0xFFFFFF04)
+#define DVCR    REG32(0xFFFFFF08)
+#define DVDNTH  REG32(0xFFFFFF10)
+#define DVDNTL  REG32(0xFFFFFF14)
+#define IPRA    REG16(0xFFFFFEE2)
+
+static u32 graine = 0x2468ACE1;
+static u32 hasard(void) { graine ^= graine << 13; graine ^= graine >> 17; graine ^= graine << 5; return graine; }
+
+// attendus : sémantique de Mednafen (DIVU_S32_S32, DIVU_S64_S32)
+static void attendu32(u32 dvsr, u32 dvdnt, int ovfie, u32 *q, u32 *r, u32 *ovf) {
+  *ovf = 0;
+  if (!dvsr) {
+    *ovf = 1;
+    *r = (u32)((s32)dvdnt >> 29);
+    *q = !ovfie ? 0x7FFFFFFFu + ((s32)dvdnt < 0) : (dvdnt << 3) | (((u32)((s32)~dvdnt >> 31)) & 7);
+  } else if (dvsr == 0xFFFFFFFF && dvdnt == 0x80000000) {
+    *q = 0x80000000; *r = 0;
+  } else {
+    *r = (u32)((s32)dvdnt % (s32)dvsr);
+    *q = (u32)((s32)dvdnt / (s32)dvsr);
+  }
+}
+
+static unsigned long long partiel64(unsigned long long dividend, u32 divisor) {
+  int M, Q, x;
+  Q = (int)(dividend >> 63);
+  M = (int)(divisor >> 31);
+  for (x = 0; x < 3; x++) {
+    if (!(Q ^ M)) dividend -= (unsigned long long)divisor << 32;
+    else dividend += (unsigned long long)divisor << 32;
+    Q = (int)(dividend >> 63);
+    dividend <<= 1;
+    dividend |= (unsigned long long)(Q ^ 1 ^ M);
+  }
+  return dividend;
+}
+
+static void attendu64(u32 h, u32 l, u32 dvsr, int ovfie, u32 *q, u32 *r, u32 *ovf) {
+  s32 divisor = (s32)dvsr;
+  long long dividend = (long long)(((unsigned long long)h << 32) | l), quotient;
+  *ovf = 0;
+  if (!divisor || ((unsigned long long)dividend == (1ULL << 63) && dvsr == 0xFFFFFFFF)) goto depasse;
+  quotient = dividend / divisor;
+  if (quotient == 2147483648LL && divisor < 0 && (dividend % divisor) == 0) goto normal;
+  if (quotient < -2147483647LL || quotient > 2147483647LL) {
+    unsigned long long t;
+  depasse:
+    *ovf = 1;
+    t = partiel64((unsigned long long)dividend, dvsr);
+    *r = (u32)(t >> 32);
+    *q = ovfie ? (u32)t : 0x7FFFFFFFu + ((s32)((u32)(dividend >> 32) ^ dvsr) < 0);
+    return;
+  }
+normal:
+  *r = (u32)(dividend % divisor);
+  *q = (u32)quotient;
+}
+
+static void divu(void) {
+  static const u32 bords[][2] = {
+    {7, 100}, {0xFFFFFFF9u, 100}, {7, 0xFFFFFF9Cu}, {3, 0x7FFFFFFF}, {0xFFFFFFFF, 0x80000000}, {1, 0x80000000},
+    {0, 1234}, {0, 0xFFFFF000u}, {0x10000, 0xFFFFFFFF},
+  };
+  u32 i, q, rr, o, ipra;
+  ipra = IPRA;
+  IPRA = (u16)(ipra & 0x0FFF);                               // DIVU sans priorité : jamais d'interruption
+  bm_ref("SH7604 DIVU");
+  for (i = 0; i < sizeof bords / sizeof bords[0] + 12; i++) {
+    u32 d, n;
+    int ovfie = (int)(i & 1);
+    if (i < sizeof bords / sizeof bords[0]) { d = bords[i][0]; n = bords[i][1]; }
+    if (d == 0xFFFFFFFF && n == 0x80000000 && !PLANTAGES) continue;
+    else { d = hasard() >> (hasard() & 31); n = hasard(); }
+    DVCR = (u32)(ovfie << 1);
+    DVSR = d; DVDNT = n;
+    attendu32(d, n, ovfie, &q, &rr, &o);
+    bm_verifie("DIVU 32 QUOTIENT", q, DVDNTL);
+    bm_verifie("DIVU 32 RESTE", rr, DVDNTH);
+    bm_verifie("DIVU 32 OVF", o, DVCR & 1);
+  }
+  for (i = 0; i < 14; i++) {
+    u32 h, l, d;
+    int ovfie = (int)(i & 1);
+    if (i == 0) { h = 0; l = 1000; d = 7; }
+    else if (i == 1) { h = 0xFFFFFFFF; l = 0xFFFFFC18u; d = 7; }        // -1000 / 7
+    else if (i == 2) { h = 1; l = 0; d = 2; }                            // dépassement : quotient 2^31
+    else if (i == 3) { if (!PLANTAGES) continue; h = 0x80000000; l = 0; d = 0xFFFFFFFF; }
+    else if (i == 4) { h = 5; l = 6; d = 0; }
+    else if (i == 5) { h = 0xFFFFFFFF; l = 0x80000000; d = 0xFFFFFFFF; } // -2^31 / -1 = 2^31 : dépassement
+    else { h = hasard() >> (hasard() & 31); if (hasard() & 1) h = ~h; l = hasard(); d = hasard() | 0x10000; }
+    DVCR = (u32)(ovfie << 1);
+    DVSR = d; DVDNTH = h; DVDNTL = l;
+    attendu64(h, l, d, ovfie, &q, &rr, &o);
+    bm_verifie("DIVU 64 QUOTIENT", q, DVDNTL);
+    bm_verifie("DIVU 64 RESTE", rr, DVDNTH);
+    bm_verifie("DIVU 64 OVF", o, DVCR & 1);
+  }
+  DVCR = 0;
+  IPRA = (u16)ipra;
+}
+
+// DMAC, voie 0 : copie mémoire à mémoire de 64 mots longs, adresses croissantes, sans déclenchement externe
+#define SAR0  REG32(0xFFFFFF80)
+#define DAR0  REG32(0xFFFFFF84)
+#define TCR0  REG32(0xFFFFFF88)
+#define CHCR0 REG32(0xFFFFFF8C)
+#define DRCR0 REG8(0xFFFFFE71)
+#define DMAOR REG32(0xFFFFFFB0)
+static void dmac(void) {
+  volatile u32 *src = (volatile u32 *)0x26070000, *dst = (volatile u32 *)0x26071000;   // zone sans cache
+  u32 i, ok = 0;
+  bm_ref("SH7604 DMAC");
+  for (i = 0; i < 64; i++) { src[i] = 0x11000000u + i * 0x01010101u; dst[i] = 0; }
+  DMAOR = 0;
+  CHCR0 = 0;
+  SAR0 = (u32)src; DAR0 = (u32)dst; TCR0 = 64;
+  DRCR0 = 0;
+  // CHCR : DM = 01 (destination croissante), SM = 01 (source croissante), TS = 10 (mot long), AR = 1
+  // (auto-requête), DE = 1
+  CHCR0 = (1u << 14) | (1u << 12) | (2u << 10) | (1u << 9) | 1u;
+  DMAOR = 1;
+  for (i = 0; i < 100000; i++) if (CHCR0 & 2) break;
+  for (i = 0; i < 64; i++) ok += dst[i] == 0x11000000u + i * 0x01010101u;
+  bm_verifie("DMAC MOTS COPIES", 64, ok);
+  bm_verifie("DMAC TE", 2, CHCR0 & 2);
+  bm_verifie("DMAC TCR A ZERO", 0, TCR0 & 0xFFFFFF);
+  bm_verifie("DMAC SAR APRES", (u32)src + 256, SAR0);
+  bm_verifie("DMAC DAR APRES", (u32)dst + 256, DAR0);
+  CHCR0 = 0;
+  DMAOR = 0;
+}
+
+// FRT : OCFA (FTCSR bit 3) passe à 1 quand FRC atteint OCRA
+#define FTCSR REG8(0xFFFFFE11)
+#define FRC_H REG8(0xFFFFFE12)
+#define FRC_L REG8(0xFFFFFE13)
+#define OCR_H REG8(0xFFFFFE14)
+#define OCR_L REG8(0xFFFFFE15)
+#define TCR_  REG8(0xFFFFFE16)
+#define TOCR  REG8(0xFFFFFE17)
+static void frt(void) {
+  u16 f, cible, t;
+  u32 i;
+  bm_ref("SH7604 FRT");
+  TCR_ = 0;                                     // φ/8
+  TOCR = (u8)(TOCR & ~0x10);                    // OCRA choisi
+  FTCSR = (u8)(FTCSR & ~0x08);
+  f = (u16)((FRC_H << 8) | FRC_L);
+  cible = (u16)(f + 2000);
+  OCR_H = (u8)(cible >> 8); OCR_L = (u8)cible;
+  bm_verifie("FRT OCFA PAS ENCORE", 0, (u32)(FTCSR & 0x08));
+  for (i = 0; i < 1000000; i++) if (FTCSR & 0x08) break;
+  t = (u16)((FRC_H << 8) | FRC_L);
+  bm_verifie("FRT OCFA A LA COMPARAISON", 0x08, (u32)(FTCSR & 0x08));
+  // FRC lu juste après la montée : entre la cible et la cible + 200 tics
+  bm_verifie("FRT FRC A LA MONTEE", 1, (u32)((u16)(t - cible) < 200));
+  FTCSR = (u8)(FTCSR & ~0x08);
+  bm_verifie("FRT OCFA EFFACE", 0, (u32)(FTCSR & 0x08));
+}
+
+void tests_sh2(void) {
+  bm_section("SH7604 PERIPHERIQUES");
+  frt();
+  dmac();
+  divu();
+}

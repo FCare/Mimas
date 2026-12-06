@@ -41,10 +41,12 @@ BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multin
 [ -n "${BANC_CONSTRUIT:-}" ] || "$ici/construire.sh" "$sortie" || exit 2
 verrou=(flock "$HOME/.cache/kronos-campagne.lock"); [ -n "${BANC_SANS_VERROU:-}" ] && verrou=()
 # Un seul kronos-run lourd à la fois sur la machine (verrou commun aux campagnes).
-rm -f "$sortie/$rendu".scene-*
+rm -f "$sortie/$rendu".scene-* "$sortie/$rendu.bin"
 "${verrou[@]}" "$racine/build/frontend/kronos-run" --quiet $opt \
   --core "$racine/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" \
   --disc "$sortie/$disque" --frames 60000 --option kronos_usecache=enabled --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
+# pas de bloc de résultats : kronos-run s'est arrêté net (plantage de l'émulateur)
+[ -f "$sortie/$rendu.bin" ] || { echo "kronos-run n'a pas écrit de résultats (arrêt brutal de l'émulateur ?)"; exit 3; }
 python3 "$ici/outils/rapport.py" "$sortie/$rendu.bin" --releves --scenes "$sortie/$rendu" --modele "$sortie/vdp2ref" --tsv "$sortie/$rendu.tsv" > "$sortie/rapport-$rendu.txt"
 code=$?
 grep -E "ECART|relevé " "$sortie/rapport-$rendu.txt" | grep -v "^[A-Z0-9 ]* : zone"
