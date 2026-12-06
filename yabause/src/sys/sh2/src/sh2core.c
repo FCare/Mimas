@@ -2505,6 +2505,9 @@ void SH2StateSync(SH2_struct *context, StateIO *io)
    ST32(io, context->busUntil); ST32(io, context->scuUntil);
    ST32(io, context->cacheMisses);
    ST32(io, context->fetchNext);
+   // Version 2 : registre TEMP du FRT (accès octet à FRC, OCRA/B, FICR)
+   if (io->version >= 2) ST8(io, context->frtTemp);
+   else if (io->loading) context->frtTemp = 0;
 
    if (io->loading) {
       // État déduit : boucle d'exécution selon les blocages, recompilateur prévenu d'un

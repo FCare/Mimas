@@ -1867,6 +1867,16 @@ void Vdp1StateSync(StateIO *io)
          }
    }
 
+   // Version 3 : EDSR déjà décalé par une demande de tracé tombée dans les deux dernières
+   // lignes (Vdp1TryDraw).
+   if (io->version >= 3) {
+      u8 shifted = (u8)(edsrShifted != 0);
+      ST8(io, shifted);
+      if (io->loading) edsrShifted = shifted;
+   } else if (io->loading) {
+      edsrShifted = 0;
+   }
+
    if (io->loading) {
       // État déduit : copie de la VRAM du fil VDP1, textures à refaire, format du tampon
       if (g_vdp1_resync_hook) g_vdp1_resync_hook();
