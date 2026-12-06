@@ -235,7 +235,10 @@ Relancer :
 
 ```bash
 ORACLE=1 tests/materiel/lancer.sh                                  # banc, journal banc-materiel-build/<copie>/oracle-vulkan/oracle.log
+tests/oracle/jeux.sh ~/.cache/kronos-oracle/jeux 2400 20 -- @tests/oracle/jeux-oracle.txt   # les 19 jeux
 tests/oracle/jeux.sh ~/.cache/kronos-oracle/jeux 2400 20 -- "Sonic R (Europe)" "Golden Axe - The Duel (Europe)"
+tests/oracle/banc-image.sh ~/.cache/kronos-oracle/img 20785 4       # banc complet, captures à partir de l'image composée 20785
+tests/oracle/reference.sh ~/.cache/kronos-oracle/ref-apres          # jeux de référence, un par emplacement (avant/après)
 KRONOS_ORACLE=/chemin KRONOS_ORACLE_DEPUIS=<image composée> KRONOS_ORACLE_CAPTURES=4 build/frontend/kronos-run ...
 ```
 

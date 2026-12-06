@@ -2,6 +2,8 @@
 # Comparaison oracle / Vulkan sur des jeux (docs/RENDU_ORACLE.md).
 #
 #   tests/oracle/jeux.sh <dossier de sortie> [images] [pas] -- "<jeu>" ["<jeu>"...]
+#   tests/oracle/jeux.sh <dossier de sortie> [images] [pas] -- @tests/oracle/jeux-oracle.txt
+#   (liste des 19 jeux comparés le 6 décembre 2026, un par ligne)
 #
 # Pour chaque jeu (nom de fichier sans .zip dans l'archive redump), kronos-run tourne avec
 # KRONOS_ORACLE : chaque image composée sur `pas` (10 par défaut) est rendue par l'oracle et comparée
@@ -15,6 +17,7 @@ images=3000; pas=10
 [ $# -gt 0 ] && [ "$1" != "--" ] && { images="$1"; shift; }
 [ $# -gt 0 ] && [ "$1" != "--" ] && { pas="$1"; shift; }
 [ "${1:-}" = "--" ] && shift
+if [ $# -eq 1 ] && [ "${1:0:1}" = "@" ]; then mapfile -t liste < "${1:1}"; set -- "${liste[@]}"; fi
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
 BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
 export KRONOS_RTC="${KRONOS_RTC:-915148800}"
