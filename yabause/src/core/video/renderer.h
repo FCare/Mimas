@@ -1,8 +1,5 @@
-/*  Aiguillage entre le rendu OpenGL et le rendu Vulkan.
-
-    L'émulation (sys/vdp1, sys/vdp2) appelle quelques fonctions du rendu en
-    dehors de la table VIDCore : elles passent par ici et vont vers
-    l'implémentation du rendu actif, choisi au démarrage par libretro.c.
+/*  Fonctions du rendu que l'émulation (sys/vdp1, sys/vdp2) appelle en dehors de la
+    table VIDCore. Elles sont définies par le rendu Vulkan (core/video/vulkan).
 */
 #ifndef KRONOS_RENDERER_H
 #define KRONOS_RENDERER_H
@@ -12,8 +9,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-extern int g_renderer_vulkan;  /* 1 : rendu Vulkan, 0 : rendu OpenGL */
 
 void clearVDP1Framebuffer(int frame);
 u32* getVDP1ReadFramebuffer(void);

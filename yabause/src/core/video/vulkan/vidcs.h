@@ -24,15 +24,9 @@
 extern "C" {
 #endif
 
-#if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
 #include "vdp1.h"
-#ifdef KRONOS_VK_BUILD
-#define VIDCORE_CS   3  /* seconde compilation de vidcs.c : rendu Vulkan */
-#else
-#define VIDCORE_CS   2
-#endif
+#define VIDCORE_CS   3  /* rendu Vulkan */
 extern VideoInterface_struct VIDCS;
-#endif
 
 #ifdef __cplusplus
 }

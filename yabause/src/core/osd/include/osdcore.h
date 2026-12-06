@@ -30,11 +30,7 @@ extern "C" {
 #define OSDCORE_SOFT     2
 #define OSDCORE_NANOVG   3
 
-#if defined(HAVE_LIBGL)
-	#define OSDCORE_DEFAULT  OSDCORE_NANOVG
-#else
   #define OSDCORE_DEFAULT  OSDCORE_SOFT
-#endif
 
 #define OSDMSG_FPS       0
 #define OSDMSG_VDP1_FPS  1

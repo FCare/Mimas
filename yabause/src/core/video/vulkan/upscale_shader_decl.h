@@ -6,45 +6,6 @@
     tailles en constantes poussées (TextureSize, DrawingSize), Texture en liaison 0
     et LUT en liaison 1. */
 
-#ifndef KRONOS_VK_BUILD
-
-#define XBRZ_V_DECL \
-" uniform vec2 DrawingSize;\n" \
-"out vec2 vTexCoord;\n" \
-"out vec4 t1;\n" \
-"out vec4 t2;\n" \
-"out vec4 t3;\n" \
-"out vec4 t4;\n" \
-"out vec4 t5;\n" \
-"out vec4 t6;\n" \
-"out vec4 t7;\n"
-
-#define XBRZ_F_DECL \
-"uniform vec2 TextureSize;\n" \
-"uniform vec2 DrawingSize;\n" \
-"uniform sampler2D Texture;\n" \
-"out vec4 fragColor;\n" \
-"in vec2 vTexCoord;\n" \
-"in vec4 t1;\n" \
-"in vec4 t2;\n" \
-"in vec4 t3;\n" \
-"in vec4 t4;\n" \
-"in vec4 t5;\n" \
-"in vec4 t6;\n" \
-"in vec4 t7;\n"
-
-#define HQ4X_V_DECL \
-" uniform vec2 DrawingSize;\n" \
-" out vec4 vTexCoord[4];\n"
-
-#define HQ4X_F_DECL \
-"uniform sampler2D Texture;\n" \
-"uniform sampler2D LUT;\n" \
-"uniform vec2 DrawingSize;\n" \
-"in vec4 vTexCoord[4];\n" \
-"out vec4 fragColor;\n"
-
-#else
 
 #define UPSCALE_PUSH "layout(push_constant) uniform UpscalePush { vec2 TextureSize; vec2 DrawingSize; };\n"
 
@@ -83,6 +44,5 @@ UPSCALE_PUSH \
 "layout(location = 0) in vec4 vTexCoord[4];\n" \
 "layout(location = 0) out vec4 fragColor;\n"
 
-#endif
 
 #endif

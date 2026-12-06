@@ -20,10 +20,10 @@
 */
 
 /*! \file vidcs.c
-    \brief OpenGL video renderer
+    \brief Rendu vidéo : préparation des plans du VDP2 et aiguillage du VDP1 (rendu Vulkan)
 */
-#if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
 
+#include "vk_snap_names.h"
 #include <math.h>
 #define EPSILON (1e-10 )
 
@@ -36,8 +36,8 @@
 #include "ygl.h"
 #include "yui.h"
 #include "vdp1_compute.h"
+#include "vk_nbg.h"
 
-#ifdef KRONOS_VK_BUILD
 /* Rendu par bandes (Vulkan) : ligne d'écran la plus basse servie par la lecture VRAM en
    cours (vk_vdp2_snap.c, suivi des pages lues par plan). vk_trk_row_y : position (repère
    des quadrilatères) de la rangée 0 du motif décodé, < 0 si inconnue. */
@@ -53,9 +53,6 @@ static int vk_scan_line(float ypos, float sy) {
   return l;
 }
 #define VK_TRK_ROW(ctrl, i) do { if (vk_trk_row_y >= 0.0f) vk_trk_line = vk_scan_line(vk_trk_row_y + (float)(i), (ctrl)->info.coordincy); } while (0)
-#else
-#define VK_TRK_ROW(ctrl, i) do { } while (0)
-#endif
 
 #define Y_MAX(a, b) ((a) > (b) ? (a) : (b))
 #define Y_MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -111,7 +108,7 @@ static void FASTCALL Vdp2DrawBitmapCoordinateInc(Vdp2Ctrl *ctrl);
 static void FASTCALL Vdp2DrawBitmapLineScroll(Vdp2Ctrl *ctrl, int width, int height);
 static void Vdp2DrawMapPerLine(Vdp2Ctrl *ctrl);
 static void Vdp2DrawMapTest(Vdp2Ctrl *ctrl, int delayed);
-static int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);
+int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);
 static int sameVDP2Reg(int id, Vdp2 *a, Vdp2 *b);
 
 static void Vdp2GenLineinfo(vdp2draw_struct *info);
@@ -254,9 +251,7 @@ void pushRBG(RBGDrawInfo* val) {
 }
 
 static void VIDCSSetupVdp1Scale(int scale) {
-#ifdef KRONOS_VK_BUILD
   vk_vdp1_sync();
-#endif
   if (scale == 1) {
     VIDCS.Vdp1NormalSpriteDraw = VIDCSVdp1NormalSpriteDraw;
     VIDCS.Vdp1ScaledSpriteDraw = VIDCSVdp1ScaledSpriteDraw;
@@ -282,7 +277,6 @@ static void VIDCSSetupVdp1Scale(int scale) {
   }
 }
 
-#ifdef KRONOS_VK_BUILD
 /* Rendu Vulkan : le tracé VDP1 part dans son fil (vulkan/vk_vdp1_fil.c). */
 extern void vk_vdp1_post_add(vdp1cmd_struct* cmd, int clip);
 extern void vk_vdp1_post_add_upscale(vdp1cmd_struct* cmd, int clip);
@@ -295,23 +289,6 @@ static void VIDCSStartVdp1Render(void) { vk_vdp1_post_start(0); }
 static void VIDCSStartVdp1RenderUpscale(void) { vk_vdp1_post_start(1); }
 static void VIDCSEndVdp1Render(void) { vk_vdp1_post_end(0); }
 static void VIDCSEndVdp1RenderUpscale(void) { vk_vdp1_post_end(1); }
-#else
-#define VK1_ADD(c, k) vdp1_add((c), (k))
-#define VK1_ADD_UP(c, k) vdp1_add_upscale((c), (k))
-static void VIDCSStartVdp1Render(void) {
- startVdp1Render();
-}
-static void VIDCSStartVdp1RenderUpscale(void) {
-  startVdp1RenderUpscale();
-}
-
-static void VIDCSEndVdp1Render(void) {
-  endVdp1Render();
-}
-static void VIDCSEndVdp1RenderUpscale(void) {
-  endVdp1RenderUpscale();
-}
-#endif
 
 #define CELL_SINGLE 0x1
 #define CELL_QUAD   0x2
@@ -367,7 +344,6 @@ static void Vdp2DrawPatternPos(Vdp2Ctrl *ctrl, int x, int y, int cx, int cy, int
     }
   }
 
-#ifdef KRONOS_VK_BUILD
   /* Rendu par bandes : un motif hors des lignes de la bande en cours serait coupé par le
      ciseau au tracé ; on ne le prépare pas. */
   if (g_ygl_band[0] != 0 || g_ygl_band[1] != YGL_BAND_ALL) {
@@ -377,17 +353,13 @@ static void Vdp2DrawPatternPos(Vdp2Ctrl *ctrl, int x, int y, int cx, int cy, int
     const float ty0 = y * ctrl->info.coordincy, ty1 = (y + lines) * ctrl->info.coordincy;
     if (ty1 < y0 - 1.0f || ty0 > y1 + 1.0f) return;
   }
-#endif
   tile.cor = ctrl->info.cor;
   tile.cog = ctrl->info.cog;
   tile.cob = ctrl->info.cob;
 
-#ifdef KRONOS_VK_BUILD
   const int trk_saved = vk_trk_line;
-#endif
   if (1 == YglIsCached(YglTM_vdp2, cacheaddr, &c))
   {
-#ifdef KRONOS_VK_BUILD
     {
       /* motif déjà décodé : ses pages servent aussi aux lignes de cette position */
       static const u32 bpp[8] = {4, 8, 16, 16, 32, 32, 32, 32};
@@ -396,18 +368,15 @@ static void Vdp2DrawPatternPos(Vdp2Ctrl *ctrl, int x, int y, int cx, int cy, int
       vk_trk_mark_range(ctrl->info.charaddr, px * px * bpp[ctrl->info.colornumber & 7] / 8);
       vk_trk_line = trk_saved;
     }
-#endif
     YglCachedQuadOffset(&tile, &c, cx, cy, ctrl->info.coordincx, ctrl->info.coordincy, YglTM_vdp2);
     return;
   }
 
   YglQuadOffset(&tile, &ctrl->texture, &c, cx, cy, ctrl->info.coordincx, ctrl->info.coordincy, YglTM_vdp2);
   YglCacheAdd(YglTM_vdp2, cacheaddr, &c);
-#ifdef KRONOS_VK_BUILD
   /* motif 16x16 : quatre cellules 8x8 dont les rangées repartent de 0 ; +8 couvre la
      seconde rangée de cellules (surestimation sans danger pour la première) */
   vk_trk_row_y = (float)y + (ctrl->info.patternwh == 2 ? 8.0f : 0.0f);
-#endif
   switch (ctrl->info.patternwh)
   {
   case 1:
@@ -418,10 +387,8 @@ static void Vdp2DrawPatternPos(Vdp2Ctrl *ctrl, int x, int y, int cx, int cy, int
     requestDrawCellQuad(ctrl);
     break;
   }
-#ifdef KRONOS_VK_BUILD
   vk_trk_row_y = -1.0f;
   vk_trk_line = trk_saved;
-#endif
   ctrl->info.priority = priority;
 }
 
@@ -791,7 +758,7 @@ void VIDCSDeInit(void)
   renderer_started = 0;
 }
 
-#include "../../../vulkan/vk_live_begin.h"
+#include "vk_live_begin.h"
 int WaitVdp2Async(int sync) {
   int empty = 0;
   if (vdp2busy == 1) {
@@ -810,11 +777,8 @@ int WaitVdp2Async(int sync) {
   return empty;
 }
 
-#ifdef KRONOS_VK_BUILD
 extern void vk_vdp2_prep_join(void);
-#endif
-void gl_waitVdp2DrawScreensEnd(int sync) {
-#ifdef KRONOS_VK_BUILD
+void waitVdp2DrawScreensEnd(int sync) {
   /* La préparation des plans tourne dans son fil depuis VBlankIN (vk_vdp2_snap.c). La
      composition se fait à une ligne fixe, la dernière avant VBlankOUT et avant l'échange
      des tampons du VDP1 (ligne MaxLineCount-1) : le fil a une trentaine de lignes pour
@@ -822,7 +786,6 @@ void gl_waitVdp2DrawScreensEnd(int sync) {
   if (yabsys.LineCount != yabsys.MaxLineCount - 2) return;
   vk_vdp2_prep_join();
   sync = 1;
-#endif
   YglCheckFBSwitch(0);
   if (vdp2busy == 1) {
     WaitVdp2Async(sync);
@@ -834,7 +797,7 @@ void gl_waitVdp2DrawScreensEnd(int sync) {
   }
 }
 
-#include "../../../vulkan/vk_live_end.h"
+#include "vk_live_end.h"
 void addCSCommands(vdp1cmd_struct* cmd, int type)
 {
   //Test game: Sega rally : The aileron at the start
@@ -877,7 +840,7 @@ void addCSCommands(vdp1cmd_struct* cmd, int type)
 }
 
 //////////////////////////////////////////////////////////////////////////////
-#include "../../../vulkan/vk_live_begin.h"
+#include "vk_live_begin.h"
 void VIDCSVdp1Draw()
 {
   int i;
@@ -1136,14 +1099,12 @@ void VIDCSVdp1SystemClippingUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 }
 
 void VIDCSVdp1DrawFB(void) {
-#ifdef KRONOS_VK_BUILD
   vk_vdp1_sync();
-#endif
   VIDCSRenderVDP1();
   vdp1_write();
 }
 
-#include "../../../vulkan/vk_live_end.h"
+#include "vk_live_end.h"
 static void Vdp2DrawNBG0(Vdp2* varVdp2Regs) {
   YglCache tmpc;
   u32 char_access = 0;
@@ -1394,11 +1355,9 @@ static void Vdp2DrawNBG0(Vdp2* varVdp2Regs) {
               ctrl.info.vertices[7] = (yy + cellh);
               if (isCached == 0)
               {
-#ifdef KRONOS_VK_BUILD
                 /* le bitmap décodé une fois sert à chaque tuile : rangées comptées pour la
                    dernière tuile, la plus basse */
                 { int yl = yy; while (yl + cellh + ctrl.info.y < _Ygl->rheight) yl += cellh; vk_trk_row_y = (float)yl; }
-#endif
                 YglQuad(&ctrl.info, &ctrl.texture, &tmpc, YglTM_vdp2);
                 if (ctrl.info.islinescroll) {
                   Vdp2DrawBitmapLineScroll(&ctrl, ctrl.info.cellw, cellh);
@@ -1406,14 +1365,10 @@ static void Vdp2DrawNBG0(Vdp2* varVdp2Regs) {
                   requestDrawCell(&ctrl);
                 }
                 isCached = 1;
-#ifdef KRONOS_VK_BUILD
               vk_trk_row_y = -1.0f;
               vk_trk_line = 0x7FFF;
-#endif
-#ifdef KRONOS_VK_BUILD
                 vk_trk_row_y = -1.0f;
                 vk_trk_line = 0x7FFF;
-#endif
               }
               else {
                 YglCachedQuad(&ctrl.info, &tmpc, YglTM_vdp2);
@@ -1715,9 +1670,7 @@ static void Vdp2DrawNBG1(Vdp2* varVdp2Regs)
             ctrl.info.vertices[7] = (yy + cellh);
             if (isCached == 0)
             {
-#ifdef KRONOS_VK_BUILD
               { int yl = yy; while (yl + cellh + ctrl.info.y < _Ygl->rheight) yl += cellh; vk_trk_row_y = (float)yl; }
-#endif
               YglQuad(&ctrl.info, &ctrl.texture, &tmpc, YglTM_vdp2);
               if (ctrl.info.islinescroll) {
                 Vdp2DrawBitmapLineScroll(&ctrl, ctrl.info.cellw, cellh);
@@ -1726,10 +1679,8 @@ static void Vdp2DrawNBG1(Vdp2* varVdp2Regs)
                 requestDrawCell(&ctrl);
               }
               isCached = 1;
-#ifdef KRONOS_VK_BUILD
               vk_trk_row_y = -1.0f;
               vk_trk_line = 0x7FFF;
-#endif
             }
             else {
               YglCachedQuad(&ctrl.info, &tmpc, YglTM_vdp2);
@@ -2266,9 +2217,6 @@ void VIDCSResize(int originx, int originy, unsigned int w, unsigned int h, int o
   _Ygl->originx = originx;
   _Ygl->originy = originy;
 
-#ifndef KRONOS_VK_BUILD
-  glViewport(originx, originy, GlWidth, GlHeight);
-#endif
 
 }
 
@@ -2337,14 +2285,12 @@ int VIDCSIsFullscreen(void) {
 
 int VIDCSVdp1Reset(void)
 {
-#ifdef KRONOS_VK_BUILD
   extern void vk_vdp1_resync_ram(void);
   vk_vdp1_resync_ram();
-#endif
   return 0;
 }
 
-#include "../../../vulkan/vk_live_begin.h"
+#include "vk_live_begin.h"
 void VIDCSReadColorOffset(void) {
   u8 offset[enBGMAX+1] = {0x1, 0x2, 0x4, 0x8, 0x10, 0x1, 0x40, 0x20};
   int line_shift = 0;
@@ -2357,7 +2303,9 @@ void VIDCSReadColorOffset(void) {
 
   u32 * linebuf = YglGetPerlineBuf();
   for (int line = 0; line < _Ygl->rheight; line++) {
-    Vdp2 * lVdp2Regs = &Vdp2Lines[line >> line_shift];
+    /* rangée de l'image : registres de la ligne suivante de l'émulation (voir vk_nbg.c) */
+    const int nl_ = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
+    Vdp2 * lVdp2Regs = &Vdp2Lines[((line >> line_shift) + 1 < nl_) ? (line >> line_shift) + 1 : (nl_ > 0 ? nl_ - 1 : 0)];
     int b_cor = lVdp2Regs->COBR & 0xFF;
     int b_cog = lVdp2Regs->COBG & 0xFF;
     int b_cob = lVdp2Regs->COBB & 0xFF;
@@ -2410,17 +2358,17 @@ void VIDCSReadColorOffset(void) {
   YglSetPerlineBuf(linebuf);
 
 }
-#include "../../../vulkan/vk_live_end.h"
+#include "vk_live_end.h"
 
 //////////////////////////////////////////////////////////////////////////////
 
-#include "../../../vulkan/vk_live_begin.h"
+#include "vk_live_begin.h"
 void VIDCSVdp1LocalCoordinate(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 {
   regs->localX = cmd->CMDXA;
   regs->localY = cmd->CMDYA;
 }
-#include "../../../vulkan/vk_live_end.h"
+#include "vk_live_end.h"
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -2431,7 +2379,6 @@ int VIDCSVdp2Reset(void)
 
 //////////////////////////////////////////////////////////////////////////////
 
-#ifdef KRONOS_VK_BUILD
 #include <time.h>
 #define VDP2_DRAW_LINE_VK 0
 /* Rendu Vulkan : préparation des plans par bandes dans le fil VDP2 (vulkan/vk_vdp2_snap.c,
@@ -2441,6 +2388,10 @@ extern void vk_vdp2_sync(void);
 extern void vk_vdp2_init(void);
 extern void vk_vdp2_prep_join(void);
 extern void vk_vdp2_set_band_callbacks(void (*prologue)(void), void (*start)(void), void (*cut)(int, int), void (*end)(int, int));
+extern void vk_vdp2_set_line_callback(void (*line)(int));
+static void vk_line_capture(int L);
+static void vk_line_capture_apply(void);
+extern int vk_back_captured;
 extern u16 vk_snap_vdp1_tvmr;
 static void vk_band_prologue(void);
 static void vk_band_start(void);
@@ -2453,6 +2404,7 @@ void VIDCSVdp2Draw(void)
   static int init = 0;
   if (!init) {
     vk_vdp2_set_band_callbacks(vk_band_prologue, vk_band_start, vk_band_cut, vk_band_end);
+    vk_vdp2_set_line_callback(vk_line_capture);
     vk_vdp2_init();
     init = 1;
   }
@@ -2462,10 +2414,10 @@ void VIDCSVdp2Draw(void)
      d'image refait tout. Sinon Vdp2SetResolution ne changerait rien : on ne l'appelle pas
      (le fil VDP2 lit _Ygl pendant ce temps). */
   int redo = 0;
-#include "../../../vulkan/vk_live_begin.h"
+#include "vk_live_begin.h"
   const int tvmd = Vdp2Lines[0].TVMD;
   const int display = (Vdp2Regs->TVMD & 0x8000) != 0;
-#include "../../../vulkan/vk_live_end.h"
+#include "vk_live_end.h"
   if (tvmd != vk_applied_tvmd) {
     vk_vdp2_sync();
     Vdp2SetResolution(tvmd);
@@ -2519,6 +2471,7 @@ extern u8 Vdp2Ram_Updated;
 /* Fil VDP2 : prépare le plan NBGp pour les lignes [line, fin) avec l'état courant. */
 static void vk_band_plane(int p, int line) {
   static void (*const draw[4])(Vdp2*) = {Vdp2DrawNBG0, Vdp2DrawNBG1, Vdp2DrawNBG2, Vdp2DrawNBG3};
+  if (vknbg_active()) return;  /* plans NBG calculés par le GPU (vk_nbg.c) */
   g_ygl_band[0] = (short)line;
   g_ygl_band[1] = YGL_BAND_ALL;
   vk_trk_begin(p);
@@ -2651,6 +2604,7 @@ static void vk_band_end_in(int display, int redo) {
     return;
   }
   if (redo || !vk_band_started) {
+    vk_back_captured = 0;
     for (int p = 0; p < 6; ++p) vk_band_reset_level(NBG0 + p);
     VIDCSVdp2DrawScreens();  /* tout, avec l'état de fin d'image (comme avant les bandes) */
   } else {
@@ -2660,6 +2614,7 @@ static void vk_band_end_in(int display, int redo) {
     if (vk_snap_vdp1_tvmr & 0x02) Vdp2ReadRotationTable(0, &Vdp1ParaA, &Vdp2Lines[VDP2_DRAW_LINE_VK], Vdp2Ram);
     Vdp2DrawBackScreen(&Vdp2Lines[VDP2_DRAW_LINE_VK]);
     Vdp2DrawLineColorScreen(&Vdp2Lines[VDP2_DRAW_LINE_VK]);
+    vk_line_capture_apply();  /* fond, couleur de ligne, fenêtres : valeurs de chaque ligne */
     if (vk_band_fallback) YglCacheReset(YglTM_vdp2);
     if (vk_band_fallback & 0x10) vk_band_rbg(4, 0);
     for (int p = 3; p >= 0; --p)
@@ -2668,51 +2623,16 @@ static void vk_band_end_in(int display, int redo) {
   }
   vk_band_started = 0;
 }
-#else
-void VIDCSVdp2Draw(void)
-{
-  YglCheckFBSwitch(1);
-  //varVdp2Regs = Vdp2RestoreRegs(0, Vdp2Lines);
-  //if (varVdp2Regs == NULL) varVdp2Regs = Vdp2Regs;
-  Vdp2SetResolution(Vdp2Lines[0].TVMD);
-  if (_Ygl->rwidth > YglTM_vdp2->width) {
-    int new_width = _Ygl->rwidth;
-    int new_height = YglTM_vdp2->height;
-    YglTMDeInit(&YglTM_vdp2);
-    YglTM_vdp2 = YglTMInit(new_width, new_height);
-  }
-  YglTmPull(YglTM_vdp2, 0);
-
-  if (Vdp2Regs->TVMD & 0x8000) {
-    VIDCSVdp2DrawScreens();
-    screenDirty = 1;
-    vdp2busy = 1;
-  } else {
-    if (screenDirty != 0)
-      vdp2busy = 1;
-    screenDirty = 0;
-  }
-
-  /* It would be better to reset manualchange in a Vdp1SwapFrameBuffer
-  function that would be called here and during a manual change */
-  //Vdp1External.manualchange = 0;
-}
-#endif
 
 //////////////////////////////////////////////////////////////////////////////
 
 #define VDP2_DRAW_LINE 0
 extern u8 Vdp2Ram_Updated;
-#ifdef KRONOS_VK_BUILD
 #include <time.h>
 unsigned long long g_tm_prep_part_ns[3];  /* mesure : 0 fenêtres/fond/couleur de ligne, 1 RBG, 2 NBG */
 static unsigned long long prep_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
 #define PREP_T(v) unsigned long long v = prep_now()
 #define PREP_ADD(k, a, b) g_tm_prep_part_ns[k] += (b) - (a)
-#else
-#define PREP_T(v)
-#define PREP_ADD(k, a, b)
-#endif
 static void VIDCSVdp2DrawScreens(void)
 {
   u64 before;
@@ -2727,11 +2647,7 @@ LOG_ASYN("===================================\n");
 
   Vdp2GenerateWindowInfo(&Vdp2Lines[VDP2_DRAW_LINE]);
 
-#ifdef KRONOS_VK_BUILD
   if (vk_snap_vdp1_tvmr & 0x02) {
-#else
-  if (Vdp1Regs->TVMR & 0x02) {
-#endif
     Vdp2ReadRotationTable(0, &Vdp1ParaA, &Vdp2Lines[VDP2_DRAW_LINE], Vdp2Ram);
   }
   Vdp2DrawBackScreen(&Vdp2Lines[VDP2_DRAW_LINE]);
@@ -2740,23 +2656,19 @@ LOG_ASYN("===================================\n");
   PREP_ADD(0, t0, t1);
 
   Vdp2DrawRBG0();
-#ifdef KRONOS_VK_BUILD
   PREP_T(t2);
   PREP_ADD(1, t1, t2);
-#endif
-  Vdp2DrawNBG3(&Vdp2Lines[VDP2_DRAW_LINE]);
-  Vdp2DrawNBG2(&Vdp2Lines[VDP2_DRAW_LINE]);
-  Vdp2DrawNBG1(&Vdp2Lines[VDP2_DRAW_LINE]);
-  Vdp2DrawNBG0(&Vdp2Lines[VDP2_DRAW_LINE]);
-#ifdef KRONOS_VK_BUILD
+  if (!vknbg_active()) {  /* sinon : plans NBG calculés par le GPU (vk_nbg.c) */
+    Vdp2DrawNBG3(&Vdp2Lines[VDP2_DRAW_LINE]);
+    Vdp2DrawNBG2(&Vdp2Lines[VDP2_DRAW_LINE]);
+    Vdp2DrawNBG1(&Vdp2Lines[VDP2_DRAW_LINE]);
+    Vdp2DrawNBG0(&Vdp2Lines[VDP2_DRAW_LINE]);
+  }
   PREP_T(t3);
   PREP_ADD(2, t2, t3);
-#endif
   Vdp2DrawRBG1();
-#ifdef KRONOS_VK_BUILD
   PREP_T(t4);
   PREP_ADD(1, t3, t4);
-#endif
 
 LOG_ASYN("*********************************\n");
 
@@ -2968,9 +2880,7 @@ static void Vdp1SetTextureRatio(int vdp2widthratio, int vdp2heightratio)
 
 //////////////////////////////////////////////////////////////////////////////
 static u16 Vdp2ColorRamGetColorRaw(u32 colorindex) {
-#ifdef KRONOS_VK_BUILD
   vk_trk_cram_index(colorindex);
-#endif
   switch (Vdp2Internal.ColorMode)
   {
   case 0:
@@ -3615,9 +3525,7 @@ static void FASTCALL Vdp2DrawBitmapLineScroll(Vdp2Ctrl *ctrl, int width, int hei
     ctrl->info.alpha = ctrl->info.alpha_per_line[ctrl->info.draw_line>>shift];
     baseaddr = (u32)ctrl->info.charaddr;
     line = &(ctrl->info.lineinfo[i]);
-#ifdef KRONOS_VK_BUILD
     vk_trk_line = vk_scan_line((float)i, 1.0f);  /* rangée i = rangée d'écran i */
-#endif
 
     if (VDPLINE_SX(ctrl->info.islinescroll))
       sh = line->LineScrollValH + ctrl->info.sh;
@@ -3705,9 +3613,7 @@ static void FASTCALL Vdp2DrawBitmapCoordinateInc(Vdp2Ctrl *ctrl)
     line = &(ctrl->info.lineinfo[index]);
 
     ctrl->info.draw_line = i;
-#ifdef KRONOS_VK_BUILD
     vk_trk_line = vk_scan_line((float)i, 1.0f);  /* rangée i = rangée d'écran i */
-#endif
 
     v = (i*incv) >> 8;
     if (VDPLINE_SZ(ctrl->info.islinescroll))
@@ -4172,11 +4078,9 @@ static void Vdp2DrawMapTest(Vdp2Ctrl *ctrl, int delayed) {
   for (v = -ctrl->info.patternpixelwh; v < ctrl->info.drawh + ctrl->info.patternpixelwh; v += ctrl->info.patternpixelwh) {
     int targetv = 0;
     sx = ctrl->info.x;
-#ifdef KRONOS_VK_BUILD
     /* noms de motifs de cette rangée : servis jusqu'à v + un motif (défilement vertical par
        cellule : position inconnue, toute l'image) */
     vk_trk_line = ctrl->info.isverticalscroll ? 0x7FFF : vk_scan_line((float)(v + ctrl->info.patternpixelwh), ctrl->info.coordincy);
-#endif
 
     if (!ctrl->info.isverticalscroll) {
       targetv = ctrl->info.y + v;
@@ -4256,9 +4160,7 @@ static void Vdp2DrawMapTest(Vdp2Ctrl *ctrl, int delayed) {
     }
     lineindex++;
   }
-#ifdef KRONOS_VK_BUILD
   vk_trk_line = 0x7FFF;
-#endif
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -4339,7 +4241,6 @@ static void Vdp2DrawBackScreen(Vdp2 *varVdp2Regs)
   else
     scrAddr = (((varVdp2Regs->BKTAU & 0x3) << 16) | varVdp2Regs->BKTAL) * 2;
 
-#if defined(__ANDROID__) || defined(_OGLES3_) || defined(_OGLES31_) || defined(_OGL3_)
   if ((varVdp2Regs->BKTAU & 0x8000) != 0 ) {
     // per line background color
     u32* back_pixel_data = YglGetBackColorPointer();
@@ -4378,56 +4279,6 @@ static void Vdp2DrawBackScreen(Vdp2 *varVdp2Regs)
       (float)((((dot & 0x7C00) >> 10) << 3) + info.cob) / (float)(0xFF)
     );
   }
-#else
-  if (varVdp2Regs->BKTAU & 0x8000)
-  {
-    int y;
-
-    for (y = 0; y < _Ygl->rheight; y++)
-    {
-      dot = Vdp2RamReadWord(NULL, Vdp2Ram, scrAddr);
-      scrAddr += 2;
-
-      lineColors[3 * y + 0] = (dot & 0x1F) << 3;
-      lineColors[3 * y + 1] = (dot & 0x3E0) >> 2;
-      lineColors[3 * y + 2] = (dot & 0x7C00) >> 7;
-      line[4 * y + 0] = 0;
-      line[4 * y + 1] = y;
-      line[4 * y + 2] = _Ygl->rwidth;
-      line[4 * y + 3] = y;
-    }
-
-    glColorPointer(3, GL_UNSIGNED_BYTE, 0, lineColors);
-    glEnableClientState(GL_COLOR_ARRAY);
-    glVertexPointer(2, GL_INT, 0, line);
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glDrawArrays(GL_LINES, 0, _Ygl->rheight * 2);
-    glDisableClientState(GL_COLOR_ARRAY);
-    glColor3ub(0xFF, 0xFF, 0xFF);
-  }
-  else
-  {
-    dot = Vdp2RamReadWord(NULL, Vdp2Ram, scrAddr);
-
-    glColor3ub((dot & 0x1F) << 3, (dot & 0x3E0) >> 2, (dot & 0x7C00) >> 7);
-
-    line[0] = 0;
-    line[1] = 0;
-    line[2] = _Ygl->rwidth;
-    line[3] = 0;
-    line[4] = _Ygl->rwidth;
-    line[5] = _Ygl->rheight;
-    line[6] = 0;
-    line[7] = _Ygl->rheight;
-
-    glVertexPointer(2, GL_INT, 0, line);
-    glEnableClientState(GL_VERTEX_ARRAY);
-    glDisableClientState(GL_TEXTURE_COORD_ARRAY);
-    glDrawArrays(GL_TRIANGLE_FAN, 0, 8);
-    glColor3ub(0xFF, 0xFF, 0xFF);
-    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-}
-#endif
   }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -4472,8 +4323,84 @@ static void Vdp2DrawLineColorScreen(Vdp2 *varVdp2Regs)
 }
 
 //////////////////////////////////////////////////////////////////////////////
+/* Rendu par ligne : écran de fond, écran de couleur de ligne et fenêtres relevés à la fin
+   de chaque ligne (fil VDP2, HBlankIN), avec les registres, la VRAM et la CRAM de ce
+   moment. Mêmes formules que Vdp2DrawBackScreen, Vdp2DrawLineColorScreen et
+   Vdp2GenerateWindowInfo, qui lisent tout en fin d'image. */
+static u32 vk_cap_back[512], vk_cap_lncl[512], vk_cap_win[2][512];
+static int vk_cap_rows = 0;  /* rangées d'image relevées depuis la ligne 0 */
+int vk_back_captured = 0;    /* vk_backend.c : le fond de chaque rangée est dans backcolor_buf */
 
-static int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access) {
+static u32 vk_cap_window(int v, int HShift, u32 lwta_u, u32 lwta_l, u16 sy, u16 ey, u16 sx, u16 ex) {
+  if (!(v >= sy && v <= ey)) return 0x000000FF;
+  if (lwta_u & 0x8000) {
+    const u32 a = (u32)((((lwta_u & 0x07) << 15) | (lwta_l >> 1)) << 2);
+    const short HStart = Vdp2RamReadWord(NULL, Vdp2Ram, a + (v << 2)) & 0xFFFF;
+    const short HEnd = Vdp2RamReadWord(NULL, Vdp2Ram, a + (v << 2) + 2) & 0xFFFF;
+    if ((HEnd < HStart) || (HEnd < 0)) return 0x000000FF;
+    return (u32)((HStart >> HShift) | ((HEnd >> HShift) << 16));
+  }
+  if (((short)ey < (short)sy) || ((short)ey < 0)) return 0x000000FF;
+  return (u32)((sx >> HShift) | ((ex >> HShift) << 16));
+}
+
+static void vk_line_capture(int L) {
+  if (vk_applied_tvmd < 0 || L < 0 || L >= 270) return;
+  Vdp2* r = &Vdp2Lines[L];
+  const int sh = (_Ygl->rheight > 256) ? 1 : 0;
+  const int HShift = (_Ygl->rwidth >= 640) ? 0 : 1;
+  u32 scrAddr;
+  if (r->VRSIZE & 0x8000) scrAddr = (((r->BKTAU & 0x7) << 16) | r->BKTAL) * 2;
+  else scrAddr = (((r->BKTAU & 0x3) << 16) | r->BKTAL) * 2;
+  const u32 lcAddr = (r->LCTA.all & 0x7FFFF) << 1;
+  const u8 lcAlpha = ((~r->CCRLB & 0x1F) << 3) | NONE;
+  /* la ligne L de l'émulation affiche la rangée L - 1 de l'image (voir vk_nbg.c) */
+  if (L == 0) { vk_cap_rows = 0; return; }
+  for (int p = (L - 1) << sh; p < (L << sh) && p < 512; ++p) {
+    int dot;
+    if ((r->BKTAU & 0x8000) != 0) {
+      vdp2draw_struct info = {0};
+      u8 cr, cg, cb, ca;
+      ReadVdp2ColorOffset(r, &info, 0x20);
+      dot = Vdp2RamReadWord(NULL, Vdp2Ram, (scrAddr + 2 * p));
+      cr = Y_MAX(((dot & 0x1F) << 3) + info.cor, 0);
+      cg = Y_MAX((((dot & 0x3E0) >> 5) << 3) + info.cog, 0);
+      cb = Y_MAX((((dot & 0x7C00) >> 10) << 3) + info.cob, 0);
+      ca = ((~r->CCRLB & 0x1F00) >> 5) | NONE;
+      vk_cap_back[p] = ((u32)ca << 24) | ((u32)(cb & 0xFF) << 16) | ((u32)(cg & 0xFF) << 8) | (cr & 0xFF);
+    } else {
+      dot = Vdp2RamReadWord(NULL, Vdp2Ram, scrAddr);
+      vk_cap_back[p] = ((u32)(0xF8 | NONE) << 24) | ((u32)(((dot & 0x7C00) >> 10) << 3) << 16) |
+                       ((u32)(((dot & 0x3E0) >> 5) << 3) << 8) | (u32)((dot & 0x1F) << 3);
+    }
+    vk_cap_lncl[p] = Vdp2ColorRamGetLineColor(Vdp2RamReadWord(NULL, Vdp2Ram, lcAddr + ((r->LCTA.part.U & 0x8000) ? 2 * p : 0)), lcAlpha);
+    vk_cap_win[0][p] = vk_cap_window(p, HShift, r->LWTA0.part.U, r->LWTA0.part.L, r->WPSY0, r->WPEY0, r->WPSX0, r->WPEX0);
+    vk_cap_win[1][p] = vk_cap_window(p, HShift, r->LWTA1.part.U, r->LWTA1.part.L, r->WPSY1, r->WPEY1, r->WPSX1, r->WPEX1);
+    vk_cap_rows = p + 1;
+  }
+}
+
+/* Fin d'image : ce que la composition lit prend les valeurs relevées ligne par ligne. */
+static void vk_line_capture_apply(void) {
+  int rows = vk_cap_rows;
+  if (rows > _Ygl->rheight) rows = _Ygl->rheight;
+  if (rows <= 0) { vk_back_captured = 0; return; }
+  u32* back = YglGetBackColorPointer();
+  u32* lncl = YglGetLineColorScreenPointer();
+  if (back) memcpy(back, vk_cap_back, (size_t)rows * 4);
+  if (lncl) memcpy(lncl, vk_cap_lncl, (size_t)rows * 4);
+  for (int i = 0; i < 2; ++i) {
+    if (!_Ygl->win[i]) continue;
+    memcpy(_Ygl->win[i], vk_cap_win[i], (size_t)rows * 4);
+    for (int p = rows; p < 512; p++) _Ygl->win[i][p] = _Ygl->win[i][rows - 1];
+  }
+  _Ygl->needWinUpdate = 1;
+  vk_back_captured = back ? rows : 0;
+}
+
+//////////////////////////////////////////////////////////////////////////////
+
+int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access) {
   if (_Ygl->rwidth >= 640) {
     //if (char_access < ptn_access) {
     //  return -1;
@@ -4851,55 +4778,10 @@ static int isEnabled(int id, Vdp2* varVdp2Regs) {
 
 static pixel_t *VIDCSGetVdp2ScreenExtract(u32 screen, int * w, int * h)
 {
-#ifdef KRONOS_VK_BUILD
-  /* À FAIRE : relecture des plans en Vulkan. */
+  /* À FAIRE : relecture des plans (outil de débogage, non branché dans libretro). */
   *w = *h = 0;
   return NULL;
-#endif
-  if ((screen >= NBG0) && (screen <= NBG3)) {
-    pixel_t* pixels = (pixel_t*)malloc(_Ygl->rwidth*_Ygl->rheight * sizeof(pixel_t));
-    *w = _Ygl->rwidth;
-    *h = _Ygl->rheight;
-    glBindTexture(GL_TEXTURE_2D, _Ygl->screen_fbotex[screen]);
-    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    return pixels;
-  }
-  if ((screen == RBG0) || (screen == RBG1))
-  {
-    pixel_t* pixels = (pixel_t*)malloc(_Ygl->width*_Ygl->height * sizeof(pixel_t));
-    *w = _Ygl->width;
-    *h = _Ygl->height;
-    glBindTexture(GL_TEXTURE_2D, _Ygl->rbg_compute_fbotex[screen-RBG0]);
-    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    return pixels;
-  }
-  if (screen == SPRITE)
-  {
-    pixel_t* pixels = (pixel_t*)malloc(_Ygl->vdp1width*_Ygl->vdp1height * sizeof(pixel_t));
-    *w = _Ygl->vdp1width;
-    *h = _Ygl->vdp1height;
-    glBindTexture(GL_TEXTURE_2D, GetCSVDP1fb(0));
-    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    for (int i = 0; i<_Ygl->vdp1width*_Ygl->vdp1height; i++) {
-      if (pixels[i] != 0) pixels[i] |= 0xFF000000;
-    }
-    return pixels;
-  }
-  if (screen == 0xFF)
-  {
-    //Get full framebuffer
-    pixel_t* pixels = (pixel_t*)malloc(_Ygl->width*_Ygl->height * sizeof(pixel_t));
-    *w = _Ygl->width;
-    *h = _Ygl->height;
-    glBindFramebuffer(GL_FRAMEBUFFER, _Ygl->default_fbo);
-    glReadPixels(0,0,_Ygl->width,_Ygl->height,GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    return pixels;
-  }
 }
 
-#endif
 
 

@@ -20,7 +20,7 @@ if [ -z "${KRONOS_SANS_VERROU:-}" ]; then
 fi
 for r in $(seq 1 "$N"); do
   for b in "$@"; do
-    o=$("$b/kronos-run" --vulkan --core "$b/kronos_libretro.so" --bios "$R/Sega Saturn BIOS v1.01 (multinorm).bin" \
+    o=$("$b/kronos-run" --core "$b/kronos_libretro.so" --bios "$R/Sega Saturn BIOS v1.01 (multinorm).bin" \
           --disc "$R/Sega - Saturn - redump/$G.zip" --frames "$F" --tap-start 300 2>&1)
     sh=$(echo "$o" | grep -a -o "SH-2+SCU [0-9.]* s" | head -1)
     cpu=$(echo "$o" | grep -a -o "[0-9.]* s de processeur")

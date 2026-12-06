@@ -1,14 +1,11 @@
 // kronos-run : frontal libretro sans fenêtre, pour les tests.
 //
-// Crée un contexte OpenGL 4.3 hors écran (EGL sans surface) ou, avec --vulkan, une
-// instance Vulkan sans fenêtre, fait tourner le jeu
+// Crée une instance Vulkan sans fenêtre, fait tourner le jeu
 // N images, appuie sur Start à intervalles réguliers si demandé, et écrit des
 // captures PPM et une empreinte de la dernière image.
 //
 // Le BIOS est donné par chemin : le dossier système passé au cœur est un
 // dossier temporaire qui contient un lien vers lui (rien n'est copié).
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
 #include <unistd.h>
 
 #include <cstdio>
@@ -25,8 +22,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-void* egl_proc(const char* name) { return reinterpret_cast<void*>(eglGetProcAddress(name)); }
-
 void write_ppm(const std::string& path, const std::vector<uint8_t>& rgb, unsigned w, unsigned h) {
   if (std::FILE* f = std::fopen(path.c_str(), "wb")) {
     std::fprintf(f, "P6\n%u %u\n255\n", w, h);
@@ -39,25 +34,6 @@ uint64_t fnv(const std::vector<uint8_t>& v) {
   uint64_t h = 1469598103934665603ull;
   for (uint8_t b : v) h = (h ^ b) * 1099511628211ull;
   return h;
-}
-
-bool make_gl_context(bool quiet) {
-  auto get_platform_display = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(eglGetProcAddress("eglGetPlatformDisplayEXT"));
-  EGLDisplay dpy = get_platform_display ? get_platform_display(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr)
-                                        : eglGetDisplay(EGL_DEFAULT_DISPLAY);
-  EGLint major = 0, minor = 0;
-  if (!eglInitialize(dpy, &major, &minor) || !eglBindAPI(EGL_OPENGL_API)) return false;
-  const EGLint cfg_attr[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE};
-  EGLConfig cfg;
-  EGLint ncfg = 0;
-  eglChooseConfig(dpy, cfg_attr, &cfg, 1, &ncfg);
-  const EGLint ctx_attr[] = {EGL_CONTEXT_MAJOR_VERSION, 4, EGL_CONTEXT_MINOR_VERSION, 3, EGL_CONTEXT_OPENGL_PROFILE_MASK,
-                             EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE};
-  EGLContext ctx = eglCreateContext(dpy, ncfg ? cfg : EGL_NO_CONFIG_KHR, EGL_NO_CONTEXT, ctx_attr);
-  if (ctx == EGL_NO_CONTEXT || !eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx)) return false;
-  auto get_string = reinterpret_cast<const char* (*)(unsigned)>(eglGetProcAddress("glGetString"));
-  if (!quiet && get_string) std::fprintf(stderr, "OpenGL %s sur %s\n", get_string(0x1F02), get_string(0x1F01));
-  return true;
 }
 
 // Instance Vulkan sans fenêtre et premier GPU (discret de préférence).
@@ -95,7 +71,7 @@ bool make_vulkan(kronos::LibretroHost::VulkanSetup* out, bool quiet) {
 void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
-               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--vulkan] [--quiet] [--pace] [--reset-at N]\n"
+               "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--quiet] [--pace] [--reset-at N]\n"
                "          [--son]              ajoute l'empreinte du son à la ligne de résultat\n"
                "          [--state <fichier.yss>] [--state-at N]   charge une sauvegarde d'état à l'image N (120 par défaut)\n"
                "          [--state-out <préfixe>] [--state-every N]   écrit une sauvegarde d'état toutes les N images\n"
@@ -113,7 +89,7 @@ int main(int argc, char** argv) {
   struct Tap { unsigned mask, debut, periode; };
   std::vector<Tap> taps;
   unsigned frames = 600, shot_every = 0, tap_start = 0;
-  bool quiet = false, vulkan = false, son = false;
+  bool quiet = false, son = false;
   unsigned reset_at = 0;  // --reset-at N : redémarre la machine à l'image N
   bool pace = false;  // --pace : 60 images par seconde (comme un frontal), pour mesurer le processeur consommé au rythme réel
   std::vector<std::pair<std::string, std::string>> options;
@@ -149,7 +125,7 @@ int main(int argc, char** argv) {
     }
     else if (a == "--quiet") quiet = true;
     else if (a == "--son") son = true;
-    else if (a == "--vulkan") vulkan = true;
+    else if (a == "--vulkan") {}  // ancien choix du rendu : Vulkan est le seul
     else if (a == "--pace") pace = true;
     else if (a == "--reset-at") reset_at = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--option") {
@@ -172,13 +148,8 @@ int main(int argc, char** argv) {
   fs::create_symlink(fs::absolute(bios), tmp / "kronos" / "saturn_bios.bin");
 
   kronos::LibretroHost::VulkanSetup vk;
-  if (vulkan) {
-    if (!make_vulkan(&vk, quiet)) {
-      std::fprintf(stderr, "erreur : instance Vulkan indisponible\n");
-      return 1;
-    }
-  } else if (!make_gl_context(quiet)) {
-    std::fprintf(stderr, "erreur : contexte OpenGL 4.3 hors écran indisponible\n");
+  if (!make_vulkan(&vk, quiet)) {
+    std::fprintf(stderr, "erreur : instance Vulkan indisponible\n");
     return 1;
   }
 
@@ -193,11 +164,8 @@ int main(int argc, char** argv) {
     });
     host.set_directories(tmp.string(), tmp.string());
     for (const auto& [k, v] : options) host.set_option(k, v);
-    if (vulkan) {
-      host.set_renderer(kronos::LibretroHost::Renderer::Vulkan);
-      host.set_vulkan(vk);
-    }
-    if (!host.load_core(core, &error) || !host.load_game(fs::absolute(disc).string(), vulkan ? nullptr : egl_proc, &error)) {
+    host.set_vulkan(vk);
+    if (!host.load_core(core, &error) || !host.load_game(fs::absolute(disc).string(), &error)) {
       std::fprintf(stderr, "erreur : %s\n", error.c_str());
       return 1;
     }

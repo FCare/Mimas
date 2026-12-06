@@ -49,13 +49,7 @@
 #include "bios.h"
 #include "peripheral.h"
 
-//#ifdef HAVE_LIBGL
-//#define USE_OPENGL
-//#endif
 
-#ifdef USE_OPENGL
-#include "ygl.h"
-#endif
 
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1807,13 +1801,7 @@ int YabSaveStateStream(void ** stream)
    }
 
    //YuiSwapBuffers();
-   #ifdef USE_OPENGL
-   glPixelZoom(1,1);
-   glReadBuffer(GL_BACK);
-   glReadPixels(0, 0, outputwidth, outputheight, GL_RGBA, GL_UNSIGNED_BYTE, buf);
-   #else
    //memcpy(buf, dispbuffer, totalsize);
-   #endif
    //YuiSwapBuffers();
 
    MemStateWrite((void *)&outputwidth, sizeof(outputwidth), 1, stream);
@@ -2074,10 +2062,6 @@ int YabLoadStateStream(const void * stream, size_t size_stream)
       YuiTimedSwapBuffers();
 
       VIDCore->GetGlSize(&curroutputwidth, &curroutputheight);
-#ifdef USE_OPENGL
-      glPixelZoom((float)curroutputwidth / (float)outputwidth, ((float)curroutputheight / (float)outputheight));
-      glDrawPixels(outputwidth, outputheight, GL_RGBA, GL_UNSIGNED_BYTE, buf);
-#endif
       YuiTimedSwapBuffers();
       free(buf);
 

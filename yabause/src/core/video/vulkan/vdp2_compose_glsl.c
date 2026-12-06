@@ -3,9 +3,7 @@
 
 #define LOG_SHADER
 
-extern int YglInitDrawFrameBufferShaders(int id, int CS);
-
-GLuint _prgid[PG_MAX] = { 0 };
+extern SpriteMode getSpriteRenderMode(Vdp2* varVdp2Regs);
 
 static const GLchar Yglprg_vdp2_sprite_palette_only[] =
 "bool isRGBCode(int index) {"
@@ -1787,7 +1785,6 @@ const GLchar * Yglprg_vdp2_common_part_screen[14] = {
   Yglprg_vdp2_prio_part_fb_on_6,
 };
 
-const GLchar * pYglprg_vdp2_blit_f[BLIT_TEXTURE_NB_PROG][18];
 
 /* Morceaux du programme de composition d'indice `index` (même découpage que
    initVDP2DrawCode) ; partagé avec le rendu Vulkan, qui fournit ses propres
@@ -1819,113 +1816,8 @@ void getVDP2DrawCode(int index, const char* out[18], const char* start[7], const
   out[17] = NULL;
 }
 
-void initVDP2DrawCode(const GLchar* start[7], const GLchar* draw, const GLchar* end, const GLchar* final) {
-  int m_start = 0;
-  //VDP2 programs
-    for (int j = 0; j<4; j++) {
-     // 4 Sprite color calculation mode
-      for (int k = 0; k<2; k++) {
-        // Palette only mode or palette/RGB mode
-        for (int l = 0; l<16; l++) {
-          //16 sprite typed
-          for (int m = 0; m<14; m++) {
-            //14 screens configuration
-            for (int i = 0; i<5; i++) {
-              // Sprite color calculation condition are separated by 1
-              for (int n = 0; n<4; n++) {
-                //4 possibilities betwwen vdp2 and vdp1 FB width mode
-              int index = 4*(5*(14*(16*(2*j+k)+l)+m)+i)+n;
 
-              LOG_SHADER("index = %d (%d %d %d %d %d)\n", index, j, k, l, m, i);
-              pYglprg_vdp2_blit_f[index][0] = start[m%7];
-              pYglprg_vdp2_blit_f[index][1] = Yglprg_vdp2_common_start;
-              pYglprg_vdp2_blit_f[index][2] = vdp2blit_palette_mode_f[k];
-              pYglprg_vdp2_blit_f[index][3] = vdp2blit_sprite_code_f[n];
-              pYglprg_vdp2_blit_f[index][4] = vdp2blit_srite_type_f[l];
-              pYglprg_vdp2_blit_f[index][5] = draw;
-              pYglprg_vdp2_blit_f[index][6] = Yglprg_vdp2_common_draw;
-              pYglprg_vdp2_blit_f[index][7] = Yglprg_color_condition_f[i];
-              pYglprg_vdp2_blit_f[index][8] = Yglprg_color_mode_f[j];
-              pYglprg_vdp2_blit_f[index][9] = Yglprg_vdp2_drawfb_cram_eiploge_f;
-              pYglprg_vdp2_blit_f[index][10] = vdp2blit_filter_f;
-              pYglprg_vdp2_blit_f[index][11] = Yglprg_vdp2_common_part;
-              pYglprg_vdp2_blit_f[index][12] = Yglprg_vdp2_common_part_screen[m];
-              pYglprg_vdp2_blit_f[index][13] = Yglprg_vdp2_common_end[m];
-              pYglprg_vdp2_blit_f[index][14] = end;
-              pYglprg_vdp2_blit_f[index][15] = Yglprg_vdp2_common_final[m];
-              pYglprg_vdp2_blit_f[index][16] = final;
-              pYglprg_vdp2_blit_f[index][17] =  NULL;
-            }
-          }
-        }
-      }
-    }
-  }
-}
 
-static void YglCommon_printShaderError( GLuint shader )
-{
-  GLsizei bufSize;
-
-  glGetShaderiv(shader, GL_INFO_LOG_LENGTH , &bufSize);
-  if (bufSize > 1) {
-    GLchar *infoLog;
-
-    infoLog = (GLchar *)malloc(bufSize);
-    if (infoLog != NULL) {
-      GLsizei length;
-      glGetShaderInfoLog(shader, bufSize, &length, infoLog);
-      YuiMsg("Shaderlog:\n%s\n", infoLog);
-      free(infoLog);
-    }
-  }
-}
-
-int YglInitShader(int id, const GLchar * vertex[], int vcount, const GLchar * frag[], int fcount)
-{
-    GLint compiled,linked;
-    GLuint vshader;
-    GLuint fshader;
-  GLuint tcsHandle = 0;
-  GLuint tesHandle = 0;
-  GLuint gsHandle = 0;
-  YGLLOG( "Compile Program %d\n", id);
-   _prgid[id] = glCreateProgram();
-    if (_prgid[id] == 0 ) return -1;
-    vshader = glCreateShader(GL_VERTEX_SHADER);
-    fshader = glCreateShader(GL_FRAGMENT_SHADER);
-    glShaderSource(vshader, vcount, vertex, NULL);
-    glCompileShader(vshader);
-    glGetShaderiv(vshader, GL_COMPILE_STATUS, &compiled);
-    if (compiled == GL_FALSE) {
-       YGLLOG( "Compile error in vertex shader. %d\n", id );
-       YglCommon_printShaderError(vshader);
-       _prgid[id] = 0;
-       return -1;
-    }
-    glShaderSource(fshader, fcount, frag, NULL);
-    glCompileShader(fshader);
-    glGetShaderiv(fshader, GL_COMPILE_STATUS, &compiled);
-    if (compiled == GL_FALSE) {
-       YGLLOG( "Compile error in fragment shader.%d \n", id);
-       YglCommon_printShaderError(fshader);
-       _prgid[id] = 0;
-       return -1;
-     }
-    glAttachShader(_prgid[id], vshader);
-    glAttachShader(_prgid[id], fshader);
-
-    glLinkProgram(_prgid[id]);
-    glGetProgramiv(_prgid[id], GL_LINK_STATUS, &linked);
-    if (linked == GL_FALSE) {
-       YGLLOG("Link error..\n");
-       YglCommon_printShaderError(_prgid[id]);
-       _prgid[id] = 0;
-       return -1;
-    }
-    YGLLOG( "Compile Program %d success(%d)\n", id, _prgid[id]);
-    return 0;
-}
 
 /* Indice du programme de composition (pgid - PG_VDP2_DRAWFRAMEBUFF_NONE) pour
    l'état VDP1/VDP2 courant ; partagé avec le rendu Vulkan. */
@@ -1962,56 +1854,6 @@ int getVDP2ProgIndex(Vdp2* varVdp2Regs, int nb_screen) {
   return 4*(5*(14*(16*(2*mode+colormode)+spritetype)+screen_nb)+condition)+fb_mode;
 }
 
-int setupVDP2Prog(Vdp2* varVdp2Regs, int nb_screen, int CS) {
-  int pgid = PG_VDP2_DRAWFRAMEBUFF_NONE + getVDP2ProgIndex(varVdp2Regs, nb_screen);
-
-  if (_prgid[pgid] == 0) {
-   if (YglInitDrawFrameBufferShaders(pgid, CS) != 0) {
-     YuiMsg("Problem in CS YglInitDrawFrameBufferShaders\n");
-     abort();
-   }
-  }
-  GLUSEPROG(_prgid[pgid]);
-  return pgid;
-}
-
-GLuint createCSProgram(int id, int count, const GLchar * cs[]) {
-
-  _prgid[id] = glCreateProgram();
-   if (_prgid[id] == 0 ) return -1;
-
-  GLuint result = glCreateShader(GL_COMPUTE_SHADER);
-  glShaderSource(result, count, cs, NULL);
-  glCompileShader(result);
-  GLint status;
-  glGetShaderiv(result, GL_COMPILE_STATUS, &status);
-  if (status == GL_FALSE) {
-    YGLLOG("CS Compile error..\n");
-    YglCommon_printShaderError(result);
-    _prgid[id] = 0;
-    return -1;
-  }
-  glAttachShader(_prgid[id], result);
-  glLinkProgram(_prgid[id]);
-  glDetachShader(_prgid[id], result);
-  glGetProgramiv(_prgid[id], GL_LINK_STATUS, &status);
-  if (status == GL_FALSE) {
-    YGLLOG("Link error..\n");
-    YglCommon_printShaderError(_prgid[id]);
-    _prgid[id] = 0;
-    return -1;
-  }
-  return 0;
-}
 
 
-void compileVDP2Prog(int id, const GLchar **v, int CS){
-  YGLLOG("PG_VDP2_DRAWFRAMEBUFF_NONE --START [%d]--\n", arrayid);
-  LOG_SHADER("%d %d %d\n", id, PG_VDP2_DRAWFRAMEBUFF_NONE, id-PG_VDP2_DRAWFRAMEBUFF_NONE);
-  if (CS == 0) {
-    if (YglInitShader(id, v, 1, pYglprg_vdp2_blit_f[id-PG_VDP2_DRAWFRAMEBUFF_NONE], 17) != 0) { YuiMsg("Error init prog %d\n",id); abort(); }
-  } else {
-    if (createCSProgram(id, 17, pYglprg_vdp2_blit_f[id-PG_VDP2_DRAWFRAMEBUFF_NONE])!= 0) { YuiMsg("Error init prog %d\n",id); abort(); }
-  }
-  YGLLOG("PG_VDP2_DRAWFRAMEBUFF_NONE --DONE [%d]--\n", arrayid);
-}
+

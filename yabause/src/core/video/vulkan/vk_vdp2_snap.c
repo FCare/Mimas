@@ -4,7 +4,7 @@
     écritures VRAM/CRAM, fin de chaque ligne visible (HBlankIN, registres de la ligne) et
     fin d'image (VBlankIN). Le fil VDP2 tient sa copie de la VRAM, de la CRAM et des
     registres par ligne à jour en rejouant ces messages ; dans la seconde compilation de
-    vidcs.c, vk_rename.h renvoie Vdp2Ram, Vdp2ColorRam, Vdp2Lines, Vdp2Regs,
+    vidcs.c, vk_snap_names.h renvoie Vdp2Ram, Vdp2ColorRam, Vdp2Lines, Vdp2Regs,
     cell_scroll_data, Vdp2External, Vdp2Ram_Updated et Vdp2RamIsUpdated vers cette copie.
 
     Rendu par bandes (docs/modernisation/RENDU_PAR_BANDES.md) : dès la fin de la ligne 0,
@@ -16,7 +16,7 @@
     KRONOS_VDP2_BANDES=0 : tout préparer en fin d'image (comportement d'avant, référence).
     KRONOS_VDP2_SYNC=1 : messages traités dans le fil principal.
 
-    Ce fichier n'inclut pas vk_rename.h : il voit l'état vivant. */
+    Ce fichier n'inclut pas vk_snap_names.h : il voit l'état vivant. */
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -27,6 +27,7 @@
 #include "vdp2.h"
 #include "yui.h"
 #include "yabause.h"
+#include "vk_nbg.h"
 
 extern u8 Vdp2Ram_Updated;
 
@@ -43,7 +44,7 @@ Vdp2External_struct vk_Vdp2ExternalSnap;  /* cycles d'accès VRAM, interrupteurs
 u8 vk_Vdp2RamIsUpdatedSnap(void) { return vk_Vdp2Ram_UpdatedSnap; }
 
 /* ------------------------------------------------------------------------- */
-/* Pages de VRAM lues par chaque plan pendant sa préparation (vk_rename.h renvoie  */
+/* Pages de VRAM lues par chaque plan pendant sa préparation (vk_snap_names.h renvoie  */
 /* Vdp2RamRead* de vidcs.c ici).                                                  */
 /* ------------------------------------------------------------------------- */
 /* trk_hi[p][page] : 1 + dernière ligne d'écran pour laquelle le plan p a lu la page (0 : pas
@@ -135,6 +136,9 @@ void vk_vdp2_set_band_callbacks(void (*prologue)(void), void (*start)(void), voi
   cb_end = end;
 }
 
+static void (*cb_line)(int line) = NULL;          /* fil VDP2 : fin de la ligne line, état à jour */
+void vk_vdp2_set_line_callback(void (*line)(int)) { cb_line = line; }
+
 static int bands_on = -1, sync_mode = -1;
 static void read_env(void) {
   if (bands_on < 0) { const char* e = getenv("KRONOS_VDP2_BANDES"); bands_on = !(e && *e == '0'); }
@@ -172,6 +176,7 @@ static void apply_write(const V2Msg* m) {
   /* Coupe les plans qui liront encore cette page pour une ligne >= c_next_line. Une valeur
      inchangée ne coupe rien. */
   if (same) return;
+  vknbg_rec_write(m->addr, m->size);  /* plans NBG sur GPU : bloc à renvoyer */
   const int line = c_next_line < max_lines() ? c_next_line : max_lines() - 1;
   Vdp2* lr = &vk_Vdp2LinesSnap[line >= 0 ? line : 0];
   const int bank = Vdp2GetBank(lr, m->addr) & 3;
@@ -268,9 +273,13 @@ static int process(const V2Msg* m) {
         memcpy(&vk_Vdp2ExternalSnap, &ext_start, sizeof(ext_start));
         c_in_frame = 1;
         c_pending = 0;
+        vknbg_rec_line(0);
+        if (cb_line) cb_line(0);
         if (bands_on && cb_start) cb_start();
       } else if (L < max_lines()) {
+        vknbg_rec_line(L);
         c_pending |= set_lines_from(L);
+        if (cb_line) cb_line(L);
         if (c_in_frame && bands_on && c_pending && cb_cut) cb_cut(c_pending, L);
         c_pending = 0;
       }
@@ -400,6 +409,7 @@ static void v2_line(int line) {
       /* tout ce qui est en file est déjà dans la mémoire vivante */
       ring_tail = ring_head = 0;
       memcpy(vk_Vdp2RamSnap, Vdp2Ram, 0x100000);
+      vknbg_rec_all();
       memcpy(vk_Vdp2ColorRamSnap, Vdp2ColorRam, 0x1000);
       g_vdp2_msg_resync = 0;
       ring_overflow = 0;

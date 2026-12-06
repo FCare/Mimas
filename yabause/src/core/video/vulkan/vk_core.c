@@ -149,3 +149,49 @@ VkShaderModule kvk_compile_glsl(const char* source, VkShaderStageFlagBits stage,
   glslang_shader_delete(sh);
   return module;
 }
+
+/* ------------------------------------------------------------------------- */
+/* Temps GPU par tampon de commandes                                          */
+/* ------------------------------------------------------------------------- */
+#include <stdlib.h>
+static int timer_on = -1;
+static double timer_period = 1.0;
+static unsigned long long timer_ns[2], timer_n[2], timer_max[2];
+void kvk_timer_begin(KvkGpuTimer* t, VkCommandBuffer cmd, int kind) {
+  if (timer_on < 0) {
+    timer_on = getenv("KRONOS_TIMING") != NULL;
+    VkPhysicalDeviceProperties pp;
+    vkGetPhysicalDeviceProperties(g_vk.gpu, &pp);
+    timer_period = pp.limits.timestampPeriod;
+    if (!pp.limits.timestampComputeAndGraphics) timer_on = 0;
+  }
+  if (!timer_on) return;
+  if (!t->pool) {
+    VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+    qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+    qi.queryCount = 2;
+    if (vkCreateQueryPool(g_vk.device, &qi, NULL, &t->pool) != VK_SUCCESS) { t->pool = VK_NULL_HANDLE; return; }
+  } else if (t->pending) {
+    uint64_t v[2] = {0, 0};
+    if (vkGetQueryPoolResults(g_vk.device, t->pool, 0, 2, sizeof(v), v, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && v[1] >= v[0]) {
+      const unsigned long long ns = (unsigned long long)((double)(v[1] - v[0]) * timer_period);
+      const int k = (t->pending - 1) & 1;
+      timer_ns[k] += ns;
+      timer_n[k]++;
+      if (ns > timer_max[k]) timer_max[k] = ns;
+    }
+  }
+  vkCmdResetQueryPool(cmd, t->pool, 0, 2);
+  vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, t->pool, 0);
+  t->pending = 1 + (kind & 1);
+}
+void kvk_timer_end(KvkGpuTimer* t, VkCommandBuffer cmd) {
+  if (timer_on > 0 && t->pool && t->pending) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, t->pool, 1);
+}
+void kvk_timer_report(void) {
+  if (timer_on <= 0) return;
+  for (int k = 0; k < 2; ++k)
+    if (timer_n[k])
+      YuiMsg("[temps] GPU, %s : %llu tampons de commandes, %.3f ms en moyenne, %.3f ms au plus\n", k ? "lots VDP1 et RBG" : "image (plans NBG, composition, sortie)",
+             timer_n[k], (double)timer_ns[k] / (double)timer_n[k] / 1e6, (double)timer_max[k] / 1e6);
+}

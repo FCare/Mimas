@@ -33,12 +33,12 @@ int vk1_ram_start = 0x0, vk1_ram_end = 0x80000;  /* zone à envoyer au GPU */
 int vk1_ram_dirty = 1;
 
 /* Fonctions de tracé (seconde compilation de vdp1_compute.c, renommées vk_*) */
-extern int vk_vdp1_add(vdp1cmd_struct* cmd, int clipcmd);
-extern int vk_vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd);
-extern void vk_startVdp1Render(void);
-extern void vk_endVdp1Render(void);
-extern void vk_startVdp1RenderUpscale(void);
-extern void vk_endVdp1RenderUpscale(void);
+extern int vdp1_add(vdp1cmd_struct* cmd, int clipcmd);
+extern int vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd);
+extern void startVdp1Render(void);
+extern void endVdp1Render(void);
+extern void startVdp1RenderUpscale(void);
+extern void endVdp1RenderUpscale(void);
 
 enum { V1_RAM = 0, V1_ADD = 1, V1_ADD_UP = 2, V1_START = 3, V1_END = 4, V1_START_UP = 5, V1_END_UP = 6 };
 typedef struct {
@@ -61,6 +61,16 @@ static YabSem* idle_sem = NULL;
 static volatile int sync_wanted = 0;
 static int sleeping = 0;  /* le fil VDP1 attend un réveil */
 
+/* Fin de la liste de commandes du VDP1 : le lot part tout de suite vers le GPU, qui trace
+   pendant que les SH-2 continuent, au lieu d'attendre la composition en fin d'image (la
+   charge du GPU s'étale dans l'image). KRONOS_VDP1_FLUSH=0 : envoi à la composition. */
+extern void vk1_flush(int wait);
+static void early_flush(void) {
+  static int on = -1;
+  if (on < 0) { const char* e = getenv("KRONOS_VDP1_FLUSH"); on = !(e && *e == '0'); }
+  if (on) vk1_flush(0);
+}
+
 static void apply(const V1Msg* m) {
   switch (m->type) {
     case V1_RAM:
@@ -77,12 +87,12 @@ static void apply(const V1Msg* m) {
   memcpy(&vk1_regs_cur, &m->regs, sizeof(Vdp1));
   vk1_vdp2_cur.SPCTL = m->spctl;
   switch (m->type) {
-    case V1_ADD: { vdp1cmd_struct c = m->cmd; vk_vdp1_add(&c, m->clip); break; }
-    case V1_ADD_UP: { vdp1cmd_struct c = m->cmd; vk_vdp1_add_upscale(&c, m->clip); break; }
-    case V1_START: vk_startVdp1Render(); break;
-    case V1_END: vk_endVdp1Render(); break;
-    case V1_START_UP: vk_startVdp1RenderUpscale(); break;
-    case V1_END_UP: vk_endVdp1RenderUpscale(); break;
+    case V1_ADD: { vdp1cmd_struct c = m->cmd; vdp1_add(&c, m->clip); break; }
+    case V1_ADD_UP: { vdp1cmd_struct c = m->cmd; vdp1_add_upscale(&c, m->clip); break; }
+    case V1_START: startVdp1Render(); break;
+    case V1_END: endVdp1Render(); early_flush(); break;
+    case V1_START_UP: startVdp1RenderUpscale(); break;
+    case V1_END_UP: endVdp1RenderUpscale(); early_flush(); break;
   }
 }
 

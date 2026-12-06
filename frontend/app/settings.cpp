@@ -32,7 +32,6 @@ void Settings::load() {
     else if (key == "show_fps") show_fps = value == "1";
     else if (key == "upscale_filter") upscale_filter = value;
     else if (key == "output_filter") output_filter = value;
-    else if (key == "renderer") renderer = value == "opengl" ? "opengl" : "vulkan";
     else input.set(key, value);
   }
 }
@@ -42,7 +41,7 @@ void Settings::save() const {
   std::ofstream out(config_dir() + "/kronos.ini");
   out << "core=" << core_path << "\nbios=" << bios_path << "\nlast_dir=" << last_dir << "\nwindow_w=" << window_w
       << "\nwindow_h=" << window_h << "\ninteger_scale=" << (integer_scale ? 1 : 0) << "\nsmooth=" << (smooth ? 1 : 0)
-      << "\nshow_fps=" << (show_fps ? 1 : 0) << "\nrenderer=" << renderer
+      << "\nshow_fps=" << (show_fps ? 1 : 0)
       << "\nupscale_filter=" << upscale_filter << "\noutput_filter=" << output_filter << "\n";
   for (const auto& r : recent) out << "recent=" << r << "\n";
   input.write(out);

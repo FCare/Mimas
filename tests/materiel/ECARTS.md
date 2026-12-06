@@ -536,3 +536,12 @@ SMPC plus de 0,2 s après le reset avant de servir vite les commandes : la simul
 - Toutes les commandes finissent en une dizaine de cycles du SMPC ; MiSTer en met de 120 (SSHOFF,
   SNDON) à 1080 (INTBACK, état seul). Les durées sont marquées `~` (Kronos varie d'un ou deux cycles).
 Conformes : SETSMEM et sa relecture, RESENAB/RESDISA (bit RESD), OREG31 de SETSMEM, SNDON, SNDOFF, INTBACK.
+
+## Reprise de `modernisation` (b6fd2a833) : NBG calculés ligne par ligne (6 décembre)
+
+Le rendu Vulkan calcule maintenant les NBG ligne par ligne sur le GPU (fil « Passer au rendu Vulkan
+seul »). Sur le banc : 838 → 965 conformes en NTSC (1226 vérifications), 843 → 970 en PAL (1235),
+aucune vérification perdue, 127 gagnées (zoom et réduction des NBG, mosaïque, défilement par ligne et
+par colonne, scènes `T ... LIGNE n`). Les onze scènes de réduction instables rendent maintenant la même
+image à chaque lancement : leur marqueur `~` est retiré (8 deviennent conformes). Restent marqués `~` :
+le relevé du FRT, l'heure relue par INTBACK et les durées du SMPC.

@@ -166,7 +166,7 @@ struct retro_core_option_definition option_defs_us[] = {
    {
       "kronos_bandingmode",
       "Improved banding",
-      "Apply gouraud shading instead of flat shading, requires OpenGL CS renderer.",
+      "Apply gouraud shading instead of flat shading, Vulkan renderer.",
       {
          { "disabled", NULL },
          { "enabled", NULL },
@@ -203,7 +203,7 @@ struct retro_core_option_definition option_defs_us[] = {
    {
       "kronos_wireframe_mode",
       "Wireframe mode",
-      "Wireframe mode, requires OpenGL CS renderer.",
+      "Wireframe mode, Vulkan renderer.",
       {
          { "disabled", NULL },
          { "enabled", NULL },

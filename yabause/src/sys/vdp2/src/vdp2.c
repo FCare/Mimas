@@ -646,7 +646,6 @@ void Vdp2HBlankIN(void) {
     if (g_vdp2_line_hook) g_vdp2_line_hook(yabsys.LineCount);
   } else {
 // Fix : Function doesn't exist without those defines
-#if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
   if (isSkipped == 0) {
     struct timespec t0_, t1_;
     clock_gettime(CLOCK_MONOTONIC, &t0_);
@@ -654,13 +653,11 @@ void Vdp2HBlankIN(void) {
     clock_gettime(CLOCK_MONOTONIC, &t1_);
     g_tm_compose_ns += (unsigned long long)(t1_.tv_sec - t0_.tv_sec) * 1000000000ull + (t1_.tv_nsec - t0_.tv_nsec);
   }
-#endif
   }
 }
 
 extern int vdp1_clock;
 void Vdp2StartVisibleLine(void) {
-  #if defined(HAVE_LIBGL) || defined(__ANDROID__) || defined(IOS)
   if(yabsys.LineCount == 0) {
     //Mettre a jour la texture des index.
     //Copier la ligne 0 avec la derniere ligne
@@ -676,7 +673,6 @@ void Vdp2StartVisibleLine(void) {
       nbAddrToUpdate = 0;
     }
   }
-  #endif
 
   if (yabsys.LineCount < yabsys.VBlankLineCount)
   {

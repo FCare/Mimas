@@ -42,9 +42,12 @@ Ordre revu le 4 décembre 2026 à la demande de Francois : Vulkan avant les cycl
    Vulkan. Le tableau de référence compare ancien et nouveau rendu image par image.
    Décision de Francois (4 décembre 2026) : à terme on ne garde que Vulkan, puis on optimise
    le rendu Vulkan pour les performances. OpenGL reste pour l'instant comme référence de
-   comparaison image par image.
+   comparaison image par image. **OpenGL retiré le 5 décembre 2026** (demande de Francois) :
+   voir `VULKAN.md`.
 5. **Chronologie** : instrumentation, puis ordonnanceur à horizons, SH-2 et bus au cycle ;
    supprimer la dépendance au temps réel des fils d'exécution (Kronos n'est pas déterministe
    sous charge, voir ETAT.md).
-6. **Rendu par ligne** : file de commandes par ligne alimentant le backend Vulkan et un rendu
-   logiciel de référence.
+6. **Rendu par ligne** : fait pour les NBG, le fond, la couleur de ligne, les fenêtres et la
+   composition (5 décembre 2026, `VULKAN.md`, « Rendu par ligne ») : le GPU calcule chaque
+   point avec l'état de sa ligne, par bandes de lignes au même état. L'ancien tracé par le
+   processeur sert de référence de comparaison. Reste : RBG.

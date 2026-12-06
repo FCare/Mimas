@@ -35,7 +35,7 @@ les trois : l'avance rapide des boucles d'attente gagnait 5 % sur le premier et 
 - `KRONOS_TIMING=1` : temps par famille, temps processeur de la boucle, tranches, attente
   du fil son, compteurs de l'invalidation. `KRONOS_TIMING=2` : temps processeur par famille
   (ralentit, ne lire que les proportions).
-- `frontend/test/profil/profil.sh <disque.zip> 3000 --vulkan` : profil par fonction (les
+- `frontend/test/profil/profil.sh <disque.zip> 3000` : profil par fonction (les
   proportions seulement ; `perf` est interdit sur cette machine, pas de valgrind).
 - `build/frontend/kronos-run --pace ...` : 60 images par seconde, pour mesurer le
   processeur consommé au rythme réel (`/usr/bin/time`), utile pour les attentes de fils.
@@ -52,11 +52,11 @@ les trois : l'avance rapide des boucles d'attente gagnait 5 % sur le premier et 
    `#define SH2_CODE_PAGE_CHECK` (comptes de pages de code recomptés). Tout nouveau
    raccourci doit venir avec son mode de vérification croisée (exécuter l'ancien chemin et
    comparer), comme l'avaient les essais de l'étape 4.
-4. `RENDU=vulkan frontend/test/reference.sh <sortie> 6000`, comparer à
+4. `frontend/test/reference.sh <sortie> 6000`, comparer à
    `docs/modernisation/empreintes-reference.txt`.
 5. `frontend/test/jeux.sh frontend/test/jeux-vdp2.txt <sortie> 6000` avec les binaires
    d'avant puis d'après (`KRONOS_BIN=<dossier>`), `diff` des `empreintes.txt`.
-6. `RENDU=vulkan frontend/test/determinisme.sh <sortie> 3000`.
+6. `frontend/test/determinisme.sh <sortie> 3000`.
 
 Les scripts 4 à 6 prennent le verrou `~/.cache/kronos-campagne.lock` : une seule campagne
 lourde à la fois sur la machine. `ulimit -v 6000000` est posé par les scripts.

@@ -39,8 +39,6 @@ void YuiMsg(const char *format, ...);
 /* If Yabause encounters any fatal errors, it sends the error text to this function */
 void YuiErrorMsg(const char *string);
 
-/* profide the framebuffer id to render into */
-int YuiGetFB(void);
 /* Tells the yui to exchange front and back video buffers. This may end
    up being moved to the Video Core - It is called only when frame has been drawn and dirty. */
 void YuiSwapBuffers();
@@ -49,11 +47,6 @@ void YuiSwapBuffers();
 reported for each frame. */
 void YuiEndOfFrame(void);
 
-/* need to call before glXXXXX call in a thread */
-int YuiUseOGLOnThisThread();
-
-/* Bfore rendering in a thread, it needs to revoke current rendering thread */
-int YuiRevokeOGLOnThisThread();
 
 #ifndef TIMING_SWAP
 #define YuiTimedSwapBuffers YuiSwapBuffers

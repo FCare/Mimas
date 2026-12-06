@@ -2,7 +2,6 @@
 # Déterminisme : fait tourner deux fois la référence (huit jeux en même temps, donc sous
 # charge) et compare les empreintes. Toute différence est un défaut de l'émulation.
 # usage : frontend/test/determinisme.sh <dossier de travail> [images, défaut 3000]
-# RENDU=vulkan pour le rendu Vulkan.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT="${1:?dossier de travail}"

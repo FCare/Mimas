@@ -1,3 +1,7 @@
+#include "vk_snap_names.h"
+#include "vk_live_names.h"  /* le tracé VDP1 lit l'état VDP2 vivant */
+#include "vdp1.h"
+#include "vk_vdp1_fil.h"  /* état du fil VDP1 (registres, VRAM) */
 #include "vdp1_compute.h"
 
 #include <stdlib.h>
@@ -479,173 +483,6 @@ static int getProgramId() {
 	}
 }
 
-#ifndef KRONOS_VK_BUILD
-int ErrorHandle(const char* name)
-{
-#ifdef VDP1CDEBUG
-  GLenum   error_code = glGetError();
-  if (error_code == GL_NO_ERROR) {
-    return  1;
-  }
-  do {
-    const char* msg = "";
-    switch (error_code) {
-    case GL_INVALID_ENUM:      msg = "INVALID_ENUM";      break;
-    case GL_INVALID_VALUE:     msg = "INVALID_VALUE";     break;
-    case GL_INVALID_OPERATION: msg = "INVALID_OPERATION"; break;
-    case GL_OUT_OF_MEMORY:     msg = "OUT_OF_MEMORY";     break;
-    case GL_INVALID_FRAMEBUFFER_OPERATION:  msg = "INVALID_FRAMEBUFFER_OPERATION"; break;
-    default:  msg = "Unknown"; break;
-    }
-    YuiMsg("GLErrorLayer:ERROR:%04x'%s' %s\n", error_code, msg, name);
-    error_code = glGetError();
-  } while (error_code != GL_NO_ERROR);
-  abort();
-  return 0;
-#else
-  return 1;
-#endif
-}
-
-static GLuint createProgram(int count, const GLchar** prg_strs) {
-  GLint status;
-	int exactCount = 0;
-  GLuint result = glCreateShader(GL_COMPUTE_SHADER);
-
-  for (int id = 0; id < count; id++) {
-		if (prg_strs[id] != NULL) exactCount++;
-		else break;
-	}
-  glShaderSource(result, exactCount, prg_strs, NULL);
-  glCompileShader(result);
-  glGetShaderiv(result, GL_COMPILE_STATUS, &status);
-
-  if (status == GL_FALSE) {
-    GLint length;
-    glGetShaderiv(result, GL_INFO_LOG_LENGTH, &length);
-    GLchar *info = (GLchar*)malloc(sizeof(GLchar) *length);
-    glGetShaderInfoLog(result, length, NULL, info);
-    YuiMsg("[COMPILE] %s\n", info);
-    free(info);
-    abort();
-  }
-  GLuint program = glCreateProgram();
-  glAttachShader(program, result);
-  glLinkProgram(program);
-  glDetachShader(program, result);
-  glGetProgramiv(program, GL_LINK_STATUS, &status);
-  if (status == GL_FALSE) {
-    GLint length;
-    glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
-    GLchar *info = (GLchar*)malloc(sizeof(GLchar) *length);
-    glGetProgramInfoLog(program, length, NULL, info);
-    YuiMsg("[LINK] %s\n", info);
-    free(info);
-    abort();
-  }
-  return program;
-}
-
-
-static void regenerateMeshTex(int w, int h) {
-	if (mesh_tex[0] != 0) {
-		glDeleteTextures(2,&mesh_tex[0]);
-	}
-	glGenTextures(2, &mesh_tex[0]);
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(GL_TEXTURE_2D, mesh_tex[0]);
-	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-	glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	glBindTexture(GL_TEXTURE_2D, mesh_tex[1]);
-	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-	glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-}
-
-static void vdp1_clear_mesh() {
-	int progId = CLEAR_MESH;
-	if (prg_vdp1[progId] == 0) {
-		prg_vdp1[progId] = createProgram(sizeof(a_prg_vdp1[progId]) / sizeof(char*), (const GLchar**)a_prg_vdp1[progId]);
-	}
-  glUseProgram(prg_vdp1[progId]);
-	glBindImageTexture(0, mesh_tex[0], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(1, mesh_tex[1], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glDispatchCompute(work_groups_x, work_groups_y, 1); //might be better to launch only the right number of workgroup
-	glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-}
-
-static int generateComputeBuffer(int w, int h) {
-  if (compute_tex[0] != 0) {
-    glDeleteTextures(2,&compute_tex[0]);
-  }
-	if (ssbo_vdp1ram_ != 0) {
-    glDeleteBuffers(1, &ssbo_vdp1ram_);
-	}
-	regenerateMeshTex(w, h);
-
-	glGenBuffers(1, &ssbo_vdp1ram_);
-	glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_vdp1ram_);
-	glBufferData(GL_SHADER_STORAGE_BUFFER, 0x80000, NULL, GL_DYNAMIC_DRAW);
-	vdp1Ram_update_start = 0x0;
-	vdp1Ram_update_end = 0x80000;
-	Vdp1External.updateVdp1Ram = 1;
-
-	if (ssbo_cmd_list_ != 0) {
-    glDeleteBuffers(1, &ssbo_cmd_list_);
-  }
-
-	glGenBuffers(1, &ssbo_cmd_list_);
-	glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_cmd_list_);
-	glBufferData(GL_SHADER_STORAGE_BUFFER, struct_size, NULL, GL_DYNAMIC_DRAW);
-
-	if (ssbo_cmd_line_list_ != 0) {
-		glDeleteBuffers(1, &ssbo_cmd_line_list_);
-	}
-	glGenBuffers(1, &ssbo_cmd_line_list_);
-	glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_cmd_line_list_);
-	glBufferData(GL_SHADER_STORAGE_BUFFER, struct_line_size*NB_LINE_MAX_PER_DRAW, NULL, GL_DYNAMIC_DRAW);
-
-	if (ssbo_vdp1access_ != 0) {
-    glDeleteBuffers(1, &ssbo_vdp1access_);
-	}
-
-	glGenBuffers(1, &ssbo_vdp1access_);
-	glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_vdp1access_);
-	glBufferData(GL_SHADER_STORAGE_BUFFER, 512*256*4, NULL, GL_DYNAMIC_DRAW);
-
-	float col[4] = {0.0};
-	int limits[4] = {0, h, w, 0};
-  glGenTextures(2, &compute_tex[0]);
-  glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, compute_tex[0]);
-  glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-  glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	vdp1_clear(0, col, limits);
-  glBindTexture(GL_TEXTURE_2D, compute_tex[1]);
-  glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-  glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	vdp1_clear(1, col, limits);
-  return 0;
-}
-
-static int vdp1_backend_init(int w, int h) { return generateComputeBuffer(w, h); }
-#endif
 
 static int computeBresenhamLinePoints(int x1, int y1, int x2, int y2, point **data) {
 	//Need to handle upscale smoothing
@@ -960,86 +797,12 @@ void vdp1_update_mesh(void) {
 	vdp1_compute_reset();
 }
 
-#ifndef KRONOS_VK_BUILD
-void startVdp1Render() {
-	if (oldProg == -1) return;
-	glUseProgram(prg_vdp1[oldProg]);
-	if (a_prg_vdp1[oldProg][1] == vdp1_draw_line_start_f_rw)
-		glBindImageTexture(0, get_vdp1_tex(_Ygl->drawframe), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA8);
-	else
-		glBindImageTexture(0, get_vdp1_tex(_Ygl->drawframe), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	if (_Ygl->meshmode == IMPROVED_MESH) glBindImageTexture(1, get_vdp1_mesh(_Ygl->drawframe), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA8);
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, ssbo_cmd_line_list_);
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, ssbo_vdp1ram_);
-	glUniform1i(4, (Vdp1Regs->TVMR & 0x1));
-	glUniform2i(8, Vdp1Regs->systemclipX2, Vdp1Regs->systemclipY2);
-	glUniform4i(9, Vdp1Regs->userclipX1, Vdp1Regs->userclipY1, Vdp1Regs->userclipX2, Vdp1Regs->userclipY2);
-	glUniform1i(11, 0);
-	glUniform1i(12, 0);
-}
-
-static void flushVdp1Render(int nbWork, int nbPoints) {
-		glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-		glDispatchCompute(nbWork, nbPoints, 1); //might be better to launch only the right number of workgroup
-}
-
-void endVdp1Render() {
-	oldProg = -1;
-	glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(2, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
-	glBindBuffer(GL_UNIFORM_BUFFER, 0);
-	glBindTexture(GL_TEXTURE_2D, 0);
-}
-
-
-/* Parties propres à OpenGL du tracé (le Vulkan les fournit dans vulkan/vk_vdp1.c). */
-static void vdp1_prepare_program(int progId) {
-	if (prg_vdp1[progId] == 0) {
-		prg_vdp1[progId] = createProgram(sizeof(a_prg_vdp1[progId]) / sizeof(char*), (const GLchar**)a_prg_vdp1[progId]);
-	}
-}
-
-static void vdp1_upload_ram(void) {
-	if (Vdp1External.updateVdp1Ram != 0) {
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_vdp1ram_);
-		glBufferSubData(GL_SHADER_STORAGE_BUFFER, vdp1Ram_update_start, vdp1Ram_update_end-vdp1Ram_update_start, (void*)&Vdp1Ram[vdp1Ram_update_start]);
-		vdp1Ram_update_start = 0x80000;
-		vdp1Ram_update_end = 0x0;
-		Vdp1External.updateVdp1Ram = 0;
-	}
-}
-
-static void vdp1_dispatch_lines(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, int antialiased, point Bound, int dx, int dy) {
-	glUniform1i(11, antialiased);
-	glUniform2i(14, Bound.x, Bound.y);
-	glUniform1i(12, nbTotalLines);
-	for (int i = 0; i<nbLines; i+=NB_LINE_MAX_PER_DRAW) {
-		int drawNbLines = MIN(NB_LINE_MAX_PER_DRAW,(nbLines - i));
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_cmd_line_list_);
-		glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, drawNbLines*sizeof(cmd_poly), (void*)&cmd_pol[i]);
-		glUniform1i(13, drawNbLines);
-		flushVdp1Render((dx+WORKSIZE_L-1)/WORKSIZE_L, (dy+WORKSIZE_P-1)/WORKSIZE_P); //might be better to launch only the right number of workgroup
-	}
-}
-
-static void vdp1_dispatch_cmd(vdp1cmd_struct* cmd, point tl, int wx, int wy) {
-	glUniform2i(10, tl.x, tl.y);
-	vdp1_upload_ram();
-	glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo_cmd_list_);
-	glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(vdp1cmd_struct), (void*)cmd);
-  glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-  glDispatchCompute(wx, wy, 1); //might be better to launch only the right number of workgroup
-  ErrorHandle("glDispatchCompute");
-}
-#else
-/* Rendu Vulkan : vulkan/vk_vdp1.c (noms renommés vk_* par vk_rename.h). */
+/* Rendu Vulkan : vulkan/vk_vdp1.c (noms renommés vk_* par vk_snap_names.h). */
 extern int vdp1_backend_init(int w, int h);
 extern void vdp1_prepare_program(int progId);
 extern void vdp1_upload_ram(void);
 extern void vdp1_dispatch_lines(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, int antialiased, point Bound, int dx, int dy);
 extern void vdp1_dispatch_cmd(vdp1cmd_struct* cmd, point tl, int wx, int wy);
-#endif
 
 /* Pour le rendu Vulkan : sources GLSL d'un programme (terminées par NULL),
    programme courant, rapport d'agrandissement. */
@@ -1090,7 +853,6 @@ static void drawPolygonLine(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, u3
 	vdp1_dispatch_lines(cmd_pol, nbTotalLines, nbLines, (type==DISTORTED)||(type==POLYGON), Bound, dx, dy);
 }
 
-#ifdef KRONOS_VK_BUILD
 #include <time.h>
 unsigned long long g_tm_vdp1_add_ns, g_vdp1_add_count;
 static int vdp1_add_in(vdp1cmd_struct* cmd, int clipcmd);
@@ -1103,9 +865,6 @@ int vdp1_add(vdp1cmd_struct* cmd, int clipcmd) {  /* mesure KRONOS_TIMING */
   return r;
 }
 static int vdp1_add_in(vdp1cmd_struct* cmd, int clipcmd) {
-#else
-int vdp1_add(vdp1cmd_struct* cmd, int clipcmd) {
-#endif
 
 	if (_Ygl->vdp1IsNotEmpty[_Ygl->drawframe] != -1) {
 		if (VIDCore->endVdp1Render) VIDCore->endVdp1Render();
@@ -1673,98 +1432,6 @@ static int getProgramLine(cmd_poly* cmd_pol, int type){
 }
 
 
-#ifndef KRONOS_VK_BUILD
-void startVdp1RenderUpscale() {
-	if (oldProg == -1) return;
-	glUseProgram(prg_vdp1[oldProg]);
-	glBindImageTexture(0, get_vdp1_tex(_Ygl->drawframe), 0, GL_FALSE, 0, GL_READ_WRITE, GL_RGBA8);
-	glBindImageTexture(1, get_vdp1_mesh(_Ygl->drawframe), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, ssbo_vdp1ram_);
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, ssbo_cmd_list_);
-	glUniform1i(4, (Vdp1Regs->TVMR & 0x1));
-	glUniform2f(7, tex_ratio, tex_ratio);
-	glUniform2i(8, Vdp1Regs->systemclipX2, Vdp1Regs->systemclipY2);
-	glUniform4i(9, Vdp1Regs->userclipX1, Vdp1Regs->userclipY1, Vdp1Regs->userclipX2, Vdp1Regs->userclipY2);
-	glUniform2i(10, 0, 0);
-}
-
-void endVdp1RenderUpscale() {
-	oldProg = -1;
-	glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(2, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
-	glBindBuffer(GL_UNIFORM_BUFFER, 0);
-	glBindTexture(GL_TEXTURE_2D, 0);
-}
-
-void vdp1_clear(int id, float *col, int* lim) {
-	int progId = CLEAR;
-	int limits[4];
-	memcpy(limits, lim, 4*sizeof(int));
-	if (prg_vdp1[progId] == 0) {
-		prg_vdp1[progId] = createProgram(sizeof(a_prg_vdp1[progId]) / sizeof(char*), (const GLchar**)a_prg_vdp1[progId]);
-	}
-	limits[0] = limits[0]*_Ygl->vdp1width/512;
-	limits[1] = limits[1]*_Ygl->vdp1height/256;
-	limits[2] = limits[2]*_Ygl->vdp1width/512+tex_ratio-1;
-	limits[3] = limits[3]*_Ygl->vdp1height/256+tex_ratio-1;
-  glUseProgram(prg_vdp1[progId]);
-	glBindImageTexture(0, get_vdp1_tex(id), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(1, get_vdp1_mesh(id), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glUniform4fv(2, 1, col);
-	glUniform4iv(3, 1, limits);
-	glDispatchCompute(work_groups_x, work_groups_y, 1); //might be better to launch only the right number of workgroup
-	glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-}
-
-void vdp1_write() {
-	int progId = WRITE;
-	float ratio = 1.0f/_Ygl->vdp1ratio;
-
-	if (prg_vdp1[progId] == 0) {
-    prg_vdp1[progId] = createProgram(sizeof(a_prg_vdp1[progId]) / sizeof(char*), (const GLchar**)a_prg_vdp1[progId]);
-	}
-  glUseProgram(prg_vdp1[progId]);
-
-	glBindImageTexture(0, get_vdp1_tex(_Ygl->drawframe), 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(1, _Ygl->vdp1AccessTex[_Ygl->drawframe], 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
-	glUniform2f(2, ratio, ratio);
-
-	glDispatchCompute(work_groups_x, work_groups_y, 1); //might be better to launch only the right number of workgroup
-	glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-	glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
-}
-
-u32* vdp1_read(int frame) {
-	int progId = READ;
-	float ratio = 1.0f/_Ygl->vdp1ratio;
-	if (prg_vdp1[progId] == 0){
-		prg_vdp1[progId] = createProgram(sizeof(a_prg_vdp1[progId]) / sizeof(char*), (const GLchar**)a_prg_vdp1[progId]);
-	}
-  glUseProgram(prg_vdp1[progId]);
-
-	glBindImageTexture(0, get_vdp1_tex(frame), 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, ssbo_vdp1access_);
-	glUniform2f(2, ratio, ratio);
-
-	glDispatchCompute(work_groups_x, work_groups_y, 1); //might be better to launch only the right number of workgroup
-
-  glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
-
-	glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
-
-#ifdef _OGL3_
-	glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0x0, 512*256*4, (void*)(&write_fb[frame][0]));
-#endif
-
-	glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
-	return &write_fb[frame][0];
-}
-
-
-#endif
 
 void vdp1_compute_init(int width, int height, float ratio)
 {
@@ -1806,16 +1473,6 @@ void vdp1_compute_init(int width, int height, float ratio)
 	return;
 }
 
-#ifndef KRONOS_VK_BUILD
-int get_vdp1_tex(int id) {
-	glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
-	return compute_tex[id];
-}
-
-int get_vdp1_mesh(int id) {
-	return mesh_tex[id];
-}
-#endif
 void vdp1_compute(vdp1cmd_struct* cmd, point tl, point br) {
   GLuint error;
 	int progId = getProgramId();
@@ -1836,19 +1493,7 @@ void vdp1_compute(vdp1cmd_struct* cmd, point tl, point br) {
   return;
 }
 
-#ifndef KRONOS_VK_BUILD
-static void vdp1_backend_reset(void) {
-	for(int i = 0; i<NB_PRG; i++) {
-		if(prg_vdp1[i] != 0) {
-			glDeleteProgram(prg_vdp1[i]);
-			prg_vdp1[i] = 0;
-		}
-	}
-	oldProg = -1;
-}
-#else
 extern void vdp1_backend_reset(void);
-#endif
 
 void vdp1_compute_reset(void) {
 	vdp1_backend_reset();

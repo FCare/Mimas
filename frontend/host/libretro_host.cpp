@@ -16,33 +16,6 @@ namespace kronos {
 namespace {
 LibretroHost* g_host = nullptr;
 
-// Fonctions OpenGL nécessaires à l'hôte (chargées par le get_proc du frontal).
-using GLuint = unsigned int;
-using GLenum = unsigned int;
-using GLint = int;
-using GLsizei = int;
-constexpr GLenum GL_FRAMEBUFFER = 0x8D40, GL_RENDERBUFFER = 0x8D41, GL_COLOR_ATTACHMENT0 = 0x8CE0,
-                 GL_DEPTH_STENCIL_ATTACHMENT = 0x821A, GL_RGBA8 = 0x8058, GL_DEPTH24_STENCIL8 = 0x88F0,
-                 GL_RGBA = 0x1908, GL_UNSIGNED_BYTE = 0x1401, GL_TEXTURE_2D = 0x0DE1,
-                 GL_TEXTURE_MIN_FILTER = 0x2801, GL_TEXTURE_MAG_FILTER = 0x2800, GL_NEAREST = 0x2600;
-struct Gl {
-  void (*GenFramebuffers)(GLsizei, GLuint*);
-  void (*DeleteFramebuffers)(GLsizei, const GLuint*);
-  void (*BindFramebuffer)(GLenum, GLuint);
-  void (*GenRenderbuffers)(GLsizei, GLuint*);
-  void (*DeleteRenderbuffers)(GLsizei, const GLuint*);
-  void (*BindRenderbuffer)(GLenum, GLuint);
-  void (*RenderbufferStorage)(GLenum, GLenum, GLsizei, GLsizei);
-  void (*FramebufferRenderbuffer)(GLenum, GLenum, GLenum, GLuint);
-  void (*FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
-  void (*GenTextures)(GLsizei, GLuint*);
-  void (*DeleteTextures)(GLsizei, const GLuint*);
-  void (*BindTexture)(GLenum, GLuint);
-  void (*TexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
-  void (*TexParameteri)(GLenum, GLenum, GLint);
-  void (*ReadPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*);
-  void (*Finish)();
-};
 }  // namespace
 
 struct LibretroHost::Api {
@@ -66,7 +39,6 @@ struct LibretroHost::Api {
   size_t (*serialize_size)();
   bool (*serialize)(void*, size_t);
   bool (*unserialize)(const void*, size_t);
-  Gl gl;
 };
 
 LibretroHost::LibretroHost() : api_(new Api{}) { g_host = this; }
@@ -139,47 +111,7 @@ void LibretroHost::set_option(const std::string& key, const std::string& value) 
   options_changed_ = true;
 }
 
-bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::string* error) {
-  get_proc_ = get_proc;
-  Gl& gl = api_->gl;
-  if (renderer_ == Renderer::Vulkan) {
-    retro_game_info game{};
-    game.path = path.c_str();
-    if (!api_->load_game(&game)) {
-      if (error) *error = "le cœur refuse ce disque";
-      return false;
-    }
-    api_->get_system_av_info(&av_);
-    if (hw_.context_type == RETRO_HW_CONTEXT_VULKAN) {
-      using_vulkan_ = true;
-      if (!create_vulkan_device(error)) return false;
-    } else {
-      if (error) *error = "le cœur n'a pas demandé de contexte Vulkan";
-      return false;
-    }
-    api_->set_controller_port_device(0, port_device_[0]);
-    api_->set_controller_port_device(1, port_device_[1]);
-    if (hw_.context_reset) hw_.context_reset();
-    game_loaded_ = true;
-    return true;
-  }
-  auto load = [&](auto& fn, const char* name) {
-    fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(get_proc(name));
-    return fn != nullptr;
-  };
-  bool ok = load(gl.GenFramebuffers, "glGenFramebuffers") && load(gl.DeleteFramebuffers, "glDeleteFramebuffers") &&
-            load(gl.BindFramebuffer, "glBindFramebuffer") && load(gl.GenRenderbuffers, "glGenRenderbuffers") &&
-            load(gl.DeleteRenderbuffers, "glDeleteRenderbuffers") && load(gl.BindRenderbuffer, "glBindRenderbuffer") &&
-            load(gl.RenderbufferStorage, "glRenderbufferStorage") &&
-            load(gl.FramebufferRenderbuffer, "glFramebufferRenderbuffer") &&
-            load(gl.FramebufferTexture2D, "glFramebufferTexture2D") && load(gl.GenTextures, "glGenTextures") &&
-            load(gl.DeleteTextures, "glDeleteTextures") && load(gl.BindTexture, "glBindTexture") &&
-            load(gl.TexImage2D, "glTexImage2D") && load(gl.TexParameteri, "glTexParameteri") &&
-            load(gl.ReadPixels, "glReadPixels") && load(gl.Finish, "glFinish");
-  if (!ok) {
-    if (error) *error = "fonctions OpenGL introuvables";
-    return false;
-  }
+bool LibretroHost::load_game(const std::string& path, std::string* error) {
   retro_game_info game{};
   game.path = path.c_str();
   if (!api_->load_game(&game)) {
@@ -187,7 +119,11 @@ bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::str
     return false;
   }
   api_->get_system_av_info(&av_);
-  create_framebuffer();
+  if (hw_.context_type != RETRO_HW_CONTEXT_VULKAN) {
+    if (error) *error = "le cœur n'a pas demandé de contexte Vulkan";
+    return false;
+  }
+  if (!create_vulkan_device(error)) return false;
   // Manette numérique standard sur les deux ports (sans quoi le cœur ignore les boutons).
   api_->set_controller_port_device(0, port_device_[0]);
   api_->set_controller_port_device(1, port_device_[1]);
@@ -198,42 +134,12 @@ bool LibretroHost::load_game(const std::string& path, GetProc get_proc, std::str
 
 void LibretroHost::unload_game() {
   if (!game_loaded_) return;
-  if (using_vulkan_ && vk_device_) vkDeviceWaitIdle(vk_device_);
+  if (vk_device_) vkDeviceWaitIdle(vk_device_);
   if (hw_.context_destroy) hw_.context_destroy();
   api_->unload_game();
-  if (using_vulkan_) destroy_vulkan_device();
-  else destroy_framebuffer();
+  destroy_vulkan_device();
   game_loaded_ = false;
   frame_valid_ = false;
-}
-
-void LibretroHost::create_framebuffer() {
-  Gl& gl = api_->gl;
-  fb_w_ = av_.geometry.max_width;
-  fb_h_ = av_.geometry.max_height;
-  gl.GenTextures(1, &color_tex_);
-  gl.BindTexture(GL_TEXTURE_2D, color_tex_);
-  gl.TexImage2D(GL_TEXTURE_2D, 0, static_cast<GLint>(GL_RGBA8), static_cast<GLsizei>(fb_w_), static_cast<GLsizei>(fb_h_), 0,
-                GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-  gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, static_cast<GLint>(GL_NEAREST));
-  gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, static_cast<GLint>(GL_NEAREST));
-  gl.BindTexture(GL_TEXTURE_2D, 0);
-  gl.GenRenderbuffers(1, &depth_rb_);
-  gl.BindRenderbuffer(GL_RENDERBUFFER, depth_rb_);
-  gl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, static_cast<GLsizei>(fb_w_), static_cast<GLsizei>(fb_h_));
-  gl.GenFramebuffers(1, &fbo_);
-  gl.BindFramebuffer(GL_FRAMEBUFFER, fbo_);
-  gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color_tex_, 0);
-  gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth_rb_);
-  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-}
-
-void LibretroHost::destroy_framebuffer() {
-  Gl& gl = api_->gl;
-  if (fbo_) gl.DeleteFramebuffers(1, &fbo_);
-  if (depth_rb_) gl.DeleteRenderbuffers(1, &depth_rb_);
-  if (color_tex_) gl.DeleteTextures(1, &color_tex_);
-  fbo_ = depth_rb_ = color_tex_ = 0;
 }
 
 std::vector<uint8_t> LibretroHost::read_work_ram(uint32_t offset, size_t size, bool low) const {
@@ -258,7 +164,7 @@ void LibretroHost::run_frame() {
   const auto t0 = std::chrono::steady_clock::now();
   api_->run();
   const auto t1 = std::chrono::steady_clock::now();
-  if (using_vulkan_) submit_vulkan_frame();
+  submit_vulkan_frame();
   if (timing) {
     const auto t2 = std::chrono::steady_clock::now();
     t_run += std::chrono::duration<double>(t1 - t0).count();
@@ -281,21 +187,7 @@ std::vector<uint8_t> LibretroHost::save_state() {
   return out;
 }
 
-std::vector<uint8_t> LibretroHost::read_rgb() const {
-  if (using_vulkan_) return read_rgb_vulkan();
-  const unsigned w = frame_w_, h = frame_h_;
-  std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4), rgb(static_cast<size_t>(w) * h * 3);
-  if (!w || !h) return rgb;
-  const Gl& gl = api_->gl;
-  gl.Finish();
-  gl.BindFramebuffer(GL_FRAMEBUFFER, fbo_);
-  gl.ReadPixels(0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
-  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-  for (unsigned y = 0; y < h; ++y)
-    for (unsigned x = 0; x < w; ++x)
-      for (unsigned c = 0; c < 3; ++c) rgb[(y * w + x) * 3 + c] = rgba[((h - 1 - y) * w + x) * 4 + c];
-  return rgb;
-}
+std::vector<uint8_t> LibretroHost::read_rgb() const { return read_rgb_vulkan(); }
 
 // ---------------------------------------------------------------------------
 // Rappels du cœur
@@ -311,12 +203,6 @@ void LibretroHost::log_cb(enum retro_log_level level, const char* fmt, ...) {
   va_end(ap);
 }
 
-uintptr_t LibretroHost::get_framebuffer_cb() { return g_host->fbo_; }
-
-retro_proc_address_t LibretroHost::get_proc_cb(const char* sym) {
-  return reinterpret_cast<retro_proc_address_t>(g_host->get_proc_(sym));
-}
-
 bool LibretroHost::environ_cb(unsigned cmd, void* data) {
   LibretroHost& h = *g_host;
   switch (cmd) {
@@ -330,19 +216,11 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
       *static_cast<const char**>(data) = h.save_dir_.c_str();
       return true;
     case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
-      *static_cast<unsigned*>(data) = h.renderer_ == Renderer::Vulkan ? RETRO_HW_CONTEXT_VULKAN : RETRO_HW_CONTEXT_OPENGL_CORE;
+      *static_cast<unsigned*>(data) = RETRO_HW_CONTEXT_VULKAN;
       return true;
     case RETRO_ENVIRONMENT_SET_HW_RENDER: {
       auto* hw = static_cast<retro_hw_render_callback*>(data);
-      if (hw->context_type == RETRO_HW_CONTEXT_VULKAN) {
-        if (h.renderer_ != Renderer::Vulkan) return false;
-        h.hw_ = *hw;
-        return true;
-      }
-      if (h.renderer_ != Renderer::OpenGL) return false;
-      if (hw->context_type != RETRO_HW_CONTEXT_OPENGL_CORE && hw->context_type != RETRO_HW_CONTEXT_OPENGL) return false;
-      hw->get_current_framebuffer = get_framebuffer_cb;
-      hw->get_proc_address = get_proc_cb;
+      if (hw->context_type != RETRO_HW_CONTEXT_VULKAN) return false;
       h.hw_ = *hw;
       return true;
     }
@@ -353,7 +231,7 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
       return true;
     }
     case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
-      if (!h.using_vulkan_ || !h.vk_interface_) return false;
+      if (!h.vk_interface_) return false;
       *static_cast<const retro_hw_render_interface**>(data) = static_cast<const retro_hw_render_interface*>(h.vk_interface_);
       return true;
     case RETRO_ENVIRONMENT_GET_VARIABLE: {
@@ -402,7 +280,7 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
 }
 
 void LibretroHost::video_cb(const void* data, unsigned w, unsigned h, size_t) {
-  if (data == RETRO_HW_FRAME_BUFFER_VALID || (g_host->using_vulkan_ && data && g_host->vk_has_image_)) {
+  if (data && g_host->vk_has_image_) {
     g_host->frame_w_ = w;
     g_host->frame_h_ = h;
     g_host->frame_valid_ = true;
