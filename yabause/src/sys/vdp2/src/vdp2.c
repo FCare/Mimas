@@ -651,9 +651,12 @@ void Vdp2VBlankIN(void) {
 
 
 void Vdp2HBlankIN_It(void) {
-  /* le drapeau HBLANK de TVSTAT bat aussi pendant le retour vertical (manuel du VDP2, 2 ; MiSTer) */
-  Vdp2Regs->TVSTAT |= 0x0004;
+  /* À FAIRE : le drapeau HBLANK de TVSTAT bat aussi pendant le retour vertical (manuel du VDP2, 2 ;
+     MiSTer). Tant que Kronos sort du retour vertical deux lignes avant la ligne 0 (cadencement des
+     lignes, fil du bus au cycle), le faire battre là décale de deux lignes les programmes qui comptent
+     les HBLANK depuis la fin du retour vertical (banc matériel, T CRAM LIGNE 112) : pas encore. */
   if (yabsys.LineCount < yabsys.VBlankLineCount) {
+    Vdp2Regs->TVSTAT |= 0x0004;
     ScuSendHBlankIN();
   }
   SH2UpdateABusAccess(MSH2, 0);
@@ -701,7 +704,10 @@ void Vdp2StartVisibleLine(void) {
     }
   }
 
-  Vdp2Regs->TVSTAT &= ~0x0004;
+  if (yabsys.LineCount < yabsys.VBlankLineCount)
+  {
+    Vdp2Regs->TVSTAT &= ~0x0004;
+  }
   if (yabsys.LineCount == 1) {
     updateCyclePattern();
   }

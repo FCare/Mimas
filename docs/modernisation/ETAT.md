@@ -946,6 +946,14 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
   dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
   BDCLMD 0 et 1 conformes ; jeux de référence identiques.
+- Écarts corrigés ensuite (6 décembre au soir) : HCNT compté au point près (HCT de MiSTer ; drapeau
+  HBLANK pendant le retour vertical : À FAIRE avec le cadencement des lignes, fil du bus au cycle) ;
+  CKCHG du SMPC en 101,6 ms avec OREG31 et MSHNMI (NiGHTS, Virtua Fighter 2 et Sega Rally démarrent plus
+  tard, empreintes réenregistrées) ; bloc CD : Get Sector Data lisible en 16 bits (régression de
+  a6abe2eba) et numéro du filtre dans CR3. Banc : NTSC 1532 conformes sur 1597, PAL 1529 sur 1606.
+  Restent surtout le rendu Vulkan (calcul de couleur, gradation, coefficients en CRAM, tampon 8 bits du
+  VDP1), le cadencement des lignes et 9 scènes de changement en cours d'image décalées d'une ligne depuis
+  la fusion 3e2d12d88 (signalées).
 - SCSP (6 décembre au soir, Francois : « oui corrige ») : enveloppe reprise de Mednafen (RunEG ; rustines
   « Darius Gaiden » et « EGHOLD force AR » retirées : à vérifier dans Darius Gaiden), LFO, SBCTL, SSCTL,
   MDL 0 à 4, sortie MIDI, moniteur de tranche, DMA des registres vers la mémoire. Tranche SCSP du banc :

@@ -973,8 +973,10 @@ décroissance 1 s'arrête aussitôt (MiSTer et Mednafen). Tranche SCSP : 71 conf
 
 HCNT est calculé à l'instant de la lecture d'EXTEN, d'après HCT du VDP2 de MiSTer (un point toutes les 4
 cycles du SH-2, saut de 15AH à 1B0H, HCNT = HCT << 1) et le repère de ligne de `vdp2bus.inc` ; il restait à
-0. Le drapeau HBLANK de TVSTAT bat aussi pendant le retour vertical. `HCNT MAX` et `LIGNES PAR IMAGE`
-deviennent conformes ; jeux de référence identiques. Le reste du groupe (225 lignes affichées, fin du
+0. `HCNT MAX` devient conforme ; jeux de référence identiques. Le drapeau HBLANK pendant le retour vertical
+a été essayé puis retiré : Kronos sortant du retour vertical deux lignes avant la ligne 0, les programmes
+qui comptent les HBLANK depuis cette sortie se décalaient de deux lignes (T CRAM LIGNE 112) ; À FAIRE avec
+le cadencement des lignes. Le reste du groupe (225 lignes affichées, fin du
 retour vertical deux lignes avant la ligne 0, VCNT brut) relève du cadencement des lignes, confié au fil
 du bus au cycle.
 
