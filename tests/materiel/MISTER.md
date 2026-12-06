@@ -41,6 +41,21 @@ reste la source de vérité quand il se prononce. Les numéros de ligne sont ceu
 | VDP1 : tracé des figures | 1 : tracé par lignes, trous comblés par anticrénelage, points parfois écrits deux fois | `VDP1.sv` 796-1440 : arêtes en pas de Bresenham, lignes avec points d'anticrénelage, texture et Gouraud en pas d'erreur | MiSTer sert d'attendu (simulé tel quel) ; Kronos n'a ni l'anticrénelage ni les doubles écritures |
 | Défilement vertical par colonne : quelle entrée pour la première colonne | 5.3 : « à partir de la cellule de gauche » | tranché par la simulation du cœur : une entrée par cellule du plan, la première pour la cellule en partie visible au bord gauche (colonne = (x + défilement & 7) / 8) | modèle aligné ; Kronos prend l'entrée suivante (c + 1) : écart confirmé |
 
+## Règle d'arbitrage (6 décembre, soir)
+
+Francois : le manuel corrigé fait foi. S'il n'est pas clair, on suit MiSTer. S'il est clair mais que
+MiSTer et Mednafen s'accordent précisément contre lui, on suit MiSTer et Mednafen. MiSTer seul ne
+l'emporte plus sur un manuel clair. Revue des attendus pris chez MiSTer contre le manuel :
+- condition SPCCCS = 3 (bulletin SOA-7 : rapport du registre 0) : Mednafen (`MakeSpriteCCLUT`, rapport
+  pris sur les bits du point) s'accorde avec MiSTer : on garde leur attendu ;
+- zone 512 de RBG0 (manuel : 0 <= X <= 512) : Mednafen (`doxm = ~511`) exclut aussi 512 : on garde ;
+- motif de dépassement (OVPNR) lu comme un nom de motif d'un mot : c'est aussi ce que dit le manuel (4.7) ;
+- minuteries du SCSP (FFH - TIM au manuel) : MiSTer et Mednafen comptent un cycle de plus : on les suit ;
+- les autres attendus pris chez MiSTer le sont là où le manuel ne dit rien (compteurs H et V, bord de
+  la gradation, fenêtres hors écran, tracé du VDP1 en détail, cellules en 16 M de couleurs, coefficients
+  en CRAM) : ils restent.
+Aucun attendu ne change.
+
 ## Ce que ça change dans le banc
 
 - Modèle : ombre appliquée après le décalage de couleur ; ombre sur le fond sans condition de
