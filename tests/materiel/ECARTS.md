@@ -496,6 +496,12 @@ rien. En lecture par point, MiSTer ne prend la donnée de la table que si l'adre
 la banque réservée (`RBG_CT_EN`) ; sinon il prend 0, et kx = ky = 0 donne l'écran uni observé. Le modèle
 et Kronos, écrits indépendamment, s'accordent entre eux : la piste reste un réglage du banc que MiSTer
 lit autrement (adresse de table, temps d'accès), à suivre avec les sorties de débogage du cœur.
+Sondes posées dans la simulation (6 décembre, essai non gardé) sur `K POINT 2 MOTS` : l'adresse de la
+table calculée par le cœur est la bonne (octet 60068H à la ligne 0, +8 par ligne, +4 par point), la
+banque B1 est demandée pour les coefficients 1312 fois par ligne et la VRAM y contient bien les données,
+mais `RBG_CT_EN` n'est jamais mis à 1 : la donnée lue est remplacée par 0 et RBG0 s'affiche d'une seule
+couleur. Probable défaut du cœur MiSTer en lecture par point ; à confirmer sur un vrai MiSTer avant de
+trancher. Les scènes `K ...` gardent l'attendu du modèle.
 
 ### Plusieurs changements par image (5 décembre, nuit)
 
