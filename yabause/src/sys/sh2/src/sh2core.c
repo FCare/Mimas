@@ -59,6 +59,7 @@ int DMAProc(SH2_struct *context, int cycles );
 
 SH2_struct *g_ahead_cpu = NULL;
 u8 g_ahead_stop = 0;
+u32 g_ahead_chain = 0;
 int (*SH2AheadHook)(SH2_struct *target, int what, u32 lim, u8 irl, u8 vec) = NULL;
 void (*SH2AheadExecHook)(SH2_struct *sh, u32 cycles) = NULL;
 void SH2IntcSetIrlNow(SH2_struct *sh, u8 irl, u8 d)
@@ -239,7 +240,8 @@ static int isDMABlocked(SH2_struct *context) {
    (A_BUS_ACCESS) ; A_BUS_ACCESS ne sert plus qu'à faire exécuter le SH-2 par ExecSave tant qu'un
    DMA est en cours. */
 void SH2UpdateBlockedState(SH2_struct *context){
-  context->isBlocked = ((context->isAccessingVram & context->blockingMask & ~A_BUS_ACCESS)!=0) || context->dmaStall;
+  context->isBlocked = ((context->isAccessingVram & context->blockingMask & ~A_BUS_ACCESS)!=0) || context->dmaStall
+                       || (g_ahead_stop && context == g_ahead_cpu);   // avance privée arrêtée : l'instruction reste à rejouer
 }
 
 /* Un accès de genre kind (sh2MemKind) sort du processeur pendant un DMA du SCU. Mesuré sur le
@@ -2021,6 +2023,11 @@ static int cacheFill(SH2_struct *context, u8 *memory, u32 addr) {
   }
   context->cacheMisses++;
   way = getLRU(context, line);
+  { static int ct = -1; static u32 cf;   // KRONOS_CTRACE=image : remplissages du cache (étude)
+    if (ct < 0) { const char *e = getenv("KRONOS_CTRACE"); ct = e != NULL; cf = e ? (u32)atoi(e) : 0; }
+    if (ct && yabsys.frame_count == cf)
+      fprintf(stderr, "[cache] %d %u remplit %08x ligne %u voie %d (avant %05x) lru %02x\n", context->isslave, context->cycles + (u32)context->frameOff, addr, line, way,
+              (unsigned)context->cacheTagArray[line][way], context->cacheLRU[line]); }
   cacheWayLeaves(context, line, way);
   context->cacheTagArray[line][way] = CACHE_TAG(addr);
   context->cacheValid[line] |= (u8)(1 << way);
@@ -2076,7 +2083,12 @@ void SH2CacheFetch(SH2_struct *context, u32 pc) {
       }
     }
     else {
-      if (SH2AheadBlock(context)) return;   // avance privée : défaut, instruction rejouée plus tard
+      if (SH2AheadBlock(context)) {   // avance privée : défaut, instruction rejouée plus tard
+        static int ct = -1; static u32 cf;
+        if (ct < 0) { const char *e = getenv("KRONOS_CTRACE"); ct = e != NULL; cf = e ? (u32)atoi(e) : 0; }
+        if (ct && yabsys.frame_count == cf) fprintf(stderr, "[cache] %d %u avance arrêtée sur la lecture d'instruction %08x\n", context->isslave, context->cycles + (u32)context->frameOff, pc);
+        return;
+      }
       SH2_DMA_STALL(context, pc);   // défaut : la lecture sort sur le bus
       if (context->dmaStall) return;
       if (context->onchip.CCR & 0x02) SH2BusRead(context, sh2MemKind[(pc >> 16) & 0xFFF], 4);
@@ -2604,7 +2616,7 @@ static void InputCaptureWrite(SH2_struct *context, SH2_struct *t)
 {
    /* Avance privée de t (mode exact) : retour en arrière, capture différée jusqu'à ce que t arrive à
       l'instant de l'écriture ; la fenêtre de celui qui écrit s'arrête après cette instruction. */
-   if (SH2AheadHook && context && SH2AheadHook(t, 0, context->cycles + (u32)context->frameOff, 0, 0)) { SH2ExactBreak(); return; }
+   if (SH2AheadHook && context && SH2AheadHook(t, 0, context->unitStart + (u32)context->frameOff, 0, 0)) { SH2ExactBreak(); return; }   // instant : début de l'instruction qui écrit (case de retard comprise)
    SH2InputCapture(t);
    //Ensure there is some delay between input capture flag and effective interrupt handling
    //Docs says it takes around 4 instructions to accept an interrupt

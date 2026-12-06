@@ -41,9 +41,9 @@ tests/sh2/arm64.sh                                      # banc sur ARM64 sous qe
 - Jeux à passer : Virtua Fighter 2, Sega Rally Championship, Burning Rangers (les deux
   derniers chargent l'esclave), puis les huit jeux de `frontend/test/reference.sh` sur
   6000 images (boucle sur `sh2-dynarec.sh`).
-- Les scripts de jeux prennent le verrou `~/.cache/kronos-campagne.lock` (une campagne à la
-  fois sur la machine) ; tout lancement à la main de `kronos-run` doit le prendre aussi
-  (`flock ~/.cache/kronos-campagne.lock ...`).
+- Les scripts de jeux prennent un emplacement de campagne par kronos-run (`kronos-verrou`,
+  source `outils/kronos-verrou`, 16 emplacements partagés entre les fils) ; tout lancement à
+  la main de `kronos-run` doit en prendre un aussi (`kronos-verrou kronos-run ...`).
 - Après un changement du traducteur, glisser exprès une erreur (un cycle, un opérande) et
   vérifier que le banc ou les traces la voient, puis la retirer.
 - `KRONOS_SH2DYN_STATS=1` : compteurs à l'arrêt. Beaucoup de blocs « tués » ou de purges =

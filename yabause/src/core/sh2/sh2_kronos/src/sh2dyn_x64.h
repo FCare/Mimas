@@ -137,6 +137,7 @@ static void be_cyc_add(int n) { if (n) { EB(0x41); EB(0x83); EB(0xC4); EB(n); } 
 static void be_cyc_store(void) { EB(0x44); EB(0x89); x64_ctx(4, OFF_CYC); }
 static void be_cyc_load(void) { EB(0x44); EB(0x8B); x64_ctx(4, OFF_CYC); }
 /* leaves when cycles >= target_cycles */
+static void be_st_cyc(u32 off) { EB(0x44); EB(0x89); x64_ctx(4, off); }   /* mov [ctx + off], r12d */
 static patch_t be_cyc_check(void) { EB(0x44); EB(0x3B); x64_ctx(4, OFF_TGT); EB(0x0F); EB(0x83); ED(0); return E - 4; }
 /* leaves when the exit flag of the processor is set */
 static patch_t be_flag_check(void) { EB(0x41); EB(0x80); EB(0x7D); EB(DYN_EXITFLAG); EB(0); EB(0x0F); EB(0x85); ED(0); return E - 4; }

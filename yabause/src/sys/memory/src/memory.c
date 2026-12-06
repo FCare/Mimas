@@ -641,6 +641,7 @@ static u8 sh2CachedArea[0x1000];
    deux SH-2 se parlent (leurs caches ne se voient pas). sh2RunSpan resserre l'entrelacement
    quand il en voit une (ORDONNANCEUR.md, « Mass Destruction »). */
 int g_sh2_signal = 0;
+u8 g_ahead_nodata = 0;   // étude : KRONOS_AHEAD_NODATA=1, aucune lecture de donnée pendant l'avance (yabause.c)
 u8 sh2MemKind[0x1000];   // genre de mémoire pour les temps d'accès (sh2core.h)
 extern u8 sh2FetchQ[0x1000];
 
@@ -880,7 +881,7 @@ u8 FASTCALL DMAMappedMemoryReadByte(u32 addr) {
 u8 FASTCALL SH2MappedMemoryReadByte(SH2_struct *context, u32 addr) {
   /* avance privée (mode exact) : seuls les succès de cache et les registres internes ne sortent pas */
   if (context != NULL && context == g_ahead_cpu && (addr >> 29) != 7 && (addr >> 29) != 3 && (addr >> 29) != 6
-      && !((addr >> 29) == 0 && context->cacheOn && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
+      && !((addr >> 29) == 0 && context->cacheOn && !g_ahead_nodata && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
 CACHE_LOG("rb %x %x\n", addr, addr >> 29);
    switch (addr >> 29)
    {
@@ -967,7 +968,7 @@ u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
 {
   /* avance privée (mode exact) : seuls les succès de cache et les registres internes ne sortent pas */
   if (context != NULL && context == g_ahead_cpu && (addr >> 29) != 7 && (addr >> 29) != 3 && (addr >> 29) != 6
-      && !((addr >> 29) == 0 && context->cacheOn && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
+      && !((addr >> 29) == 0 && context->cacheOn && !g_ahead_nodata && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
     int id = addr >> 29;
     if (context == NULL) id =1;
     switch (id)
@@ -1030,7 +1031,7 @@ u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
 {
   /* avance privée (mode exact) : seuls les succès de cache et les registres internes ne sortent pas */
   if (context != NULL && context == g_ahead_cpu && (addr >> 29) != 7 && (addr >> 29) != 3 && (addr >> 29) != 6
-      && !((addr >> 29) == 0 && context->cacheOn && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
+      && !((addr >> 29) == 0 && context->cacheOn && !g_ahead_nodata && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
   int id = addr >> 29;
   if (context == NULL) id =1;
   switch (id)

@@ -41,9 +41,8 @@ racine="$(cd "${1:-$depot}" && pwd)"
 sortie="$depot/banc-materiel-build/$(basename "$racine")"
 BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin}"
 [ -n "${BANC_CONSTRUIT:-}" ] || "$ici/construire.sh" "$sortie" || exit 2
-if command -v kronos-verrou >/dev/null; then verrou=(kronos-verrou); else verrou=(flock "$HOME/.cache/kronos-campagne.lock"); fi
-[ -n "${BANC_SANS_VERROU:-}" ] && verrou=()
-# Un seul kronos-run lourd à la fois sur la machine (verrou commun aux campagnes).
+# Un emplacement de campagne (outils/kronos-verrou, installé dans ~/.local/bin) pour ce kronos-run.
+verrou=(kronos-verrou); { [ -n "${BANC_SANS_VERROU:-}" ] || ! command -v kronos-verrou >/dev/null; } && verrou=()
 rm -f "$sortie/$rendu".scene-* "$sortie/$rendu.bin"
 oracle=()
 if [ -n "${ORACLE:-}" ]; then rm -rf "$sortie/oracle-$rendu"; oracle=(env KRONOS_ORACLE="$sortie/oracle-$rendu"); fi
