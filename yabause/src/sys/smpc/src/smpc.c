@@ -647,7 +647,7 @@ static void processCommand(void) {
         break;
      case 0x9:
         SMPCLOG("smpc\t: CDOFF\n");
-        SmpcInternalVars->cdres = 1;  // lecteur de CD alimenté à la mise sous tension (MiSTer, Mednafen)
+        SmpcInternalVars->cdres = 0;  // lecteur de CD éteint (Mednafen, smpc.cpp : CDOn = false)
         SmpcRegs->OREG[31] = 0x9;
         SmpcRegs->SF = 0;
         break;
