@@ -1,8 +1,8 @@
-NiGHTS into Dreams. (USA, Brazil) : 6000 images ; dernière image 352x224 ; son 4410000 échantillons ; empreinte C2A7A9D311B359B9
-Daytona USA (USA) : 6000 images ; dernière image 352x224 ; son 4410000 échantillons ; empreinte 38421991E22CB36B
-Guardian Heroes (USA) : 6000 images ; dernière image 320x224 ; son 4410000 échantillons ; empreinte ECE0B650096EC214
-Virtua Fighter 2 (USA) : 6000 images ; dernière image 704x448 ; son 4410000 échantillons ; empreinte B2B279C5B2FA1C7D
+NiGHTS into Dreams. (USA, Brazil) : 6000 images ; dernière image 352x224 ; son 4410000 échantillons ; empreinte 66144E5F8B7FBB85
+Daytona USA (USA) : 6000 images ; dernière image 352x224 ; son 4410000 échantillons ; empreinte 7408848E32A2D63B
+Guardian Heroes (USA) : 6000 images ; dernière image 320x224 ; son 4410000 échantillons ; empreinte 3CBD815368242BAB
+Virtua Fighter 2 (USA) : 6000 images ; dernière image 704x448 ; son 4410000 échantillons ; empreinte E7F9CFF454FD578B
 Sega Rally Championship (USA) : 6000 images ; dernière image 352x224 ; son 4410000 échantillons ; empreinte 86976292A2FD0F0B
-Virtual Hydlide (USA) (P5H) : 6000 images ; dernière image 320x224 ; son 4410000 échantillons ; empreinte 13E1DC92EE3D01C5
-Alone in the Dark - One-Eyed Jack's Revenge (USA) : 6000 images ; dernière image 352x240 ; son 4410000 échantillons ; empreinte 3DFD379A45D608B9
-3D Baseball (USA) : 6000 images ; dernière image 640x240 ; son 4410000 échantillons ; empreinte D12A1A63404D03FC
+Virtual Hydlide (USA) (P5H) : 6000 images ; dernière image 320x224 ; son 4410000 échantillons ; empreinte 61676BFCACABC6E3
+Alone in the Dark - One-Eyed Jack's Revenge (USA) : 6000 images ; dernière image 352x240 ; son 4410000 échantillons ; empreinte 11789EBD38FB0F13
+3D Baseball (USA) : 6000 images ; dernière image 640x240 ; son 4410000 échantillons ; empreinte 65FBED761C8C66B0
