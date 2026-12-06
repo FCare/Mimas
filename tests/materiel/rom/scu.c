@@ -29,6 +29,23 @@ static u32 dma_attend(int n) {
   for (i = 0; i < 4000000; i++) if (IST & bit[n]) break;
   return (IST & bit[n]) ? 1 : 0;
 }
+// Registres du bus A et de la SCU (ST-097 3.7) : ASR0, ASR1 et AREF en écriture seule (relus 0 dans
+// MiSTer, SCU.sv, et dans Mednafen, scu.inc ; on ne les écrit pas : le CD est sur CS2), RSEL en
+// lecture et écriture sur son seul bit 0 (le BIOS le met à 1 : mémoire de travail haute en 4 Mbit x 2,
+// on n'y écrit jamais 0), version de la SCU : 4 (MiSTer et Mednafen ; le manuel ne donne pas le nombre).
+static void registres_bus(void) {
+  u32 rsel = REG32(0x25FE00C4);
+  bm_ref("SCU ST-097 3.7");
+  bm_verifie("ASR0 RELU", 0, REG32(0x25FE00B0));
+  bm_verifie("ASR1 RELU", 0, REG32(0x25FE00B4));
+  bm_verifie("AREF RELU", 0, REG32(0x25FE00B8));
+  bm_verifie("RSEL APRES LE BIOS", 1, rsel);
+  REG32(0x25FE00C4) = 0xFFFFFFFF;
+  bm_verifie("RSEL SEUL BIT 0", 1, REG32(0x25FE00C4));
+  REG32(0x25FE00C4) = 1;
+  bm_verifie("VERSION DE LA SCU", 4, REG32(0x25FE00C8));
+}
+
 static void dma_scu(void) {
   volatile u32 *src = (volatile u32 *)0x060F0000;
   volatile u32 *tab = (volatile u32 *)0x060F1000;
@@ -124,4 +141,5 @@ void tests_scu(void) {
   IST = ~0x07u;
   IMS = ims;
   dma_scu();
+  registres_bus();
 }

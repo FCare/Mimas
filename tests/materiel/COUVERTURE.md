@@ -96,7 +96,7 @@ contenu, avec le même procédé.
 | Timers 0 et 1 (T0C, T1S, T1MD) | V, T | fait dans la machine (`rom/scu.c`, 5 : minuterie 0 aux lignes 40, 100, 200, minuterie 1 à chaque ligne ou seulement sur la ligne de T0C) ; le détail des registres est dans le banc à part `tests/scu` |
 | DMA niveaux 0 à 2 : direct, indirect, pas d'adresse, facteurs de départ, compte, registres après transfert | V | registres dans le banc à part `tests/scu` ; dans la machine (`rom/scu.c`, 6) : niveaux 0 à 2 vers la VRAM et la mémoire du son, mode indirect |
 | DSP : chaque instruction, drapeaux, DMA du DSP, fin et interruption | hôte | fait dans le banc à part `tests/scu-dsp` |
-| Bus A et B : registres de configuration, version | V | à faire |
+| Bus A et B : registres de configuration, version | V | fait (`rom/scu.c`, 6 : ASR0, ASR1, AREF relus 0, RSEL sur son bit 0, version 4 ; attendus de MiSTer et Mednafen, le manuel ne donnant pas les valeurs relues) ; l'effet des attentes du bus A n'est pas mesuré (écrire ASR1 dérangerait le CD, sur CS2) |
 
 ## SH-2 embarqué (SH7604, hors jeu d'instructions)
 
