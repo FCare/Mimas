@@ -387,7 +387,11 @@ void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
   O.pret = 0;
   if (numero < O.depuis) return;
   O.images++;
-  if ((int)vw != O.w || (int)vh != O.h) {
+  if ((int)vw == O.w && (int)vh > O.h && O.log)
+    /* sortie Vulkan plus haute que l'image (ex. 512 rangées en 480 entrelacé) : seules les O.h
+       premières rangées sont comparées ; le surplus est noté */
+    fprintf(O.log, "image %ld : sortie Vulkan de %u rangées pour %d : %d premières comparées\n", numero, vh, O.h, O.h);
+  if ((int)vw != O.w || (int)vh < O.h) {
     O.ignorees++;
     if (O.log) fprintf(O.log, "image %ld : taille Vulkan %ux%u, oracle %dx%d (rendu agrandi ? comparaison impossible)\n", numero, vw, vh, O.w, O.h);
     return;

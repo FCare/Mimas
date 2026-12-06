@@ -225,8 +225,10 @@ que le tracé exact du GPU ne range pas encore dans la disposition matérielle (
 
 Jeux de `JEUX_DE_TEST.md` (`tests/oracle/jeux.sh`, 2400 images, une image composée sur 20) :
 identiques : Quake, Albert Odyssey, Burning Rangers, Daytona USA CCE, Street Racer, Elevator Action²,
-Grandia, X-Men vs. Street Fighter, Mega Man X4, Radiant Silvergun, Virtual Mahjong ; Sega Rally
-(mode B) identique. Écarts : Panzer Dragoon II (1 image : dernière rangée PAL), Golden Axe The Duel
+Grandia, X-Men vs. Street Fighter, Mega Man X4, Radiant Silvergun, Virtual Mahjong, Doom, Sonic Jam
+(entrelacé 640 × 480 compris : la sortie Vulkan a 512 rangées, les 480 premières sont comparées),
+Thunder Force V, Sakura Taisen ; Sega Rally (mode B) identique. Une passe de Doom sous l'oracle
+s'est traînée une fois (machine chargée, non reproduit : 106 images sur 106 identiques ensuite). Écarts : Panzer Dragoon II (1 image : dernière rangée PAL), Golden Axe The Duel
 (15 images : dernière rangée PAL, voir ETAT.md, VBlankLineCount borné à 256), Sonic R (5 images,
 texte « PRESS START », calcul de couleur : à examiner).
 
@@ -237,3 +239,14 @@ ORACLE=1 tests/materiel/lancer.sh                                  # banc, journ
 tests/oracle/jeux.sh ~/.cache/kronos-oracle/jeux 2400 20 -- "Sonic R (Europe)" "Golden Axe - The Duel (Europe)"
 KRONOS_ORACLE=/chemin KRONOS_ORACLE_DEPUIS=<image composée> KRONOS_ORACLE_CAPTURES=4 build/frontend/kronos-run ...
 ```
+
+Jeux de référence (`frontend/test/reference.sh`, 6000 images) contre modernisation d75bd894e : Sega
+Rally identique ; les sept autres changent, surtout d'un cran sur le bleu (l'ancienne composition
+rangeait le bit de calcul de couleur dans le bit bas du bleu ; la composition exacte ne le fait plus),
+Virtual Hydlide jusqu'à 9 crans dans un fondu (rapports de MiSTer (31 − k)/32 et (k + 1)/32 au lieu de
+k/31), 3D Baseball 2 à 4 crans sur quelques points, NiGHTS (image 1000) une bande sombre en dégradé
+de RBG0 sur les rangées 91 à 147 (RBG0 allumé en cours d'image : accumulateurs sans l'avance d'une
+rangée de trop en fin d'image précédente, comme Mednafen ; l'oracle et Vulkan sont d'accord).
+Planche : `~/workspace/kronos-deps/captures/rendu-oracle-avant-apres.png`. Les empreintes de
+`docs/modernisation/empreintes-reference.txt` ne sont pas réenregistrées : à faire après validation
+de Francois.
