@@ -476,3 +476,73 @@ chargés en polygones dès le premier jalon, avec le repli de 4.9 si besoin.
   console n'existe, en les marquant PROVISOIRE ?
 - Granularité des coupures de lot : la ligne suffit-elle dans un premier temps (le point demande
   que le modèle de temps suive l'intérieur des lignes) ?
+
+## 9. Implémentation (6 décembre 2026, branche `vdp1-exact`)
+
+Décisions de Francois (6 décembre) : implémenter avec les trois options recommandées (marcheur
+dans le fil des SH-2, durées de MiSTer marquées PROVISOIRE, coupures de lot à la ligne) et
+garder l'ancien tracé en repli.
+
+### Ce qui est fait
+
+| Pièce | Où | Vérifié par |
+|---|---|---|
+| Port C de l'automate de MiSTer (marcheur et tracé d'une ligne) | `yabause/src/sys/vdp1/src/vdp1_exact.c`, `include/vdp1_exact.h` | `tests/vdp1/lancer.sh` : 10 000 états aléatoires sur 10 000 identiques à MiSTer simulé, écriture par écriture |
+| Méthode du GPU (lignes à part, écritures rangées par mot, appliquées dans l'ordre des clés) | idem, rejouée sur le processeur par `tests/vdp1/compare.c gpu` | même banc : tampons identiques |
+| Passes GPU : compte, somme préfixe (trois), dépôt, résolution | `yabause/src/core/video/vulkan/vdp1x_glsl.h`, `vk_vdp1x.inc` (inclus par `vk_vdp1.c`) | banc matériel : 1315 conformes sur 1384 (ancien tracé 1278) ; scènes V1 de MiSTer toutes conformes hors 8 bits, rotation et double entrelacement |
+| Marcheur dans le fil des SH-2, lignes envoyées au fil VDP1 | `sys/vdp1/src/vdp1.c` (`v1x_exec`, crochets `g_v1x_*`), `vk_vdp1_fil.c` (`V1_XCMD`, `V1_XLIGNE`) | jeux de référence, sauvegardes d'état |
+| Durée de chaque commande | `v1x_couts` dans `vdp1_exact.c`, calée par `tests/vdp1/temps.py` | écart médian par commande de 1 à 6 % contre MiSTer simulé (90e centile 8 à 22 %) |
+| Sauvegardes d'état | section VDP1 version 5 (`g_v1x_etat`) | `frontend/test/savestate.sh` : Sega Rally (image 3200, en course) et Virtua Fighter 2 identiques après chargement |
+
+`KRONOS_VDP1=ancien` rend l'ancien tracé ; le tracé agrandi (2X, 4X) le garde aussi.
+
+### Écarts à la proposition
+
+- **Pas de formules fermées sur le GPU** : une invocation par ligne refait la boucle de l'automate
+  (pas à pas, comme `v1x_tracer_ligne`). C'est la transcription directe du port vérifié, et les
+  lignes sont courtes ; le parallélisme vient des lignes et, à la résolution, des mots du tampon.
+- **Pas de modèle C écrit à part de MiSTer** : le port lui-même est comparé à la simulation de
+  MiSTer, écriture par écriture, sur des dizaines de milliers d'états tirés au hasard.
+- **Tampon** : le tracé exact écrit dans les images `rgba8` existantes (octet bas en r, haut en g ;
+  en 8 bits un point par octet), pour garder tel quel tout ce qui les lit (composition, relecture,
+  sauvegarde, ancien tracé). Le tampon en mots bruts aux dispositions du matériel n'est pas fait :
+  le 8 bits et la rotation restent en écart au banc, comme avec l'ancien tracé (la relecture par
+  le processeur ne voit pas tout le tampon dans ces modes).
+- **Coupures** : un lot part à la fin de la liste, à chaque synchronisation du fil VDP1 (relecture
+  ou écriture du tampon, effacement, échange, composition, sauvegarde) et avant toute écriture
+  dans la VRAM du VDP1 pendant qu'il est ouvert (PROVISOIRE : coupure plus large que nécessaire).
+
+### Ce que MiSTer fait et qu'il a fallu suivre
+
+- La file de motifs ne fait que **deux mots** (`VDP1_PAT_FIFO` garde son paramètre `l = 1`) : une
+  lecture au-delà du dernier motif de la rangée (sprite retourné et agrandi, par exemple) relit
+  le motif écrit deux places plus tôt, ou celui d'une ligne précédente.
+- Le premier motif lu (PAT_CNT) dépend du **HSS_EN de la ligne précédente** (registre mis à jour
+  dans le même cycle que la remise à zéro de la file).
+- `CLIP_H` est gardé d'une commande à l'autre (posé par les quadrilatères, lu par les lignes).
+- La commande de découpe système recopie X2 et Y2 dans la découpe utilisateur ; la commande BH est
+  une découpe utilisateur.
+- Les tables de couleurs et de Gouraud ne sont relues que par les commandes qui s'en servent ; les
+  autres gardent les anciennes valeurs.
+
+### Changement d'attendus du banc matériel
+
+Trois relevés tirés du manuel (`DEMI TRANSP SUR FOND MSB 1`, `GOURAUD DEMI TRANSP`, `T691 DEMI
+TRANSP CUMULEE`) prennent l'arrondi de MiSTer, `a/2 + b/2` (Mednafen et l'ancien attendu :
+`(a + b) / 2`) ; `LIGNE DIAGONALE 45` attend les points d'anticrénelage de MiSTer, en (i, i − 1).
+
+### Mesures
+
+- Sega Rally (3500 images, sans limite de vitesse) : 20,4 s contre 18,3 s avec l'ancien tracé. Le
+  marcheur prend 1,5 s du fil des SH-2 (0,44 ms par image) ; le GPU passe 1,06 ms en moyenne par
+  lot VDP1 au lieu de 2,84 ms (pointe à 6,5 ms au lieu de 27,5 ms).
+- 8 jeux de référence et 36 jeux de la campagne : tous vont au bout ; images à l'œil identiques,
+  différences de quelques points (anticrénelage, arrondis entiers, écritures multiples).
+
+### Reste à faire
+
+- Tampon en mots bruts (8 bits, rotation, accès du processeur à tout le tampon).
+- Coupure de lot seulement quand l'écriture en VRAM touche une texture d'une ligne en attente.
+- Marcheur plus rapide (0,4 µs par ligne) ; lecture des codes de fin pour la durée mise en cache.
+- Mémoire de la file de motifs pour les rangées d'un seul motif : estimée par le marcheur
+  (PROVISOIRE ; exacte dans le modèle de référence).
