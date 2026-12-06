@@ -569,6 +569,13 @@ int main(int argc, char **argv) {
   if (milieu) { nc = (e[0x136] << 8) | e[0x137]; if (nc > 8) nc = 8; }
   if (!memcmp(e + 0x130, "KBL1", 4) || multi) { coupe = (e[0x134] << 8) | e[0x135]; nc = (e[0x136] << 8) | e[0x137]; if (nc > 25) nc = 25; }
   for (y = 0; y < H; y++) {
+    // 3.1 (TVMD, DISP = 0) : écran éteint ; BDCLMD = 1 : l'écran entier prend la couleur de l'écran de fond
+    // (celle de la ligne si BKCLMD), BDCLMD = 0 : noir
+    if (!(reg(0x00) & 0x8000)) {
+      unsigned c = (reg(0x00) & 0x0100) ? rvb15(vram16(((((reg(0xAC) & 7) << 16) | reg(0xAE)) << 1) + ((reg(0xAC) & 0x8000) ? (unsigned)y * 2 : 0))) : 0;
+      for (x = 0; x < L; x++) { image[(y * L + x) * 3] = (uint8_t)c; image[(y * L + x) * 3 + 1] = (uint8_t)(c >> 8); image[(y * L + x) * 3 + 2] = (uint8_t)(c >> 16); }
+      continue;
+    }
     if (y == coupe || multi)
       for (n = 0; n < nc; n++) {
         const uint8_t *q = e + 0x138 + n * 8;

@@ -789,3 +789,15 @@ niveau 12 dont le gestionnaire écrit le défilement X (ligne 100) ou huit coule
 comme les jeux ; même attendu que les scènes `T ... LIGNE n` faites par attente active. Kronos n'applique
 pas le défilement changé ainsi (écart sur toute la fin de l'écran, alors que la même écriture faite par
 attente active est conforme) et s'écarte de 218 points sur la CRAM.
+
+### Bordure : BDCLMD (6 décembre)
+
+Dans le cœur MiSTer (`BACK_DC` remis à zéro quand l'affichage est coupé et BDCLMD = 0) comme dans le
+manuel, BDCLMD ne se voit que l'écran éteint (TVMD, DISP = 0) : l'image entière prend la couleur de
+l'écran de fond (celle de chaque ligne ici) si BDCLMD = 1, du noir sinon. La zone de bord hors de l'image
+active, elle, n'est sortie ni par Kronos ni par MiSTer. Deux scènes `E ECRAN ETEINT BDCLMD 0` et `1`
+(`sc_modele_eteint` : attentes au FRT, TVSTAT n'étant plus un repère), attendu du modèle : la
+simulation de MiSTer, partie d'un reset avec l'écran déjà éteint, n'a jamais chargé de couleur de fond
+et rend du noir dans les deux cas. Kronos rend du noir dans les deux cas : écart sur BDCLMD = 1.
+Correction du banc au passage : la marque « SIM2 » d'une scène est effacée au début de la suivante
+(`bm_etat_scene`), plus à la fin de la sienne.

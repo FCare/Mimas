@@ -66,7 +66,9 @@ void bm_scene(u32 numero);               // signale la scène à capturer et la 
 void bm_fin(void);
 
 void attente_vblank(void);
-u32 bm_tics_vers_reels(u32 t);            // tics du FRT mesurés -> tics nominaux (rythme du FRT de l'émulateur corrigé)               // attend le début du prochain retour de trame
+u32 bm_tics_vers_reels(u32 t);
+void bm_attend_images(u32 n);              // attente au FRT (écran éteint)
+void sc_modele_eteint(const char *nom, const char *ref, u16 tvmd);   // scène écran éteint (DISP = 0)            // tics du FRT mesurés -> tics nominaux (rythme du FRT de l'émulateur corrigé)               // attend le début du prochain retour de trame
 void ecrit(int col, int lig, int palette, const char *texte);
 void ecrit_hex(int col, int lig, int palette, u32 v, int chiffres);
 void ecrit_dec(int col, int lig, int palette, u32 v);

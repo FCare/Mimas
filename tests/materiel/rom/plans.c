@@ -1149,6 +1149,12 @@ void tests_plans(void) {
       v2w(0xD0, 0);
       for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
     }
+    // écran éteint (DISP = 0) : BDCLMD choisit l'écran de fond (une couleur par ligne ici) ou le noir
+    v2w(0xAC, 0x8003); v2w(0xAE, 0x0800);           // BKTA : 0x61000, une couleur par ligne
+    for (i = 0; i < 256; i++) REG16(VRAM2 + 0x61000 + i * 2) = (u16)(0x8000 | (i * 0x0421));
+    sc_modele_eteint("E ECRAN ETEINT BDCLMD 1", "VDP2 3.1", 0x0100);
+    sc_modele_eteint("E ECRAN ETEINT BDCLMD 0", "VDP2 3.1", 0x0000);
+    v2w(0xAC, 0x0003); v2w(0xAE, 0xFFFF);
     v2w(0x20, 0);
     v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
   }

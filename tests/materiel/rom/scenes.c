@@ -101,6 +101,26 @@ void sc_modele_sim(const char *nom, const char *ref) {
   REG32(BM_ETAT + 0x124) = 0;
 }
 
+// Écran éteint (TVMD = tvmd, DISP = 0) : l'image montre l'écran de fond si BDCLMD = 1, du noir sinon
+// (manuel 3.1 ; attendu du modèle : la simulation de MiSTer, partie d'un reset, n'a pas de couleur de fond
+// chargée quand l'écran est déjà éteint, elle rend du noir dans les deux cas). TVSTAT n'est plus un repère
+// (VBLANK peut rester à 1) : attentes au FRT ; l'affichage est rallumé après la capture.
+void sc_modele_eteint(const char *nom, const char *ref, u16 tvmd) {
+  u16 anc = v2r(0x00);
+  (void)bm_tics_vers_reels(1);                    // rythme du FRT mesuré tant que l'écran est allumé
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  v2w(0x00, tvmd);
+  bm_etat_scene(1);
+  bm_attend_images(4);
+  bm_scene_sans_attente(++numero);
+  bm_attend_images(16);
+  v2w(0x00, anc);
+  bm_attend_images(10);
+}
+
 void sc_modele(const char *nom, const char *ref) {
   int i;
   sc_debut(nom, ref);

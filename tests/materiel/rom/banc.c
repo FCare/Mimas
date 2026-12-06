@@ -199,6 +199,7 @@ void bm_etat_tampon(void) {
 
 void bm_etat_scene(int avec) {
   u32 i;
+  REG32(BM_ETAT + 0x124) = 0;                    // marque « SIM2 » de la scène précédente
   if (!avec) { REG32(BM_ETAT) = 0; return; }
   for (i = 0; i < 0x120; i += 2) REG16(BM_ETAT + 4 + i) = ombre_vdp2[i >> 1];
   REG16(BM_ETAT + 4 + 0x04) = TVSTAT;            // TVSTAT relu (bit 0 : PAL) à la place de son ombre
@@ -273,4 +274,15 @@ u32 bm_tics_vers_reels(u32 t) {
     tics_par_image = tot / 2 ? tot / 2 : 1;
   }
   return (u32)(((unsigned long long)t * ((REG16(0x25F80004) & 1) ? 66826u : 56150u)) / tics_par_image);
+}
+
+// Attend `n` images au FRT, sans regarder TVSTAT (écran éteint : VBLANK peut rester à 1)
+void bm_attend_images(u32 n) {
+  u32 t = 0, cible;
+  u16 av, tt;
+  (void)bm_tics_vers_reels(1);                    // mesure les tics par image si ce n'est pas fait
+  cible = n * tics_par_image;
+  REG8(0xFFFFFE16) = 0;
+  av = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+  while (t < cible) { tt = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13)); t += (u16)(tt - av); av = tt; }
 }
