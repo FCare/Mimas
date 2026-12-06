@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lance une liste de jeux (un nom de fichier redump sans .zip par ligne), six à la fois.
+# Lance une liste de jeux (un nom de fichier redump sans .zip par ligne), plusieurs à la fois.
 # usage : frontend/test/jeux.sh <liste> <dossier de sortie> [images, défaut 6000]
 # Sorties : j<n>.log, captures j<n>.<image>.ppm toutes les 2000 images, empreintes.txt, planche.png.
 # Variables : les KRONOS_* de l'environnement passent au cœur.
@@ -11,6 +11,10 @@ BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
 export KRONOS_RTC="${KRONOS_RTC:-915148800}"
 mkdir -p "$OUT"
 ulimit -v 6000000   # garde-fou mémoire par exécution
+# Jeux en même temps : un kronos-run prend environ 1,2 Go (mesuré sur 6000 images) ; on en lance au
+# plus 6, et pas plus que la mémoire disponible n'en loge à 3 Go chacun, marge comprise (la machine a
+# saturé sa RAM le 6 décembre avec d'autres travaux en parallèle). KRONOS_JEUX_PAR=<n> pour imposer.
+PAR="${KRONOS_JEUX_PAR:-$(awk '/MemAvailable/ { n = int($2 / 3000000); print (n < 1 ? 1 : (n > 6 ? 6 : n)) }' /proc/meminfo)}"
 # Une seule campagne lourde à la fois sur la machine (plusieurs copies de travail) : on
 # attend la précédente. KRONOS_SANS_VERROU=1 pour s'en passer.
 if [ -z "${KRONOS_SANS_VERROU:-}" ]; then
@@ -34,7 +38,7 @@ while IFS= read -r g; do
       --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" --frames "$FRAMES" --tap-start 300 \
       --screenshot "$OUT/j$i" --screenshot-every 2000 > "$OUT/j$i.log" 2>&1 || true
     echo "$g" >> "$OUT/j$i.log" ) &
-  if (( i % 6 == 0 )); then wait; fi
+  if (( i % PAR == 0 )); then wait; fi
 done < "$LISTE"
 wait
 for n in $(seq 1 $i); do printf "%s : %s\n" "$(tail -1 "$OUT/j$n.log")" "$(tail -2 "$OUT/j$n.log" | head -1)"; done > "$OUT/empreintes.txt"
