@@ -107,6 +107,13 @@ extern int g_scsp_horizon;
 /* Mode horizons : rendez-vous de fin de ligne (cycles du 68000 pour la ligne). */
 void ScspHorizonLine(u64 cycles, int frame_end);
 u64 ScspSyncRun(u64 max_cycles);
+/* Mode exact (par défaut) : le son est rattrapé à la date des accès des SH-2 et à la fin
+   de chaque tranche ; dates en cycles SH-2 depuis le début de l'image. */
+extern int g_scsp_exact;
+void ScspExactFrameBegin(u64 sh2_frame_cycles);
+void ScspExactSyncTo(u32 sh2_cycles);
+u32 ScspExactNextEvent(u32 sh2_now);
+void ScspExactFrameEnd(void);
 void ScspConvert32uto16s(s32 *srcL, s32 *srcR, s16 *dst, u32 len);
 void ScspReceiveCDDA(const u8 *sector);
 void ScspSlotDebugStats(u8 slotnum, char *outstring);

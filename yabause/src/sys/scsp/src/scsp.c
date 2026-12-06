@@ -89,6 +89,7 @@
 #include <stdarg.h>
 #include <math.h>
 #include <limits.h>
+#include <string.h>
 #include <stdbool.h>
 
 #include "cs2.h"
@@ -281,6 +282,7 @@ static void hz_sh2_write(u8 reg, u8 size, u32 addr, u32 val) {
   hz_log_push(&hz_sh2_log, reg, size, addr, val);
   if (hz_sh2_log.n >= 65536) ScspHorizonIdle();
 }
+static INLINE void ScspExactSync(SH2_struct *context);  /* mode exact : rattrape le son avant un accès */
 static int hz_snd_logging(void) { return g_scsp_horizon && tls_sound_thread && !tls_applying; }
 void ScspHorizonIdle(void);
 static void hz_join(void);
@@ -1935,114 +1937,66 @@ scsp_round (double val)
 ////////////////////////////////////////////////////////////////
 // Interrupts
 
-static INLINE void
-scsp_trigger_main_interrupt (u32 id)
-{
-  SCSPLOG ("scsp main interrupt accepted %.4X\n", id);
-  scsp.mintf();
-}
+/* Interruptions (d'après SCSP.sv de MiSTer, décembre 2026).
+   - Vers le 68000 : le niveau est un état, recalculé à chaque changement de SCIPD, SCIEB
+     ou SCILV, et il retombe à 0 (Kronos ne faisait que le monter : le 68000 restait
+     interrompu après son acquittement). C'est le niveau du bit en attente et autorisé le
+     plus prioritaire, dans l'ordre 10, 8, 7, 6, 5, 4 (MiSTer), lu dans SCILV0-2 au rang du
+     bit (rang 7 pour les bits 7 à 10). Les bits 9 et 3 à 0 (MIDI, entrées externes), que
+     MiSTer n'émule pas, viennent ensuite dans cet ordre : PROVISOIRE. Mednafen combine les
+     niveaux autrement (OU des trois lignes) : MiSTer l'emporte. Le 68000 prend un
+     autovecteur (SCAVEC_N = cycle d'acquittement).
+   - Vers la SCU : la ligne vaut (MCIPD & MCIEB) != 0 ; la SCU ne voit que son front
+     montant (SCU.sv : SCSP_REQ = !IRQS_N & IRQS_N_OLD). Kronos envoyait une demande à
+     chaque bit levé, même quand la ligne était déjà active. */
+static u32 scsp_irq_level = 0;   /* niveau présenté au 68000 */
+static int scsp_main_line = 0;   /* ligne d'interruption vers la SCU */
 
 void scsp_check_interrupt() {
-  unsigned mask_test;
-  unsigned lvmasked[3];
-  unsigned level = 0;
-
-  mask_test = scsp.scipd & scsp.scieb;
-  if (mask_test &~0xFF)
-    mask_test = (mask_test & 0xFF) | 0x80;
-
-  lvmasked[0] = (scsp.scilv0 & mask_test) << 0;
-  lvmasked[1] = (scsp.scilv1 & mask_test) << 1;
-  lvmasked[2] = (scsp.scilv2 & mask_test) << 2;
-
-  for (unsigned i = 0; i < 8; i++)
+  static const u8 order[11] = { 10, 8, 7, 6, 5, 4, 9, 3, 2, 1, 0 };
+  const u32 pend = scsp.scipd & scsp.scieb;
+  u32 level = 0;
+  int i;
+  for (i = 0; i < 11; i++)
   {
-    unsigned l = (lvmasked[0] & 0x1) | (lvmasked[1] & 0x2) | (lvmasked[2] & 0x4);
-
-    if (l > level)
-      level = l;
-
-    lvmasked[0] >>= 1;
-    lvmasked[1] >>= 1;
-    lvmasked[2] >>= 1;
+    const u32 b = order[i];
+    if (pend & (1u << b))
+    {
+      const u32 r = b > 7 ? 7 : b;
+      level = ((scsp.scilv0 >> r) & 1) | (((scsp.scilv1 >> r) & 1) << 1) | (((scsp.scilv2 >> r) & 1) << 2);
+      break;
+    }
   }
-  if (level != 0) {
-    SCSPLOG("SCSP LV0=%08X, LV1=%08X, LV2=%08X, SCIPD = %08X, SCIEB = %08X\n",
-      scsp.scilv0, scsp.scilv1, scsp.scilv2, scsp.scipd, scsp.scieb);
+  if (level != scsp_irq_level)
+  {
+    scsp_irq_level = level;
     scsp.sintf(level);
   }
-
 }
 
-static INLINE void
-scsp_trigger_sound_interrupt (u32 id)
+static void scsp_check_main_interrupt(void)
 {
-   u32 level;
-   level = 0;
-   if (id > 0x80) id = 0x80;
-   if (scsp.scilv0 & id) level |= 1;
-   if (scsp.scilv1 & id) level |= 2;
-   if (scsp.scilv2 & id) level |= 4;
-#if 0
-   unsigned mask_test;
-   unsigned lvmasked[3];
-   unsigned level = 0;
-
-   scsp.scipd |= id;
-
-   mask_test = scsp.scipd & scsp.scieb;
-   if (mask_test &~0xFF)
-     mask_test = (mask_test & 0xFF) | 0x80;
-
-   lvmasked[0] = (scsp.scilv0 & mask_test) << 0;
-   lvmasked[1] = (scsp.scilv1 & mask_test) << 1;
-   lvmasked[2] = (scsp.scilv2 & mask_test) << 2;
-
-   for (unsigned i = 0; i < 8; i++)
-   {
-     unsigned l = (lvmasked[0] & 0x1) | (lvmasked[1] & 0x2) | (lvmasked[2] & 0x4);
-
-     if (l > level)
-       level = l;
-
-     lvmasked[0] >>= 1;
-     lvmasked[1] >>= 1;
-     lvmasked[2] >>= 1;
-   }
-#endif
-
-#ifdef SCSP_DEBUG
-   if (id == 0x8) SCSPLOG ("scsp sound interrupt accepted %.2X lev=%d\n", id, level);
-#endif
-
-   //if(level!=0)SCSPLOG("scsp sound interrupt accepted %.2X lev=%d\n", id, level);
-   scsp.sintf (level);
+  const int line = (scsp.mcipd & scsp.mcieb & 0x7FF) != 0;
+  if (line && !scsp_main_line)
+  {
+    SCSPLOG ("scsp main interrupt %.4X\n", scsp.mcipd & scsp.mcieb);
+    scsp.mintf();
+  }
+  scsp_main_line = line;
 }
-
 
 void scsp_main_interrupt (u32 id)
 {
-//  if (scsp.mcipd & id) return;
-//  if (id != 0x400) SCSPLOG("scsp main interrupt %.4X\n", id);
-
   scsp.mcipd |= id;
   WRITE_THROUGH (scsp.mcipd);
-
-  if (scsp.mcieb & id)
-    scsp_trigger_main_interrupt (id);
+  scsp_check_main_interrupt();
 }
 
 void scsp_sound_interrupt (u32 id)
 {
-//  if (scsp.scipd & id) return;
-
-//  SCSPLOG ("scsp sound interrupt %.4X\n", id);
-
   scsp.scipd |= id;
   WRITE_THROUGH (scsp.scipd);
-
-  if (scsp.scieb & id)
-    scsp_trigger_sound_interrupt (id);
+  scsp_check_interrupt();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -2913,8 +2867,9 @@ scsp_set_b (u32 a, u8 d)
       scsp_check_interrupt();
       return;
     }
-    case 0x21: // SCIPD(low byte)
-      if (d & 0x20) scsp_sound_interrupt (0x20);
+    case 0x21: // SCIPD(low byte) : bit 5 écrit tel quel (MiSTer : CR12[5] <= D[5])
+      scsp.scipd = (scsp.scipd & ~0x20) | (d & 0x20);
+      scsp_check_interrupt();
       return;
 
     case 0x22: // SCIRE(high byte)
@@ -2943,24 +2898,28 @@ scsp_set_b (u32 a, u8 d)
       return;
 
     case 0x2A: // MCIEB(high byte)
-      scsp.mcieb = (scsp.mcieb & 0xFF) | (d << 8);
+      scsp.mcieb = (scsp.mcieb & 0xFF) | ((d & 7) << 8);
+      scsp_check_main_interrupt();
       return;
 
     case 0x2B: // MCIEB(low byte)
       scsp.mcieb = (scsp.mcieb & 0x700) | d;
+      scsp_check_main_interrupt();
       return;
 
-    case 0x2D: // MCIPD(low byte)
-      if (d & 0x20)
-        scsp_main_interrupt(0x20);
+    case 0x2D: // MCIPD(low byte) : bit 5 écrit tel quel (MiSTer : CR18[5] <= D[5])
+      scsp.mcipd = (scsp.mcipd & ~0x20) | (d & 0x20);
+      scsp_check_main_interrupt();
       return;
 
     case 0x2E: // MCIRE(high byte)
       scsp.mcipd &= ~(d << 8);
+      scsp_check_main_interrupt();
       return;
 
     case 0x2F: // MCIRE(low byte)
       scsp.mcipd &= ~(u32)d;
+      scsp_check_main_interrupt();
       return;
     }
 }
@@ -3041,12 +3000,13 @@ scsp_set_w (u32 a, u16 d)
 
     case 0x1E: // SCIEB
     {
-      scsp.scieb = d;
+      scsp.scieb = d & 0x7FF;
       scsp_check_interrupt();
       return;
     }
-    case 0x20: // SCIPD
-      if (d & 0x20) scsp_sound_interrupt (0x20);
+    case 0x20: // SCIPD : bit 5 écrit tel quel (MiSTer)
+      scsp.scipd = (scsp.scipd & ~0x20) | (d & 0x20);
+      scsp_check_interrupt();
       return;
 
     case 0x22: // SCIRE
@@ -3055,35 +3015,33 @@ scsp_set_w (u32 a, u16 d)
       return;
 
     case 0x24: // SCILV0
-      scsp.scilv0 = d;
+      scsp.scilv0 = d & 0xFF;
+      scsp_check_interrupt();
       return;
 
     case 0x26: // SCILV1
-      scsp.scilv1 = d;
+      scsp.scilv1 = d & 0xFF;
+      scsp_check_interrupt();
       return;
 
     case 0x28: // SCILV2
-      scsp.scilv2 = d;
+      scsp.scilv2 = d & 0xFF;
+      scsp_check_interrupt();
       return;
 
     case 0x2A: // MCIEB
-    {
-      int i;
-      scsp.mcieb = d;
-      for (i = 0; i < 11; i++)
-        {
-          if (scsp.mcieb & (1 << i) && scsp.mcipd & (1 << i))
-            scsp_trigger_main_interrupt ((1 << i));
-        }
+      scsp.mcieb = d & 0x7FF;
+      scsp_check_main_interrupt();
       return;
-    }
 
-    case 0x2C: // MCIPD
-      if (d & 0x20) scsp_main_interrupt (0x20);
+    case 0x2C: // MCIPD : bit 5 écrit tel quel (MiSTer)
+      scsp.mcipd = (scsp.mcipd & ~0x20) | (d & 0x20);
+      scsp_check_main_interrupt();
       return;
 
     case 0x2E: // MCIRE
       scsp.mcipd &= ~d;
+      scsp_check_main_interrupt();
       return;
     }
 }
@@ -4044,42 +4002,36 @@ scsp_update_monitor(void)
 #endif
 }
 
+/* Minuteries A, B, C (d'après SCSP.sv de MiSTer) : un compteur d'échantillons commun
+   (CNT, 7 bits) donne les cadences 1, 2, 4... 128 échantillons ; TIMx (8 bits, rangé dans
+   timxcnt << 8) avance au top choisi par TxCTL, et l'interruption est levée quand il passe
+   de FF à 00. Kronos levait l'interruption en arrivant à FF, avec un diviseur propre à
+   chaque minuterie. */
+static INLINE int scsp_timer_tick(s32 *cnt, u32 sd, u32 ce)
+{
+   int ovf;
+   if (!(ce >> sd & 1)) return 0;
+   ovf = ((*cnt >> 8) & 0xFF) == 0xFF;
+   *cnt = ((((*cnt >> 8) + 1) & 0xFF) << 8);
+   return ovf;
+}
+
 void
 scsp_update_timer (u32 len)
 {
-   scsp_sample_count += len;
-   scsp.timacnt += len << (8 - scsp.timasd);
-
-   if (scsp.timacnt >= 0xFF00)
+   while (len--)
    {
-      scsp_sound_interrupt(0x40);
-      scsp_main_interrupt(0x40);
-      scsp.timacnt -= 0xFF00;
-   }
-
-   scsp.timbcnt += len << (8 - scsp.timbsd);
-
-   if (scsp.timbcnt >= 0xFF00)
-   {
-      scsp_sound_interrupt(0x80);
-      scsp_main_interrupt(0x80);
-      scsp.timbcnt -= 0xFF00;
-   }
-
-   scsp.timccnt += len << (8 - scsp.timcsd);
-
-   if (scsp.timccnt >= 0xFF00)
-   {
-      scsp_sound_interrupt(0x100);
-      scsp_main_interrupt(0x100);
-      scsp.timccnt -= 0xFF00;
-   }
-
-   // 1F interrupt can't be accurate here...
-   if (len)
-   {
-      scsp_sound_interrupt(0x400);
-      scsp_main_interrupt(0x400);
+      const u32 c = (u32)scsp_sample_count & 0x7F;
+      u32 ce = 1, k, pend = 0x400;
+      for (k = 1; k < 8; k++) if ((c & ((1u << k) - 1)) == 0) ce |= 1u << k;
+      scsp_sample_count++;
+      if (scsp_timer_tick(&scsp.timacnt, scsp.timasd, ce)) pend |= 0x40;
+      if (scsp_timer_tick(&scsp.timbcnt, scsp.timbsd, ce)) pend |= 0x80;
+      if (scsp_timer_tick(&scsp.timccnt, scsp.timcsd, ce)) pend |= 0x100;
+      scsp.scipd |= pend;
+      scsp.mcipd |= pend;
+      scsp_check_interrupt();
+      scsp_check_main_interrupt();
    }
 }
 
@@ -4213,6 +4165,7 @@ scsp_midi_out_read (void)
 void FASTCALL
 scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_w++;
   if (hz_sh2_side()) { hz_sh2_write(1, 1, a, d); return; }
   a &= 0xFFF;
@@ -4319,6 +4272,7 @@ scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 void FASTCALL
 scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_w++;
   if (hz_sh2_side()) { hz_sh2_write(1, 2, a, d); return; }
   if (a & 1)
@@ -4400,6 +4354,7 @@ scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 void FASTCALL
 scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_w++;
   if (hz_sh2_side()) { hz_sh2_write(1, 4, a, d); return; }
   if (a & 3)
@@ -4449,6 +4404,7 @@ scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 u8 FASTCALL
 scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_r++;
   if (hz_sh2_side()) ScspHorizonIdle();  /* état du SCSP lu au rendez-vous */
   a &= 0xFFF;
@@ -4488,6 +4444,7 @@ scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
 u16 FASTCALL
 scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_r++;
   if (hz_sh2_side()) ScspHorizonIdle();  /* état du SCSP lu au rendez-vous */
   if (a & 1)
@@ -4576,6 +4533,7 @@ scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
 u32 FASTCALL
 scsp_r_d (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_r++;
   if (hz_sh2_side()) ScspHorizonIdle();  /* état du SCSP lu au rendez-vous */
   if (a & 3)
@@ -4640,9 +4598,10 @@ scsp_reset (void)
   scsp.midflag   = SCSP_MIDI_IN_EMP | SCSP_MIDI_OUT_EMP;
   scsp.midflag2  = 0;
 
-  scsp.timacnt   = 0xFF00;
-  scsp.timbcnt   = 0xFF00;
-  scsp.timccnt   = 0xFF00;
+  scsp.timacnt   = 0;   /* MiSTer : registres remis à 0 */
+  scsp.timbcnt   = 0;
+  scsp.timccnt   = 0;
+  scsp_sample_count = 0; /* compteur des cadences des minuteries (CNT de MiSTer) */
   scsp.timasd    = 0;
   scsp.timbsd    = 0;
   scsp.timcsd    = 0;
@@ -4654,6 +4613,8 @@ scsp_reset (void)
   scsp.scilv0    = 0;
   scsp.scilv1    = 0;
   scsp.scilv2    = 0;
+  scsp_main_line = 0;
+  if (scsp_irq_level != 0) { scsp_irq_level = 0; if (scsp.sintf) scsp.sintf(0); }
 
   for(slot = &(scsp.slot[0]); slot < &(scsp.slot[32]); slot++)
     {
@@ -4804,8 +4765,15 @@ scsp_init (u8 *scsp_ram, void (*sint_hand)(u32), void (*mint_hand)(void))
      d'exécution reste disponible pour comparaison (KRONOS_SCSP_THREAD=1). */
   /* Mode horizons par défaut (fil son parallèle et déterministe) ; KRONOS_SCSP_SYNC=1 :
      tout dans la boucle principale ; KRONOS_SCSP_THREAD=1 : ancien fil non déterministe. */
-  g_scsp_sync = (getenv("KRONOS_SCSP_THREAD") == NULL);
-  g_scsp_horizon = g_scsp_sync && (getenv("KRONOS_SCSP_SYNC") == NULL);
+  /* Décembre 2026 : mode exact par défaut (voir « Mode exact » plus bas) ; le fil son
+     par horizons d'une ligne reste disponible (KRONOS_SCSP_MODE=horizons) pour comparer. */
+  {
+    const char *m = getenv("KRONOS_SCSP_MODE");
+    const int horizons = (m != NULL && strcmp(m, "horizons") == 0) || getenv("KRONOS_SCSP_HORIZON") != NULL;
+    g_scsp_sync = (getenv("KRONOS_SCSP_THREAD") == NULL);
+    g_scsp_horizon = g_scsp_sync && horizons && (getenv("KRONOS_SCSP_SYNC") == NULL);
+    g_scsp_exact = g_scsp_sync && !g_scsp_horizon && (getenv("KRONOS_SCSP_SYNC") == NULL);
+  }
   thread_running = true;
   if (!g_scsp_sync) YabThreadStart(YAB_THREAD_SCSP, ScspAsynMainCpu, NULL);
   if (g_scsp_horizon) {
@@ -4926,11 +4894,14 @@ c68k_word_write (const u32 adr, u32 data)
 
 //////////////////////////////////////////////////////////////////////////////
 
+extern void M68KMusashiSetIRQAgo(s32 level, s32 ago);   /* m68kmusashi.c */
 static void
 c68k_interrupt_handler (u32 level)
 {
-  // send interrupt to 68k
-  M68K->SetIRQ ((s32)level);
+  /* Niveau vers le 68000. Le 68000 a pu dépasser de -savedcycles cycles la date du son en
+     finissant sa dernière instruction : le niveau est apparu ce nombre de cycles plus tôt
+     (règle de prise : m68kcpu.c). */
+  M68KMusashiSetIRQAgo((s32)level, savedcycles < 0 ? -savedcycles : 0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -4948,6 +4919,7 @@ scu_interrupt_handler (void)
 u8 FASTCALL
 SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0x7FFFF;
@@ -4970,6 +4942,7 @@ SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteByte (SH2_struct *context, u8* mem, u32 addr, u8 val)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0x7FFFF;
@@ -5009,6 +4982,7 @@ void SyncSh2And68k(SH2_struct *context){
 u16 FASTCALL
 SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -5039,6 +5013,7 @@ SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -5067,6 +5042,7 @@ SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 u32 FASTCALL
 SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -5102,6 +5078,7 @@ SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteLong (SH2_struct *context, u8* mem, u32 addr, u32 val)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -5288,6 +5265,7 @@ ScspDeInit (void)
 void
 M68KStart (void)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   if (IsM68KRunning == 0) {
     M68K->Reset ();
@@ -5302,6 +5280,7 @@ M68KStart (void)
 void
 M68KStop (void)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   if (IsM68KRunning == 1) {
     M68K->Reset();
@@ -5323,6 +5302,7 @@ void ScspHalt(void) {
 void
 ScspReset (void)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   scsp_reset();
   ScspUnLockThread();
@@ -5333,6 +5313,7 @@ ScspReset (void)
 int
 ScspChangeVideoFormat (int type)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) ScspHorizonIdle();
   fps = type ? 50.0 : 60.0;
   scspsoundlen = 44100 / (type ? 50 : 60);
@@ -5485,6 +5466,7 @@ ScspConvert32uto16s (s32 *srcL, s32 *srcR, s16 *dst, u32 len)
 void
 ScspReceiveCDDA (const u8 *sector)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) ScspHorizonIdle();  /* tampon CDDA et rythme du CD : état du fil son */
    // If buffer is half empty or less, boost timing for a bit until we've buffered a few sectors
    if (cdda_out_left < (sizeof(cddabuf.data) / 2))
@@ -5665,6 +5647,118 @@ u64 ScspSyncRun(u64 max_cycles)
   return done;
 }
 
+/* --- Mode exact (par défaut depuis décembre 2026) ---
+   Le 68000 et le SCSP avancent dans le fil principal, en retard sur les SH-2, et sont
+   rattrapés jusqu'à la date de l'accès avant tout accès d'un SH-2 ou de la SCU aux
+   registres du SCSP ou à la mémoire son (ScspExactSync), et à la fin de chaque tranche des
+   SH-2 (ScspExactSyncTo, appelé par sh2RunSpan). Un accès voit donc l'état du son à sa
+   date, et une interruption du SCSP vers la SCU part au plus tard à la fin de la tranche
+   où elle est levée ; celles des minuteries, prévisibles, bornent la tranche
+   (ScspExactNextEvent) et tombent à leur date.
+   Temps du son : cycles du 68000 (11,2896 MHz, 256 par échantillon) depuis le début de
+   l'image. Date d'un SH-2 : ses cycles depuis le début de l'image (SH2_struct.cycles),
+   convertis au prorata des durées de l'image (SH-2 : somme de la table des décilignes,
+   donnée par ScspExactFrameBegin ; son : 44100 x 256 / fps). Le 68000 exécute des
+   instructions entières : il peut dépasser la cible de quelques cycles, reportés
+   (savedcycles < 0). L'échantillon k est produit à la date 256 (k + 1) ; ses minuteries
+   peuvent interrompre le 68000, qui prend l'interruption à sa prochaine instruction.
+   Limite connue : les deux SH-2 s'exécutent l'un après l'autre sur une tranche ; un accès de
+   l'esclave daté avant la fin de la tranche du maître voit le son à la date déjà atteinte
+   (jamais de retour en arrière). */
+int g_scsp_exact = 0;
+static int ex_in_sound = 0;     /* rattrapage en cours : les accès viennent du 68000 ou du SCSP */
+static u64 ex_now = 0;          /* temps du son atteint dans l'image (cycles du 68000) */
+static u64 ex_frame = 188160;   /* durée de l'image du son */
+static u64 ex_sh2_frame = 1;    /* durée de l'image des SH-2 */
+unsigned long long g_scsp_exact_syncs = 0;  /* mesure : rattrapages qui ont fait avancer le son */
+
+static u64 ex_sh2_to_snd(u32 sh2_cycles)
+{
+  const u64 c = sh2_cycles < ex_sh2_frame ? sh2_cycles : ex_sh2_frame;
+  return ex_frame * c / ex_sh2_frame;
+}
+
+/* Fait avancer le 68000 et le SCSP jusqu'à la date target du son. */
+static void ex_run_to(u64 target)
+{
+  if (target > ex_frame) target = ex_frame;
+  if (target <= ex_now) return;
+  g_scsp_exact_syncs++;
+  ex_in_sound = 1;
+  while (ex_now < target)
+  {
+    const u64 next_sample = (ex_now / 256 + 1) * 256;
+    const u64 stop = target < next_sample ? target : next_sample;
+    MM68KExec((s32)(stop - ex_now));
+    ex_now = stop;
+    if (ex_now == next_sample) new_scsp_exec(512);
+  }
+  ex_in_sound = 0;
+}
+
+void ScspExactFrameBegin(u64 sh2_frame_cycles)
+{
+  ex_sh2_frame = sh2_frame_cycles ? sh2_frame_cycles : 1;
+  ex_frame = (u64)(44100 * 256) / (u64)fps;
+  ex_now = 0;
+}
+
+void ScspExactSyncTo(u32 sh2_cycles)
+{
+  if (!g_scsp_exact || ex_in_sound) return;
+  ex_run_to(ex_sh2_to_snd(sh2_cycles));
+}
+
+/* Accès d'un SH-2 (context) ou de la SCU (context NULL hors rattrapage : date du maître,
+   la SCU s'exécute après lui sur la tranche) à l'état du son. */
+static INLINE void ScspExactSync(SH2_struct *context)
+{
+  if (!g_scsp_exact || ex_in_sound) return;
+  ex_run_to(ex_sh2_to_snd(context ? context->cycles : MSH2->cycles));
+}
+
+/* Cycles SH-2 entre sh2_now et la prochaine interruption prévisible du SCSP vers la SCU
+   (débordement d'une minuterie ou échantillon autorisés par MCIEB), quand la ligne est
+   au repos (sinon aucun front n'est possible) ; un grand nombre s'il n'y en a pas. */
+u32 ScspExactNextEvent(u32 sh2_now)
+{
+  u64 best = (u64)-1;
+  u32 i;
+  if (!g_scsp_exact || !IsM68KRunning || scsp_main_line) return 0x7FFFFFFF;
+  if (scsp.mcieb & 0x400) best = 1;
+  for (i = 0; i < 3; i++)
+  {
+    const u32 bit = 0x40u << i;
+    const s32 cnt = i == 0 ? scsp.timacnt : (i == 1 ? scsp.timbcnt : scsp.timccnt);
+    const u32 sd = i == 0 ? scsp.timasd : (i == 1 ? scsp.timbsd : scsp.timcsd);
+    const u32 p = 1u << sd, c = (u32)scsp_sample_count;
+    const u64 ticks = 0x100 - ((cnt >> 8) & 0xFF);  /* tops jusqu'au passage de FF à 00 */
+    /* l'échantillon produit avec le compteur c donne un top si c est multiple de p */
+    const u64 n = (u64)((p - (c & (p - 1))) & (p - 1)) + (ticks - 1) * p + 1;
+    if (!(scsp.mcieb & bit)) continue;
+    if (n < best) best = n;
+  }
+  if (best == (u64)-1) return 0x7FFFFFFF;
+  {
+    /* l'échantillon n (1 = le prochain) est produit à la date (ex_now / 256 + n) x 256 */
+    const u64 t = (ex_now / 256 + best) * 256;
+    const u64 sh2 = (t * ex_sh2_frame + ex_frame - 1) / ex_frame;
+    if (sh2 <= sh2_now) return 1;
+    return sh2 - sh2_now > 0x7FFFFFFF ? 0x7FFFFFFF : (u32)(sh2 - sh2_now);
+  }
+}
+
+/* Fin d'image : le son rattrape la fin de son image, produit la sortie et repart de 0. */
+void ScspExactFrameEnd(void)
+{
+  if (!g_scsp_exact) return;
+  ex_run_to(ex_frame);
+  ScspInternalVars->scsptiming2 = 0;
+  ScspInternalVars->scsptiming1 = scsplines;
+  ScspExecAsync();
+  ex_now = 0;
+}
+
 /* --- Fil son par horizons --- */
 
 static void hz_apply_sh2_ops(const SndLog* l) {
@@ -5803,6 +5897,7 @@ void ScspHorizonLine(u64 cycles, int frame_end) {
 
 void ScspAddCycles(u64 cycles)
 {
+    if (g_scsp_exact) return;  /* mode exact : ScspExactFrameBegin */
     if (g_scsp_horizon) {
       hz_frame_add += cycles;
       return;
@@ -6201,7 +6296,20 @@ void SoundStateSync(StateIO *io)
   ST64(io, sync_budget); STS32(io, sync_frame); STS32(io, sync_frame_done);
   ST64(io, hz_frame_add);
   STS32(io, hz_pending_irq);
+  if (io->version >= 2) {
+    /* Version 2 (décembre 2026) : son au cycle près (mode exact) et lignes d'interruption ;
+       l'état ajouté au 68000 est écrit avec lui (M68KMusashiStateSync). */
+    ST32(io, scsp_irq_level);
+    STS32(io, scsp_main_line);
+    ST64(io, ex_now); ST64(io, ex_frame); ST64(io, ex_sh2_frame);
+  }
 
+  if (io->loading && io->version < 2) {
+    /* ancienne sauvegarde : lignes d'interruption déduites des registres */
+    scsp_main_line = (scsp.mcipd & scsp.mcieb & 0x7FF) != 0;
+    scsp_irq_level = 0xFF;          /* forcé : scsp_check_interrupt présente le niveau au 68000 */
+    scsp_check_interrupt();
+  }
   if (io->loading) {
     hz_sh2_mem4b = scsp.mem4b;
     hz_copy_dirty = 1;     // la copie de la mémoire son vue par les SH-2 est reprise en entier
