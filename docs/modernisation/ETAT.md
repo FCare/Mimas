@@ -753,3 +753,23 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   les scènes sont comparées en parallèle. PROVISOIRE : onze scènes de réduction de NBG0/NBG1
   rendues différemment d'un lancement à l'autre par Kronos (marquées `~` dans les références,
   statut seul comparé) ; cause à trouver dans le rendu Vulkan (`tests/materiel/ECARTS.md`).
+
+## Écarts du banc matériel corrigés (branche `ecarts-banc`, 6 décembre 2026)
+
+Branche partie de `modernisation` (b6fd2a833) avec `banc-materiel` (99621bd58) fusionnée, non
+fusionnée dans `modernisation` (accord de Francois attendu). Détail des correctifs, de leurs sources
+et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de l'émulateur ».
+
+- Banc matériel : 955 conformes sur 1194 avant (NTSC), 1016 sur 1226 après (section SMPC en plus).
+- Corrigé : CRAM repliée (mode 0 écrit dans les deux moitiés, indice sur 11 bits) ; décalage de couleur
+  exact (toute image sortait avec +1 par composante) ; code transparent RVB du VDP1 au bit 15 ; fenêtres
+  aux coordonnées hors de l'écran ; SMPC (SETTIME, OREG31, octets d'état, durée des commandes) ; rapport
+  du fond en deuxième image ; CEF du VDP1 à l'écriture de PTMR = 1.
+- Conséquence pour la non-régression : toutes les empreintes d'image changent (une unité sur 8 bits),
+  et la durée des commandes du SMPC décale d'une image ou plus trois jeux de la campagne (Batsugun,
+  Konami Antiques MSX, Astra Superstars). Les campagnes se comparent donc point par point avec une
+  tolérance, pas par empreinte ; les empreintes de référence sont à réenregistrer à la fusion.
+- PROVISOIRE : durée d'INTBACK avec périphériques inchangée (hors du banc) ; `SNDON DUREE` en écart en
+  PAL (la durée d'une commande est comptée par pas de ligne, 20 cycles du SMPC de jeu).
+- Non traité ici : RBG (refaits par le fil « rendu Vulkan seul »), tracé exact du VDP1, tampon du VDP1
+  en 8 bits, en rotation et en double entrelacement, compteurs H et V.
