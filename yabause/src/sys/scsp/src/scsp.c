@@ -5728,10 +5728,10 @@ static INLINE void ScspExactSync(SH2_struct *context)
 {
   if (!g_scsp_exact || ex_in_sound) return;
   {
-    /* mode exact de l'ordonnanceur (bus-cycle-exact) : temps de l'image = cycles + frameOff, le
-       même pour les deux SH-2 (l'esclave démarré en cours d'image a un frameOff) */
+    /* bus partagé (mode exact et référence à un cycle, bus-cycle-exact) : temps de l'image =
+       cycles + frameOff, le même pour les deux SH-2 (l'esclave démarré en cours d'image a un frameOff) */
     const SH2_struct *c = context ? context : MSH2;
-    ex_run_to(ex_sh2_to_snd(g_exact_mode ? c->cycles + (u32)c->frameOff : c->cycles));
+    ex_run_to(ex_sh2_to_snd(g_bus_arb ? c->cycles + (u32)c->frameOff : c->cycles));
   }
 }
 

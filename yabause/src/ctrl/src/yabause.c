@@ -1101,7 +1101,15 @@ static void sh2RunSpanExact(int nb_cycles) {
       ScspExactSyncTo(t);
       if (ev < 0x7FFFFFFFu && (s32)(t + ev - limit) < 0) limit = t + (ev ? ev : 1);
     }
+    { static int et = -1; static u32 ef, e0, e1;   // KRONOS_ETRACE=image:de:à : décisions du mode exact (étude)
+      if (et < 0) { const char *e = getenv("KRONOS_ETRACE"); et = e && sscanf(e, "%u:%u:%u", &ef, &e0, &e1) == 3; }
+      if (et && yabsys.frame_count == ef && t >= e0 && t <= e1)
+        fprintf(stderr, "[exact] %s t=%u autre=%d limite=%u scu=%u\n", sh->isslave ? "esclave" : "maître", t, other ? (int)sh2Now(other) : -1, limit, ScuNow()); }
     exactWindow(sh, limit);
+    { static int et2 = -1; static u32 ef2, e02, e12;
+      if (et2 < 0) { const char *e = getenv("KRONOS_ETRACE"); et2 = e && sscanf(e, "%u:%u:%u", &ef2, &e02, &e12) == 3; }
+      if (et2 && yabsys.frame_count == ef2 && t >= e02 && t <= e12)
+        fprintf(stderr, "[exact]   -> %s fin %u\n", sh->isslave ? "esclave" : "maître", sh2Now(sh)); }
   }
   scuAdvanceTo(end);
   if (g_scsp_exact) ScspExactSyncTo(end);
@@ -1141,7 +1149,7 @@ static void sh2RunSpan(int nb_cycles) {
       if (g_scsp_exact) {
         /* prochaine interruption prévisible du son vers la SCU (minuteries) : la tranche
            s'arrête à sa date */
-        const u32 ev = ScspExactNextEvent(MSH2->cycles);
+        const u32 ev = ScspExactNextEvent(g_bus_arb ? sh2Now(MSH2) : MSH2->cycles);   // référence : temps de l'image, comme le mode exact
         if ((u32)step > ev) step = (int)ev;
       }
       int cycles_to_run = (nb_cycles >= step)?step:nb_cycles;
@@ -1168,7 +1176,7 @@ static void sh2RunSpan(int nb_cycles) {
       PROFILE_STOP("SCU");
       /* Son (mode exact) : rattrapé jusqu'à la fin de la tranche, pour que ses interruptions
          vers la SCU partent au plus tard ici (les accès des SH-2 le rattrapent eux-mêmes). */
-      if (g_scsp_exact) ScspExactSyncTo(MSH2->cycles);
+      if (g_scsp_exact) ScspExactSyncTo(g_bus_arb ? sh2Now(MSH2) : MSH2->cycles);
     }
 
 }

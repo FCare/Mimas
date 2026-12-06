@@ -212,7 +212,15 @@ premier accès partagé demande la reprise d'instruction d'`ExecSave` (interpré
 l'intervalle oblige à revenir en arrière (copie de l'état de l'esclave au début de l'avance,
 réexécution jusqu'à l'instant de l'écriture). Ce n'est pas fait.
 
-## Fusion avec la branche `son-68k` (SCSP au cycle)
+## Fusion avec la branche `son-68k` (SCSP au cycle) — faite le 6 décembre 2026 au soir
+
+Faite (fusion de `modernisation` dans `bus-cycle-exact`, puis l'inverse) selon les points
+ci-dessous. Avec le bus partagé, le temps donné au SCSP est le temps de l'image (`cycles +
+frameOff`) dans la référence comme dans le mode exact : sinon Astal divergeait à l'image 642.
+Après la fusion, mode par défaut, jeux de référence (6000 images) : cinq empreintes inchangées ;
+NiGHTS, Virtua Fighter 2 et 3D Baseball changent (mêmes scènes, décalées dans le temps ; planche
+regardée) et ont été réenregistrées.
+
 
 Le fil son borne la tranche de `sh2RunSpan` par `ScspExactNextEvent` puis la fait suivre de
 `ScspExactSyncTo`, appelle `ScspExactFrameBegin`/`ScspExactFrameEnd` dans `YabauseEmulate`, et
