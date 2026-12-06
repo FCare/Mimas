@@ -136,8 +136,6 @@ list(APPEND SOURCES
   ${SRC}/core/video/vulkan/vidcs.c
   ${SRC}/core/video/vulkan/vdp1_compute.c
   ${SRC}/core/video/vulkan/vidshared.c
-  ${SRC}/core/video/vulkan/yglcache.c
-  ${SRC}/core/video/vulkan/ygl_quads.c
   ${SRC}/core/video/vulkan/ygl_state.c
   ${SRC}/core/video/vulkan/vdp2_compose_glsl.c
   ${SRC}/core/video/vulkan/output_glsl.c)

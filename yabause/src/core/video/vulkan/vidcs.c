@@ -37,6 +37,7 @@
 #include "yui.h"
 #include "vdp1_compute.h"
 #include "vk_nbg.h"
+extern void vk_vdp1_sync(void);  /* vk_vdp1_fil.c */
 
 
 #define Y_MAX(a, b) ((a) > (b) ? (a) : (b))
@@ -258,9 +259,6 @@ int VIDCSInit(void)
   if (YglInit(2048, 1024, 8) != 0)
     return -1;
 
-  for (int i=0; i<SPRITE; i++)
-    YglReset(_Ygl->vdp2levels[i]);
-
   memset(_Ygl->last_back_color, 0x0, 4*sizeof(float));
   _Ygl->vdp1ratio = 1.0;
   if (VIDCore->SetupVdp1Scale) VIDCore->SetupVdp1Scale((int)_Ygl->vdp1ratio);
@@ -309,7 +307,6 @@ void waitVdp2DrawScreensEnd(int sync) {
   YglCheckFBSwitch(0);
   if (vdp2busy == 1) {
     WaitVdp2Async(sync);
-    YglTmPush(YglTM_vdp2);
     if (VIDCore != NULL) {
       VIDCSReadColorOffset();
       VIDCore->composeFB(&Vdp2Lines[0]);
@@ -867,13 +864,6 @@ static void vk_apply_resolution(int tvmd)
   vk_vdp2_sync();
   Vdp2SetResolution(tvmd);
   vk_applied_tvmd = tvmd;
-  if (_Ygl->rwidth > YglTM_vdp2->width) {
-    int new_width = _Ygl->rwidth;
-    int new_height = YglTM_vdp2->height;
-    YglTMDeInit(&YglTM_vdp2);
-    YglTM_vdp2 = YglTMInit(new_width, new_height);
-  }
-  YglTmPull(YglTM_vdp2, 0);
 }
 
 /* Sauvegarde d'état (vdp2.c, Vdp2StateSync) : après un chargement, le rendu doit être
