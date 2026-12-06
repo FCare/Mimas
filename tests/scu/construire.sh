@@ -15,7 +15,8 @@ incs=()
 while IFS= read -r d; do incs+=("-I$d"); done < <(find "$src/sys" "$src/core" "$src/ctrl" "$src/utils" -type d \( -name include -o -name common \) | sort)
 incs+=("-I$src" "-I$src/ctrl/threads" "-I$src/core/video" "-I$src/libretro/libretro-common/include")
 objs=()
-for f in "$src/sys/scu/src/scu.c" "$src/sys/scu/src/scudsp.c"; do
+# savestate_io.c : primitives des sauvegardes d'état dont scu.c se sert (absent des copies plus anciennes)
+for f in "$src/sys/scu/src/scu.c" "$src/sys/scu/src/scudsp.c" "$src/sys/state/src/savestate_io.c"; do
   [ -f "$f" ] || continue
   o="$sortie/$(basename "$f" .c).o"; gcc -O2 -w "${defs[@]}" "${incs[@]}" -c "$f" -o "$o"; objs+=("$o")
 done

@@ -40,6 +40,7 @@ set(SOURCES
   ${SRC}/tools/junzip/junzip.c
   ${SRC}/sys/memory/src/memory.c
   ${SRC}/sys/state/src/savestate.c
+  ${SRC}/sys/state/src/savestate_io.c
   ${SRC}/sys/state/src/savestate_info.c
   ${SRC}/ctrl/src/movie.c
   ${SRC}/utils/src/netlink.c

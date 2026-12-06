@@ -19,7 +19,7 @@ extern "C" {
 
 /* Drapeaux de section */
 #define KSS_SEC_DEFLATE 0x01   /* charge utile compressée (zlib, flux deflate) */
-#define KSS_SEC_LEGACY  0x02   /* charge utile héritée de Yabause : structures brutes, dépend de l'ABI */
+/* 0x02 : réservé (a désigné, pendant la migration, les blocs bruts hérités de Yabause) */
 
 /* En-tête décodé (savestate_info.c, sans dépendance à l'émulateur). */
 typedef struct {
@@ -90,7 +90,7 @@ typedef struct StateIO {
   int loading;
   int error;      /* lecture au-delà de la section, mémoire épuisée */
   int version;    /* version de la section en cours */
-  int flags;      /* drapeaux de section posés par l'unité à l'écriture (KSS_SEC_LEGACY) */
+  int flags;      /* drapeaux de section posés par l'unité à l'écriture (aucun pour l'instant) */
 } StateIO;
 
 void StateSync8(StateIO *io, uint8_t *v);
@@ -100,9 +100,6 @@ void StateSync64(StateIO *io, uint64_t *v);
 void StateSyncBytes(StateIO *io, void *p, size_t n);
 void StateSyncArray16(StateIO *io, void *p, size_t n);   /* n éléments de 16 bits */
 void StateSyncArray32(StateIO *io, void *p, size_t n);   /* n éléments de 32 bits */
-/* Pont vers une unité pas encore migrée : son ancien bloc Yabause (structures brutes) est
-   rangé tel quel dans la section, marquée KSS_SEC_LEGACY. */
-void StateSyncLegacy(StateIO *io, const char *tag, int (*save)(void **), int (*load)(const void *, int, int));
 
 /* La largeur écrite est dans le nom : indépendante du type C du champ (int, enum, champ de
    bits, booléen...). */

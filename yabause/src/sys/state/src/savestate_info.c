@@ -37,7 +37,7 @@ const char *KssErrorText(int err) {
     case KSS_ERR_CRC: return "somme de contrôle fausse (fichier abîmé)";
     case KSS_ERR_GAME: return "sauvegarde d'un autre jeu";
     case KSS_ERR_SECTION: return "section illisible ou de version inconnue";
-    case KSS_ERR_ABI: return "section héritée écrite par une autre architecture";
+    case KSS_ERR_ABI: return "écrite sur une machine de boutisme différent";
     case KSS_ERR_MEMORY: return "mémoire épuisée";
     case KSS_ERR_NOT_READY: return "machine pas prête";
     default: return "erreur inconnue";
@@ -152,8 +152,7 @@ int KssDescribe(const void *data, size_t size, char *out, size_t out_size) {
   for (i = 0; i < h.nb_sections; i++) {
     if ((err = KssNextSection(data, size, &pos, &s)) != 0) return err;
     raw += s.raw_size;
-    add(out, out_size, &n, "  %-4s v%-2u %8u octets (%8u décompressés) CRC %08X%s\n", s.tag, s.version, s.stored_size, s.raw_size, s.crc,
-        (s.flags & KSS_SEC_LEGACY) ? " [héritée, structures brutes]" : "");
+    add(out, out_size, &n, "  %-4s v%-2u %8u octets (%8u décompressés) CRC %08X\n", s.tag, s.version, s.stored_size, s.raw_size, s.crc);
   }
   add(out, out_size, &n, "total décompressé : %zu octets\n", raw);
   if (pos + 8 > size || memcmp((const uint8_t *)data + pos, "KSSE", 4) != 0) return KSS_ERR_TRUNCATED;

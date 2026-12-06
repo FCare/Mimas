@@ -37,100 +37,6 @@ static int kss_level = 6;
 void YabStateSetCompression(int level) { kss_level = level < 0 ? 0 : (level > 9 ? 9 : level); }
 
 /* ------------------------------------------------------------------------------------ */
-/* Primitives : petit-boutiste, largeur fixe.                                            */
-
-static int io_room(StateIO *io, size_t n) {
-  if (io->error) return 0;
-  if (io->loading) {
-    if (n > io->size - io->pos) { io->error = 1; return 0; }
-    return 1;
-  }
-  if (io->pos + n > io->cap) {
-    size_t cap = io->cap ? io->cap * 2 : 1 << 16;
-    uint8_t *p;
-    while (cap < io->pos + n) cap *= 2;
-    p = (uint8_t *)realloc(io->buf, cap);
-    if (p == NULL) { io->error = 1; return 0; }
-    io->buf = p;
-    io->cap = cap;
-  }
-  return 1;
-}
-
-void StateSync8(StateIO *io, uint8_t *v) {
-  if (!io_room(io, 1)) { if (io->loading) *v = 0; return; }
-  if (io->loading) *v = io->buf[io->pos]; else io->buf[io->pos] = *v;
-  io->pos += 1;
-}
-
-void StateSync16(StateIO *io, uint16_t *v) {
-  uint8_t *p;
-  if (!io_room(io, 2)) { if (io->loading) *v = 0; return; }
-  p = io->buf + io->pos;
-  if (io->loading) *v = (uint16_t)(p[0] | (p[1] << 8));
-  else { p[0] = (uint8_t)*v; p[1] = (uint8_t)(*v >> 8); }
-  io->pos += 2;
-}
-
-void StateSync32(StateIO *io, uint32_t *v) {
-  uint8_t *p;
-  if (!io_room(io, 4)) { if (io->loading) *v = 0; return; }
-  p = io->buf + io->pos;
-  if (io->loading) *v = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-  else { p[0] = (uint8_t)*v; p[1] = (uint8_t)(*v >> 8); p[2] = (uint8_t)(*v >> 16); p[3] = (uint8_t)(*v >> 24); }
-  io->pos += 4;
-}
-
-void StateSync64(StateIO *io, uint64_t *v) {
-  uint32_t lo = (uint32_t)*v, hi = (uint32_t)(*v >> 32);
-  StateSync32(io, &lo);
-  StateSync32(io, &hi);
-  if (io->loading) *v = (uint64_t)lo | ((uint64_t)hi << 32);
-}
-
-void StateSyncBytes(StateIO *io, void *p, size_t n) {
-  if (!io_room(io, n)) { if (io->loading) memset(p, 0, n); return; }
-  if (io->loading) memcpy(p, io->buf + io->pos, n); else memcpy(io->buf + io->pos, p, n);
-  io->pos += n;
-}
-
-void StateSyncArray16(StateIO *io, void *p, size_t n) {
-  uint16_t *a = (uint16_t *)p;
-  size_t i;
-  for (i = 0; i < n; i++) StateSync16(io, &a[i]);
-}
-
-void StateSyncArray32(StateIO *io, void *p, size_t n) {
-  uint32_t *a = (uint32_t *)p;
-  size_t i;
-  for (i = 0; i < n; i++) StateSync32(io, &a[i]);
-}
-
-void StateSyncLegacy(StateIO *io, const char *tag, int (*save)(void **), int (*load)(const void *, int, int)) {
-  if (io->loading) {
-    int version = 0, chunk = 0;
-    const void *stream = io->buf + io->pos;
-    if (io->size - io->pos < 12) { io->error = 1; return; }
-    MemStateSetOffset(0);
-    if (MemStateCheckRetrieveHeader(stream, tag, &version, &chunk) != 0 || chunk < 0 || (size_t)chunk > io->size - io->pos - 12) { io->error = 1; return; }
-    load(stream, version, chunk);
-    io->pos += 12 + (size_t)chunk;
-  } else {
-    size_t n;
-    void *stream;
-    MemStateSetOffset(0);
-    save(NULL);   /* première passe : taille */
-    n = (size_t)MemStateGetOffset();
-    if (!io_room(io, n)) return;
-    stream = io->buf + io->pos;
-    MemStateSetOffset(0);
-    save(&stream);
-    io->pos += n;
-    io->flags |= KSS_SEC_LEGACY;
-  }
-}
-
-/* ------------------------------------------------------------------------------------ */
 /* Table des unités. L'ordre est celui de l'écriture et du chargement.                   */
 
 void YabauseStateSync(StateIO *io);      /* yabause.c : ligne de temps de la machine */
@@ -222,7 +128,7 @@ static void fill_header(uint8_t *p, uint32_t nb_sections, uint32_t file_size, ui
   wr32(p + 80, yabsys.frame_count);
   wr32(p + 84, nb_sections);
   wr64(p + 88, g_master_cycles);
-  p[96] = (uint8_t)(yabsys.usecache != 0);
+  p[96] = 1;   /* cache du SH-2 : toujours émulé (l'option n'existe plus) */
   p[97] = (uint8_t)(CartridgeArea ? CartridgeArea->carttype : 0);
   p[98] = scsp_mode();
   p[99] = yabsys.isSTV;
@@ -358,7 +264,6 @@ static void report_origin(const KssHeader *h) {
            (unsigned long long)h->git_diff_hash, (unsigned long long)KRONOS_GIT_DIFF_HASH);
   if (h->bios_crc != bios_crc()) YuiMsg("ATTENTION : BIOS différent (fichier %08X, chargé %08X)\n", h->bios_crc, bios_crc());
   if (h->sh2_core != sh2_core_kind()) YuiMsg("Note : cœur SH-2 différent de celui de la sauvegarde (fichier %u, courant %u)\n", h->sh2_core, sh2_core_kind());
-  if (h->use_cache != (uint8_t)(yabsys.usecache != 0)) YuiMsg("ATTENTION : réglage « cache émulé » différent de celui de la sauvegarde\n");
   if (h->scsp_mode != scsp_mode()) YuiMsg("ATTENTION : mode du fil son différent de celui de la sauvegarde\n");
   if (h->quantum != (uint16_t)quantum || h->signal_window != (uint8_t)signal_on)
     YuiMsg("ATTENTION : quantum des SH-2 différent (fichier %u/%u, courant %d/%d)\n", h->quantum, h->signal_window, quantum, signal_on);
@@ -379,6 +284,8 @@ int YabStateLoad(const void *buffer, size_t size) {
   if (err) { YuiMsg("Sauvegarde d'état refusée : %s\n", KssErrorText(err)); return err; }
   if ((err = quiesce()) != 0) return err;
   report_origin(&h);
+  /* Les RAM sont écrites dans la disposition mémoire de l'hôte : même boutisme exigé. */
+  if ((h.abi & 1) != (host_abi() & 1)) { YuiMsg("Sauvegarde d'état refusée : %s\n", KssErrorText(KSS_ERR_ABI)); return KSS_ERR_ABI; }
   if (cdip != NULL && (strncmp(h.game_id, cdip->itemnum, 11) != 0 || h.game_crc != cdip->ipcrc)) {
     YuiMsg("Sauvegarde d'état refusée : elle vient du jeu %s (CRC %08X), le disque chargé est %s (CRC %08X)\n", h.game_id, h.game_crc,
            cdip->itemnum, cdip->ipcrc);
@@ -399,7 +306,6 @@ int YabStateLoad(const void *buffer, size_t size) {
       err = KSS_ERR_SECTION;
       break;
     }
-    if ((s->flags & KSS_SEC_LEGACY) && h.abi != host_abi()) { err = KSS_ERR_ABI; break; }
     raw[i] = (uint8_t *)malloc(s->raw_size ? s->raw_size : 1);
     if (raw[i] == NULL) { err = KSS_ERR_MEMORY; break; }
     if (s->flags & KSS_SEC_DEFLATE) {
