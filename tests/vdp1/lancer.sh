@@ -30,7 +30,7 @@ un() {
   if [ ! -f "$j" ]; then
     VDP1REF_JOURNAL="$j.$$" timeout 300 "$out/mister/vdp1ref" "$e" /dev/null >/dev/null 2>&1 && mv "$j.$$" "$j" || { rm -f "$j.$$"; echo "$g MISTER-ECHEC"; return; }
   fi
-  echo "$g $("$out/compare" "$e" "$j")"
+  echo "$g $("$out/compare" "$e" "$j" gpu)"
 }
 export -f un
 seq "$g0" $((g0 + n - 1)) | xargs -P "$jobs" -I{} bash -c 'un {}' > "$out/resultats.txt"

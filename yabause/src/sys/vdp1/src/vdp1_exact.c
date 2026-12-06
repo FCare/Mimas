@@ -147,230 +147,288 @@ static uint32_t spr_addr(uint32_t offsy, uint32_t srca, int cm) {
   }
 }
 
+/* =========================================================================================
+   Tracé d'une ligne (boucle CMDS_NSPR_DRAW / SSPR_DRAW / LINE_DRAW / AA_DRAW / LINE_END)
+   ========================================================================================= */
+
+enum { E_NSPR = 0, E_SSPR = 1, E_LINE = 2, E_AA = 3, E_END = 4, E_FIN = 5 };
+
+/* Motif k de la file d'une ligne : texel de la rangée lu à PAT_CNT = depart + k * pas (à
+   l'envers si TEXT_DIRX), réduit par GetSprData. */
+static uint16_t texel(const V1xCmd* c, const V1xLigne* l, const V1xMemoire* m, uint32_t k) {
+  uint32_t pc = l->tex_depart + k * l->tex_pas, a, w = c->w;
+  int cm = (int)((c->pmod >> 3) & 7);
+  switch (cm) {
+    case 0: case 1: a = !l->tex_dirx ? l->tex_base + (pc >> 2) : l->tex_base + ((w >> 2) - (pc >> 2) - 1); break;
+    case 2: case 3: case 4: a = !l->tex_dirx ? l->tex_base + (pc >> 1) : l->tex_base + ((w >> 1) - (pc >> 1) - 1); break;
+    default: a = !l->tex_dirx ? l->tex_base + pc : l->tex_base + (w - pc - 1); break;
+  }
+  return get_spr_data(vram_w(m, mk(a, 18)), cm, (pc & 3) ^ (l->tex_dirx ? 3u : 0u));
+}
+
+/* Tête de la file : le motif `pr` s'il a été écrit ; au-delà, la case (pr mod 2) de la mémoire de
+   la file, qui garde le motif écrit deux places plus tôt (VDP1_PAT_FIFO a deux mots : son
+   paramètre l vaut 1 par défaut), ou celui d'une ligne précédente. */
+static uint16_t fifo_tete(const V1xCmd* c, const V1xLigne* l, const V1xMemoire* m, uint32_t pr, const uint16_t perime[2],
+                          long* hors_file) {
+  if (!l->spr_read || l->tex_total == 0) return 0;
+  if (pr < l->tex_total) return texel(c, l, m, pr);
+  if (hors_file) (*hors_file)++;
+  if (l->tex_total >= 2) return texel(c, l, m, l->tex_total - 2);
+  return perime[l->tex_total & 1];
+}
+
+/* Mémoire de la file après la ligne : la lecture en VRAM n'a que deux motifs d'avance sur le
+   tracé, les deux derniers écrits restent. */
+static void fifo_fin(const V1xCmd* c, const V1xLigne* l, const V1xMemoire* m, uint32_t pr, uint16_t perime[2]) {
+  uint32_t w = l->tex_total, j;
+  if (!l->spr_read) return;
+  if (w > pr + 2) w = pr + 2;
+  for (j = w > 2 ? w - 2 : 0; j < w; j++) perime[j & 1] = texel(c, l, m, j);
+}
+
+uint16_t v1x_appliquer(const V1xCmd* c, const V1xFragment* f, uint16_t fond, V1xEcriture* e) {
+  int tvm = (int)(c->tvmr & 7), mon = (int)((c->pmod >> 15) & 1), ccb = (int)(c->pmod & 7);
+  uint16_t calc = mon ? fond : !(tvm & 1) ? color_calc(f->orig, fond, f->gour, ccb) : f->orig, d, o = fond;
+  uint8_t wb;
+  if ((tvm & 1) == 0) {
+    d = (uint16_t)(calc | (mon << 15));
+    wb = 3;
+  } else {
+    d = (uint16_t)(((calc & 0xFF) << 8) | (calc & 0xFF) | (mon << 15));
+    wb = (uint8_t)(((((f->x & 1) ^ 1) << 1) | (f->x & 1)) | (mon ? 3 : 0));
+  }
+  if (wb & 2) o = (uint16_t)((o & 0x00FF) | (d & 0xFF00));
+  if (wb & 1) o = (uint16_t)((o & 0xFF00) | (d & 0x00FF));
+  if (e) { e->adr = f->adr; e->val = d; e->we = wb; }
+  return o;
+}
+
+/* État de l'étage d'écriture et de la boucle pendant une ligne */
+typedef struct {
+  uint32_t ax, ay, le, te, aax, aay, aa, pr, rang;
+  int ec_find;
+  GFP g, gs;
+  Pattern draw_pat;
+  uint32_t draw_gh;
+} T;
+
+/* Écriture d'un point (contrôleur du tampon) : rend 1 et remplit f si le point est écrit. */
+static int point(const V1xCmd* c, const T* t, uint32_t x, uint32_t y, V1xFragment* f) {
+  int tvm = (int)(c->tvmr & 7), die = (int)((c->fbcr >> 3) & 1);
+  uint32_t p = c->pmod;
+  int cm = (int)((p >> 3) & 7), spd = (p >> 6) & 1, ecd = (p >> 7) & 1, clip = (p >> 10) & 1, cmod = (p >> 9) & 1;
+  uint16_t orig;
+  int tp, ec, sclip, uclip;
+  uint32_t fy, a;
+  if (!(c->comm & 4)) {
+    switch (cm) {
+      case 0: orig = (uint16_t)((c->colr & 0xFFF0) | (t->draw_pat.c & 0xF)); break;
+      case 1: orig = c->clt[t->draw_pat.c & 0xF]; break;
+      case 2: orig = (uint16_t)((c->colr & 0xFFC0) | (t->draw_pat.c & 0x3F)); break;
+      case 3: orig = (uint16_t)((c->colr & 0xFF80) | (t->draw_pat.c & 0x7F)); break;
+      case 4: orig = (uint16_t)((c->colr & 0xFF00) | (t->draw_pat.c & 0xFF)); break;
+      default: orig = t->draw_pat.c; break;
+    }
+    tp = t->draw_pat.tp;
+    ec = t->draw_pat.ec;
+  } else {
+    orig = (uint16_t)c->colr;
+    tp = 0;
+    ec = 0;
+  }
+  sclip = !(x >> 10) && (x & 0x3FF) <= (c->sx2 & 0x3FF) && !(y >> 10) && (y & 0x3FF) <= (c->sy2 & 0x3FF);
+  uclip = !(x >> 10) && (x & 0x3FF) >= (c->ux1 & 0x3FF) && (x & 0x3FF) <= (c->ux2 & 0x3FF) &&
+          !(y >> 10) && (y & 0x3FF) >= (c->uy1 & 0x3FF) && (y & 0x3FF) <= (c->uy2 & 0x3FF);
+  if (!((!tp || spd) && (!ec || ecd) && sclip && ((uclip ^ cmod) || !clip))) return 0;
+  fy = die ? ((y >> 1) & 0x1FF) : (y & 0x1FF);
+  if ((tvm & 1) == 0) a = ((fy & 0xFF) << 9) | (x & 0x1FF);
+  else if ((tvm & 3) == 1) a = ((fy & 0xFF) << 9) | ((x >> 1) & 0x1FF);
+  else a = ((fy & 0x1FF) << 8) | ((x >> 1) & 0xFF);
+  f->adr = a & 0x1FFFF;
+  f->x = x;
+  f->orig = orig;
+  f->gour = (uint16_t)t->draw_gh;
+  f->rang = t->rang;
+  return 1;
+}
+
+uint32_t v1x_tracer_ligne(const V1xCmd* c, const V1xLigne* l, const V1xMemoire* m, uint16_t perime[2],
+                          V1xRappelPoint rappel_point, void* ctx, long* hors_file) {
+  T t;
+  int st = (int)l->etat, i;
+  uint32_t p = c->pmod;
+  int cm = (int)((p >> 3) & 7), ecd = (p >> 7) & 1, mesh = (p >> 8) & 1, pclp = (p >> 11) & 1;
+  int die = (int)((c->fbcr >> 3) & 1), dil = (int)((c->fbcr >> 2) & 1);
+  int32_t x1 = S13(l->scx1), x2 = S13(l->scx2), y1 = S13(l->scy1), y2 = S13(l->scy2);
+  const uint32_t ix = l->dirx ? 0xFFFu : 1u, iy = l->diry ? 0xFFFu : 1u;
+  memset(&t, 0, sizeof(t));
+  t.ax = l->ax; t.ay = l->ay; t.le = l->le; t.te = l->te;
+  for (i = 0; i < 3; i++) { t.g.v[i] = l->g[i]; t.g.dir[i] = 0; t.gs.v[i] = l->gs[i]; t.gs.dir[i] = l->gdir[i]; }
+  for (;;) {
+    int lds = 0, txrs = 0, aa_step = 0, pec, ec_old = t.ec_find, fin = 0;
+    uint32_t nte = 0, nle = 0, x, y;
+    Pattern pat;
+    if (st == E_FIN) break;
+    if (m->max_pas && t.rang > (uint32_t)m->max_pas) break;
+    /* logique combinatoire */
+    if (st == E_NSPR) { lds = 1; txrs = 1; }
+    else if (st == E_SSPR || st == E_LINE) {
+      if (c->comm >= 4) lds = 1;
+      else {
+        if (!B13(t.te)) {
+          uint32_t adj = M14(t.te - l->tea);
+          if (B13(adj)) { lds = 1; nte = M14(adj + l->tei); } else nte = adj;
+        } else { lds = 1; nte = M14(t.te + l->tei); }
+        if (!B13(nte)) txrs = 1;
+      }
+      if (lds && st == E_LINE) {
+        uint32_t inc = M14(t.le + l->lei);
+        if (S14(inc) >= 1) { nle = M14(inc + l->lea); aa_step = 1; } else nle = inc;
+      }
+    } else lds = (int)t.aa;          /* E_AA, E_END */
+    pat = get_pattern(fifo_tete(c, l, m, t.pr, perime, hors_file), cm);
+    pec = c->comm <= 3 && !ecd && pat.ec && !l->hss_en;
+    /* étage d'écriture (FBDS_IDLE) */
+    if (st == E_AA || st == E_END) {
+      x = M12(c->locx + t.aax);
+      y = M12(c->locy + t.aay);
+    } else {
+      x = (aa_step && l->line_s) ? M12(c->locx + t.ax + ix) : M12(c->locx + t.ax);
+      y = (aa_step && !l->line_s) ? M12(c->locy + t.ay + iy) : M12(c->locy + t.ay);
+      if (!(txrs && t.ec_find && pec)) { t.draw_pat = pat; t.draw_gh = gfp_to_rgb(&t.g); }
+    }
+    if (lds && !pec && !(die & (dil ^ (int)(y & 1))) && !(mesh & (int)((x ^ y) & 1))) {
+      V1xFragment f;
+      if (point(c, &t, x, y, &f)) {
+        if (rappel_point) rappel_point(ctx, &f);
+        else {
+          V1xEcriture e;
+          m->fb[f.adr] = v1x_appliquer(c, &f, m->fb[f.adr], &e);
+          DBG("  point x %u y %u orig %04x gouraud %04x\n", x, y, f.orig, f.gour);
+          if (m->rappel) m->rappel(m->ctx, &e);
+        }
+        t.rang++;
+      }
+    }
+    /* automate */
+    switch (st) {
+      case E_NSPR:
+      case E_SSPR: {
+        if (txrs) { if (pec) t.ec_find = 1; if (t.pr < l->tex_total) t.pr++; }
+        t.te = nte;
+        if (lds) {
+          uint32_t ox = t.ax;
+          t.ax = M12(t.ax + ix);
+          gfp_step(&t.g, &t.gs, l->dir0);
+          if (ox == l->bx) fin = 1;
+        }
+        if (pec && ec_old && txrs) fin = 1;
+        if (fin) st = E_FIN;
+        break;
+      }
+      case E_LINE: {
+        int xo = 0, yo = 0, aa_draw = 0;
+        int32_t vx = S12(t.ax), vy = S12(t.ay);
+        if (txrs) { if (pec) t.ec_find = 1; if (l->spr_read && t.pr < l->tex_total) t.pr++; }
+        t.te = nte;
+        t.aax = M12(t.ax + l->aaxi);
+        t.aay = M12(t.ay + l->aayi);
+        if (lds) {
+          if (aa_step) {
+            if (!l->line_s) t.ay = M12(t.ay + iy); else t.ax = M12(t.ax + ix);
+            t.aa = 1;
+            aa_draw = 1;
+          } else if (!l->line_s) {
+            xo = (t.ax == l->bx) || (vx < x1 && l->dirx && !pclp) || (vx > x2 && !l->dirx && !pclp);
+            yo = (vy < y1 && l->diry && !pclp) || (vy > y2 && !l->diry && !pclp);
+            t.ax = M12(t.ax + ix);
+          } else {
+            xo = (vx < x1 && l->dirx && !pclp) || (vx > x2 && !l->dirx && !pclp);
+            yo = (t.ay == l->by) || (vy < y1 && l->diry && !pclp) || (vy > y2 && !l->diry && !pclp);
+            t.ay = M12(t.ay + iy);
+          }
+          t.le = nle;
+          gfp_step(&t.g, &t.gs, l->dir0);
+        }
+        if (pec && ec_old && txrs) st = aa_draw ? E_END : E_FIN;
+        else if ((xo || yo) && lds) st = aa_draw ? E_END : E_FIN;
+        else if (aa_draw) st = E_AA;
+        break;
+      }
+      case E_AA: {
+        int o;
+        t.aa = 0;
+        if (!l->line_s) { o = t.ax == l->bx; t.ax = M12(t.ax + ix); }
+        else { o = t.ay == l->by; t.ay = M12(t.ay + iy); }
+        st = (o && lds) ? E_FIN : E_LINE;
+        break;
+      }
+      default:   /* E_END */
+        t.aa = 0;
+        st = E_FIN;
+        break;
+    }
+  }
+  fifo_fin(c, l, m, t.pr, perime);
+  return t.pr;
+}
+
+/* =========================================================================================
+   Le marcheur : une commande, de CMDS_EDGE_INIT / CMDS_LINE_INIT à CMDS_END
+   ========================================================================================= */
+
 enum {
   CMDS_ROW_DRAW, CMDS_NSPR_CALCX, CMDS_SSPR_CALCX, CMDS_SSPR_CALCTX, CMDS_LINE_CALC, CMDS_LINE_CALCTX,
-  CMDS_PRE_DRAW, CMDS_GRD_CALC_ROW, CMDS_NSPR_DRAW, CMDS_SSPR_DRAW, CMDS_LINE_DRAW, CMDS_AA_DRAW,
-  CMDS_LINE_END, CMDS_LINE_NEXT, CMDS_END
+  CMDS_PRE_DRAW, CMDS_GRD_CALC_ROW, CMDS_LINE_NEXT
 };
 
 /* Registres de l'automate pendant une commande */
 typedef struct {
-  /* commande */
-  uint32_t comm, dir_cmd, pmod, colr, srca;
-  uint32_t w, h;                      /* ORIG_WIDTH (9 bits), ORIG_HEIGHT (8 bits) */
-  uint32_t ax, ay, bx, by, cx, cy, dx_, dy_;   /* sommets, 13 bits */
-  int spd, ecd, mesh, clip, cmod, pclp, hss, mon, cm, ccb;
-  /* découpe en coordonnées locales (13 bits) */
-  uint32_t scx1, scy1, scx2, scy2;
-  /* arêtes */
-  uint32_t lvx, lvy, rvx, rvy;        /* LEFT_VERT, RIGHT_VERT (13 bits) */
+  uint32_t comm, dir_cmd, srca, w, h, cm;
+  uint32_t ax, ay, bx, by, cx, cy, dx_, dy_;          /* sommets, 13 bits */
+  int hss, pclp;
+  uint32_t lvx, lvy, rvx, rvy;                        /* LEFT_VERT, RIGHT_VERT */
   uint32_t lsx, lsy, rsx, rsy, ldirx, ldiry, rdirx, rdiry;
   uint32_t lh, rh, colh, cold;
   uint32_t lcex, lcey, lcexi, lceyi, lcadj, lcexc, lceyc;
   uint32_t rcex, rcey, rcexi, rceyi, rcadj, rcexc, rceyc;
   uint32_t lde, ldei, ldea, ldec, rde, rdei, rdea, rdec;
-  uint32_t dir0;                      /* DIR[0] (DIR[1] reste à 0) */
-  /* texture verticale */
-  uint32_t tye, tyei, tyea;           /* TEXT_Y_ERROR… */
-  uint32_t offsy;                     /* SPR_OFFSY, 14 bits */
-  /* ligne */
-  uint32_t lax, lay, lbx, lby;        /* LINE_VERTA, LINE_VERTB (12 bits) */
-  uint32_t ldirx_l, ldiry_l, line_s;
-  uint32_t le, lei, lea;              /* LINE_ERROR… */
-  uint32_t te, tei, tea;              /* TEXT_ERROR… */
-  uint32_t row_w;                     /* ROW_WIDTH */
-  uint32_t aaxi, aayi, aax, aay, aa;
-  int hss_en, ec_find;
+  uint32_t tye, tyei, tyea, offsy;
+  uint32_t row_w;
   uint32_t poly_s;
-  /* Gouraud */
-  GFP lg, rg, lineg, lgs, rgs, lines;
-  /* file de motifs de la ligne */
-  int spr_read;
-  uint32_t pat_total, praddr;         /* motifs écrits dans la file, pointeur de lecture */
-  int fifo_null;
-  uint16_t tex[512];                  /* motifs de la rangée, dans l'ordre de lecture */
-  /* dernier point retenu par l'étage d'écriture */
-  Pattern draw_pat;
-  uint32_t draw_gh;
+  GFP lg, rg, lgs, rgs;
+  V1xLigne L;                                         /* ligne en préparation */
 } R;
 
-static inline int text_dirx(const R* r) { return (int)((r->dir_cmd & 1) ^ r->dir0); }
+static inline int text_dirx(const R* r) { return (int)((r->dir_cmd & 1) ^ r->L.dir0); }
 static inline int text_diry(const R* r) { return (int)((r->dir_cmd >> 1) & 1); }
 
-/* La file de motifs d'une ligne : les motifs de la rangée, lus dans l'ordre (PAT_CNT de 0, ou
-   de 1 en HSS selon EOS, par pas de 1 ou 2) et rangés à la suite dans une mémoire de 256 mots
-   jamais effacée. La tête de file est le motif d'indice `praddr` ; au-delà du dernier motif
-   écrit, la lecture rend l'ancien contenu de la case (ou 0 si rien n'a été écrit). */
-static void fifo_fill(V1xEtat* s, const V1xMemoire* m, R* r, int eos, int hss_avant) {
-  /* PAT_CNT part de {HSS_EN & (EOS ^ TEXT_DIRX)} pris au dernier cycle où SPR_READ vaut 0,
-     c'est-à-dire avec le HSS_EN de la ligne d'avant (CALCTX ne l'a pas encore changé) */
-  uint32_t start = (uint32_t)(hss_avant & (eos ^ text_dirx(r)));
-  uint32_t stp = r->hss_en ? 2u : 1u, pc, n = 0;
-  uint32_t base = spr_addr(r->offsy, r->srca, r->cm);
-  int dirx = text_dirx(r);
-  r->fifo_null = 1;
-  for (pc = start; pc < r->w; pc += stp, n++) {
-    uint32_t a;
-    switch (r->cm) {
-      case 0: case 1: a = !dirx ? base + (pc >> 2) : base + ((r->w >> 2) - (pc >> 2) - 1); break;
-      case 2: case 3: case 4: a = !dirx ? base + (pc >> 1) : base + ((r->w >> 1) - (pc >> 1) - 1); break;
-      default: a = !dirx ? base + pc : base + (r->w - pc - 1); break;
-    }
-    a = mk(a, 18);
-    r->tex[n & 511] = get_spr_data(vram_w(m, a), r->cm, (pc & 3) ^ (dirx ? 3u : 0u));
-    r->fifo_null = 0;
-  }
-  r->pat_total = n;
-  r->praddr = 0;
-}
-static inline uint16_t fifo_q(V1xEtat* s, const R* r) {
-  if (r->fifo_null) return 0;
-  if (r->praddr < r->pat_total) return r->tex[r->praddr & 511];
-  /* au-delà du dernier motif : la case (pointeur de lecture mod 2) garde le motif écrit deux
-     places plus tôt, ou celui d'une ligne précédente */
-  s->hors_file++;
-  if (r->pat_total >= 2) return r->tex[(r->pat_total - 2) & 511];
-  DBG("  lecture au-delà de la file : case %u = %x\n", r->pat_total & 1, s->fifo[r->pat_total & 1]);
-  return s->fifo[r->pat_total & 1];
-}
-/* Fin de ligne (SPR_READ retombe) : la mémoire de la file (deux mots, VDP1_PAT_FIFO avec son
-   paramètre l = 1 par défaut) garde les deux derniers motifs écrits ; la lecture en VRAM n'a
-   que deux motifs d'avance sur le tracé. */
-static void fifo_commit(V1xEtat* s, R* r) {
-  uint32_t w = r->pat_total, j;
-  if (!r->spr_read) return;
-  if (w > r->praddr + 2) w = r->praddr + 2;
-  DBG("  fin de file : %u motifs, %u lus, %u écrits\n", r->pat_total, r->praddr, w);
-  for (j = w > 2 ? w - 2 : 0; j < w; j++) s->fifo[j & 1] = r->tex[j & 511];
-}
-static inline void fifo_pop(R* r) {
-  if (r->praddr < r->pat_total) r->praddr++;
-}
-
-/* Étage d'écriture (FBD_ST, contrôleur du tampon) : un point aux coordonnées d'écran x, y
-   (12 bits), avec le motif et la couleur de Gouraud retenus. */
-static void fb_point(V1xEtat* s, const V1xMemoire* m, const R* r, uint32_t x, uint32_t y) {
-  int tvm = s->tvmr & 7, die = (s->fbcr >> 3) & 1;
-  uint16_t orig;
-  int tp, ec;
-  if (!(r->comm & 4)) {
-    switch (r->cm) {
-      case 0: orig = (uint16_t)((r->colr & 0xFFF0) | (r->draw_pat.c & 0xF)); break;
-      case 1: orig = s->clt[r->draw_pat.c & 0xF]; break;
-      case 2: orig = (uint16_t)((r->colr & 0xFFC0) | (r->draw_pat.c & 0x3F)); break;
-      case 3: orig = (uint16_t)((r->colr & 0xFF80) | (r->draw_pat.c & 0x7F)); break;
-      case 4: orig = (uint16_t)((r->colr & 0xFF00) | (r->draw_pat.c & 0xFF)); break;
-      default: orig = r->draw_pat.c; break;
-    }
-    tp = r->draw_pat.tp;
-    ec = r->draw_pat.ec;
-  } else {
-    orig = (uint16_t)r->colr;
-    tp = 0;
-    ec = 0;
-  }
-  {
-    int sclip = !(x >> 10) && (x & 0x3FF) <= ((uint32_t)s->sx2 & 0x3FF) && !(y >> 10) && (y & 0x3FF) <= ((uint32_t)s->sy2 & 0x3FF);
-    int uclip = !(x >> 10) && (x & 0x3FF) >= ((uint32_t)s->ux1 & 0x3FF) && (x & 0x3FF) <= ((uint32_t)s->ux2 & 0x3FF) &&
-                !(y >> 10) && (y & 0x3FF) >= ((uint32_t)s->uy1 & 0x3FF) && (y & 0x3FF) <= ((uint32_t)s->uy2 & 0x3FF);
-    int we = (!tp || r->spd) && (!ec || r->ecd) && sclip && ((uclip ^ r->cmod) || !r->clip);
-    uint32_t fy, a;
-    uint16_t back, calc, d;
-    uint8_t wb;
-    if (!we) return;
-    fy = die ? ((y >> 1) & 0x1FF) : (y & 0x1FF);
-    if ((tvm & 1) == 0) a = ((fy & 0xFF) << 9) | (x & 0x1FF);
-    else if ((tvm & 3) == 1) a = ((fy & 0xFF) << 9) | ((x >> 1) & 0x1FF);
-    else a = ((fy & 0x1FF) << 8) | ((x >> 1) & 0xFF);
-    a &= 0x1FFFF;
-    back = m->fb[a];
-    DBG("  point x %u y %u orig %04x fond %04x gouraud %04x motif %x\n", x, y, orig, back, r->draw_gh, r->draw_pat.c);
-    calc = r->mon ? back : !(tvm & 1) ? color_calc(orig, back, r->draw_gh, r->ccb) : orig;
-    if ((tvm & 1) == 0) {
-      d = (uint16_t)(calc | (r->mon << 15));
-      wb = 3;
-    } else {
-      d = (uint16_t)(((calc & 0xFF) << 8) | (calc & 0xFF) | (r->mon << 15));
-      wb = (uint8_t)(((((x & 1) ^ 1) << 1) | (x & 1)) | (r->mon ? 3 : 0));
-    }
-    {
-      uint16_t o = m->fb[a];
-      if (wb & 2) o = (uint16_t)((o & 0x00FF) | (d & 0xFF00));
-      if (wb & 1) o = (uint16_t)((o & 0xFF00) | (d & 0x00FF));
-      m->fb[a] = o;
-    }
-    if (m->rappel) {
-      V1xEcriture e;
-      e.adr = a; e.val = d; e.we = wb;
-      m->rappel(m->ctx, &e);
-    }
-  }
-}
-
-/* Un pas de l'étage d'écriture dans un état de tracé (FBDS_IDLE) : position, motif retenu,
-   décision d'écrire. Rend 1 si le point est envoyé au tampon. */
-static void fbd_idle(V1xEtat* s, const V1xMemoire* m, R* r, int st, int lds, int line_aa_step, int txrs, int is_pat_ec,
-                     Pattern pat) {
-  uint32_t x, y;
-  int die = (s->fbcr >> 3) & 1, dil = (s->fbcr >> 2) & 1;
-  if (st == CMDS_AA_DRAW || st == CMDS_LINE_END) {
-    x = M12((uint32_t)s->locx + r->aax);
-    y = M12((uint32_t)s->locy + r->aay);
-  } else {
-    if (line_aa_step && r->line_s) x = M12((uint32_t)s->locx + r->lax + (r->ldirx_l ? 0xFFFu : 1u));
-    else x = M12((uint32_t)s->locx + r->lax);
-    if (line_aa_step && !r->line_s) y = M12((uint32_t)s->locy + r->lay + (r->ldiry_l ? 0xFFFu : 1u));
-    else y = M12((uint32_t)s->locy + r->lay);
-    if (!(txrs && r->ec_find && is_pat_ec)) {
-      r->draw_pat = pat;
-      r->draw_gh = gfp_to_rgb(&r->lineg);
-    }
-  }
-  {
-    int di_not = die & (dil ^ (int)(y & 1));
-    int mesh_not = r->mesh & (int)((x ^ y) & 1);
-    if (lds && !is_pat_ec && !di_not && !mesh_not) fb_point(s, m, r, x, y);
-  }
-}
-
-/* Comparaisons de la ligne en cours avec la découpe (LINE_DIFF_*) */
-typedef struct { int lt_l1, lt_l2, gt_l1, gt_l2, eq_l1, eq_l2, lt_r1, lt_r2, gt_r1, gt_r2, eq_r1, eq_r2; } Cmp;
-static Cmp clip_cmp(const R* r) {
-  Cmp c;
-  uint32_t dl1 = M13(r->lvx - r->scx1), dl2 = M13(r->lvx - r->scx2), dr1 = M13(r->rvx - r->scx1), dr2 = M13(r->rvx - r->scx2);
-  c.eq_l1 = dl1 == 0; c.eq_l2 = dl2 == 0; c.eq_r1 = dr1 == 0; c.eq_r2 = dr2 == 0;
-  c.gt_l1 = !((dl1 >> 12) & 1); c.gt_l2 = !((dl2 >> 12) & 1); c.gt_r1 = !((dr1 >> 12) & 1); c.gt_r2 = !((dr2 >> 12) & 1);
-  c.lt_l1 = (dl1 >> 12) & 1; c.lt_l2 = (dl2 >> 12) & 1; c.lt_r1 = (dr1 >> 12) & 1; c.lt_r2 = (dr2 >> 12) & 1;
-  return c;
-}
 static int line_over(const R* r) {
   int32_t l = S13(r->lvx), rr = S13(r->rvx), ly = S13(r->lvy), ry = S13(r->rvy);
-  int32_t x1 = S13(r->scx1), x2 = S13(r->scx2), y1 = S13(r->scy1), y2 = S13(r->scy2);
+  int32_t x1 = S13(r->L.scx1), x2 = S13(r->L.scx2), y1 = S13(r->L.scy1), y2 = S13(r->L.scy2);
   return (l < x1 && rr < x1) || (l > x2 && rr > x2) || (ly < y1 && ry < y1) || (ly > y2 && ry > y2);
 }
 
 /* Choix des extrémités de la ligne (CMDS_SSPR_CALCX et CMDS_LINE_CALC) ; rend LINE_SWAP */
 static int line_ends(const V1xEtat* s, R* r, uint32_t nsx, uint32_t nsy, int with_y) {
-  Cmp c = clip_cmp(r);
+  V1xLigne* L = &r->L;
+  uint32_t dl1 = M13(r->lvx - L->scx1), dl2 = M13(r->lvx - L->scx2), dr1 = M13(r->rvx - L->scx1), dr2 = M13(r->rvx - L->scx2);
+  int eq_l1 = dl1 == 0, eq_l2 = dl2 == 0, eq_r1 = dr1 == 0, eq_r2 = dr2 == 0;
+  int lt_l1 = (dl1 >> 12) & 1, lt_l2 = (dl2 >> 12) & 1, lt_r1 = (dr1 >> 12) & 1, lt_r2 = (dr2 >> 12) & 1;
+  int gt_l1 = !lt_l1, gt_l2 = !lt_l2, gt_r1 = !lt_r1, gt_r2 = !lt_r2;
   int ch = (int)s->clip_h, swap = 0;
   uint32_t sxs = (nsx >> 12) & 1, sys = (nsy >> 12) & 1;
   uint32_t ax = M12(r->lvx), ay = M12(r->lvy), bx = M12(r->rvx), by = M12(r->rvy);
-  if (c.lt_l1 && c.gt_r2 && ch) {
-    r->lax = ax; r->lay = ay; r->lbx = M12(r->scx2); r->lby = by; r->ldirx_l = sxs; r->ldiry_l = sys; r->dir0 = 0;
-  } else if (c.gt_l2 && c.lt_r1 && ch) {
-    r->lax = ax; r->lay = ay; r->lbx = M12(r->scx1); r->lby = by; r->ldirx_l = sxs; r->ldiry_l = sys; r->dir0 = 0;
-  } else if (c.lt_l1 && (c.lt_r2 || c.eq_r2) && ch) {
-    r->lax = bx; r->lay = by; r->lbx = ax; r->lby = ay; r->ldirx_l = !sxs; r->ldiry_l = !sys; r->dir0 = 1; swap = 1;
-  } else if ((c.lt_l2 || c.eq_l2) && c.gt_r1 && ch) {
-    r->lax = ax; r->lay = ay; r->lbx = bx; r->lby = by; r->ldirx_l = sxs; r->ldiry_l = sys; r->dir0 = 0;
-  } else if (c.gt_l2 && (c.gt_r1 || c.eq_r1) && ch) {
-    r->lax = bx; r->lay = by; r->lbx = ax; r->lby = ay; r->ldirx_l = !sxs; r->ldiry_l = !sys; r->dir0 = 1; swap = 1;
-  } else if ((c.gt_l1 || c.eq_l1) && c.gt_r2 && ch) {
-    r->lax = ax; r->lay = ay; r->lbx = bx; r->lby = by; r->ldirx_l = sxs; r->ldiry_l = sys; r->dir0 = 0;
-  } else {
-    r->lax = ax; r->lay = ay; r->lbx = bx; r->lby = by; r->ldirx_l = sxs; r->ldiry_l = sys; r->dir0 = 0;
-  }
-  if (!with_y) r->ldiry_l = 0;
+  L->ax = ax; L->ay = ay; L->bx = bx; L->by = by; L->dirx = sxs; L->diry = sys; L->dir0 = 0;
+  if (lt_l1 && gt_r2 && ch) L->bx = M12(L->scx2);
+  else if (gt_l2 && lt_r1 && ch) L->bx = M12(L->scx1);
+  else if (lt_l1 && (lt_r2 || eq_r2) && ch) swap = 1;
+  else if ((lt_l2 || eq_l2) && gt_r1 && ch) { }
+  else if (gt_l2 && (gt_r1 || eq_r1) && ch) swap = 1;
+  else if ((gt_l1 || eq_l1) && gt_r2 && ch) { }
+  if (swap) { L->ax = bx; L->ay = by; L->bx = ax; L->by = ay; L->dirx = !sxs; L->diry = !sys; L->dir0 = 1; }
+  if (!with_y) L->diry = 0;
   return swap;
 }
 
@@ -378,96 +436,56 @@ static int line_ends(const V1xEtat* s, R* r, uint32_t nsx, uint32_t nsy, int wit
 static void text_x_setup(R* r, int hss_cond) {
   uint32_t W = r->w, RW = r->row_w;
   uint32_t fudge = (!text_dirx(r) || W == 1) ? 0u : 1u;
+  V1xLigne* L = &r->L;
   if (hss_cond) {
-    if (RW < (W >> 1)) {
-      r->tei = M14(W);
-      r->tea = M14(RW << 1);
-      r->te = M14((W >> 1) - (RW << 1) - fudge);
-    } else {
-      r->tei = M14((((W >> 1) - 1) & 0xFF) << 1);
-      r->tea = M14((RW - 1) << 1);
-      r->te = M14(RW - (RW << 1) + fudge);
-    }
-    r->hss_en = 1;
+    if (RW < (W >> 1)) { L->tei = M14(W); L->tea = M14(RW << 1); L->te = M14((W >> 1) - (RW << 1) - fudge); }
+    else { L->tei = M14((((W >> 1) - 1) & 0xFF) << 1); L->tea = M14((RW - 1) << 1); L->te = M14(RW - (RW << 1) + fudge); }
+    L->hss_en = 1;
   } else {
-    if (RW < W) {
-      r->tei = M14(W << 1);
-      r->tea = M14(RW << 1);
-      r->te = M14(W - (RW << 1) - fudge);
-    } else {
-      r->tei = M14(((W - 1) & 0x1FF) << 1);
-      r->tea = M14((RW - 1) << 1);
-      r->te = M14(RW - (RW << 1) + fudge);
-    }
-    r->hss_en = 0;
+    if (RW < W) { L->tei = M14(W << 1); L->tea = M14(RW << 1); L->te = M14(W - (RW << 1) - fudge); }
+    else { L->tei = M14(((W - 1) & 0x1FF) << 1); L->tea = M14((RW - 1) << 1); L->te = M14(RW - (RW << 1) + fudge); }
+    L->hss_en = 0;
   }
 }
 
-/* Logique combinatoire des états de tracé : LINE_DRAW_STEP, TEXT_X_READ_STEP, LINE_AA_STEP */
-typedef struct { int lds, txrs, aa_step; uint32_t next_te, next_le; } Comb;
-static Comb comb_draw(const R* r, int st) {
-  Comb c;
-  memset(&c, 0, sizeof(c));
-  if (st == CMDS_NSPR_DRAW) {
-    c.lds = 1; c.txrs = 1;
-  } else if (st == CMDS_PRE_DRAW || st == CMDS_SSPR_DRAW || st == CMDS_LINE_DRAW) {
-    if (r->comm >= 4) {
-      c.lds = 1; c.txrs = 0;
-    } else {
-      uint32_t adj;
-      if (!B13(r->te)) {
-        adj = M14(r->te - r->tea);
-        if (B13(adj)) { c.lds = 1; c.next_te = M14(adj + r->tei); }
-        else c.next_te = adj;
-      } else {
-        c.lds = 1;
-        c.next_te = M14(r->te + r->tei);
-      }
-      if (!B13(c.next_te)) c.txrs = 1;
-    }
-    if (c.lds && st == CMDS_LINE_DRAW) {
-      uint32_t inc = M14(r->le + r->lei);
-      if (S14(inc) >= 1) { c.next_le = M14(inc + r->lea); c.aa_step = 1; }
-      else c.next_le = inc;
-    }
-  } else if (st == CMDS_AA_DRAW || st == CMDS_LINE_END) {
-    c.lds = (int)r->aa;
-  }
-  return c;
+/* File de motifs de la ligne : PAT_CNT part de {HSS_EN & (EOS ^ TEXT_DIRX)} pris au dernier
+   cycle où SPR_READ vaut 0, c'est-à-dire avec le HSS_EN de la ligne d'avant (CALCTX ne l'a
+   pas encore changé), puis avance de 1, ou de 2 en HSS. */
+static void fifo_setup(const V1xEtat* s, R* r, int hss_avant) {
+  V1xLigne* L = &r->L;
+  uint32_t eos = (s->fbcr >> 4) & 1, n;
+  L->spr_read = 1;
+  L->tex_dirx = (uint32_t)text_dirx(r);
+  L->tex_depart = (uint32_t)hss_avant & (eos ^ L->tex_dirx);
+  L->tex_pas = L->hss_en ? 2u : 1u;
+  L->tex_base = spr_addr(r->offsy, r->srca, (int)r->cm);
+  n = L->tex_depart < r->w ? (r->w - L->tex_depart + L->tex_pas - 1) / L->tex_pas : 0;
+  L->tex_total = n;
 }
 
-static inline int is_pat_ec(const R* r, Pattern pat) {
-  return r->comm <= 3 && !r->ecd && pat.ec && !r->hss_en;
+/* Durée estimée (PROVISOIRE) : voir v1x_commande. */
+static long cout_ligne(const R* r, int textured) {
+  (void)textured;
+  return 40 + 2 * (long)r->row_w;
 }
 
-/* Une commande de tracé (COMM 0 à 7), de CMDS_EDGE_INIT / CMDS_LINE_INIT à CMDS_END. */
-static long trace_in(V1xEtat* s, const V1xMemoire* m, R* r);
-static long trace(V1xEtat* s, const V1xMemoire* m, R* r) {
-  long n;
-  r->hss_en = s->hss_en;
-  n = trace_in(s, m, r);
-  s->hss_en = r->hss_en;
-  return n;
-}
-static long trace_in(V1xEtat* s, const V1xMemoire* m, R* r) {
-  long pas = 0;
-  int st, eos = (s->fbcr >> 4) & 1;
+static long trace(V1xEtat* s, const V1xMemoire* m, const V1xCmd* c, R* r) {
+  long cyc = 0, n = 0;
+  int st;
+  V1xLigne* L = &r->L;
+  int clip = (c->pmod >> 10) & 1, cmod = (c->pmod >> 9) & 1;
+  int hss_en = s->hss_en;
+  uint16_t perime[2];
+  perime[0] = s->fifo[0]; perime[1] = s->fifo[1];
   /* découpe en coordonnées locales (SYS_CLIP_X1…, recalculée en continu par MiSTer) */
-  if (r->clip && !r->cmod) {
-    r->scx1 = M13(s->ux1 - sx((uint32_t)s->locx, 12)); r->scy1 = M13(s->uy1 - sx((uint32_t)s->locy, 12));
-    r->scx2 = M13(s->ux2 - sx((uint32_t)s->locx, 12)); r->scy2 = M13(s->uy2 - sx((uint32_t)s->locy, 12));
+  if (clip && !cmod) {
+    L->scx1 = M13(s->ux1 - sx((uint32_t)s->locx, 12)); L->scy1 = M13(s->uy1 - sx((uint32_t)s->locy, 12));
+    L->scx2 = M13(s->ux2 - sx((uint32_t)s->locx, 12)); L->scy2 = M13(s->uy2 - sx((uint32_t)s->locy, 12));
   } else {
-    r->scx1 = M13(0 - sx((uint32_t)s->locx, 12)); r->scy1 = M13(0 - sx((uint32_t)s->locy, 12));
-    r->scx2 = M13(s->sx2 - sx((uint32_t)s->locx, 12)); r->scy2 = M13(s->sy2 - sx((uint32_t)s->locy, 12));
+    L->scx1 = M13(0 - sx((uint32_t)s->locx, 12)); L->scy1 = M13(0 - sx((uint32_t)s->locy, 12));
+    L->scx2 = M13(s->sx2 - sx((uint32_t)s->locx, 12)); L->scy2 = M13(s->sy2 - sx((uint32_t)s->locy, 12));
   }
-  r->spr_read = 0;
-  r->ec_find = 0;
-  r->aa = 0;
-  r->dir0 = 0;
-  r->fifo_null = 1;
-  r->pat_total = 0;
-  r->praddr = 0;
-
+  L->dir0 = 0;
   if (r->comm == 5 || r->comm == 6 || r->comm == 7) {
     /* CMDS_LINE_INIT */
     r->lvx = r->ax; r->lvy = r->ay; r->rvx = r->bx; r->rvy = r->by;
@@ -478,11 +496,10 @@ static long trace_in(V1xEtat* s, const V1xMemoire* m, R* r) {
   } else {
     /* CMDS_EDGE_INIT */
     uint32_t nlsx = M13(r->dx_ - r->ax), nlsy = M13(r->dy_ - r->ay), nrsx = M13(r->cx - r->bx), nrsy = M13(r->cy - r->by);
-    int32_t x1 = S13(r->scx1), x2 = S13(r->scx2);
+    int32_t x1 = S13(L->scx1), x2 = S13(L->scx2);
     r->lvx = r->ax; r->lvy = r->ay; r->rvx = r->bx; r->rvy = r->by;
     r->lsx = abs13(nlsx); r->lsy = abs13(nlsy); r->rsx = abs13(nrsx); r->rsy = abs13(nrsy);
     r->ldirx = (nlsx >> 12) & 1; r->ldiry = (nlsy >> 12) & 1; r->rdirx = (nrsx >> 12) & 1; r->rdiry = (nrsy >> 12) & 1;
-    r->dir0 = 0;
     s->clip_h = 0;
     if ((S13(r->ax) < x1 && S13(r->dx_) < x1) || (S13(r->bx) < x1 && S13(r->cx) < x1) ||
         (S13(r->ax) > x2 && S13(r->dx_) > x2) || (S13(r->bx) > x2 && S13(r->cx) > x2))
@@ -495,15 +512,8 @@ static long trace_in(V1xEtat* s, const V1xMemoire* m, R* r) {
     {
       uint32_t c1 = M13(r->colh + 1), H = r->h;
       uint32_t fudge = (!text_diry(r) || H == 1) ? 0u : 1u;
-      if (c1 <= ((H - 1) & 0xFF)) {
-        r->tyei = M14(H << 1);
-        r->tyea = M14(c1 << 1);
-        r->tye = M14(H - ((c1 << 1) + fudge));
-      } else {
-        r->tyei = M14(((H - 1) & 0xFF) << 1);
-        r->tyea = M14((c1 - 1) << 1);
-        r->tye = M14(c1 - ((c1 << 1) - fudge));
-      }
+      if (c1 <= ((H - 1) & 0xFF)) { r->tyei = M14(H << 1); r->tyea = M14(c1 << 1); r->tye = M14(H - ((c1 << 1) + fudge)); }
+      else { r->tyei = M14(((H - 1) & 0xFF) << 1); r->tyea = M14((c1 - 1) << 1); r->tye = M14(c1 - ((c1 << 1) - fudge)); }
     }
     r->lcexi = M14(r->lsx << 1); r->lceyi = M14(r->lsy << 1); r->lcadj = M14(-(int32_t)(r->lh << 1));
     r->lcex = M14(~r->lh); r->lcey = M14(~r->lh); r->lcexc = r->ldiry; r->lceyc = r->ldirx;
@@ -520,38 +530,33 @@ static long trace_in(V1xEtat* s, const V1xMemoire* m, R* r) {
     r->rg = gfp_from_rgb(s->grd[1] & 0x7FFF);
     r->lgs = grd_calc(s->grd[0] & 0x7FFF, s->grd[3] & 0x7FFF, M12(r->colh + 1));
     r->rgs = grd_calc(s->grd[1] & 0x7FFF, s->grd[2] & 0x7FFF, M12(r->colh + 1));
+    cyc += 60;
     st = CMDS_ROW_DRAW;
   }
 
   for (;;) {
-    if (m->max_pas && ++pas > m->max_pas) return -1;
+    if (m->max_pas && ++n > m->max_pas) { s->hss_en = hss_en; return -1; }
     switch (st) {
       case CMDS_ROW_DRAW: {
         int col_draw = 0, tyrs = 0;
         uint32_t next = 0;
         if (r->comm >= 4) col_draw = 1;
-        else {
-          if (!B13(r->tye)) {
-            uint32_t adj = M14(r->tye - r->tyea);
-            if (!B13(adj)) next = adj;
-            else { col_draw = 1; next = M14(adj + r->tyei); }
-            tyrs = 1;
-          } else {
-            col_draw = 1;
-            next = M14(r->tye + r->tyei);
-          }
-        }
+        else if (!B13(r->tye)) {
+          uint32_t adj = M14(r->tye - r->tyea);
+          if (!B13(adj)) next = adj; else { col_draw = 1; next = M14(adj + r->tyei); }
+          tyrs = 1;
+        } else { col_draw = 1; next = M14(r->tye + r->tyei); }
         if (tyrs) r->offsy = mk(text_diry(r) ? r->offsy - ((r->w >> 3) & 0x3F) : r->offsy + ((r->w >> 3) & 0x3F), 14);
         r->tye = next;
+        cyc += 1;
         if (col_draw) st = r->comm == 0 ? CMDS_NSPR_CALCX : r->comm == 1 ? CMDS_SSPR_CALCX : CMDS_LINE_CALC;
         break;
       }
       case CMDS_NSPR_CALCX: {
         uint32_t nsx = M13(r->rvx - r->lvx);
-        r->lax = M12(r->lvx); r->lay = M12(r->lvy); r->lbx = M12(r->rvx); r->lby = M12(r->rvy);
-        r->ldirx_l = 0; r->ldiry_l = 0; r->dir0 = 0;
-        r->ec_find = 0;
-        r->hss_en = 0;
+        L->ax = M12(r->lvx); L->ay = M12(r->lvy); L->bx = M12(r->rvx); L->by = M12(r->rvy);
+        L->dirx = 0; L->diry = 0; L->dir0 = 0;
+        hss_en = 0;
         r->row_w = M12(abs13(nsx) + 1);
         st = CMDS_SSPR_CALCTX;
         break;
@@ -559,16 +564,16 @@ static long trace_in(V1xEtat* s, const V1xMemoire* m, R* r) {
       case CMDS_SSPR_CALCX: {
         uint32_t nsx = M13(r->rvx - r->lvx);
         line_ends(s, r, nsx, 0, 0);
-        r->ec_find = 0;
         r->row_w = M12(abs13(nsx) + 1);
         st = CMDS_SSPR_CALCTX;
         break;
       }
       case CMDS_SSPR_CALCTX: {
-        int hss_avant = r->hss_en;
+        int hss_avant = hss_en;
         text_x_setup(r, r->row_w < r->w && r->hss);
-        if (line_over(r) && !r->pclp) st = CMDS_LINE_NEXT;
-        else { r->spr_read = 1; fifo_fill(s, m, r, eos, hss_avant); st = CMDS_PRE_DRAW; }
+        hss_en = (int)L->hss_en;
+        if (line_over(r) && !r->pclp) { st = CMDS_LINE_NEXT; cyc += 8; }
+        else { fifo_setup(s, r, hss_avant); st = CMDS_PRE_DRAW; }
         break;
       }
       case CMDS_LINE_CALC: {
@@ -577,132 +582,71 @@ static long trace_in(V1xEtat* s, const V1xMemoire* m, R* r) {
         int swap = line_ends(s, r, nsx, nsy, 1);
         uint32_t sxs = ((nsx >> 12) & 1) ^ (uint32_t)swap, sys = ((nsy >> 12) & 1) ^ (uint32_t)swap;
         if (asy > asx) {
-          r->lei = M14(asx << 1);
-          r->lea = M14(-(int32_t)(asy << 1));
-          r->le = M14((asy - (asy << 1)) - (asx << 1));
-          r->line_s = 1;
-          r->aaxi = sys ? (sxs ? 0xFFFu : 0u) : (sxs ? 0u : 1u);
-          r->aayi = sys ? (sxs ? 1u : 0u) : (sxs ? 0u : 0xFFFu);
+          L->lei = M14(asx << 1); L->lea = M14(-(int32_t)(asy << 1)); L->le = M14((asy - (asy << 1)) - (asx << 1));
+          L->line_s = 1;
+          L->aaxi = sys ? (sxs ? 0xFFFu : 0u) : (sxs ? 0u : 1u);
+          L->aayi = sys ? (sxs ? 1u : 0u) : (sxs ? 0u : 0xFFFu);
           r->row_w = M12(asy + 1);
         } else {
-          r->lei = M14(asy << 1);
-          r->lea = M14(-(int32_t)(asx << 1));
-          r->le = M14((asx - (asx << 1)) - (asy << 1));
-          r->line_s = 0;
-          r->aaxi = sxs ? (sys ? 0u : 1u) : (sys ? 0xFFFu : 0u);
-          r->aayi = sxs ? (sys ? 0u : 1u) : (sys ? 0xFFFu : 0u);
+          L->lei = M14(asy << 1); L->lea = M14(-(int32_t)(asx << 1)); L->le = M14((asx - (asx << 1)) - (asy << 1));
+          L->line_s = 0;
+          L->aaxi = sxs ? (sys ? 0u : 1u) : (sys ? 0xFFFu : 0u);
+          L->aayi = sxs ? (sys ? 0u : 1u) : (sys ? 0xFFFu : 0u);
           r->row_w = M12(asx + 1);
         }
         st = CMDS_LINE_CALCTX;
         break;
       }
       case CMDS_LINE_CALCTX: {
-        int hss_avant = r->hss_en;
+        int hss_avant = hss_en;
         text_x_setup(r, r->row_w <= ((r->w - 1) & 0x1FF) && r->hss && !(r->comm & 4));
-        r->ec_find = 0;
-        r->aa = 0;
-        if (line_over(r) && !r->pclp) st = CMDS_LINE_NEXT;
+        hss_en = (int)L->hss_en;
+        if (line_over(r) && !r->pclp) { st = CMDS_LINE_NEXT; cyc += 8; }
         else {
-          r->spr_read = !(r->comm & 4);
-          if (r->spr_read) fifo_fill(s, m, r, eos, hss_avant);
-          else { r->fifo_null = 1; r->pat_total = 0; r->praddr = 0; }
+          if (!(r->comm & 4)) fifo_setup(s, r, hss_avant);
+          else { L->spr_read = 0; L->tex_total = 0; }
           st = CMDS_PRE_DRAW;
         }
         break;
       }
       case CMDS_PRE_DRAW: {
-        Comb c = comb_draw(r, st);
-        if (!((r->te >> 12) & 1)) r->te = c.next_te;
+        /* même calcul que le premier pas de tracé, gardé si TEXT_ERROR[12] est nul */
+        if (!((L->te >> 12) & 1)) {
+          uint32_t nte = 0;
+          if (r->comm < 4) {
+            if (!B13(L->te)) { uint32_t adj = M14(L->te - L->tea); nte = B13(adj) ? M14(adj + L->tei) : adj; }
+            else nte = M14(L->te + L->tei);
+          }
+          L->te = nte;
+        }
         st = CMDS_GRD_CALC_ROW;
         break;
       }
       case CMDS_GRD_CALC_ROW: {
-        r->lineg = r->dir0 ? r->rg : r->lg;
-        r->lines = grd_calc(gfp_to_rgb(&r->lg), gfp_to_rgb(&r->rg), r->row_w);
-        DBG("ligne G(%d,%d) D(%d,%d) A(%d,%d) B(%d,%d) larg %u dir0 %u gG %05x gD %05x pas %x%05x reste %u te %04x tei %x tea %x\n",
-            S13(r->lvx), S13(r->lvy), S13(r->rvx), S13(r->rvy), S12(r->lax), S12(r->lay), S12(r->lbx), S12(r->lby), r->row_w, r->dir0,
-            r->lg.v[0], r->rg.v[0], r->lines.dir[0], r->lines.v[0], r->cold, r->te, r->tei, r->tea);
-        st = r->comm == 0 ? CMDS_NSPR_DRAW : r->comm == 1 ? CMDS_SSPR_DRAW : CMDS_LINE_DRAW;
-        break;
-      }
-      case CMDS_NSPR_DRAW:
-      case CMDS_SSPR_DRAW: {
-        Comb c = comb_draw(r, st);
-        Pattern pat = get_pattern(fifo_q(s, r), r->cm);
-        int pec = is_pat_ec(r, pat);
-        int ec_find_old = r->ec_find;
-        fbd_idle(s, m, r, st, c.lds, 0, c.txrs, pec, pat);
-        if (c.txrs) { if (pec) r->ec_find = 1; fifo_pop(r); }
-        r->te = c.next_te;
-        if (c.lds) {
-          uint32_t oldx = r->lax;
-          r->lax = M12(r->lax + (r->ldirx_l ? 0xFFFu : 1u));
-          gfp_step(&r->lineg, &r->lines, r->dir0);
-          if (oldx == r->lbx) { fifo_commit(s, r); r->spr_read = 0; st = CMDS_LINE_NEXT; break; }
+        GFP st_g = grd_calc(gfp_to_rgb(&r->lg), gfp_to_rgb(&r->rg), r->row_w);
+        const GFP* g0 = L->dir0 ? &r->rg : &r->lg;
+        int i;
+        for (i = 0; i < 3; i++) { L->g[i] = g0->v[i]; L->gs[i] = st_g.v[i]; L->gdir[i] = st_g.dir[i]; }
+        L->etat = r->comm == 0 ? E_NSPR : r->comm == 1 ? E_SSPR : E_LINE;
+        L->perime[0] = perime[0]; L->perime[1] = perime[1];
+        DBG("ligne A(%d,%d) B(%d,%d) larg %u dir0 %u te %04x tei %x tea %x motifs %u\n", S12(L->ax), S12(L->ay), S12(L->bx),
+            S12(L->by), r->row_w, L->dir0, L->te, L->tei, L->tea, L->tex_total);
+        if (m->ligne) {
+          /* marcheur seul : la mémoire de la file est estimée en supposant la ligne lue en
+             entier (PROVISOIRE : une ligne arrêtée tôt par un code de fin ou la découpe en
+             garde d'autres motifs ; seule une rangée de moins de deux motifs la relit) */
+          m->ligne(m->ctx_ligne, c, L);
+          fifo_fin(c, L, m, L->tex_total, perime);
+        } else {
+          long hf = 0;
+          v1x_tracer_ligne(c, L, m, perime, NULL, NULL, &hf);
+          s->hors_file += hf;
         }
-        if (pec && ec_find_old && c.txrs) { fifo_commit(s, r); r->spr_read = 0; st = CMDS_LINE_NEXT; }
-        break;
-      }
-      case CMDS_LINE_DRAW: {
-        Comb c = comb_draw(r, st);
-        Pattern pat = get_pattern(r->spr_read ? fifo_q(s, r) : 0, r->cm);
-        int pec = is_pat_ec(r, pat);
-        int ec_find_old = r->ec_find, xo = 0, yo = 0, aa_draw = 0;
-        int32_t vx = S12(r->lax), vy = S12(r->lay);
-        int32_t x1 = S13(r->scx1), x2 = S13(r->scx2), y1 = S13(r->scy1), y2 = S13(r->scy2);
-        fbd_idle(s, m, r, st, c.lds, c.aa_step, c.txrs, pec, pat);
-        if (c.txrs) { if (pec) r->ec_find = 1; if (r->spr_read) fifo_pop(r); }
-        r->te = c.next_te;
-        r->aax = M12(r->lax + r->aaxi);
-        r->aay = M12(r->lay + r->aayi);
-        if (c.lds) {
-          if (c.aa_step) {
-            if (!r->line_s) r->lay = M12(r->lay + (r->ldiry_l ? 0xFFFu : 1u));
-            else r->lax = M12(r->lax + (r->ldirx_l ? 0xFFFu : 1u));
-            r->aa = 1;
-            aa_draw = 1;
-          } else {
-            int pc = r->pclp;
-            if (!r->line_s) {
-              xo = (r->lax == r->lbx) || (vx < x1 && r->ldirx_l && !pc) || (vx > x2 && !r->ldirx_l && !pc);
-              yo = (vy < y1 && r->ldiry_l && !pc) || (vy > y2 && !r->ldiry_l && !pc);
-              r->lax = M12(r->lax + (r->ldirx_l ? 0xFFFu : 1u));
-            } else {
-              xo = (vx < x1 && r->ldirx_l && !pc) || (vx > x2 && !r->ldirx_l && !pc);
-              yo = (r->lay == r->lby) || (vy < y1 && r->ldiry_l && !pc) || (vy > y2 && !r->ldiry_l && !pc);
-              r->lay = M12(r->lay + (r->ldiry_l ? 0xFFFu : 1u));
-            }
-          }
-          r->le = c.next_le;
-          gfp_step(&r->lineg, &r->lines, r->dir0);
-        }
-        if (pec && ec_find_old && c.txrs) st = aa_draw ? CMDS_LINE_END : CMDS_LINE_NEXT;
-        else if ((xo || yo) && c.lds) st = aa_draw ? CMDS_LINE_END : CMDS_LINE_NEXT;
-        else if (aa_draw) st = CMDS_AA_DRAW;
-        break;
-      }
-      case CMDS_AA_DRAW: {
-        Comb c = comb_draw(r, st);
-        Pattern pat = get_pattern(r->spr_read ? fifo_q(s, r) : 0, r->cm);
-        int pec = is_pat_ec(r, pat), xo = 0, yo = 0;
-        fbd_idle(s, m, r, st, c.lds, 0, 0, pec, pat);
-        r->aa = 0;
-        if (!r->line_s) { xo = r->lax == r->lbx; r->lax = M12(r->lax + (r->ldirx_l ? 0xFFFu : 1u)); }
-        else { yo = r->lay == r->lby; r->lay = M12(r->lay + (r->ldiry_l ? 0xFFFu : 1u)); }
-        st = ((xo || yo) && c.lds) ? CMDS_LINE_NEXT : CMDS_LINE_DRAW;
-        break;
-      }
-      case CMDS_LINE_END: {
-        Comb c = comb_draw(r, st);
-        Pattern pat = get_pattern(r->spr_read ? fifo_q(s, r) : 0, r->cm);
-        fbd_idle(s, m, r, st, c.lds, 0, 0, is_pat_ec(r, pat), pat);
-        r->aa = 0;
+        cyc += cout_ligne(r, L->spr_read != 0);
         st = CMDS_LINE_NEXT;
         break;
       }
       case CMDS_LINE_NEXT: {
-        fifo_commit(s, r);
-        r->spr_read = 0;
         if (r->comm <= 4) {
           /* pas des arêtes (logique combinatoire de CMDS_LINE_NEXT) */
           uint32_t nlde, nlx = r->lcex, nly = r->lcey, nrde, nrx = r->rcex, nry = r->rcey;
@@ -733,105 +677,111 @@ static long trace_in(V1xEtat* s, const V1xMemoire* m, R* r) {
           r->rde = nrde; r->rcex = nrx; r->rcey = nry;
           gfp_step(&r->lg, &r->lgs, 0);
           gfp_step(&r->rg, &r->rgs, 0);
-          if (r->cold == 0) return pas;
+          if (r->cold == 0) goto fin;
           r->cold = M12(r->cold - 1);
           st = CMDS_ROW_DRAW;   /* (CMDS_ROW_CLIP d'abord si PCLP = 0 : un cycle, sans effet sur les points) */
         } else if (r->comm == 5 || r->comm == 7) {
           switch (r->poly_s) {
             case 0: r->lvx = r->bx; r->lvy = r->by; r->rvx = r->cx; r->rvy = r->cy;
-                    r->lg = gfp_from_rgb(s->grd[1] & 0x7FFF); r->rg = gfp_from_rgb(s->grd[2] & 0x7FFF); st = CMDS_ROW_DRAW; break;
+                    r->lg = gfp_from_rgb(s->grd[1] & 0x7FFF); r->rg = gfp_from_rgb(s->grd[2] & 0x7FFF); break;
             case 1: r->lvx = r->cx; r->lvy = r->cy; r->rvx = r->dx_; r->rvy = r->dy_;
-                    r->lg = gfp_from_rgb(s->grd[2] & 0x7FFF); r->rg = gfp_from_rgb(s->grd[3] & 0x7FFF); st = CMDS_ROW_DRAW; break;
+                    r->lg = gfp_from_rgb(s->grd[2] & 0x7FFF); r->rg = gfp_from_rgb(s->grd[3] & 0x7FFF); break;
             case 2: r->lvx = r->dx_; r->lvy = r->dy_; r->rvx = r->ax; r->rvy = r->ay;
-                    r->lg = gfp_from_rgb(s->grd[3] & 0x7FFF); r->rg = gfp_from_rgb(s->grd[0] & 0x7FFF); st = CMDS_ROW_DRAW; break;
-            default: return pas;
+                    r->lg = gfp_from_rgb(s->grd[3] & 0x7FFF); r->rg = gfp_from_rgb(s->grd[0] & 0x7FFF); break;
+            default: goto fin;
           }
           r->poly_s = (r->poly_s + 1) & 3;
-        } else {
-          return pas;
-        }
+          st = CMDS_ROW_DRAW;
+        } else goto fin;
         break;
       }
-      default:
-        return pas;
     }
   }
+fin:
+  s->hss_en = hss_en;
+  s->fifo[0] = perime[0]; s->fifo[1] = perime[1];
+  return cyc;
 }
 
 void v1x_etat_init(V1xEtat* s) {
   memset(s, 0, sizeof(*s));
-  s->fifo_null = 1;
 }
 
 /* Lecture d'une commande (CMD_POS 0 à 15, VDP1.sv:2296 et suivantes) puis exécution. */
 long v1x_commande(V1xEtat* s, const V1xMemoire* m, uint32_t adr) {
   uint32_t wa = (adr >> 1) & 0x3FFF0u, i;
-  uint16_t c[16];
+  uint16_t w[16];
   R r;
-  for (i = 0; i < 16; i++) c[i] = vram_w(m, wa + i);
+  V1xCmd c;
+  for (i = 0; i < 16; i++) w[i] = vram_w(m, wa + i);
   s->adr_commande = adr;
   memset(&r, 0, sizeof(r));
-  r.comm = c[0] & 0xF;
-  r.dir_cmd = (c[0] >> 4) & 3;
-  r.pmod = c[2];
-  r.colr = c[3];
-  r.srca = c[4];
-  r.w = (((c[5] >> 8) & 0x3F) << 3) | (((c[5] >> 8) & 0x3F) == 0);
-  r.h = (c[5] & 0xFF) | ((c[5] & 0xFF) == 0);
-  r.mon = (r.pmod >> 15) & 1; r.hss = (r.pmod >> 12) & 1; r.pclp = (r.pmod >> 11) & 1;
-  r.clip = (r.pmod >> 10) & 1; r.cmod = (r.pmod >> 9) & 1; r.mesh = (r.pmod >> 8) & 1;
-  r.ecd = (r.pmod >> 7) & 1; r.spd = (r.pmod >> 6) & 1; r.cm = (r.pmod >> 3) & 7; r.ccb = r.pmod & 7;
+  r.comm = w[0] & 0xF;
+  r.dir_cmd = (w[0] >> 4) & 3;
+  r.srca = w[4];
+  r.w = (((w[5] >> 8) & 0x3F) << 3) | (((w[5] >> 8) & 0x3F) == 0);
+  r.h = (w[5] & 0xFF) | ((w[5] & 0xFF) == 0);
+  r.cm = (w[2] >> 3) & 7;
+  r.hss = (w[2] >> 12) & 1;
+  r.pclp = (w[2] >> 11) & 1;
   switch (r.comm) {
     case 0: {
-      uint32_t x = M13(c[6]), y = M13(c[7]);
+      uint32_t x = M13(w[6]), y = M13(w[7]);
       uint32_t tx = M13(x + r.w - 1), ty = M13(y + r.h - 1);
       r.ax = x; r.bx = tx; r.cx = tx; r.dx_ = x;
       r.ay = y; r.by = y; r.cy = ty; r.dy_ = ty;
       break;
     }
     case 1: {
-      uint32_t zp = (c[0] >> 8) & 0xF, ax, ay, bx, by, cx, cy, dx, dy;
-      ax = bx = cx = dx = M13(c[6]);
-      ay = by = cy = dy = M13(c[7]);
+      uint32_t zp = (w[0] >> 8) & 0xF, ax, ay, bx, by, cx, cy, dx, dy;
+      ax = bx = cx = dx = M13(w[6]);
+      ay = by = cy = dy = M13(w[7]);
       switch (zp & 3) {          /* CMD_POS 8 */
-        case 1: bx = M13(ax + c[8]); cx = M13(ax + c[8]); break;
-        case 2: { uint32_t a0 = ax; ax = M13(a0 - sdiv2(M13(c[8]))); bx = M13(a0 + sdiv2(M13(c[8] + 1))); cx = bx; dx = ax; break; }
-        case 3: { uint32_t a0 = ax; ax = M13(a0 - c[8]); dx = ax; break; }
+        case 1: bx = M13(ax + w[8]); cx = bx; break;
+        case 2: { uint32_t a0 = ax; ax = M13(a0 - sdiv2(M13(w[8]))); bx = M13(a0 + sdiv2(M13(w[8] + 1))); cx = bx; dx = ax; break; }
+        case 3: ax = M13(ax - w[8]); dx = ax; break;
         default: break;
       }
       switch ((zp >> 2) & 3) {   /* CMD_POS 9 */
-        case 1: cy = M13(ay + c[9]); dy = M13(ay + c[9]); break;
-        case 2: { uint32_t a0 = ay; ay = M13(a0 - sdiv2(M13(c[9]))); by = ay; cy = M13(a0 + sdiv2(M13(c[9] + 1))); dy = cy; break; }
-        case 3: { uint32_t a0 = ay; ay = M13(a0 - c[9]); by = ay; break; }
+        case 1: cy = M13(ay + w[9]); dy = cy; break;
+        case 2: { uint32_t a0 = ay; ay = M13(a0 - sdiv2(M13(w[9]))); by = ay; cy = M13(a0 + sdiv2(M13(w[9] + 1))); dy = cy; break; }
+        case 3: ay = M13(ay - w[9]); by = ay; break;
         default: break;
       }
-      if ((zp & 3) == 0) { bx = M13(c[10]); cx = M13(c[10]); }          /* CMD_POS A */
-      if (((zp >> 2) & 3) == 0) { cy = M13(c[11]); dy = M13(c[11]); }   /* CMD_POS B */
+      if ((zp & 3) == 0) { bx = M13(w[10]); cx = bx; }          /* CMD_POS A */
+      if (((zp >> 2) & 3) == 0) { cy = M13(w[11]); dy = cy; }   /* CMD_POS B */
       r.ax = ax; r.ay = ay; r.bx = bx; r.by = by; r.cx = cx; r.cy = cy; r.dx_ = dx; r.dy_ = dy;
       break;
     }
     case 2: case 3: case 4: case 5: case 6: case 7:
-      r.ax = M13(c[6]); r.ay = M13(c[7]); r.bx = M13(c[8]); r.by = M13(c[9]);
-      r.cx = M13(c[10]); r.cy = M13(c[11]); r.dx_ = M13(c[12]); r.dy_ = M13(c[13]);
+      r.ax = M13(w[6]); r.ay = M13(w[7]); r.bx = M13(w[8]); r.by = M13(w[9]);
+      r.cx = M13(w[10]); r.cy = M13(w[11]); r.dx_ = M13(w[12]); r.dy_ = M13(w[13]);
       break;
     case 8: case 0xB:
-      s->ux1 = (int16_t)(c[6] & 0x3FF); s->uy1 = (int16_t)(c[7] & 0x3FF);
-      s->ux2 = (int16_t)(c[10] & 0x3FF); s->uy2 = (int16_t)(c[11] & 0x3FF);
-      return 0;
+      s->ux1 = (int16_t)(w[6] & 0x3FF); s->uy1 = (int16_t)(w[7] & 0x3FF);
+      s->ux2 = (int16_t)(w[10] & 0x3FF); s->uy2 = (int16_t)(w[11] & 0x3FF);
+      return 40;
     case 9:
-      s->sx2 = (int16_t)(c[10] & 0x3FF); s->sy2 = (int16_t)(c[11] & 0x3FF);
+      s->sx2 = (int16_t)(w[10] & 0x3FF); s->sy2 = (int16_t)(w[11] & 0x3FF);
       s->ux2 = s->sx2; s->uy2 = s->sy2;
-      return 0;
+      return 40;
     case 0xA:
-      s->locx = (int16_t)(c[6] & 0xFFF); s->locy = (int16_t)(c[7] & 0xFFF);
-      return 0;
+      s->locx = (int16_t)(w[6] & 0xFFF); s->locy = (int16_t)(w[7] & 0xFFF);
+      return 40;
     default:
-      return 0;
+      return 40;
   }
   /* tables lues au début de la commande */
-  if (r.ccb & 4) for (i = 0; i < 4; i++) s->grd[i] = vram_w(m, (((uint32_t)c[14]) << 2) + i);
-  if (r.comm <= 3 && r.cm == 1) for (i = 0; i < 16; i++) s->clt[i] = vram_w(m, ((((uint32_t)c[3]) >> 2) << 4) + i);
-  return trace(s, m, &r);
+  if (w[2] & 4) for (i = 0; i < 4; i++) s->grd[i] = vram_w(m, (((uint32_t)w[14]) << 2) + i);
+  if (r.comm <= 3 && r.cm == 1) for (i = 0; i < 16; i++) s->clt[i] = vram_w(m, ((((uint32_t)w[3]) >> 2) << 4) + i);
+  c.comm = r.comm; c.pmod = w[2]; c.colr = w[3]; c.w = r.w;
+  c.tvmr = s->tvmr; c.fbcr = s->fbcr;
+  c.sx2 = (uint32_t)s->sx2 & 0x3FF; c.sy2 = (uint32_t)s->sy2 & 0x3FF;
+  c.ux1 = (uint32_t)s->ux1 & 0x3FF; c.uy1 = (uint32_t)s->uy1 & 0x3FF;
+  c.ux2 = (uint32_t)s->ux2 & 0x3FF; c.uy2 = (uint32_t)s->uy2 & 0x3FF;
+  c.locx = (uint32_t)s->locx & 0xFFF; c.locy = (uint32_t)s->locy & 0xFFF;
+  memcpy(c.clt, s->clt, sizeof(c.clt));
+  return 80 + trace(s, m, &c, &r);
 }
 
 int v1x_liste(V1xEtat* s, const V1xMemoire* m, long max_commandes) {
@@ -842,8 +792,7 @@ int v1x_liste(V1xEtat* s, const V1xMemoire* m, long max_commandes) {
     uint16_t ctrl = vram_w(m, adr);
     uint32_t next = mk(adr + 0x10, 18);
     if (!((ctrl >> 14) & 1) && !(ctrl >> 15)) {
-      uint32_t comm = ctrl & 0xF;
-      if (comm >= 0xC) return -1;   /* MiSTer relit la commande sans fin */
+      if ((ctrl & 0xF) >= 0xC) return -1;   /* MiSTer relit la commande sans fin */
       if (v1x_commande(s, m, adr << 1) < 0) return -1;
     }
     switch ((ctrl >> 12) & 3) {
