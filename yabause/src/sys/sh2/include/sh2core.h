@@ -650,6 +650,7 @@ void SH2DmaStall(SH2_struct *sh, int kind);
 #define SH2_DMA_STALL(ctx, addr) do { if (g_scu_dma_busy && (ctx) != NULL) { const u8 k__ = sh2MemKind[((addr) >> 16) & 0xFFF]; if (k__) SH2DmaStall((ctx), k__); } } while (0)
 extern u8 sh2MemKind[0x1000];
 int SH2CacheHasLine(SH2_struct *context, u32 addr);
+int SH2CacheReadFast(SH2_struct *context, u32 addr, int size, u32 *val);   // succès de cache seulement (recompilateur)
 int SH2CacheKeepLine(SH2_struct *context, u32 addr);
 int SH2CacheLineWord(SH2_struct *context, u32 addr, u16 *op);
 void SH2CacheFetch(SH2_struct *context, u32 pc);                          // genre de mémoire par tranche de 64 Ko (memory.c)

@@ -143,7 +143,12 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
    SCU écrit qui fera réévaluer ses interruptions, minuterie du SH-2 reprogrammée). */
 u8 g_exact_mode = 0;
 u8 g_exact_break = 0;
-void SH2ExactBreak(void) { g_exact_break = 1; }
+extern void (*SH2CacheStateHook)(SH2_struct *context);   // sh2int.c
+void SH2ExactBreak(void) {
+  g_exact_break = 1;
+  // recompilateur : le code natif sort après l'instruction en cours (même crochet qu'un changement du cache)
+  if (SH2CacheStateHook) { SH2CacheStateHook(MSH2); SH2CacheStateHook(SSH2); }
+}
 
 
 static void SH2StandardExecFast(SH2_struct *context, u32 cycles) {
@@ -472,15 +477,19 @@ static INLINE int WDTIsStopped(SH2_struct *context) {
 
 void SH2TimersCatchUp(SH2_struct *context)
 {
-   if ((s32)(context->timersEnd - context->frtcycles) > 0) {
+   /* Bus partagé (g_bus_arb : mode exact et référence à un cycle) : les minuteries sont amenées à
+      l'instant de l'accès. Le mode exact peut alors exécuter une fenêtre par le recompilateur, qui ne
+      tient pas timersEnd instruction par instruction, et donner les mêmes lectures que la référence. */
+   const u32 upto = g_bus_arb ? context->cycles : context->timersEnd;
+   if ((s32)(upto - context->frtcycles) > 0) {
       // FRTExec tel qu'il aurait tourné à la fin de la dernière tranche
       const u32 now = context->cycles;
-      context->cycles = context->timersEnd;
+      context->cycles = upto;
       FRTExec(context);
       context->cycles = now;
    }
    if (context->wdtStale) {
-      context->wdtcycles = context->timersEnd;
+      context->wdtcycles = upto;
       context->wdtStale = 0;
    }
 }
@@ -588,7 +597,9 @@ void SH2BusSetASR0(u32 asr0) {
 #define SLAVE_WRITE_Q 7
 u8 g_bus_arb = 0;
 u32 g_bus_free_q = 0;
+unsigned long long g_bus_claims[2];   // statistiques (KRONOS_SCHED_STATS, yabause.c)
 void SH2BusClaim(SH2_struct *sh, u32 occQ) {
+  g_bus_claims[sh->isslave]++;
   const u32 now = ((sh->cycles + (u32)sh->frameOff) << 2) + sh->busQ;
   u32 start = now;
   if ((s32)(g_bus_free_q - now) > 0) { start = g_bus_free_q; SH2BusQuarters(sh, start - now); }
@@ -2020,6 +2031,22 @@ static void cacheAllLinesChanged(SH2_struct *ctx) {
   for (line = 0; line < 64; line++)
     for (way = 0; way < 4; way++)
       if ((ctx->cacheValid[line] >> way) & 1) SH2KronosCodeLineChanged(ctx, cacheLineAddr(ctx, line, way));
+}
+
+/* Recompilateur (sh2dyn.c) : lecture de donnée en zone cachée servie par le cache, sans le détour
+   par SH2MappedMemoryRead* (aiguillage, attente de DMA, pointeurs de fonction). Rend 0, sans aucun
+   effet, si la ligne n'est pas là : l'appelant prend alors le chemin ordinaire. Mêmes effets que
+   ce chemin sur un succès : fin d'accès au bus du processeur (ABUS_ACCESS), LRU, coût d'un succès.
+   À appeler seulement cache émulé allumé et adresse dans la partition 000 (toute cachée, 8.3). */
+int SH2CacheReadFast(SH2_struct *context, u32 addr, int size, u32 *val) {
+  const u32 line = CACHE_LINE(addr);
+  const int way = cacheFind(context, line, CACHE_TAG(addr));
+  if (way < 0) return 0;
+  if (context->isAccessingCPUBUS != 0) SH2UpdateABusAccess(context, 0);
+  UpdateLRU(context, line, way);
+  SH2BusQuarters(context, BUS_HIT);
+  *val = cacheLineRead(context->cacheData[line][way], addr & 0xF, size);
+  return 1;
 }
 
 // Lecture en zone cachée, cache allumé (8.4.1).

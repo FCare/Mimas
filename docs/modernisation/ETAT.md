@@ -623,6 +623,17 @@ Résultats :
   elle est maintenant entière) ; Astra Superstars (640 x 448) : seul le fond animé change de phase ;
 - sauvegardes d'état : VF2, True Pinball et Burning Rangers identiques sur 100 images après chargement.
 
+## Bus au cycle et étape D (branche `bus-cycle-exact`, 6 décembre 2026)
+
+Détail, mesures et sources : `docs/BUS_CYCLE_ETAPE_D.md`. Mode exact de l'ordonnanceur
+(`KRONOS_SCHED=exact`) : mêmes traces que la référence à un cycle, par fenêtres, recompilateur
+compris ; bus partagé des deux SH-2 et du DMAC, créneaux de la VRAM du VDP2 (VDP2 de MiSTer
+simulé) et de la mémoire du SCSP, en mode exact seulement. Lecture d'instruction en RAM basse et
+mode indirect de la SCU mesurés (tous modes).
+- PROVISOIRE : esclave qui garde le bus sur des accès enchaînés (MiSTer) non reproduit ; DMA de la
+  SCU vers la VRAM du VDP2 sans créneaux ; SCSP d'après lecture de `SCSP.sv` (voix et DSP non pris
+  en compte) ; durée du DMA du DSP de la SCU (`scudsp.c`).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

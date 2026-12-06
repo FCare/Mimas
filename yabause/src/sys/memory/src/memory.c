@@ -601,6 +601,8 @@ void SH2DynMemRefresh(void)
       qu'ici (succès de cache sans émulation, écriture qui occupe le bus) et ne s'en sert que
       cache émulé éteint et bus déjà marqué occupé. */
    SH2DynMem.hwKey = (hwDirect && (HighWram != NULL)) ? 3u : 0xFFFFFFFFu;
+   /* bus partagé (g_bus_arb, mode exact) : chaque accès doit passer par SH2BusRead/Write */
+   if (g_bus_arb) SH2DynMem.hwKey = 0xFFFFFFFFu;
 }
 
 static void FillMemoryArea(unsigned short start, unsigned short end,

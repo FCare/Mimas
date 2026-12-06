@@ -311,9 +311,15 @@ static INLINE void dynReadKind(SH2_struct *sh, u32 addr) {
   if (addr == 0xFFFFFE11u) dyn[sh->isslave]->frtReads++;
   else dyn[sh->isslave]->slowReads++;
 }
-static u8 FASTCALL dynReadByte(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); return SH2MappedMemoryReadByte(sh, addr); }
-static u16 FASTCALL dynReadWord(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); return SH2MappedMemoryReadWord(sh, addr); }
-static u32 FASTCALL dynReadLong(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); return SH2MappedMemoryReadLong(sh, addr); }
+/* Cache émulé allumé : un succès est servi par SH2CacheReadFast (même effet que le chemin ordinaire,
+   sans son aiguillage) ; KRONOS_SH2DYN_NOFAST=1 garde le chemin ordinaire (mesure). */
+static int dynFast = -1;
+#define DYN_FAST_READ(sh, addr, size) do { u32 v_; \
+    if (dynFast < 0) dynFast = getenv("KRONOS_SH2DYN_NOFAST") == NULL; \
+    if (dynFast && (sh)->cacheOn && ((addr) >> 29) == 0 && !SH2_BUS_STALLED(sh) && SH2CacheReadFast((sh), (addr), (size), &v_)) return v_; } while (0)
+static u8 FASTCALL dynReadByte(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); DYN_FAST_READ(sh, addr, 1); return SH2MappedMemoryReadByte(sh, addr); }
+static u16 FASTCALL dynReadWord(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); DYN_FAST_READ(sh, addr, 2); return SH2MappedMemoryReadWord(sh, addr); }
+static u32 FASTCALL dynReadLong(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); DYN_FAST_READ(sh, addr, 4); return SH2MappedMemoryReadLong(sh, addr); }
 static void rdCall(int size) {
   callC(size == 1 ? (void *)dynReadByte : size == 2 ? (void *)dynReadWord : (void *)dynReadLong);
 }
@@ -1050,7 +1056,10 @@ FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles) {
   if (nul) { context->cycles += cycles; return; } /* mesure du coût hors SH-2 : rien n'est exécuté */
 #endif
   PROF_T0();
-  if (g_exact_mode) { SH2KronosInterpreterExec(context, cycles); PROF_ADD(profExec); return; }   // mode exact : unité par unité (yabause.c)
+  /* mode exact (yabause.c) : KRONOS_SCHED_INTERP=1 garde l'interpréteur ; sinon le recompilateur, qui
+     s'arrête comme lui sur g_exact_break (SH2ExactBreak lève exitFlag) */
+  { static int interp = -1; if (interp < 0) interp = getenv("KRONOS_SCHED_INTERP") != NULL;
+    if (g_exact_mode && interp) { SH2KronosInterpreterExec(context, cycles); PROF_ADD(profExec); return; } }
   dynExecInner(context, cycles);
   PROF_ADD(profExec);
 }
@@ -1081,6 +1090,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
       id = cacheId[(pc >> 20) & 0xFFF];
       cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
       if (context->blockingMask & A_BUS_ACCESS) { SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
+      if (g_exact_break && g_exact_mode && !context->doNotInterrupt) break;   // mode exact : fin de fenêtre
       continue;
     }
     if (d->resBlk != NULL) {
@@ -1111,6 +1121,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
       SH2DynStat.enters++;
       { PROF_T0(); dynEnter(context, d, entry); PROF_ADD(profNative); }
       if (context->blockingMask & A_BUS_ACCESS) { d->resBlk = NULL; SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
+      if (g_exact_break && g_exact_mode && !context->doNotInterrupt) break;   // mode exact : fin de fenêtre
       continue;
     }
     d->fromNative = 0;
@@ -1120,6 +1131,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     id = cacheId[(pc >> 20) & 0xFFF];
     cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
     if (context->blockingMask & A_BUS_ACCESS) { SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
+    if (g_exact_break && g_exact_mode && !context->doNotInterrupt) break;   // mode exact : fin de fenêtre
   }
   d->link = NULL;
   context->target_cycles = 0;

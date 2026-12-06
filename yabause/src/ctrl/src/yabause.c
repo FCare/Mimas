@@ -1028,6 +1028,7 @@ void YabauseStateSync(StateIO *io) {
    cycle : il prend le SH-2 dont l'instruction suivante commence le plus tôt, fait avancer la SCU
    jusqu'à cet instant (ScuExec est additif quand aucune instruction ne s'exécute entre deux
    tours), puis exécute l'instruction (SH2Exec(sh, 1), comme un tour de la référence). */
+void SH2DynMemRefresh(void);
 static int sched_mode = -1;   /* 0 : quantum (défaut), 1 : exact */
 static INLINE u32 sh2Now(const SH2_struct *sh) { return sh->cycles + (u32)sh->frameOff; }
 /* Fenêtre d'un SH-2 : ses unités qui commencent avant limit (temps de l'image), en un ou plusieurs
@@ -1039,6 +1040,21 @@ static INLINE u32 sh2Now(const SH2_struct *sh) { return sh->cycles + (u32)sh->fr
    - DMAC du SH-2 en marche, chien de garde en marche : une unité par appel ;
    - interruption devenue présente, registre interne écrit, registre de la SCU qui fera réévaluer
      les interruptions : g_exact_break arrête l'appel après l'unité en cours (sh2int.c). */
+/* KRONOS_SCHED_STATS=1 en mode exact : par SH-2, nombre d'appels à SH2Exec et cycles exécutés ;
+   g_bus_claims (sh2core.c) : accès qui sortent sur le bus partagé. Le rapport donne la longueur
+   moyenne d'une fenêtre et celle d'une suite d'instructions sans accès partagé (docs/BUS_CYCLE_ETAPE_D.md). */
+static unsigned long long exact_stats[2][2];
+extern unsigned long long g_bus_claims[2];
+static void exact_report(void) {
+  {
+    int c;
+    for (c = 0; c < 2; c++)
+      if (exact_stats[c][0])
+        fprintf(stderr, "[ordo exact] %s : %llu fenêtres, %.1f cycles par fenêtre, %llu accès au bus partagé, %.1f cycles entre deux\n",
+                c ? "esclave" : "maître", exact_stats[c][0], (double)exact_stats[c][1] / exact_stats[c][0], g_bus_claims[c],
+                g_bus_claims[c] ? (double)exact_stats[c][1] / g_bus_claims[c] : 0.0);
+  }
+}
 static void exactWindow(SH2_struct *sh, u32 limit) {
   while ((s32)(sh2Now(sh) - limit) < 0) {
     u32 n = limit - sh2Now(sh);
@@ -1048,7 +1064,9 @@ static void exactWindow(SH2_struct *sh, u32 limit) {
         || (sh->wdt.isenable && !(sh->onchip.WTCSR & 0x80) && !(sh->onchip.RSTCSR & 0x80) && (sh->onchip.WTCSR & 0x20)))
       n = 1;
     g_exact_break = 0;
-    SH2Exec(sh, n);
+    { const u32 c0 = sh2Now(sh);
+      SH2Exec(sh, n);
+      exact_stats[sh->isslave][0]++; exact_stats[sh->isslave][1] += sh2Now(sh) - c0; }
     if (g_exact_break) return;
   }
 }
@@ -1080,6 +1098,8 @@ static void sh2RunSpan(int nb_cycles) {
       /* accès des deux SH-2 dans l'ordre du temps (mode exact, référence à un cycle) : bus partagé
          (SH2BusClaim, sh2core.c) */
       g_bus_arb = (u8)(sched_mode == 1 || step_run == 1);
+      if (g_bus_arb) SH2DynMemRefresh();   // le recompilateur ne lit plus la RAM haute en direct (memory.c)
+      if (sched_mode == 1 && getenv("KRONOS_SCHED_STATS")) atexit(exact_report);
     }
     if (sched_mode == 1) { sh2RunSpanExact(nb_cycles); return; }
     /* Quantum d'entrelacement : par défaut, l'intervalle jusqu'au prochain événement de la

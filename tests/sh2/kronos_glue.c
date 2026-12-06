@@ -63,6 +63,7 @@ u16 FASTCALL SH2MappedMemoryFetchWord(SH2_struct *context, u32 addr) { return SH
 /* Pas de cache du SH-2 dans le banc (cacheOn reste à 0). */
 int SH2CacheHasLine(SH2_struct *c, u32 a) { (void)c; (void)a; return 0; }
 int SH2CacheKeepLine(SH2_struct *c, u32 a) { (void)c; (void)a; return 0; }
+int SH2CacheReadFast(SH2_struct *c, u32 a, int s, u32 *v) { (void)c; (void)a; (void)s; (void)v; return 0; }
 void SH2CacheFetch(SH2_struct *c, u32 pc) { (void)c; (void)pc; }
 /* Pas de SCU dans le banc : jamais de DMA en cours (SH2_DMA_STALL). */
 u8 g_scu_dma_busy = 0;
