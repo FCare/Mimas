@@ -709,3 +709,12 @@ Kronos en écart sur tout l'écran.
 6 vérifications (`rom/scu.c`) : niveau 0 vers la VRAM du VDP2, niveau 1 vers la mémoire du son (mode
 direct, départ par DnEN, fin sur IST), niveau 2 en mode indirect avec une table de deux transferts.
 Kronos est conforme.
+
+### Changement au milieu d'une ligne (6 décembre)
+
+`T CRAM MILIEU DE LIGNE` (`sc_modele_milieu`, liste « KBL3 ») : huit couleurs de CRAM changées au milieu de
+la ligne 100. Le programme attend que HCNT atteigne le point 160, écrit, relève HCNT et donne ce point au
+modèle, qui applique le changement à partir de là (la CRAM est lue à chaque point). Dans Kronos, HCNT reste
+à 0 (écart déjà relevé) : le point relevé est 0, la scène ne vérifie donc que la ligne, et Kronos s'en
+écarte de 274 points (la ligne 100 et quelques points plus bas). Sur une vraie console le point relevé
+serait vers 160 ; la simulation de MiSTer ne joue pas encore les changements en cours d'image.

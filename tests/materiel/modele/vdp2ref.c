@@ -563,7 +563,10 @@ int main(int argc, char **argv) {
   // changements en cours d'image (rom/scenes.c, sc_modele_coupe) : à partir de la ligne `ligne`, les
   // registres, la CRAM ou la VRAM listés prennent leur nouvelle valeur
   // « KBL2 » (sc_modele_coupes) : chaque changement porte sa ligne (mot en +4), la valeur en +6
-  int coupe = -1, nc = 0, multi = !memcmp(e + 0x130, "KBL2", 4);
+  // « KBL3 » (sc_modele_milieu) : entrées de 12 octets, adresse, ligne, point, valeur : le changement prend
+  // effet au point `point` de la ligne `ligne`
+  int coupe = -1, nc = 0, multi = !memcmp(e + 0x130, "KBL2", 4), milieu = !memcmp(e + 0x130, "KBL3", 4);
+  if (milieu) { nc = (e[0x136] << 8) | e[0x137]; if (nc > 8) nc = 8; }
   if (!memcmp(e + 0x130, "KBL1", 4) || multi) { coupe = (e[0x134] << 8) | e[0x135]; nc = (e[0x136] << 8) | e[0x137]; if (nc > 25) nc = 25; }
   for (y = 0; y < H; y++) {
     if (y == coupe || multi)
@@ -576,6 +579,14 @@ int main(int argc, char **argv) {
       }
     for (x = 0; x < L; x++) {
       int sw, ombre, nb = 0, i, j;
+      if (milieu)
+        for (n = 0; n < nc; n++) {
+          const uint8_t *q = e + 0x138 + n * 12;
+          unsigned adr = ((unsigned)q[0] << 24) | (q[1] << 16) | (q[2] << 8) | q[3], o;
+          if (((q[4] << 8) | q[5]) != y || ((q[6] << 8) | q[7]) != x) continue;
+          o = adr < 0x200 ? O_REGS + adr : adr >= 0x100000 ? O_CRAM + ((adr - 0x100000) & 0xFFF) : O_VRAM + (adr & 0x7FFFF);
+          e[o] = q[8]; e[o + 1] = q[9];
+        }
       struct point pile[9], r0, s = sprite(x, y, &sw, &ombre), fond = {1, 0, 0, 1, 0, 0, 5, 0, 0};
       unsigned c, ccctl = reg(0xEC), cram_mode = (reg(0x0E) >> 12) & 3;
       int palette[9];

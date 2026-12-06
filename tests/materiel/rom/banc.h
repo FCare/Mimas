@@ -87,6 +87,8 @@ void tests_trace(void);
 // en CRAM, sinon décalage en VRAM. Au plus 25 changements.
 void sc_modele_coupe(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv);
 // Variante à plusieurs lignes : le changement i a lieu au début de la ligne lignes[i] (croissantes).
+// Changement au milieu de la ligne `ligne`, vers le point `point` (relevé par HCNT, liste « KBL3 »).
+void sc_modele_milieu(const char *nom, const char *ref, int ligne, int point, int n, const u32 *adr, const u16 *anc, const u16 *nouv);
 void sc_modele_coupes(const char *nom, const char *ref, int n, const u16 *lignes, const u32 *adr, const u16 *anc, const u16 *nouv);
 
 // ---- État de scène pour le modèle de référence sur l'hôte (modele/vdp2ref.c) ------------

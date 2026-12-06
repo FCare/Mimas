@@ -1141,7 +1141,7 @@ void tests_plans(void) {
     u16 o_sx[1], n_sx[1], o_sy[1], n_sy[1], o_cram[8], n_cram[8], o_vram[16], n_vram[16];
     unsigned k;
     vide_sprites();
-    for (k = 0; k < 12; k++) {
+    for (k = 0; k < 13; k++) {
       v2w(0x20, 0);
       pose_cram(0);
       remplit_plan(PLAN_A, 0, 0, 0, 1);
@@ -1205,7 +1205,12 @@ void tests_plans(void) {
           sc_modele_coupes("T CRAM 8 LIGNES", "VDP2 3.4", 8, l, a, o, nv);
           break;
         }
-        default: {
+        case 12:
+          // huit couleurs de la palette changées au milieu de la ligne 100 (vers le point 160) : la CRAM est lue
+          // à chaque point, le changement se voit à partir du point où il a lieu
+          sc_modele_milieu("T CRAM MILIEU DE LIGNE", "VDP2 3.4", 100, 160, 8, a_cram, o_cram, n_cram);
+          break;
+        case 11: {
           static const u16 l[3] = {30, 100, 170};
           static const u32 a[3] = {0xF8, 0x74, 0xF8};
           u16 o[3], nv[3];

@@ -193,6 +193,49 @@ void sc_modele_coupes(const char *nom, const char *ref, int n, const u16 *lignes
   REG32(BM_ETAT + 0x130) = 0;
 }
 
+// Changement au milieu d'une ligne : à chaque image, au début de la ligne `ligne`, attend que HCNT
+// (figé par la lecture d'EXTEN ; en 320 points, HCNT = 2 x le point) atteigne 2 x `point`, écrit les
+// nouvelles valeurs, relève HCNT juste après et range le point relevé dans la liste « KBL3 » pour le
+// modèle (la dernière image capturée fait foi). Si HCNT n'avance pas, l'attente s'arrête au bout de
+// quelques milliers de lectures et le point relevé est celui que rend HCNT.
+void sc_modele_milieu(const char *nom, const char *ref, int ligne, int point, int n, const u32 *adr, const u16 *anc, const u16 *nouv) {
+  int i, f, l;
+  u16 avant, t, h = 0;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+  bm_etat_scene(1);
+  REG32(BM_ETAT + 0x130) = 0x4B424C33;           // "KBL3"
+  REG16(BM_ETAT + 0x134) = 0;
+  REG16(BM_ETAT + 0x136) = (u16)n;
+  for (f = 0; f < 16; f++) {
+    u32 k;
+    while (!(TVSTAT_C & 8)) {}
+    for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+    while (TVSTAT_C & 8) {}
+    avant = TVSTAT_C & 4;
+    for (l = 0; l < ligne;) { t = TVSTAT_C; if ((t & 4) && !avant) l++; avant = t & 4; }
+    for (k = 0; k < 4000; k++) { (void)REG16(0x25F80002); if ((REG16(0x25F80008) & 0x3FF) >= (u16)(2 * point)) break; }
+    for (i = 0; i < n; i++) ecrit_coupe(adr[i], nouv[i]);
+    (void)REG16(0x25F80002);
+    h = (u16)((REG16(0x25F80008) & 0x3FF) >> 1);
+    if (f == 4) {
+      for (i = 0; i < n; i++) {
+        REG32(BM_ETAT + 0x138 + i * 12) = adr[i];
+        REG16(BM_ETAT + 0x13C + i * 12) = (u16)ligne;
+        REG16(BM_ETAT + 0x13E + i * 12) = (u16)(h < 320 ? h : 319);
+        REG16(BM_ETAT + 0x140 + i * 12) = nouv[i];
+      }
+      bm_scene_sans_attente(++numero);
+    }
+  }
+  while (!(TVSTAT_C & 8)) {}
+  for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+  REG32(BM_ETAT + 0x130) = 0;
+}
+
 // ---- mise en place des plans unis ------------------------------------------------------
 // Motif 0x81 : plein de l'indice 1. Plans de NBG0 à NBG3 en VRAM 0x8000, 0xA000, 0xC000,
 // 0xE000 ; NBGn prend la palette 4 + n.
