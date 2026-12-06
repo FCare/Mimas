@@ -934,6 +934,13 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
   dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
   BDCLMD 0 et 1 conformes ; jeux de référence identiques.
+- Banc matériel, couverture (6 décembre au soir, demande de Francois : « un banc à 100 % ») : SH-2
+  esclave (SSHON, SSHOFF, BCR1, diviseurs, MINIT et SINIT, caches indépendants), registres du bus A et
+  version de la SCU, bit ID du cache, sortie des tranches du SCSP relue par le DSP (TL, enveloppe,
+  hauteur, boucles, LFO, FM, SBCTL, SSCTL, PCM 8 bits) et MIDI, décalage de couleur en CRAM modes 1 et 2,
+  fonctions spéciales des bitmaps. NTSC 1500 conformes sur 1595, PAL 1496 sur 1604. Nouveaux écarts de
+  Kronos, dans `scsp.c` (SBCTL et SSCTL ignorés, ALFO trop profond, PLFO trop faible, MDL 1 à 4 actif,
+  attaque lente trop rapide, sortie MIDI jamais vidée) : voir `tests/materiel/ECARTS.md`.
 - CD (6 décembre, demande de Francois) : temps de recherche du bloc CD selon le modèle de Mednafen
   (`cs2_duree_recherche_us` dans `cs2.c`, pour Seek Disc par adresse et le départ de Play Disc ;
   Seek rend PAUSE à la fin, plus instantané). Banc matériel : `CD RECHERCHE` conformes (borne de
