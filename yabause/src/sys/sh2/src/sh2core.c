@@ -450,6 +450,10 @@ void SH2TimersFrameEnd(SH2_struct *context)
 {
    SH2TimersCatchUp(context);
    context->timersEnd = 0;
+   /* le WDT compte depuis wdtcycles : il repart lui aussi de zéro. Sans cela, en marche, la
+      différence cycles - wdtcycles de la première tranche de l'image était négative (énorme en
+      non signé) et WTCNT débordait à chaque début d'image (banc matériel, WDT OVF CKS 5 à 7). */
+   context->wdtcycles -= context->cycles;
    // le compteur de cycles repart de zéro : l'occupation du bus aussi
    context->busUntil = ((s32)(context->busUntil - context->cycles) > 0) ? context->busUntil - context->cycles : 0;
    context->scuUntil = ((s32)(context->scuUntil - context->cycles) > 0) ? context->scuUntil - context->cycles : 0;
