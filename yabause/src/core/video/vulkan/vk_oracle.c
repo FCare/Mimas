@@ -84,6 +84,64 @@ static struct {
   long v1_ecart, v1_px, v1_py, v1_images, v1_comparees;   /* tracé du VDP1 comparé directement (mode B, 16 bits) */
 } O = {-1};
 
+/* Images de l'oracle en attente : la sortie Vulkan d'une image n'est relue qu'une fois le GPU passé
+   (quand son emplacement de trame revient, vk_backend.c), quelques images plus tard. */
+#define O_ATTENTE 8
+typedef struct {
+  long numero;              /* -1 : libre */
+  uint32_t* img;
+  uint8_t* couche;
+  uint16_t (*regs_rangee)[VDP2O_NREGS];
+  uint16_t (*v1_rangee)[VDP2O_LMAX];
+  int w, h, dbl, trame;
+  long v1_ecart, v1_px, v1_py;
+} OAttente;
+static OAttente attente[O_ATTENTE];
+static int attente_suivante;
+
+static void attente_ranger(void) {
+  OAttente* a = &attente[attente_suivante];
+  attente_suivante = (attente_suivante + 1) % O_ATTENTE;
+  if (!a->img) {
+    a->img = (uint32_t*)malloc((size_t)VDP2O_LMAX * 512 * 4);
+    a->couche = (uint8_t*)malloc((size_t)VDP2O_LMAX * 512);
+    a->regs_rangee = malloc(sizeof(O.regs_rangee));
+    a->v1_rangee = malloc(sizeof(O.v1_rangee));
+  }
+  memcpy(a->img, O.img, (size_t)VDP2O_LMAX * 512 * 4);
+  memcpy(a->couche, O.couche, (size_t)VDP2O_LMAX * 512);
+  memcpy(a->regs_rangee, O.regs_rangee, sizeof(O.regs_rangee));
+  memcpy(a->v1_rangee, O.v1_rangee, sizeof(O.v1_rangee));
+  a->w = O.w; a->h = O.h; a->dbl = O.dbl; a->trame = O.trame;
+  a->v1_ecart = O.v1_ecart; a->v1_px = O.v1_px; a->v1_py = O.v1_py;
+  a->numero = O.numero;
+}
+
+/* Remet l'image d'attente `numero` dans l'état de travail ; 0 si elle n'y est pas. */
+static int attente_reprendre(long numero) {
+  for (int i = 0; i < O_ATTENTE; ++i) {
+    OAttente* a = &attente[i];
+    if (a->img && a->numero == numero) {
+      memcpy(O.img, a->img, (size_t)VDP2O_LMAX * 512 * 4);
+      memcpy(O.couche, a->couche, (size_t)VDP2O_LMAX * 512);
+      memcpy(O.regs_rangee, a->regs_rangee, sizeof(O.regs_rangee));
+      memcpy(O.v1_rangee, a->v1_rangee, sizeof(O.v1_rangee));
+      O.w = a->w; O.h = a->h; O.dbl = a->dbl; O.trame = a->trame;
+      O.v1_ecart = a->v1_ecart; O.v1_px = a->v1_px; O.v1_py = a->v1_py;
+      a->numero = -1;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* vk_backend.c : faut-il recopier la sortie Vulkan de l'image `numero` pour la comparer ? */
+int vk_oracle_veut(long numero) {
+  for (int i = 0; i < O_ATTENTE; ++i)
+    if (attente[i].img && attente[i].numero == numero) return 1;
+  return 0;
+}
+
 #define O_MAX_MSG (1u << 22)
 
 void vk_oracle_bilan(void);
@@ -349,6 +407,7 @@ static void fini(u8* fb, size_t fin, const uint16_t* regs0, int rendre, long num
   }
   O.pret = regs0 != NULL && rendre;
   O.numero = numero;
+  if (O.pret) attente_ranger();
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -383,8 +442,7 @@ static void capture(long n, const u8* vk, unsigned vw) {
 
 /* Compare la sortie Vulkan (RGBA, vw x vh) de l'image `numero` à l'image de l'oracle. */
 void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
-  if (O.etat != 1 || !O.pret || numero != O.numero) return;
-  O.pret = 0;
+  if (O.etat != 1 || !attente_reprendre(numero)) return;
   if (numero < O.depuis) return;
   O.images++;
   if ((int)vw == O.w && (int)vh > O.h && O.log)
