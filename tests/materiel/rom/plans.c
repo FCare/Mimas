@@ -773,7 +773,7 @@ void tests_plans(void) {
     // coefficients qui sont des puissances de deux, pour que tout tombe juste.
     {
       // kt : bits de KTCTL du jeu (1 table, 2 un mot, 4 et 8 mode) ; point : une banque réservée aux coefficients
-      static const struct { const char *nom; u8 kt, point, msb, rpmd, wctld; } c[] = {
+      static const struct { const char *nom; u8 kt, point, msb, rpmd, wctld, cram; } c[] = {
         {"K LIGNE 2 MOTS", 0x01, 0, 0, 0, 0}, {"K LIGNE 1 MOT", 0x03, 0, 0, 0, 0},
         {"K LIGNE KX", 0x05, 0, 0, 0, 0}, {"K LIGNE KY", 0x0B, 0, 0, 0, 0},
         {"K LIGNE XP 2 MOTS", 0x0D, 0, 0, 0, 0}, {"K LIGNE XP 1 MOT", 0x0F, 0, 0, 0, 0},
@@ -782,14 +782,19 @@ void tests_plans(void) {
         {"K MODE 2 BASCULE VERS B", 0x01, 1, 1, 2, 0},
         {"K MODE 3 FENETRE INT", 0x00, 0, 0, 3, 0x02}, {"K MODE 3 FENETRE EXT", 0x00, 0, 0, 3, 0x03},
         {"K PARAMETRE B AVEC TABLE", 0x01, 1, 0, 1, 0},
+        // table en CRAM (CRKTE, CRAM mode 1, seconde moitié de la CRAM) : lue à chaque point ; le modèle ne
+        // la couvre pas, attendu du VDP2 de MiSTer simulé
+        {"K CRAM 1 MOT", 0x03, 1, 0, 0, 0, 1}, {"K CRAM 1 MOT KX", 0x07, 1, 0, 0, 0, 1},
+        {"K CRAM TRANSPARENCE", 0x03, 1, 1, 0, 0, 1},
       };
       static const s32 puissances[8] = {K / 2, K, 2 * K, K / 4, K, K, 2 * K, K / 2};
       for (k = 0; k < sizeof c / sizeof c[0]; k++) {
         int un_mot = (c[k].kt >> 1) & 1, mode = (c[k].kt >> 2) & 3, jeu;
         u32 ca = PLAN_A / 0x2000, cb = PLAN_B / 0x2000;
         v2w(0x20, 0);
-        pose_cram(0);
-        v2w(0x0E, (u16)(0x032C | (c[k].point ? 0x40 : 0)));      // RAMCTL : B1 réservée aux coefficients, ou non
+        pose_cram(c[k].cram ? 1 : 0);
+        if (c[k].cram) v2w(0x0E, 0x932C);                         // RAMCTL : CRKTE, CRAM mode 1, aucune banque de coefficients
+        else v2w(0x0E, (u16)(0x032C | (c[k].point ? 0x40 : 0)));  // RAMCTL : B1 réservée aux coefficients, ou non
         remplit_plan(PLAN_A, 0, 0, 0, 1);
         remplit_plan(PLAN_B, 0, 0, 0, 1);
         for (jeu = 0; jeu < 2; jeu++) {
@@ -799,7 +804,7 @@ void tests_plans(void) {
           REG16(t + 0x1C) = 1; REG16(t + 0x2C) = 1;               // A = 1, E = 1
           REG16(t + 0x44) = (u16)(jeu ? 600 : 100); REG16(t + 0x48) = (u16)(jeu ? 300 : 50);
           REG16(t + 0x4C) = 1; REG16(t + 0x50) = 1;               // kx = ky = 1
-          REG16(t + 0x54) = (u16)(un_mot ? 0 : 0x8000);           // KAst : avec KTAOF, la table est en 0x60000
+          REG16(t + 0x54) = (u16)(un_mot || c[k].cram ? 0 : 0x8000);   // KAst : avec KTAOF, la table est en 0x60000
           REG16(t + 0x58) = (u16)(c[k].point ? 2 : 1);            // dKAst
           REG16(t + 0x5C) = (u16)(c[k].point ? 1 : 0);            // dKAx
         }
@@ -810,7 +815,8 @@ void tests_plans(void) {
             else REG32(VRAM2 + 0x60000 + i * 4) = (m << 31) | (((h >> 8) & 0x3FF) << 8);
           } else {
             u32 v = (u32)puissances[(h >> 8) & 7];
-            if (un_mot) REG16(VRAM2 + 0x60000 + i * 2) = (u16)((m << 15) | (v >> 6));
+            if (c[k].cram) REG16(CRAM + 0x800 + i * 2) = (u16)((m << 15) | (v >> 6));
+            else if (un_mot) REG16(VRAM2 + 0x60000 + i * 2) = (u16)((m << 15) | (v >> 6));
             else REG32(VRAM2 + 0x60000 + i * 4) = (m << 31) | v;
           }
         }
@@ -833,7 +839,8 @@ void tests_plans(void) {
         v2w(0x20, 0x1010);                                        // RBG0, point 0 opaque : seuls les coefficients rendent transparent
         for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
         nom[i] = 0;
-        sc_modele(nom, "VDP2 6.4");
+        if (c[k].cram) { sc_modele_sim(nom, "VDP2 6.4"); mode_cram = -1; }
+        else sc_modele(nom, "VDP2 6.4");
         scene++;
       }
       v2w(0xB4, 0); v2w(0xB6, 0); v2w(0xD6, 0);

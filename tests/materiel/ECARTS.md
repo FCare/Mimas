@@ -693,3 +693,10 @@ avec T1MD bit 8 ; et drapeaux V-blank IN (ligne 224, VBLANK à 1), V-blank OUT (
 Quatre scènes (`V1 ROTATION16 ...` avec TVMR = 2, `V1 HDTV ...` avec TVMR = 4 ; tampon de 512 x 256 en
 16 bits), attendu du VDP1 de MiSTer simulé. Kronos est presque conforme sur les polygones (36 et 49 mots
 en écart) et s'écarte sur les déformés (17 000 à 22 000 mots), comme en mode normal.
+
+### RBG0 : table de coefficients en CRAM (6 décembre)
+
+Trois scènes `K CRAM ...` (CRKTE, CRAM mode 1, coefficients d'un mot dans la seconde moitié de la CRAM,
+lus à chaque point), attendu du VDP2 de MiSTer simulé : ce chemin du cœur (`CT_CRAM_Q`) ne passe pas par
+la validation `RBG_CT_EN` qui bloque les tables en VRAM, et l'image rendue suit bien la table. Kronos
+s'en écarte sur tout l'écran (62 000 à 69 000 points).
