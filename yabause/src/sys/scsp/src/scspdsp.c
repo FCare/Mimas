@@ -161,11 +161,15 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
      - le mot lu arrive dans DSP_INP_REG au début du deuxième pas après celui de l'accès ; il est
        converti au moment de IWT, selon le NOFL de l'instruction d'il y a deux pas ;
      - un accès ne part qu'après un pas impair (le bus de la mémoire est aux voix pendant les
-       autres) : MRD ou MWT sur un pas pair est perdu ;
+       autres) : MRD ou MWT sur un pas pair est perdu ; le manuel ST-077 (4.1, cycles de la
+       mémoire) dit que « le DSP accède à la mémoire au plus 64 fois » par échantillon, ce que
+       MiSTer respecte et Mednafen (128) non ;
      - une écriture charge aussi DSP_INP_REG (le mot écrit) ; au-delà de 40000H mots, rien n'est
        écrit et la lecture voit l'adresse repliée (A18-A1).
      Kronos et Mednafen accédaient à chaque pas, convertissaient à la lecture et lisaient 0 au-delà
-     de la RAM. PROVISOIRE pour le mot chargé par une écriture : vu sur la simulation de MiSTer. */
+     de la RAM. PROVISOIRE pour le mot chargé par une écriture : vu sur la simulation de MiSTer.
+     Le manuel ST-077 ne décrit pas ces détails (seulement la liste des mémoires du DSP, 5.2) :
+     on suit MiSTer (règle de Francois : manuel muet, MiSTer). */
   if (dsp->latch_cnt && --dsp->latch_cnt == 0)
     dsp->inp_reg = sound_ram_16[dsp->latch_addr];
 

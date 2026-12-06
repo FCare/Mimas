@@ -668,6 +668,19 @@ Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé 
   la mémoire seulement après les pas impairs, mot lu converti à IWT selon le NOFL d'il y a
   deux pas, écriture qui charge le mot lu (PROVISOIRE), lecture repliée au-delà de 40000H
   mots, instruction armée par son dernier mot (DSP_MPRO_SET). Mednafen diffère maintenant.
+- **Arbitrage** (règle de Francois du 6 décembre 2026, soir : manuel d'abord ; s'il n'est pas
+  clair, MiSTer ; s'il est clair et que MiSTer et Mednafen sont d'accord contre lui, eux) :
+
+  | Choix | Manuel ST-077-R2 | MiSTer | Mednafen | Retenu |
+  |---|---|---|---|---|
+  | Durée des minuteries | formule (FFH - TIM) cycles, mais table 4.37 : 1 à 256 cycles, soit (100H - TIM) : pas clair | 100H - TIM | 100H - TIM | MiSTer et Mednafen |
+  | Cadence des minuteries | 1 top tous les 2^TxCTL échantillons | compteur commun | compteur commun | MiSTer |
+  | Bit 5 de SCIPD / MCIPD écrit à 0 | clair : « 0 est sans effet » (table 4.38) | recopie le bit | sans effet | **manuel** (changé) |
+  | Priorités des interruptions vers le 68000 | muet | 10, 8, 7, 6, 5, 4 | OU des niveaux | MiSTer |
+  | Niveau qui retombe à l'acquittement | implicite (SCIRE efface la demande) | oui | oui | MiSTer et Mednafen |
+  | Front vers la SCU | muet (côté SCU) | front | niveau | MiSTer |
+  | DSP : six corrections | muet sauf « au plus 64 accès mémoire par échantillon » | voir `tests/scsp-dsp/LISEZMOI.md` | | MiSTer (manuel pour les 64 accès) |
+  | 68000 (erreurs d'adresse, interruptions, STOP) | manuels Sega muets ; référence : FX68K, tiré du microcode | | | FX68K |
 - **Sauvegardes** : section SCSP version 2 (`docs/SAVESTATE.md`) ; `savestate.sh` : VF2 et
   Guardian Heroes identiques sur 300 images après chargement, aller-retour identique.
 - **Non-régression** (6000 images, contre la base d75bd894e) : NiGHTS, Daytona, Guardian Heroes,

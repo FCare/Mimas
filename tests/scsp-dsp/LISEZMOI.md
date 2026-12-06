@@ -40,6 +40,22 @@ bits, Kronos modulo 2000H << RBL).
 | Au-delà de 40000H mots | lecture à 0 | lecture à l'adresse repliée (A18-A1), écriture ignorée |
 | Instruction en partie écrite | exécutée telle quelle | un pas exécute une instruction nulle tant que le dernier mot (décalage 6) de son instruction n'a pas été écrit depuis la remise à zéro (DSP_MPRO_SET) |
 
+### Choix selon la règle de Francois (6 décembre 2026, soir)
+
+Le manuel fait foi ; s'il n'est pas clair, MiSTer ; s'il est clair mais que MiSTer et Mednafen
+sont d'accord contre lui, MiSTer et Mednafen. Il n'y a pas de manuel corrigé du SCSP : la
+référence est ST-077-R2 (`~/workspace/saturnVulkan-refs/sega-docs`), dont le chapitre 5 sur le
+DSP ne fait que lister les mémoires.
+
+| Correction | Manuel ST-077 | MiSTer | Mednafen | Choix |
+|---|---|---|---|---|
+| Décaleur sur 26 bits | muet | 26 bits, signe au bit 25 | 32 bits | MiSTer |
+| Accès mémoire après les pas impairs | « le DSP accède à la mémoire au plus 64 fois » par échantillon (4.1) | 64 accès (pas impairs) | 128 | manuel, donc MiSTer |
+| Mot lu converti à IWT (NOFL d'il y a deux pas) | muet | oui | conversion à la lecture | MiSTer |
+| Écriture qui charge le mot lu | muet | oui (simulation) | non | MiSTer, PROVISOIRE |
+| Lecture au-delà de 40000H mots | muet (mémoire de 512 Ko) | adresse repliée | 0 | MiSTer |
+| Instruction armée par son dernier mot | muet | oui | non | MiSTer |
+
 Après correction : 0 écart sur 10 000 essais (Mednafen, lui, diffère presque toujours de
 MiSTer désormais, par les accès mémoire).
 

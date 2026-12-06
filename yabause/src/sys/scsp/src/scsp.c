@@ -1948,7 +1948,12 @@ scsp_round (double val)
      autovecteur (SCAVEC_N = cycle d'acquittement).
    - Vers la SCU : la ligne vaut (MCIPD & MCIEB) != 0 ; la SCU ne voit que son front
      montant (SCU.sv : SCSP_REQ = !IRQS_N & IRQS_N_OLD). Kronos envoyait une demande à
-     chaque bit levé, même quand la ligne était déjà active. */
+     chaque bit levé, même quand la ligne était déjà active.
+   - Bit 5 de SCIPD et MCIPD (interruption logicielle) : écrire 1 la lève, écrire 0 est sans
+     effet (manuel ST-077, table 4.38, clair ; Mednafen d'accord) ; MiSTer recopie le bit écrit.
+   Règle de Francois (6 décembre 2026, soir) : le manuel fait foi ; s'il n'est pas clair, MiSTer ;
+   s'il est clair mais que MiSTer et Mednafen sont d'accord contre lui, MiSTer et Mednafen.
+   Priorités entre interruptions en attente : le manuel n'en dit rien, on suit MiSTer. */
 static u32 scsp_irq_level = 0;   /* niveau présenté au 68000 */
 static int scsp_main_line = 0;   /* ligne d'interruption vers la SCU */
 
@@ -2867,8 +2872,8 @@ scsp_set_b (u32 a, u8 d)
       scsp_check_interrupt();
       return;
     }
-    case 0x21: // SCIPD(low byte) : bit 5 écrit tel quel (MiSTer : CR12[5] <= D[5])
-      scsp.scipd = (scsp.scipd & ~0x20) | (d & 0x20);
+    case 0x21: // SCIPD(low byte) : 1 au bit 5 lève l'interruption, 0 est sans effet (manuel ST-077, table 4.38 ; Mednafen)
+      scsp.scipd |= (d & 0x20);
       scsp_check_interrupt();
       return;
 
@@ -2907,8 +2912,8 @@ scsp_set_b (u32 a, u8 d)
       scsp_check_main_interrupt();
       return;
 
-    case 0x2D: // MCIPD(low byte) : bit 5 écrit tel quel (MiSTer : CR18[5] <= D[5])
-      scsp.mcipd = (scsp.mcipd & ~0x20) | (d & 0x20);
+    case 0x2D: // MCIPD(low byte) : 1 au bit 5 lève l'interruption, 0 est sans effet (manuel ST-077, table 4.38 ; Mednafen)
+      scsp.mcipd |= (d & 0x20);
       scsp_check_main_interrupt();
       return;
 
@@ -3004,8 +3009,8 @@ scsp_set_w (u32 a, u16 d)
       scsp_check_interrupt();
       return;
     }
-    case 0x20: // SCIPD : bit 5 écrit tel quel (MiSTer)
-      scsp.scipd = (scsp.scipd & ~0x20) | (d & 0x20);
+    case 0x20: // SCIPD : 1 au bit 5 lève l'interruption, 0 est sans effet (manuel ST-077, table 4.38)
+      scsp.scipd |= (d & 0x20);
       scsp_check_interrupt();
       return;
 
@@ -3034,8 +3039,8 @@ scsp_set_w (u32 a, u16 d)
       scsp_check_main_interrupt();
       return;
 
-    case 0x2C: // MCIPD : bit 5 écrit tel quel (MiSTer)
-      scsp.mcipd = (scsp.mcipd & ~0x20) | (d & 0x20);
+    case 0x2C: // MCIPD : 1 au bit 5 lève l'interruption, 0 est sans effet (manuel ST-077, table 4.38)
+      scsp.mcipd |= (d & 0x20);
       scsp_check_main_interrupt();
       return;
 
@@ -4002,7 +4007,10 @@ scsp_update_monitor(void)
 #endif
 }
 
-/* Minuteries A, B, C (d'après SCSP.sv de MiSTer) : un compteur d'échantillons commun
+/* Minuteries A, B, C. Le manuel ST-077 n'est pas cohérent : sa formule donne
+   (FFH - TIM) cycles, mais sa table 4.37 donne 1 cycle au plus court et 256 au plus long,
+   soit (100H - TIM) ; MiSTer et Mednafen comptent tous deux (100H - TIM) : c'est le choix
+   (règle : manuel pas clair, MiSTer, confirmé par Mednafen). D'après SCSP.sv : un compteur d'échantillons commun
    (CNT, 7 bits) donne les cadences 1, 2, 4... 128 échantillons ; TIMx (8 bits, rangé dans
    timxcnt << 8) avance au top choisi par TxCTL, et l'interruption est levée quand il passe
    de FF à 00. Kronos levait l'interruption en arrivant à FF, avec un diviseur propre à
