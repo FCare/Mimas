@@ -590,6 +590,39 @@ celle de l'exécution qui a continué (état, son, image), sur le BIOS et 17 jeu
 cœurs SH-2, première image affichée comprise. Convertisseur à part des anciens `.yss` :
 `outils/yss2kss.py`. Détail, outils et résultats : `docs/SAVESTATE.md`.
 
+## Sprites en double densité et double entrelacement du VDP1 (branche `sprites-double-densite`, 6 décembre 2026)
+
+Écart relevé par le banc (`E ENTRELACE DOUBLE SPRITES` : aucun sprite en 448 lignes, alors que MiSTer montre
+chaque ligne du tampon deux fois) : il venait de la recréation des tampons du VDP1 au changement de
+résolution, qui perdait leur contenu ; déjà corrigé dans `modernisation` par 3920c9b43 (branche
+`savestate`), que `banc-materiel` n'avait pas encore. Vérifié en remettant l'ancien code : l'écart revient
+à l'identique (92 160 points).
+
+Corrigé ensuite sur cette branche (sources : MiSTer `VDP1.sv` et `VDP2.sv`, Mednafen `vdp1_common.h` et
+`vdp2.cpp`, d'accord entre eux) :
+- double entrelacement du VDP1 (FBCR DIE) : au tracé à l'échelle 1, seules les lignes de la parité de DIL
+  sont tracées, la ligne y du tracé rangée à la ligne y/2 du tampon de 512 x 256 ; découpage et maillage
+  jugés sur les coordonnées du tracé (`vk_vdp1.c`, `vdp1_prog_compute.h`). Avant, toutes les lignes
+  étaient tracées dans un tampon de double hauteur, que le processeur relisait faux. Le tampon garde
+  donc sa disposition matérielle et l'image en double densité montre la ligne R/2 du tampon affiché,
+  avec ou sans DIE. Le tracé agrandi (2X, 4X) garde l'ancien procédé (PROVISOIRE, non exact) ;
+- DIE et DIL pris au départ du tracé, comme MiSTer (`Vdp1Regs->drawFBCR`, section VDP1 des sauvegardes
+  KSS en version 4) ;
+- composition entrelacée : la trame ODD = 1 va sur les rangées paires (MiSTer `WSCRNY = {SCRNY, ~ODD}`,
+  Mednafen `InterlaceField = !Odd`). Kronos les avait inversées, sans effet visible tant que le VDP1
+  traçait toutes les lignes ; avec le tracé exact, VF2 montrait ses rangées 2k et 2k + 1 échangées.
+
+Résultats :
+- banc matériel complet, NTSC et PAL : seules les 5 scènes `V1 ENTRELACE ...` changent, toutes en mieux
+  (polygones 67 141 → 20 mots en écart, déformés 69 478 → 6241, lignes 69 444 → 382) ; ce qui reste est
+  l'écart du tracé VDP1 hors entrelacement (mêmes ordres de grandeur que `V1 POLYGONES`, `V1 DEFORMES`,
+  `V1 LIGNES`). Aucune autre vérification ne bouge ;
+- 8 jeux de référence : 7 identiques ; VF2 (704 x 448) change sur les combattants, image équivalente à
+  l'œil (planche `~/workspace/kronos-deps/captures/double-entrelacement-avant-apres.png`) ;
+- 36 jeux : 34 identiques ; True Pinball (640 x 512) réparé (la table était coupée en deux et brouillée,
+  elle est maintenant entière) ; Astra Superstars (640 x 448) : seul le fond animé change de phase ;
+- sauvegardes d'état : VF2, True Pinball et Burning Rangers identiques sur 100 images après chargement.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

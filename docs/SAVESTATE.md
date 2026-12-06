@@ -97,7 +97,7 @@ zstd ni LZ4 n'y sont. Fin de fichier : `KSSE` + CRC32 de tout ce qui précède.
 | `SCSP` | 68000 (état du cœur Musashi), voix, registres, DSP, RAM son, son du CD en attente, avancement dans l'image |
 | `SCU ` | registres, minuteries, interruptions, moteur de DMA, DSP |
 | `SMPC` | registres, INTBACK en cours, ports, horloge |
-| `VDP1` | registres, VRAM, avancement du tracé, les deux tampons d'image (16 bits, 512 x 256) et leurs drapeaux ; version 2 : les textures du rendu telles quelles (tampons et maillages) ; version 3 : EDSR déjà décalé par une demande de tracé tombée dans les deux dernières lignes |
+| `VDP1` | registres, VRAM, avancement du tracé, les deux tampons d'image (16 bits, 512 x 256) et leurs drapeaux ; version 2 : les textures du rendu telles quelles (tampons et maillages) ; version 3 : EDSR déjà décalé par une demande de tracé tombée dans les deux dernières lignes ; version 4 : DIE et DIL pris au départ du tracé (double entrelacement) |
 | `VDP2` | les 131 registres, VRAM, CRAM, cycles d'accès, parité de trame |
 | `AFFI` | image affichée (RGBA), seulement en entrelacé double densité ; hors de l'empreinte de l'état |
 
@@ -126,10 +126,14 @@ est refusé. La version du **format** ne change que si l'en-tête ou le conteneu
     est mise en place avant la première ligne (avant, elles ne l'étaient qu'à la fin de la
     première image, tracée alors d'après l'état de fin d'image) ; la VRAM des plans NBG du
     GPU est remplie par le relevé de la ligne 0 au lieu de la VRAM de fin d'image ;
-  - les textures du VDP1 sont écrites telles quelles (section VDP1 version 2) : en haute
-    résolution entrelacée elles font 1024 x 512 et contiennent les deux trames, ce que le
-    tampon de 16 bits de 512 x 256 ne peut pas porter ; les canaux bleu et alpha gardent la
-    précision étendue du Gouraud ;
+  - les textures du VDP1 sont écrites telles quelles (section VDP1 version 2) ; les canaux
+    bleu et alpha gardent la précision étendue du Gouraud. Avant la branche
+    `sprites-double-densite`, le double entrelacement du VDP1 (DIE) traçait toutes les
+    lignes dans des textures de double hauteur (1024 x 512 en haute résolution), que le
+    tampon de 16 bits de 512 x 256 ne pouvait pas porter ; il trace maintenant aux
+    dispositions du matériel (ligne y du tracé à la ligne y/2 du tampon), sauf en
+    résolution interne agrandie. Un fichier écrit avant, relu après, ne garde pour un jeu en
+    double entrelacement que le tampon de 16 bits (textures d'une autre taille ignorées) ;
   - en entrelacé double densité chaque image ne compose qu'une trame, l'autre est celle de
     l'image précédente : la sortie affichée est gardée dans la section `AFFI`. Ce n'est pas
     un état de la machine (comme la trame que garde l'écran) : elle n'entre pas dans
@@ -218,8 +222,10 @@ archives> <dossier de modèles>` passe tous les `.yss` des tickets.
   au chargement). La sortie `AFFI` est ignorée si sa taille n'est pas celle de la sortie.
   Non essayé au-delà de la résolution d'origine.
 - Changement de résolution en cours de jeu (hors sauvegarde) : la recréation des textures
-  du VDP1 passe par le tampon de 16 bits de 512 x 256, qui ne porte pas les deux trames de la
-  haute résolution entrelacée. Défaut du rendu, sans rapport avec les sauvegardes.
+  du VDP1 passe par le tampon de 16 bits de 512 x 256, qui ne porte pas les deux trames du
+  double entrelacement en résolution interne agrandie (à la résolution d'origine, le tampon
+  a la disposition du matériel et tout est gardé). Défaut du rendu, sans rapport avec les
+  sauvegardes.
 - ST-V (`stv.c` : ports, EEPROM, protection), modem, périphériques autres que les ports du
   SMPC : pas dans le fichier. État du plateau du lecteur (ouvert ou fermé) : pas écrit.
 - Code décodé « hors mémoire » (zone 8 de la table) : remis à neuf au chargement ; ne compte
