@@ -593,8 +593,8 @@ static const GLchar Yglprg_vdp2_common_draw[] =
 "    tmpColor.b += (int(col.a*255.0)&0x7)/255.0;\n"
 "    msb = 1;\n"
 "  } \n"
-"  ret.offset_color = texelFetch( s_perline, ivec2(int(PosY * u_emu_height), is_perline[6]), 0 ).rgb;\n"
-"  ret.offset_color = (ret.offset_color - vec3(0.5))*2.0;\n"
+"  vec4 offtex = texelFetch( s_perline, ivec2(int(PosY * u_emu_height), is_perline[6]), 0 );\n"
+"  ret.offset_color = (vec3(ivec3(offtex.rgb*255.0+0.5)*2 + ((ivec3(int(offtex.a*255.0+0.5)) >> ivec3(0,1,2)) & 1) - 256)/255.0);\n"
 "  if (fbmode != 0) {\n";
 
 static const GLchar Yglprg_vdp2_common_part[] =
@@ -1184,8 +1184,8 @@ linepos.y = is_perline[7];\n \
 if ((int(PosY/vdp1Ratio.y)&0x1) == nbFrame) {\n \
   discard;\n \
 };\n \
-offset_color = texelFetch( s_perline, linepos,0 ).rgb;\n \
-offset_color.rgb = (offset_color.rgb - vec3(0.5))*2.0;\n \
+vec4 offtexback = texelFetch( s_perline, linepos,0 );\n \
+offset_color.rgb = (vec3(ivec3(offtexback.rgb*255.0+0.5)*2 + ((ivec3(int(offtexback.a*255.0+0.5)) >> ivec3(0,1,2)) & 1) - 256)/255.0);\n \
 addr = ivec2(gl_FragCoord.xy);\n \
 initLineWindow();\n \
 colortop = colorback;\n \
@@ -1214,7 +1214,7 @@ if (is_lncl_off["Stringify(ID)"] == 2) needColorOffRBG1 = true;\n \
 vdp2col"Stringify(ID)" = getPixel( s_texture"Stringify(ID)", v_texcoord.st, 0, 0 ); \n \
 linepos.y = is_perline["Stringify(ID)"];\n \
 offcol"Stringify(ID)" = texelFetch( s_perline, linepos,0 );\n \
-offcol"Stringify(ID)".rgb = (offcol"Stringify(ID)".rgb - vec3(0.5))*2.0;\n \
+offcol"Stringify(ID)".rgb = (vec3(ivec3(offcol"Stringify(ID)".rgb*255.0+0.5)*2 + ((ivec3(int(offcol"Stringify(ID)".a*255.0+0.5)) >> ivec3(0,1,2)) & 1) - 256)/255.0);\n \
 "
 
 #define COMMON_GET_PRIORITY_SCREEN_FB "\

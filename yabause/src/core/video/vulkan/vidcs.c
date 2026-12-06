@@ -2324,14 +2324,15 @@ void VIDCSReadColorOffset(void) {
       a_cog |= 0xFFFFFF00;
     if (lVdp2Regs->COAB & 0x100)
       a_cob |= 0xFFFFFF00;
-    int colOffB =
-       (((int)(128.0f + (b_cob / 2.0)) & 0xFF) << 16)
-    | (((int)(128.0f + (b_cog / 2.0)) & 0xFF) << 8)
-    | (((int)(128.0f + (b_cor / 2.0)) & 0xFF) << 0);
-    int colOffA =
-      (((int)(128.0f + (a_cob / 2.0)) & 0xFF) << 16)
-    | (((int)(128.0f + (a_cog / 2.0)) & 0xFF) << 8)
-    | (((int)(128.0f + (a_cor / 2.0)) & 0xFF) << 0);
+    /* Décalage de couleur : 9 bits signés par composante (-256 à 255), rangés exactement dans
+       un texel : (valeur + 256) >> 1 dans chaque composante, les trois bits de poids faible dans
+       l'alpha (bits 0, 1, 2 pour R, V, B). Le shader de composition les relit en entiers : un
+       décalage nul ne change plus la couleur d'une unité (il valait 128/255 - 0,5). */
+#define KRONOS_COLOFF(r, g, b) \
+      (((((b) + 256) >> 1) & 0xFF) << 16 | ((((g) + 256) >> 1) & 0xFF) << 8 | ((((r) + 256) >> 1) & 0xFF) \
+       | (u32)((((r) + 256) & 1) | ((((g) + 256) & 1) << 1) | ((((b) + 256) & 1) << 2)) << 24)
+    int colOffB = (int)KRONOS_COLOFF(b_cor, b_cog, b_cob);
+    int colOffA = (int)KRONOS_COLOFF(a_cor, a_cog, a_cob);
     for(int id = 0; id<enBGMAX+1; id++){
       if (isEnabled(id,lVdp2Regs) == 0) {
         linebuf[line+512*id] = 0x0;
