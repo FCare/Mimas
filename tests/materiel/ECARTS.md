@@ -985,3 +985,13 @@ MiSTer simulé avec son programme (Kronos : 1600 cycles), rendent OREG31 = 0EH o
 d'OREG10 passe à 0 après eux (PROVISOIRE : son retour à 1 n'est pas connu). Jeux de référence : NiGHTS,
 Virtua Fighter 2 et Sega Rally (jeux en 352 points) démarrent un peu plus tard ; images comparées à 1000,
 3000 et 6000 images, seulement décalées ; empreintes réenregistrées.
+
+### Bloc CD et réduction au quart (6 décembre au soir)
+
+- `CD PREMIER FAUX = RANG 1` : régression venue de modernisation (a6abe2eba) : Get Sector Data remettait le
+  type de transfert à -1, et la lecture du port de données en 16 bits rendait 0. Get Sector Data pose
+  maintenant le type « données » comme Get Then Delete Sector Data. Get Filter Range, Get Filter Subheader
+  Conditions, Get Filter Mode et Get Filter Connection rendent le numéro du filtre dans l'octet haut de CR3
+  (Mednafen). Tranche CD : 56 conformes sur 56 ; jeux de référence identiques.
+- Réduction au quart (`Z ... X2AB`, `X400`) : l'attendu suit le manuel et Mednafen (modèle de l'hôte), plus
+  MiSTer simulé (règle de Francois, fe8b6296a) : les 8 scènes sont conformes.

@@ -336,10 +336,10 @@ void tests_plans(void) {
             nom[16 + i] = "0123456789ABCDEF"[(z[k / 2].zy >> (8 - 4 * i)) & 15];
           }
           if (fraction) nom[20] = 'F';
-          // réduction au quart : 8 points d'écran couvrent 5 cellules quand le défilement n'est pas aligné, et
-          // le VDP2 n'en lit que 4 ; le manuel ne dit pas ce qui s'affiche. L'attendu vient du cœur MiSTer simulé.
-          if (z[k / 2].zmctl == 2) sc_modele_sim(nom, "VDP2 5.2");
-          else sc_modele(nom, "VDP2 5.2");
+          // réduction au quart : attendu du manuel (5.2), que suit Mednafen (vdp2_render.cpp, T_DrawNBG) ;
+          // MiSTer s'en écarte par une erreur d'indice probable de VDP2.sv (MISTER.md), non suivie (règle de
+          // Francois : le manuel corrigé prime quand il est clair)
+          sc_modele(nom, "VDP2 5.2");
           scene++;
           v2w(0x98, 0);
           v2w(b + 2, 0); v2w(b + 6, 0);

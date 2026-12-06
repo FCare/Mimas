@@ -2056,7 +2056,8 @@ void Cs2GetFilterRange(void) {
 
    Cs2Area->reg.CR1 = (Cs2Area->status << 8) | ((Cs2Area->filter[sfrfilternum].FAD & 0xFF0000) >> 16);
    Cs2Area->reg.CR2 = Cs2Area->filter[sfrfilternum].FAD & 0xFFFF;
-   Cs2Area->reg.CR3 = ((Cs2Area->filter[sfrfilternum].range & 0xFF0000) >> 16);
+   // numéro du filtre dans l'octet haut de CR3 (Mednafen, cdb.cpp, COMMAND_GET_FILTRANGE ; banc matériel)
+   Cs2Area->reg.CR3 = (sfrfilternum << 8) | ((Cs2Area->filter[sfrfilternum].range & 0xFF0000) >> 16);
    Cs2Area->reg.CR4 = Cs2Area->filter[sfrfilternum].range & 0xFFFF;
    Cs2SetIRQ(CDB_HIRQ_CMOK);
 }
@@ -2088,7 +2089,7 @@ void Cs2GetFilterSubheaderConditions(void) {
 
   Cs2Area->reg.CR1 = (Cs2Area->status << 8) | Cs2Area->filter[gfscfilternum].chan;
   Cs2Area->reg.CR2 = (Cs2Area->filter[gfscfilternum].smmask << 8) | Cs2Area->filter[gfscfilternum].cimask;
-  Cs2Area->reg.CR3 = Cs2Area->filter[gfscfilternum].fid;
+  Cs2Area->reg.CR3 = (gfscfilternum << 8) | Cs2Area->filter[gfscfilternum].fid;   // numéro du filtre en haut (Mednafen)
   Cs2Area->reg.CR4 = (Cs2Area->filter[gfscfilternum].smval << 8) | Cs2Area->filter[gfscfilternum].cival;
   Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_ESEL);
 }
@@ -2128,7 +2129,7 @@ void Cs2GetFilterMode(void) {
 
   Cs2Area->reg.CR1 = (Cs2Area->status << 8) | Cs2Area->filter[gfmfilternum].mode;
   Cs2Area->reg.CR2 = 0;
-  Cs2Area->reg.CR3 = 0;
+  Cs2Area->reg.CR3 = gfmfilternum << 8;   // num�ro du filtre en haut (Mednafen)
   Cs2Area->reg.CR4 = 0;
   Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_ESEL);
 }
@@ -2165,7 +2166,7 @@ void Cs2GetFilterConnection(void) {
 
    Cs2Area->reg.CR1 = (Cs2Area->status << 8);
    Cs2Area->reg.CR2 = (Cs2Area->filter[sfcfilternum].condtrue << 8) | Cs2Area->filter[sfcfilternum].condfalse;
-   Cs2Area->reg.CR3 = 0;
+   Cs2Area->reg.CR3 = sfcfilternum << 8;   // num�ro du filtre en haut (Mednafen)
    Cs2Area->reg.CR4 = 0;
 
    Cs2SetIRQ(CDB_HIRQ_CMOK);
@@ -2501,6 +2502,10 @@ void Cs2GetSectorData(void)
    Cs2Area->datanumsecttrans = 0;
    Cs2Area->datatranssectpos = (u16)gsdsectoffset;
    Cs2Area->datasectstotrans = (u16)gsdsectnum;
+
+   // lecture par le port de données en 16 bits (comme Get Then Delete Sector Data) : sans cela la
+   // lecture rendait 0 sauf si un transfert précédent avait laissé ce type (banc matériel, CD PREMIER FAUX)
+   Cs2Area->infotranstype = 5;
 
    doCDReport(Cs2Area->status);
    Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_DRDY | CDB_HIRQ_EHST);
