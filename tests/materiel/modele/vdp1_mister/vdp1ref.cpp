@@ -10,7 +10,8 @@
 // chaque point le mot du tampon : octet haut en rouge, octet bas en vert. Sur la sortie standard :
 // « cycles N », la durée du tracé en cycles de l'horloge du système (53,69 MHz en 320 points).
 // VDP1REF_JOURNAL=<fichier> : journal de toutes les écritures dans les tampons, une par ligne,
-// « cycle tampon adresse donnée octets » (en hexadécimal sauf le cycle), pour le banc tests/vdp1.
+// « cycle tampon adresse donnée octets » (en hexadécimal sauf le cycle), pour le banc tests/vdp1 ;
+// et « C cycle adresse » au début de la lecture de chaque table de commande (liste en 0..FFFH).
 #include "VVDP1.h"
 #include "verilated.h"
 #include <cstdio>
@@ -59,6 +60,8 @@ int main(int argc, char **argv) {
     t->CLK = 1; t->eval();
     vram_att = t->VRAM_RD && !vram_att;
     if (t->VRAM_RD) vram_adr = t->VRAM_A;
+    // début de lecture d'une table de commande (liste au début de la VRAM, pour le banc tests/vdp1)
+    if (jr && t->VRAM_RD && (t->VRAM_A & 0xF) == 0 && t->VRAM_A < 0x800) std::fprintf(jr, "C %ld %05x\n", c - 100, (unsigned)t->VRAM_A);
     n_rd += t->VRAM_RD;
     n_wr += (t->FB1_WE != 0);
     for (int k = 0; k < 2; k++) {

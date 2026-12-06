@@ -1931,6 +1931,25 @@ void Vdp1StateSync(StateIO *io)
       Vdp1Regs->drawFBCR = Vdp1Regs->FBCR & 0xC;
    }
 
+   // Version 5 : registres de l'automate du tracé exact gardés d'une commande à l'autre
+   // (découpes et coordonnée locale vues par MiSTer, tables lues au début des commandes,
+   // mémoire de la file de motifs, HSS_EN et CLIP_H de la dernière ligne).
+   if (io->version >= 5) {
+      int k;
+      STS16(io, g_v1x_etat.ux1); STS16(io, g_v1x_etat.uy1); STS16(io, g_v1x_etat.ux2); STS16(io, g_v1x_etat.uy2);
+      STS16(io, g_v1x_etat.sx2); STS16(io, g_v1x_etat.sy2); STS16(io, g_v1x_etat.locx); STS16(io, g_v1x_etat.locy);
+      for (k = 0; k < 4; k++) ST16(io, g_v1x_etat.grd[k]);
+      for (k = 0; k < 16; k++) ST16(io, g_v1x_etat.clt[k]);
+      ST16(io, g_v1x_etat.fifo[0]); ST16(io, g_v1x_etat.fifo[1]);
+      STS32(io, g_v1x_etat.hss_en); ST32(io, g_v1x_etat.clip_h);
+   } else if (io->loading) {
+      v1x_etat_init(&g_v1x_etat);
+      g_v1x_etat.ux1 = (s16)(Vdp1Regs->userclipX1 & 0x3FF); g_v1x_etat.uy1 = (s16)(Vdp1Regs->userclipY1 & 0x3FF);
+      g_v1x_etat.ux2 = (s16)(Vdp1Regs->userclipX2 & 0x3FF); g_v1x_etat.uy2 = (s16)(Vdp1Regs->userclipY2 & 0x3FF);
+      g_v1x_etat.sx2 = (s16)(Vdp1Regs->systemclipX2 & 0x3FF); g_v1x_etat.sy2 = (s16)(Vdp1Regs->systemclipY2 & 0x3FF);
+      g_v1x_etat.locx = (s16)(Vdp1Regs->localX & 0xFFF); g_v1x_etat.locy = (s16)(Vdp1Regs->localY & 0xFFF);
+   }
+
    if (io->loading) {
       // État déduit : copie de la VRAM du fil VDP1, textures à refaire, format du tampon
       if (g_vdp1_resync_hook) g_vdp1_resync_hook();

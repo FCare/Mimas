@@ -44,6 +44,7 @@ typedef struct {
   /* pour le banc */
   uint32_t adr_commande;  /* adresse (octets) de la commande en cours */
   long hors_file;         /* lectures au-delà de la file de motifs (motif périmé) */
+  double stat[16];        /* grandeurs pour caler le modèle de temps (tests/vdp1/temps.py) */
 } V1xEtat;
 
 /* Ce que le tracé d'une ligne lit de sa commande. */

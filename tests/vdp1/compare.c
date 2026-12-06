@@ -15,6 +15,7 @@ enum { TAILLE = 0xC2000 };
 static uint8_t e[TAILLE];
 static uint8_t vram[0x80000];
 static uint16_t fb[0x20000];
+static uint16_t fb2[0x20000];
 
 typedef struct { V1xEcriture* v; uint32_t* cmd; long* hf; long n, cap; V1xEtat* s; } Journal;
 static void note(void* ctx, const V1xEcriture* w) {
@@ -53,7 +54,6 @@ static int cmp_frag(const void* a, const void* b) {
   if (x->ligne != y->ligne) return x->ligne < y->ligne ? -1 : 1;
   return x->rang < y->rang ? -1 : x->rang > y->rang;
 }
-static uint16_t fb2[0x20000];
 static long mode_gpu(void) {
   V1xEtat s2; V1xMemoire m2; Lignes L = {0, 0, 0}; Frags F = {0, 0, 0, 0};
   long i, ecarts = 0;
@@ -75,6 +75,57 @@ static long mode_gpu(void) {
   for (i = 0; i < 0x20000; i++) ecarts += fb2[i] != fb[i];
   free(L.v); free(F.v);
   return ecarts;
+}
+
+/* Mode temps : durée de chaque commande chez MiSTer (écart entre deux débuts de lecture de
+   table, lignes « C » du journal) et grandeurs relevées par le marcheur pour la même commande,
+   une ligne « K » par commande, pour tests/vdp1/temps.py. */
+static void temps(const char* journal) {
+  FILE* f = fopen(journal, "r");
+  char l[128];
+  long cyc[4096];
+  uint32_t ad[4096];
+  int nc = 0, i, k;
+  V1xEtat s3; V1xMemoire m3;
+  uint32_t adr = 0, ret = 0; int sub = 0;
+  if (!f) return;
+  while (fgets(l, sizeof(l), f) && nc < 4096) {
+    long c; unsigned a;
+    if (sscanf(l, "C %ld %x", &c, &a) == 2) { cyc[nc] = c; ad[nc] = a; nc++; }
+  }
+  fclose(f);
+  v1x_etat_init(&s3);
+  s3.tvmr = (uint16_t)((e[4] << 8) | e[5]);
+  s3.fbcr = (uint16_t)((e[6] << 8) | e[7]);
+  memset(&m3, 0, sizeof(m3));
+  m3.vram = vram; m3.fb = fb2; m3.max_pas = 50000000;
+  for (i = 0; i < nc - 1; i++) {
+    uint16_t ctrl = (uint16_t)((vram[adr * 2] << 8) | vram[adr * 2 + 1]);
+    uint32_t next = (adr + 0x10) & 0x3FFFF;
+    double avant[16];
+    long est = 0;
+    if (ad[i] != adr) break;   /* liste hors de 0..FFFH : on s'arrête */
+    memcpy(avant, s3.stat, sizeof(avant));
+    if (!((ctrl >> 14) & 1) && !(ctrl >> 15)) est = v1x_commande(&s3, &m3, adr << 1);
+    printf("K %d %ld %ld", ctrl & 0xF, cyc[i + 1] - cyc[i], est);
+    for (k = 0; k < 16; k++) printf(" %.0f", s3.stat[k] - avant[k]);
+    printf("\n");
+    switch ((ctrl >> 12) & 3) {
+      case 0: adr = next; break;
+      case 1: adr = (((uint32_t)vram[adr * 2 + 2] << 8 | vram[adr * 2 + 3]) & 0xFFFC) << 2; break;
+      case 2: if (!sub) ret = next; sub = 1; adr = (((uint32_t)vram[adr * 2 + 2] << 8 | vram[adr * 2 + 3]) & 0xFFFC) << 2; break;
+      case 3: adr = sub ? ret : next; sub = 0; break;
+    }
+    if (ctrl >> 15) break;
+  }
+}
+
+static unsigned long long fnv_init(void) { return 0xcbf29ce484222325ull; }
+static unsigned long long fnv(unsigned long long h, uint32_t a, uint16_t d, uint8_t we) {
+  uint8_t o[6] = {(uint8_t)a, (uint8_t)(a >> 8), (uint8_t)(a >> 16), (uint8_t)d, (uint8_t)(d >> 8), we};
+  int i;
+  for (i = 0; i < 6; i++) { h ^= o[i]; h *= 0x100000001b3ull; }
+  return h;
 }
 
 int main(int argc, char** argv) {
@@ -101,6 +152,27 @@ int main(int argc, char** argv) {
   m.vram = vram; m.fb = fb; m.rappel = note; m.ctx = &j; m.max_pas = 50000000;
   rc = v1x_liste(&s, &m, 100000);
   if (!(f = fopen(argv[2], "r"))) { perror(argv[2]); return 2; }
+  /* résumé (« N nombre empreinte » puis les lignes « C ») ou journal complet de vdp1ref */
+  if (fgets(ligne, sizeof(ligne), f) && ligne[0] == 'N') {
+    unsigned long long hm = 0, hc = fnv_init();
+    long nm = 0;
+    fclose(f);
+    sscanf(ligne, "N %ld %llx", &nm, &hm);
+    for (i = 0; i < j.n; i++) hc = fnv(hc, j.v[i].adr, j.v[i].val, j.v[i].we);
+    if (nm == j.n && hm == hc) {
+      if (argc > 3 && !strcmp(argv[3], "gpu")) {
+        long g = mode_gpu();
+        if (g) { printf("ECART-GPU %ld mots\n", g); return 1; }
+      }
+      printf("OK %ld", nm);
+      if (getenv("V1X_TEMPS")) temps(argv[2]);
+      printf("\n");
+      return 0;
+    }
+    printf("ECART (empreinte : %ld écritures chez MiSTer, %ld au port C ; refaire le journal complet pour le détail)\n", nm, j.n);
+    return 1;
+  }
+  rewind(f);
   while (fgets(ligne, sizeof(ligne), f)) {
     long cyc; int k; unsigned a, d, we;
     if (sscanf(ligne, "%ld %d %x %x %x", &cyc, &k, &a, &d, &we) != 5) continue;
@@ -108,15 +180,28 @@ int main(int argc, char** argv) {
     r[n].cyc = cyc; r[n].a = a; r[n].d = (uint16_t)d; r[n].we = (uint8_t)we; n++;
   }
   fclose(f);
-  for (i = 0; i < n && i < j.n; i++) {
-    if (r[i].a != j.v[i].adr || r[i].we != j.v[i].we || r[i].d != j.v[i].val) break;
+  if (getenv("V1X_RESUME")) {
+    /* résumé du journal de MiSTer, pour ne pas garder les journaux (des dizaines de Mo) */
+    FILE* o = fopen(getenv("V1X_RESUME"), "w");
+    unsigned long long h = fnv_init();
+    if (o) {
+      for (i = 0; i < n; i++) h = fnv(h, r[i].a, r[i].d, r[i].we);
+      fprintf(o, "N %ld %016llx\n", n, h);
+      if ((f = fopen(argv[2], "r"))) {
+        while (fgets(ligne, sizeof(ligne), f)) if (ligne[0] == 'C') fputs(ligne, o);
+        fclose(f);
+      }
+      fclose(o);
+    }
   }
   if (i == n && i == j.n) {
     if (argc > 3 && !strcmp(argv[3], "gpu")) {
       long g = mode_gpu();
       if (g) { printf("ECART-GPU %ld mots\n", g); return 1; }
     }
-    printf("OK %ld\n", n);
+    printf("OK %ld", n);
+    if (getenv("V1X_TEMPS")) temps(argv[2]);
+    printf("\n");
     return 0;
   }
   printf("ECART %ld sur %ld (MiSTer) / %ld (port C), liste %d", i, n, j.n, rc);

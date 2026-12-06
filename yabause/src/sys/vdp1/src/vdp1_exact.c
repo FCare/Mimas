@@ -82,6 +82,8 @@ static uint16_t color_calc(uint16_t orig, uint16_t back, uint32_t cg, int ccb) {
 static uint32_t div_24_12(uint32_t dvdnt, uint32_t dvsr) {
   uint32_t d = dvdnt & 0x1FFFF, s11 = (dvsr >> 11) & 1;
   int t = !s11, i;
+  /* diviseur de 1 à 2047 : le résultat est le quotient entier (vérifié sur tous les cas) */
+  if (dvsr >= 1 && dvsr < 2048) return (d / dvsr) & 0x1FFFF;
   for (i = 0; i < 18; i++) {
     uint32_t sum = mk(t ? d - (dvsr << 17) : d + (dvsr << 17), 29);
     uint32_t q = !(((sum >> 28) & 1) ^ s11);
@@ -463,6 +465,48 @@ static void fifo_setup(const V1xEtat* s, R* r, int hss_avant) {
   L->tex_total = n;
 }
 
+/* Part de la ligne réellement parcourue (0 à 1) : une ligne s'arrête dès qu'elle sort de la
+   zone de découpe dans son sens de marche (LINE_VERTA_X_OVR), un sprite à son extrémité, qui
+   peut être ramenée au bord de la zone (CMDS_SSPR_CALCX). Estimation linéaire, pour la durée. */
+static double pas_effectifs(const V1xLigne* L, int pclp, uint32_t row_w) {
+  double len = row_w > 0 ? row_w - 1.0 : 0.0, k = len;
+  double ax = S12(L->ax), ay = S12(L->ay), bx = S12(L->bx), by = S12(L->by);
+  if (L->etat != E_LINE) {
+    double n = (bx > ax ? bx - ax : ax - bx) + 1.0;
+    return n >= row_w ? 1.0 : n / (double)row_w;
+  }
+  if (!pclp && len > 0) {
+    double x1 = S13(L->scx1), x2 = S13(L->scx2), y1 = S13(L->scy1), y2 = S13(L->scy2), t;
+    /* x */
+    if (bx >= ax) { if (ax > x2) k = 0; else if (bx > x2) { t = (x2 - ax) / (bx - ax) * len + 1; if (t < k) k = t; } }
+    else { if (ax < x1) k = 0; else if (bx < x1) { t = (ax - x1) / (ax - bx) * len + 1; if (t < k) k = t; } }
+    /* y */
+    if (by >= ay) { if (ay > y2) k = 0; else if (by > y2) { t = (y2 - ay) / (by - ay) * len + 1; if (t < k) k = t; } }
+    else { if (ay < y1) k = 0; else if (by < y1) { t = (ay - y1) / (ay - by) * len + 1; if (t < k) k = t; } }
+  }
+  return (k + 1.0) / (len + 1.0);
+}
+
+/* Part de la ligne lue avant le deuxième code de fin (ECD = 0, sans HSS) : la ligne s'arrête là.
+   Pour la durée seulement ; la rangée est lue en VRAM (dernier résultat gardé : les lignes
+   d'un sprite agrandi relisent la même rangée). */
+static double fin_par_code(const V1xCmd* c, const V1xLigne* L, const V1xMemoire* m) {
+  static uint32_t cle[7];
+  static double res = 1.0;
+  uint32_t k, n = 0, ec;
+  int cm = (int)((c->pmod >> 3) & 7);
+  if (!L->spr_read || (c->pmod & 0x80) || L->hss_en || c->comm > 3 || L->tex_total == 0) return 1.0;
+  if (cle[0] == L->tex_base + 1 && cle[1] == L->tex_depart && cle[2] == L->tex_pas && cle[3] == L->tex_dirx &&
+      cle[4] == (uint32_t)cm && cle[5] == c->w && cle[6] == L->tex_total) return res;
+  ec = cm <= 1 ? 0xF : cm <= 4 ? 0xFF : 0x7FFF;
+  res = 1.0;
+  for (k = 0; k < L->tex_total; k++)
+    if (texel(c, L, m, k) == ec && ++n == 2) { res = (k + 1.0) / L->tex_total; break; }
+  cle[0] = L->tex_base + 1; cle[1] = L->tex_depart; cle[2] = L->tex_pas; cle[3] = L->tex_dirx;
+  cle[4] = (uint32_t)cm; cle[5] = c->w; cle[6] = L->tex_total;
+  return res;
+}
+
 /* Durée estimée (PROVISOIRE) : voir v1x_commande. */
 static long cout_ligne(const R* r, int textured) {
   (void)textured;
@@ -549,6 +593,7 @@ static long trace(V1xEtat* s, const V1xMemoire* m, const V1xCmd* c, R* r) {
         if (tyrs) r->offsy = mk(text_diry(r) ? r->offsy - ((r->w >> 3) & 0x3F) : r->offsy + ((r->w >> 3) & 0x3F), 14);
         r->tye = next;
         cyc += 1;
+        s->stat[7]++;
         if (col_draw) st = r->comm == 0 ? CMDS_NSPR_CALCX : r->comm == 1 ? CMDS_SSPR_CALCX : CMDS_LINE_CALC;
         break;
       }
@@ -572,7 +617,7 @@ static long trace(V1xEtat* s, const V1xMemoire* m, const V1xCmd* c, R* r) {
         int hss_avant = hss_en;
         text_x_setup(r, r->row_w < r->w && r->hss);
         hss_en = (int)L->hss_en;
-        if (line_over(r) && !r->pclp) { st = CMDS_LINE_NEXT; cyc += 8; }
+        if (line_over(r) && !r->pclp) { st = CMDS_LINE_NEXT; cyc += 8; s->stat[6]++; }
         else { fifo_setup(s, r, hss_avant); st = CMDS_PRE_DRAW; }
         break;
       }
@@ -601,7 +646,7 @@ static long trace(V1xEtat* s, const V1xMemoire* m, const V1xCmd* c, R* r) {
         int hss_avant = hss_en;
         text_x_setup(r, r->row_w <= ((r->w - 1) & 0x1FF) && r->hss && !(r->comm & 4));
         hss_en = (int)L->hss_en;
-        if (line_over(r) && !r->pclp) { st = CMDS_LINE_NEXT; cyc += 8; }
+        if (line_over(r) && !r->pclp) { st = CMDS_LINE_NEXT; cyc += 8; s->stat[6]++; }
         else {
           if (!(r->comm & 4)) fifo_setup(s, r, hss_avant);
           else { L->spr_read = 0; L->tex_total = 0; }
@@ -643,6 +688,21 @@ static long trace(V1xEtat* s, const V1xMemoire* m, const V1xCmd* c, R* r) {
           s->hors_file += hf;
         }
         cyc += cout_ligne(r, L->spr_read != 0);
+        {
+          double rw = r->row_w, aa = 0, tx = L->spr_read ? L->tex_total : 0, f = pas_effectifs(L, r->pclp, r->row_w);
+          double fe = fin_par_code(c, L, m);
+          if (fe < f) f = fe;
+          if (L->etat == E_LINE) {
+            uint32_t dx = abs13(M13(r->rvx - r->lvx)), dy = abs13(M13(r->rvy - r->lvy));
+            aa = dx < dy ? dx : dy;
+          }
+          rw *= f; aa *= f; tx *= f;
+          s->stat[5]++; s->stat[8] += rw; s->stat[9] += aa; s->stat[10] += tx;
+          s->stat[11] += (rw + aa) > 1.5 * tx ? (rw + aa) : 1.5 * tx;
+          if ((c->pmod & 1) || (c->pmod & 0x8000)) s->stat[12] += rw + aa;
+          if (tx > rw) s->stat[14] += tx - rw;
+          if (L->spr_read) s->stat[15]++;
+        }
         st = CMDS_LINE_NEXT;
         break;
       }
@@ -703,6 +763,23 @@ fin:
   return cyc;
 }
 
+/* Coûts en cycles d'horloge du système par grandeur et par type de commande (COMM 0 à 7),
+   calés par moindres carrés sur 15 000 commandes du VDP1 de MiSTer simulé (tests/vdp1/temps.py :
+   écart médian par commande de 1 à 6 %, 90e centile de 8 à 22 %). PROVISOIRE : la simulation sert
+   la VRAM et le tampon sans attente. Colonnes : commande, table de couleurs, Gouraud, lignes
+   tracées, lignes sautées, pas de rangée, points, anticrénelage, motifs, points lus-écrits,
+   motifs sautés. */
+static const float v1x_couts[8][11] = {
+  {144.098f, 48.737f, -12.421f, 14.184f, -4.589f, 9.595f, 1.616f, 0.000f, 1.616f, 1.698f, 0.000f},
+  {141.585f, 48.828f, -12.498f, 24.022f, 4.022f, 1.011f, 2.359f, 0.000f, 0.704f, 1.972f, 1.982f},
+  {140.731f, 37.641f, -13.292f, 31.435f, 4.009f, 1.016f, 1.900f, 1.928f, 0.555f, 2.332f, 1.864f},
+  {141.999f, 49.439f, -13.639f, 29.380f, 4.048f, 0.984f, 1.949f, 2.074f, -0.055f, 2.372f, 2.875f},
+  {95.881f, 0.000f, 13.630f, 17.858f, -6.422f, 11.436f, 2.067f, 1.538f, 0.000f, 1.967f, 0.000f},
+  {6.191f, 0.000f, 13.274f, 23.155f, 1.608f, 18.572f, 1.906f, 2.204f, 0.000f, 2.635f, 0.000f},
+  {46.736f, 0.000f, 13.541f, 37.178f, 9.558f, 0.000f, 1.480f, 2.540f, 0.000f, 2.681f, 0.000f},
+  {6.265f, 0.000f, 13.544f, 23.663f, 1.395f, 18.794f, 1.911f, 2.082f, 0.000f, 2.638f, 0.000f},
+};
+
 void v1x_etat_init(V1xEtat* s) {
   memset(s, 0, sizeof(*s));
 }
@@ -757,23 +834,31 @@ long v1x_commande(V1xEtat* s, const V1xMemoire* m, uint32_t adr) {
       r.ax = M13(w[6]); r.ay = M13(w[7]); r.bx = M13(w[8]); r.by = M13(w[9]);
       r.cx = M13(w[10]); r.cy = M13(w[11]); r.dx_ = M13(w[12]); r.dy_ = M13(w[13]);
       break;
-    case 8: case 0xB:
+    case 8: case 0xB:   /* (durée des commandes sans tracé : 51 cycles chez MiSTer simulé) */
       s->ux1 = (int16_t)(w[6] & 0x3FF); s->uy1 = (int16_t)(w[7] & 0x3FF);
       s->ux2 = (int16_t)(w[10] & 0x3FF); s->uy2 = (int16_t)(w[11] & 0x3FF);
-      return 40;
+      s->stat[13]++;
+      return 51;
     case 9:
       s->sx2 = (int16_t)(w[10] & 0x3FF); s->sy2 = (int16_t)(w[11] & 0x3FF);
       s->ux2 = s->sx2; s->uy2 = s->sy2;
-      return 40;
+      s->stat[13]++;
+      return 51;
     case 0xA:
       s->locx = (int16_t)(w[6] & 0xFFF); s->locy = (int16_t)(w[7] & 0xFFF);
-      return 40;
+      s->stat[13]++;
+      return 51;
     default:
-      return 40;
+      return 51;
   }
   /* tables lues au début de la commande */
   if (w[2] & 4) for (i = 0; i < 4; i++) s->grd[i] = vram_w(m, (((uint32_t)w[14]) << 2) + i);
   if (r.comm <= 3 && r.cm == 1) for (i = 0; i < 16; i++) s->clt[i] = vram_w(m, ((((uint32_t)w[3]) >> 2) << 4) + i);
+  s->stat[0]++;
+  if (r.comm <= 3) s->stat[1]++;
+  if (r.comm <= 3 && r.cm == 1) s->stat[2]++;
+  if (w[2] & 4) s->stat[3]++;
+  if (r.comm <= 4) s->stat[4]++;
   c.comm = r.comm; c.pmod = w[2]; c.colr = w[3]; c.w = r.w;
   c.tvmr = s->tvmr; c.fbcr = s->fbcr;
   c.sx2 = (uint32_t)s->sx2 & 0x3FF; c.sy2 = (uint32_t)s->sy2 & 0x3FF;
@@ -781,7 +866,17 @@ long v1x_commande(V1xEtat* s, const V1xMemoire* m, uint32_t adr) {
   c.ux2 = (uint32_t)s->ux2 & 0x3FF; c.uy2 = (uint32_t)s->uy2 & 0x3FF;
   c.locx = (uint32_t)s->locx & 0xFFF; c.locy = (uint32_t)s->locy & 0xFFF;
   memcpy(c.clt, s->clt, sizeof(c.clt));
-  return 80 + trace(s, m, &c, &r);
+  {
+    /* durée : grandeurs relevées par le marcheur pendant la commande, pondérées par les coûts
+       calés sur le VDP1 de MiSTer simulé (tests/vdp1/temps.py) */
+    static const int col[11] = {0, 2, 3, 5, 6, 7, 8, 9, 10, 12, 14};
+    double avant[16], d = 0;
+    int k;
+    memcpy(avant, s->stat, sizeof(avant));
+    if (trace(s, m, &c, &r) < 0) return -1;
+    for (k = 0; k < 11; k++) d += v1x_couts[r.comm & 7][k] * (s->stat[col[k]] - avant[col[k]]);
+    return d < 16 ? 16 : (long)(d + 0.5);
+  }
 }
 
 int v1x_liste(V1xEtat* s, const V1xMemoire* m, long max_commandes) {
