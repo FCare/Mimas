@@ -227,6 +227,7 @@ static void SmpcPreCKCHG(void) {
 void SmpcCKCHG352(void) {
    // Set DOTSEL
    SmpcInternalVars->dotsel = 1;
+   SmpcInternalVars->mshnmi = 1;
 
    // Le changement d'horloge arrête aussi le 68000 (sndres à 0, comme SNDOFF) : Mednafen (smpc.cpp,
    // CMD_CKCHG352/320 : TurnSoundCPUOff), manuel du SMPC (le processeur du son est arrêté). Sans cela
@@ -258,6 +259,7 @@ void SmpcCKCHG320(void) {
 
    // Set DOTSEL
    SmpcInternalVars->dotsel = 0;
+   SmpcInternalVars->mshnmi = 1;
 
 
    // Le changement d'horloge arrête aussi le 68000 (sndres à 0, comme SNDOFF) : Mednafen (smpc.cpp,
@@ -391,7 +393,10 @@ static void SmpcINTBACKStatus(void) {
    // 0   | SNDRES |
    // SMPC du cœur MiSTer et Mednafen (smpc.cpp, INTBACK) : bit 5 à 1, bit 4 = SH-2 esclave en
    // marche, bits 3 (MSHNMI), 2 et 1 (SYSRES) à 1, bit 0 = 68000 en marche.
-   SmpcRegs->OREG[10] = 0x2E|(SmpcInternalVars->dotsel<<6)|((yabsys.IsSSH2Running ? 1 : 0)<<4)|SmpcInternalVars->sndres;
+   // bit 3 (MSHNMI) : 1, puis 0 après un changement d'horloge, qui envoie la NMI au maître (SMPC du cœur
+   // MiSTer simulé avec son programme ; Mednafen le laisse à 1, le manuel ne le dit pas). PROVISOIRE :
+   // retour à 1 inconnu, seulement à la remise à zéro du SMPC.
+   SmpcRegs->OREG[10] = 0x26|(SmpcInternalVars->mshnmi ? 0 : 0x08)|(SmpcInternalVars->dotsel<<6)|((yabsys.IsSSH2Running ? 1 : 0)<<4)|SmpcInternalVars->sndres;
 
    // system state, second part in OREG11, bit 6
    // bit 6 -> CDRES
@@ -672,11 +677,13 @@ static void processCommand(void) {
      case 0xE:
         SMPCLOG("smpc\t: CKCHG352\n");
         SmpcCKCHG352();
+        SmpcRegs->OREG[31] = 0xE;
         SmpcRegs->SF = 0;
         break;
      case 0xF:
         SMPCLOG("smpc\t: CKCHG320\n");
         SmpcCKCHG320();
+        SmpcRegs->OREG[31] = 0xF;
         SmpcRegs->SF = 0;
         break;
      case 0x10:
@@ -813,11 +820,16 @@ static void SmpcSetTiming(void) {
          SmpcInternalVars->timing = SMPC_DUREE(120);
          return;
       case 0xD:
+         SmpcPreCKCHG();
+         SmpcInternalVars->timing = 400;
+         return;
       case 0xE:
       case 0xF:
-        //CLKCHG => 100ms (64 cycles/16ms) => 64*100/16 = 400
+         // CKCHG : 406 560 cycles du SMPC (101,6 ms) jusqu'à SF = 0 et la NMI, mesurés sur le SMPC du cœur
+         // MiSTer simulé avec son programme (banc matériel, CKCHG352 DUREE) ; Mednafen attend aussi
+         // plusieurs retours de trame avant la NMI
          SmpcPreCKCHG();
-         SmpcInternalVars->timing = 400; // this has to be tested on a real saturn
+         SmpcInternalVars->timing = SMPC_DUREE(406560);
          return;
       case 0x10:
           if (SmpcInternalVars->firstPeri == 1) {

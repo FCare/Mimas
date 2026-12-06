@@ -977,3 +977,11 @@ cycles du SH-2, saut de 15AH à 1B0H, HCNT = HCT << 1) et le repère de ligne de
 deviennent conformes ; jeux de référence identiques. Le reste du groupe (225 lignes affichées, fin du
 retour vertical deux lignes avant la ligne 0, VCNT brut) relève du cadencement des lignes, confié au fil
 du bus au cycle.
+
+### SMPC : CKCHG corrigé (6 décembre au soir)
+
+CKCHG352 et CKCHG320 durent 406 560 cycles du SMPC (101,6 ms) jusqu'à SF = 0 et la NMI, comme le SMPC de
+MiSTer simulé avec son programme (Kronos : 1600 cycles), rendent OREG31 = 0EH ou 0FH, et le bit MSHNMI
+d'OREG10 passe à 0 après eux (PROVISOIRE : son retour à 1 n'est pas connu). Jeux de référence : NiGHTS,
+Virtua Fighter 2 et Sega Rally (jeux en 352 points) démarrent un peu plus tard ; images comparées à 1000,
+3000 et 6000 images, seulement décalées ; empreintes réenregistrées.
