@@ -1451,6 +1451,66 @@ void FASTCALL OnchipWriteWord(SH2_struct *context, u32 addr, u16 val) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Diviseur (DIVU) : division signée 32 / 32 (écriture de DVDNT) ou 64 / 32 (écriture de DVDNTL).
+   Comportement du cœur MiSTer (DIVU.sv), qui fait la division sans restauration du matériel :
+   - le dépassement se décide sur les trois premiers pas (étapes 3 à 5) : diviseur nul, ou, en
+     64 bits, les bits de quotient de ces pas qui ne tiennent pas sur 32 bits signés ;
+   - en dépassement, DVDNTH reçoit le reste partiel de ces trois pas ; DVDNTL reçoit 7FFFFFFFH ou
+     80000000H (signe du quotient) sans OVFIE, le quotient partiel avec OVFIE en 64 bits ; en 32 bits
+     avec OVFIE, DVDNTL est le dividende décalé de trois bits ;
+   - sinon quotient et reste tronqués vers zéro ; 80000000H / FFFFFFFFH (et 2^31 / -1 en 64 bits
+     quand le reste est nul) rend 80000000H sans dépassement.
+   Mednafen (sh7095.inc, DIVU_S32_S32, DIVU_S64_S32) donne les mêmes résultats, sauf un quotient de
+   -2^31 exact en 64 bits, qu'il compte en dépassement : MiSTer l'emporte (ÉCART À MEDNAFEN). Aucune
+   division de l'hôte ne peut déborder ici (INT_MIN / -1 est un dépassement ou un cas à part) :
+   Kronos s'arrêtait en SIGFPE sur 80000000H / FFFFFFFFH, en 32 comme en 64 bits (banc matériel).
+   Durée : 39 cycles, 7 en dépassement (étapes du cœur MiSTer). */
+static void SH2Divide(SH2_struct *context, int div64, u32 val)
+{
+   const u32 dvsr = context->onchip.DVSR;
+   const u32 h = div64 ? context->onchip.DVDNTH : (u32)((s32)val >> 31);
+   const u64 dividend = ((u64)h << 32) | val;
+   const int dsign = dvsr >> 31, qsign = (int)(h >> 31) ^ dsign;
+   u64 t = dividend;
+   int sub = !qsign, t1 = 0, t2 = 0, x, ovf;
+   for (x = 0; x < 3; x++) {
+      t = sub ? t - ((u64)dvsr << 32) : t + ((u64)dvsr << 32);
+      sub = !((int)(t >> 63) ^ dsign);
+      t = (t << 1) | (u64)sub;
+      if (x == 0) t1 = sub;
+      if (x == 1) t2 = sub;
+   }
+   ovf = (dvsr == 0) || (div64 && ((t1 != t2) || ((t1 != qsign) && (t2 != qsign))));
+   if (ovf) {
+      context->divcycles = context->cycles + 7;
+      context->onchip.DVDNTH = (u32)(t >> 32);
+      if (!(context->onchip.DVCR & 2))
+         context->onchip.DVDNTL = 0x7FFFFFFFu + (u32)qsign;
+      else
+         context->onchip.DVDNTL = (u32)t;
+      context->onchip.DVCR |= 1;
+      SH2EvaluateInterrupt(context);
+   } else {
+      context->divcycles = context->cycles + 39;
+      if (!div64) {
+         if (dvsr == 0xFFFFFFFF && val == 0x80000000) {
+            context->onchip.DVDNTL = 0x80000000;
+            context->onchip.DVDNTH = 0;
+         } else {
+            context->onchip.DVDNTL = (u32)((s32)val / (s32)dvsr);
+            context->onchip.DVDNTH = (u32)((s32)val % (s32)dvsr);
+         }
+      } else {
+         /* le dépassement écarte 8000000000000000H / FFFFFFFFH */
+         context->onchip.DVDNTL = (u32)((s64)dividend / (s32)dvsr);
+         context->onchip.DVDNTH = (u32)((s64)dividend % (s32)dvsr);
+      }
+   }
+   context->onchip.DVDNT = context->onchip.DVDNTL;
+   context->onchip.DVDNTUL = context->onchip.DVDNTL;
+   context->onchip.DVDNTUH = context->onchip.DVDNTH;
+}
+
 void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
@@ -1487,58 +1547,8 @@ void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
          return;
       case 0x104: // 32-bit / 32-bit divide operation
       case 0x124:
-      {
-         s32 divisor = (s32) context->onchip.DVSR;
-         context->divcycles = context->cycles + 39;
-         if (divisor == 0)
-         {
-            // Regardless of what DVDNTL is set to, the top 3 bits
-            // are used to create the new DVDNTH value
-            if (val & 0x80000000)
-            {
-               context->onchip.DVDNTL = 0x80000000;
-               context->onchip.DVDNTH = 0xFFFFFFFC | ((val >> 29) & 0x3);
-            }
-            else
-            {
-               context->onchip.DVDNTL = 0x7FFFFFFF;
-               context->onchip.DVDNTH = 0 | (val >> 29);
-            }
-            context->onchip.DVDNTUL = context->onchip.DVDNTL;
-            context->onchip.DVDNTUH = context->onchip.DVDNTH;
-            context->onchip.DVCR |= 1;
-            SH2EvaluateInterrupt(context);
-         }
-         else
-         {
-            s32 quotient = ((s32) val) / divisor;
-            s32 remainder = ((s32) val) % divisor;
-
-            if (quotient > 0x7FFFFFFF)
-            {
-               context->onchip.DVCR |= 1;
-               context->onchip.DVDNTL = 0x7FFFFFFF;
-               context->onchip.DVDNTH = 0xFFFFFFFE; // fix me
-               SH2EvaluateInterrupt(context);
-            }
-            else if ((s32)((s64)quotient >> 32) < -1)
-            {
-               context->onchip.DVCR |= 1;
-               context->onchip.DVDNTL = 0x80000000;
-               context->onchip.DVDNTH = 0xFFFFFFFE; // fix me
-               SH2EvaluateInterrupt(context);
-            }
-            else
-            {
-               context->onchip.DVDNTL = quotient;
-               context->onchip.DVDNTH = remainder;
-            }
-            context->onchip.DVDNT = context->onchip.DVDNTL;
-            context->onchip.DVDNTUL = context->onchip.DVDNTL;
-            context->onchip.DVDNTUH = context->onchip.DVDNTH;
-         }
+         SH2Divide(context, 0, val);
          return;
-      }
       case 0x108:
       case 0x128:
          context->onchip.DVCR = val & 0x3;
@@ -1555,60 +1565,9 @@ void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
          context->onchip.DVDNTH = val;
          return;
       case 0x114:
-      case 0x134: { // 64-bit / 32-bit divide operation
-         s32 divisor = (s32) context->onchip.DVSR;
-         s64 dividend = context->onchip.DVDNTH;
-         dividend = (s64)(((u64)dividend) << 32);
-         dividend |= val;
-         context->divcycles = context->cycles + 39;
-         if (divisor == 0)
-         {
-            if (context->onchip.DVDNTH & 0x80000000)
-            {
-               context->onchip.DVDNTL = 0x80000000;
-               context->onchip.DVDNTH = context->onchip.DVDNTH << 3; // fix me
-            }
-            else
-            {
-               context->onchip.DVDNTL = 0x7FFFFFFF;
-               context->onchip.DVDNTH = context->onchip.DVDNTH << 3; // fix me
-            }
-
-            context->onchip.DVDNTUL = context->onchip.DVDNTL;
-            context->onchip.DVDNTUH = context->onchip.DVDNTH;
-            context->onchip.DVCR |= 1;
-            SH2EvaluateInterrupt(context);
-         }
-         else
-         {
-            s64 quotient = dividend / divisor;
-            s32 remainder = dividend % divisor;
-
-            if (quotient > 0x7FFFFFFF)
-            {
-               context->onchip.DVCR |= 1;
-               context->onchip.DVDNTL = 0x7FFFFFFF;
-               context->onchip.DVDNTH = 0xFFFFFFFE; // fix me
-               SH2EvaluateInterrupt(context);
-            }
-            else if ((s32)(quotient >> 32) < -1)
-            {
-               context->onchip.DVCR |= 1;
-               context->onchip.DVDNTL = 0x80000000;
-               context->onchip.DVDNTH = 0xFFFFFFFE; // fix me
-               SH2EvaluateInterrupt(context);
-            }
-            else
-            {
-               context->onchip.DVDNTL = quotient;
-               context->onchip.DVDNTH = remainder;
-            }
-            context->onchip.DVDNT = context->onchip.DVDNTL;
-            context->onchip.DVDNTUL = context->onchip.DVDNTL;
-            context->onchip.DVDNTUH = context->onchip.DVDNTH;
-         }
+      case 0x134: // 64-bit / 32-bit divide operation
+         SH2Divide(context, 1, val);
          return;
-      }
       case 0x118:
       case 0x138:
          context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
