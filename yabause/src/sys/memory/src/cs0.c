@@ -24,6 +24,7 @@
 */
 
 #include <stdlib.h>
+#include "savestate.h"
 #include "cs0.h"
 #include "error.h"
 #include "japmodem.h"
@@ -1762,59 +1763,42 @@ void CartDeInit(void)
 
 //////////////////////////////////////////////////////////////////////////////
 
-int CartSaveState(void ** stream)
+/* Sauvegarde d'état, section « CART » (docs/SAVESTATE.md) : type de cartouche et ses
+   mémoires inscriptibles (RAM d'extension, RAM de sauvegarde, flash de l'Action Replay).
+   Le type doit être celui de la cartouche branchée : une cartouche ne se change pas en
+   chargeant un état. À FAIRE : ST-V (stv.c : ports, EEPROM, protection), modem. */
+void CartStateSync(StateIO *io)
 {
-   int offset;
+   u32 type = (u32)CartridgeArea->carttype;
+   u32 romsize = 0, dramsize = 0, bupsize = 0;
 
-   offset = MemStateWriteHeader(stream, "CART", 1);
-
-   // Write cart type
-   MemStateWrite((void *)&CartridgeArea->carttype, 4, 1, stream);
-
-   // Write the areas associated with the cart type here
-   switch(CartridgeArea->carttype){
-      case CART_DRAM8MBIT: {
-         MemStateWrite((void *)CartridgeArea->dram, 1, 0x100000, stream);
-         break;
-      }
-      case CART_DRAM32MBIT: {
-         MemStateWrite((void *)CartridgeArea->dram, 1, 0x400000, stream);
-         break;
-      }
+   ST32(io, type);
+   if (io->loading && type != (u32)CartridgeArea->carttype) {
+      YuiMsg("Sauvegarde d'état : cartouche de type %u dans le fichier, de type %d ici\n", type, CartridgeArea->carttype);
+      io->error = 1;
+      return;
    }
-   return MemStateFinishHeader(stream, offset);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-int CartLoadState(const void * stream, UNUSED int version, int size)
-{
-   int newtype;
-
-   // Read cart type
-   MemStateRead((void *)&newtype, 4, 1, stream);
-
-   // Check to see if old cart type and new cart type match, if they don't,
-   // reallocate memory areas
-   if( newtype == CART_DRAM8MBIT || newtype == CART_DRAM32MBIT ) {
-      if( newtype != CartridgeArea->carttype ){
-            CartDeInit();
-            CartInit(NULL, newtype );
-      }
-
-      // Read the areas associated with the cart type here
-      switch(CartridgeArea->carttype){
-            case CART_DRAM8MBIT: {
-               MemStateRead((void *)CartridgeArea->dram , 1, 0x100000, stream);
-               break;
-            }
-            case CART_DRAM32MBIT: {
-               MemStateRead((void *)CartridgeArea->dram , 1, 0x400000, stream);
-               break;
-            }
-      }
+   switch (CartridgeArea->carttype) {
+      case CART_PAR:
+      case CART_USBDEV: romsize = 0x40000; dramsize = 0x400000; break;   // flash + RAM 32 Mbit
+      case CART_BACKUPRAM4MBIT: bupsize = CART_BUP4MBIT_SIZE; break;
+      case CART_BACKUPRAM8MBIT: bupsize = CART_BUP8MBIT_SIZE; break;
+      case CART_BACKUPRAM16MBIT: bupsize = CART_BUP16MBIT_SIZE; break;
+      case CART_BACKUPRAM32MBIT: bupsize = CART_BUP32MBIT_SIZE; break;
+      case CART_DRAM8MBIT: dramsize = 0x100000; break;
+      case CART_DRAM32MBIT:
+      case CART_DEV: dramsize = 0x400000; break;
+      case CART_DRAM128MBIT: dramsize = CART_DRAM128MBIT_SIZE; break;
+      default: break;
    }
-   return size;
+   if (romsize && CartridgeArea->rom) STBYTES(io, CartridgeArea->rom, romsize);
+   if (dramsize && CartridgeArea->dram) STBYTES(io, CartridgeArea->dram, dramsize);
+   if (bupsize && CartridgeArea->bupram) STBYTES(io, CartridgeArea->bupram, bupsize);
+   ST8(io, decryptOn);
+   // Flash de l'Action Replay
+   ST8(io, flreg0); ST8(io, flreg1);
+   ST32(io, flstate0); ST32(io, flstate1);
+   STBYTES(io, flbuf0, 128); STBYTES(io, flbuf1, 128);
 }
 
 //////////////////////////////////////////////////////////////////////////////

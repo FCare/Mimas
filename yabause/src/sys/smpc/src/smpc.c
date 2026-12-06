@@ -24,6 +24,7 @@
 
 #include <stdlib.h>
 #include <time.h>
+#include "savestate.h"
 #include "smpc.h"
 #include "cs2.h"
 #include "debug.h"
@@ -51,6 +52,9 @@ SmpcInternal * SmpcInternalVars;
 
 static u8 * SmpcRegsT;
 static int intback_wait_for_vblankout = 0;
+static u16 m_pmode = 0;
+static u8 m_pdr2_readback = 0;
+static u8 m_pdr1_readback = 0;
 static u8 bustmp = 0;
 static const char *smpcfilename = NULL;
 
@@ -164,7 +168,7 @@ void SmpcReset(void) {
    SmpcInternalVars->mshnmi = 0;
    SmpcInternalVars->sysres = 0;
    SmpcInternalVars->sndres = 0;
-   SmpcInternalVars->cdres = 0;
+   SmpcInternalVars->cdres = 1;  // lecteur de CD alimenté à la mise sous tension (MiSTer, Mednafen)
    SmpcInternalVars->resd = 1;
    SmpcInternalVars->ste = 0;
    SmpcInternalVars->resb = 0;
@@ -182,18 +186,21 @@ void SmpcReset(void) {
 
 static void SmpcSSHON(void) {
    YabauseStartSlave();
+   SmpcRegs->OREG[31] = 0x2;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 static void SmpcSSHOFF(void) {
    YabauseStopSlave();
+   SmpcRegs->OREG[31] = 0x3;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 static void SmpcSNDON(void) {
    if (!yabsys.isSTV) M68KStart(); //C68k wire is controlled by pdr2 on STV
+   SmpcInternalVars->sndres = 1;
    SmpcRegs->OREG[31] = 0x6;
 }
 
@@ -201,6 +208,7 @@ static void SmpcSNDON(void) {
 
 static void SmpcSNDOFF(void) {
    if (!yabsys.isSTV) M68KStop(); //C68k wire is controlled by pdr2 on STV
+   SmpcInternalVars->sndres = 0;
    SmpcRegs->OREG[31] = 0x7;
 }
 
@@ -220,6 +228,12 @@ void SmpcCKCHG352(void) {
    // Set DOTSEL
    SmpcInternalVars->dotsel = 1;
 
+   // Le changement d'horloge arrête aussi le 68000 (sndres à 0, comme SNDOFF) : Mednafen (smpc.cpp,
+   // CMD_CKCHG352/320 : TurnSoundCPUOff), manuel du SMPC (le processeur du son est arrêté). Sans cela
+   // l'ancien pilote son continuait de tourner et pouvait écraser un nouveau pilote en cours de
+   // chargement (Athlete Kings : écran noir après le logo SEGA).
+   if (!yabsys.isSTV) M68KStop();
+   SmpcInternalVars->sndres = 0;
    // Reset VDP1, VDP2, SCU, and SCSP
    ScspReset();
    Vdp1Reset();
@@ -246,6 +260,12 @@ void SmpcCKCHG320(void) {
    SmpcInternalVars->dotsel = 0;
 
 
+   // Le changement d'horloge arrête aussi le 68000 (sndres à 0, comme SNDOFF) : Mednafen (smpc.cpp,
+   // CMD_CKCHG352/320 : TurnSoundCPUOff), manuel du SMPC (le processeur du son est arrêté). Sans cela
+   // l'ancien pilote son continuait de tourner et pouvait écraser un nouveau pilote en cours de
+   // chargement (Athlete Kings : écran noir après le logo SEGA).
+   if (!yabsys.isSTV) M68KStop();
+   SmpcInternalVars->sndres = 0;
    // Reset VDP1, VDP2, SCU, and SCSP
    ScspReset();
    Vdp1Reset();
@@ -345,7 +365,7 @@ static void SmpcINTBACKStatus(void) {
    }
 
    // write cartidge data in OREG8
-   SmpcRegs->OREG[8] = 0; // FIXME : random value
+   SmpcRegs->OREG[8] = 1; // SMPC du cœur MiSTer : 1 (Mednafen : 0, sans certitude)
 
    // write zone data in OREG9 bits 0-7
    // 1 -> japan
@@ -369,11 +389,14 @@ static void SmpcINTBACKStatus(void) {
    // 2   | 1      |
    // 1   | SYSRES |
    // 0   | SNDRES |
-   SmpcRegs->OREG[10] = 0x34|(SmpcInternalVars->dotsel<<6)|(SmpcInternalVars->mshnmi<<3)|(SmpcInternalVars->sysres<<1)|SmpcInternalVars->sndres;
+   // SMPC du cœur MiSTer et Mednafen (smpc.cpp, INTBACK) : bit 5 à 1, bit 4 = SH-2 esclave en
+   // marche, bits 3 (MSHNMI), 2 et 1 (SYSRES) à 1, bit 0 = 68000 en marche.
+   SmpcRegs->OREG[10] = 0x2E|(SmpcInternalVars->dotsel<<6)|((yabsys.IsSSH2Running ? 1 : 0)<<4)|SmpcInternalVars->sndres;
 
    // system state, second part in OREG11, bit 6
    // bit 6 -> CDRES
-   SmpcRegs->OREG[11] = SmpcInternalVars->cdres << 6; // FIXME
+   // bit 6 : lecteur de CD alimenté (CDON/CDOFF), bit 1 à 1 (MiSTer et Mednafen)
+   SmpcRegs->OREG[11] = (SmpcInternalVars->cdres << 6) | 0x02;
 
    // SMEM
    for(i = 0;i < 4;i++)
@@ -384,7 +407,6 @@ static void SmpcINTBACKStatus(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u16 m_pmode = 0;
 
 static void SmpcINTBACKPeripheral(void) {
   int oregoffset;
@@ -513,7 +535,7 @@ static void SmpcINTBACK(void) {
       for(int i=0;i<31;i++) SmpcRegs->OREG[i] = 0xff;
       m_pmode = (SmpcRegs->IREG[1] >> 4) & 0xF;   // P2MD, P1MD (IREG1 bits 7-4), report�s dans SR (manuel SMPC)
       SmpcINTBACKStatus();
-      SmpcRegs->SR = 0x40 | (SmpcInternalVars->firstPeri << 5); // the low nibble is undefined(or 0xF)
+      SmpcRegs->SR = 0x4F | (SmpcInternalVars->firstPeri << 5); // quartet bas à FH (MiSTer et Mednafen)
       SmpcRegs->SF = (SmpcRegs->IREG[1]&0x8)!=0;
       ScuSendSystemManager();
       return;
@@ -545,6 +567,30 @@ static void SmpcSETSMEM(void) {
    SmpcSaveBiosSettings();
 
    SmpcRegs->OREG[31] = 0x17;
+}
+
+//////////////////////////////////////////////////////////////////////////////
+
+// SETTIME (16H) : IREG0 à 6 = année (siècle, puis année), jour de la semaine et mois, jour, heure,
+// minute, seconde, en BCD (manuel SMPC ; Mednafen, smpc.cpp, CMD_SETTIME). L'horloge repart de là.
+static void SmpcSETTIME(void) {
+   struct tm t;
+   time_t now;
+   u64 elapsed;
+   const u8 *r = SmpcRegs->IREG;
+   memset(&t, 0, sizeof(t));
+   t.tm_year = ((r[0] >> 4) * 1000 + (r[0] & 0xF) * 100 + (r[1] >> 4) * 10 + (r[1] & 0xF)) - 1900;
+   t.tm_mon = (r[2] & 0xF) - 1;
+   t.tm_mday = (r[3] >> 4) * 10 + (r[3] & 0xF);
+   t.tm_hour = (r[4] >> 4) * 10 + (r[4] & 0xF);
+   t.tm_min = (r[5] >> 4) * 10 + (r[5] & 0xF);
+   t.tm_sec = (r[6] >> 4) * 10 + (r[6] & 0xF);
+   t.tm_isdst = -1;
+   now = mktime(&t);
+   if (yabsys.IsPal) elapsed = (u64)yabsys.frame_count * 1000 / 50000;
+   else elapsed = (u64)yabsys.frame_count * 1001 / 60000;
+   if (now != (time_t)-1) SmpcInternalVars->basetime = (u32)(now - (time_t)elapsed);
+   SmpcRegs->OREG[31] = 0x16;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -607,11 +653,15 @@ static void processCommand(void) {
         SmpcRegs->SF = 0;
         break;
      case 0x8:
-        SMPCLOG("smpc\t: CDON not implemented\n");
+        SMPCLOG("smpc\t: CDON\n");
+        SmpcInternalVars->cdres = 1;
+        SmpcRegs->OREG[31] = 0x8;
         SmpcRegs->SF = 0;
         break;
      case 0x9:
-        SMPCLOG("smpc\t: CDOFF not implemented\n");
+        SMPCLOG("smpc\t: CDOFF\n");
+        SmpcInternalVars->cdres = 0;  // lecteur de CD éteint (Mednafen, smpc.cpp : CDOn = false)
+        SmpcRegs->OREG[31] = 0x9;
         SmpcRegs->SF = 0;
         break;
      case 0xD:
@@ -632,6 +682,11 @@ static void processCommand(void) {
      case 0x10:
         SMPCLOG("smpc\t: INTBACK\n");
         SmpcINTBACK();
+        break;
+     case 0x16:
+        SMPCLOG("smpc\t: SETTIME\n");
+        SmpcSETTIME();
+        SmpcRegs->SF = 0;
         break;
      case 0x17:
         SMPCLOG("smpc\t: SETSMEM\n");
@@ -691,8 +746,6 @@ void SmpcINTBACKEnd(void) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-static u8 m_pdr2_readback = 0;
-static u8 m_pdr1_readback = 0;
 
 
 u8 FASTCALL SmpcReadByte(SH2_struct *context, u8* mem, u32 addr) {
@@ -744,19 +797,20 @@ u32 FASTCALL SmpcReadLong(SH2_struct *context, u8* mem, USED_IF_SMPC_DEBUG u32 a
 
 //////////////////////////////////////////////////////////////////////////////
 
+// Durée d'exécution d'une commande, en cycles du SMPC (4 MHz), mesurée sur le SMPC du cœur MiSTer
+// simulé (tests/materiel/modele/smpc_mister) : 120 pour une commande simple, 324 pour SETSMEM, 474
+// pour SETTIME, 1080 pour INTBACK sans périphériques. Mednafen (smpc.cpp, SMPC_EAT_CLOCKS) donne
+// 92 + 234, 92 + 380, 92 + 952 : les mêmes à quelques cycles près. SmpcExec retire à chaque pas
+// de ligne la valeur de la table « cycles » de yabause.c : environ une unité pour SMPC_PAR_UNITE cycles.
+#define SMPC_PAR_UNITE 4
+#define SMPC_DUREE(c) ((c) / SMPC_PAR_UNITE)
+
 static void SmpcSetTiming(void) {
    switch(SmpcRegs->COMREG) {
       case 0x0:
-         SMPCLOG("smpc\t: MSHON not implemented\n");
-         SmpcInternalVars->timing = 1;
-         return;
       case 0x8:
-         SMPCLOG("smpc\t: CDON not implemented\n");
-         SmpcInternalVars->timing = 1;
-         return;
       case 0x9:
-         SMPCLOG("smpc\t: CDOFF not implemented\n");
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars->timing = SMPC_DUREE(120);
          return;
       case 0xD:
       case 0xE:
@@ -790,7 +844,7 @@ static void SmpcSetTiming(void) {
             {
                //status only
                //Pas de lecture des periph, peut se faire tout le temps
-               SmpcInternalVars->timing = 18;
+               SmpcInternalVars->timing = SMPC_DUREE(1080);
             }
             else if ((SmpcRegs->IREG[0] == 0) && (SmpcRegs->IREG[1] & 0x8))
             {
@@ -810,21 +864,20 @@ static void SmpcSetTiming(void) {
          }
          SmpcRegs->OREG[31] = 0x10;
          return;
+      case 0x16:
+         SmpcInternalVars->timing = SMPC_DUREE(474);
+         return;
       case 0x17:
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars->timing = SMPC_DUREE(324);
          return;
       case 0x2:
-         SmpcInternalVars->timing = 1;
-         return;
       case 0x3:
-         SmpcInternalVars->timing = 1;
-         return;
       case 0x6:
       case 0x7:
       case 0x18:
       case 0x19:
       case 0x1A:
-         SmpcInternalVars->timing = 1;
+         SmpcInternalVars->timing = SMPC_DUREE(120);
          return;
       default:
          SMPCLOG("smpc\t: unimplemented command: %02X\n", SmpcRegs->COMREG);
@@ -1129,68 +1182,40 @@ void FASTCALL SmpcWriteLong(SH2_struct *context, UNUSED u8* mem, USED_IF_SMPC_DE
 
 //////////////////////////////////////////////////////////////////////////////
 
-int SmpcSaveState(void ** stream)
+/* Sauvegarde d'état, section « SMPC » (docs/SAVESTATE.md) : registres, commande INTBACK en
+   cours, données des ports, états internes. La date de départ de l'horloge (basetime) est
+   écrite : l'heure lue par le jeu est basetime + le temps émulé. */
+static void SmpcPortStateSync(PortData_struct *p, StateIO *io)
 {
-   int offset;
-
-   offset = MemStateWriteHeader(stream, "SMPC", 3);
-
-   // Write registers
-   MemStateWrite((void *)SmpcRegs->IREG, sizeof(u8), 7, stream);
-   MemStateWrite((void *)&SmpcRegs->COMREG, sizeof(u8), 1, stream);
-   MemStateWrite((void *)SmpcRegs->OREG, sizeof(u8), 32, stream);
-   MemStateWrite((void *)&SmpcRegs->SR, sizeof(u8), 1, stream);
-   MemStateWrite((void *)&SmpcRegs->SF, sizeof(u8), 1, stream);
-   MemStateWrite((void *)SmpcRegs->PDR, sizeof(u8), 2, stream);
-   MemStateWrite((void *)SmpcRegs->DDR, sizeof(u8), 2, stream);
-   MemStateWrite((void *)&SmpcRegs->IOSEL, sizeof(u8), 1, stream);
-   MemStateWrite((void *)&SmpcRegs->EXLE, sizeof(u8), 1, stream);
-
-   // Write internal variables
-   MemStateWrite((void *)SmpcInternalVars, sizeof(SmpcInternal), 1, stream);
-
-   // Write ID's of currently emulated peripherals(fix me)
-
-   return MemStateFinishHeader(stream, offset);
+   STS32(io, p->offset); STS32(io, p->size);
+   STBYTES(io, p->data, 256);
 }
 
-//////////////////////////////////////////////////////////////////////////////
-
-int SmpcLoadState(const void * stream, int version, int size)
+void SmpcStateSync(StateIO *io)
 {
-   int internalsizev2 = sizeof(SmpcInternal) - 8;
+   SmpcInternal *v = SmpcInternalVars;
 
-   // Read registers
-   MemStateRead((void *)SmpcRegs->IREG, sizeof(u8), 7, stream);
-   MemStateRead((void *)&SmpcRegs->COMREG, sizeof(u8), 1, stream);
-   MemStateRead((void *)SmpcRegs->OREG, sizeof(u8), 32, stream);
-   MemStateRead((void *)&SmpcRegs->SR, sizeof(u8), 1, stream);
-   MemStateRead((void *)&SmpcRegs->SF, sizeof(u8), 1, stream);
-   MemStateRead((void *)SmpcRegs->PDR, sizeof(u8), 2, stream);
-   MemStateRead((void *)SmpcRegs->DDR, sizeof(u8), 2, stream);
-   MemStateRead((void *)&SmpcRegs->IOSEL, sizeof(u8), 1, stream);
-   MemStateRead((void *)&SmpcRegs->EXLE, sizeof(u8), 1, stream);
+   STBYTES(io, SmpcRegs->IREG, 7);
+   ST8(io, SmpcRegs->COMREG);
+   STBYTES(io, SmpcRegs->OREG, 32);
+   ST8(io, SmpcRegs->SR); ST8(io, SmpcRegs->SF);
+   STBYTES(io, SmpcRegs->PDR, 2);
+   STBYTES(io, SmpcRegs->DDR, 2);
+   ST8(io, SmpcRegs->IOSEL); ST8(io, SmpcRegs->EXLE);
 
-   // Read internal variables
-   if (version == 1)
-   {
-      // This handles the problem caused by the version not being incremented
-      // when SmpcInternal was changed
-      if ((size - 48) == internalsizev2)
-         MemStateRead((void *)SmpcInternalVars, internalsizev2, 1, stream);
-      else if ((size - 48) == 24)
-         MemStateRead((void *)SmpcInternalVars, 24, 1, stream);
-      else
-         MemStateSetOffset(size - 48);
-   }
-   else if (version == 2)
-      MemStateRead((void *)SmpcInternalVars, internalsizev2, 1, stream);
-   else
-      MemStateRead((void *)SmpcInternalVars, sizeof(SmpcInternal), 1, stream);
+   ST8(io, v->dotsel); ST8(io, v->mshnmi); ST8(io, v->sndres); ST8(io, v->cdres); ST8(io, v->sysres);
+   ST8(io, v->resb); ST8(io, v->ste); ST8(io, v->resd);
+   ST8(io, v->intback); ST8(io, v->intbackIreg0); ST8(io, v->firstPeri);
+   ST8(io, v->regionid); ST8(io, v->regionsetting); ST8(io, v->languageid);
+   STBYTES(io, v->SMEM, 4);
+   STS32(io, v->timing);
+   SmpcPortStateSync(&v->port1, io);
+   SmpcPortStateSync(&v->port2, io);
+   ST32(io, v->basetime);
 
-   // Read ID's of currently emulated peripherals(fix me)
-
-   return size;
+   STS32(io, intback_wait_for_vblankout);
+   ST16(io, m_pmode);
+   ST8(io, m_pdr1_readback); ST8(io, m_pdr2_readback);
 }
 
 //////////////////////////////////////////////////////////////////////////////

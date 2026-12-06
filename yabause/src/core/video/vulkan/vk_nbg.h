@@ -5,7 +5,8 @@
 #include "vk_core.h"
 #include "core.h"
 
-/* 1 : plans NBG calculés par le GPU ; 0 (KRONOS_VDP2_NBG=cpu) : cellules tracées par le processeur. */
+/* Toujours 1 : les plans NBG ne sont calculés que par le GPU (tracé des cellules par le
+   processeur retiré en 7cdae5e85, KRONOS_VDP2_NBG=cpu n'existe plus). */
 int vknbg_active(void);
 
 /* Registres d'affichage identiques (les compteurs HCNT, VCNT et l'état TVSTAT, qui changent à
@@ -30,9 +31,16 @@ typedef struct {
   unsigned gen;  /* change quand les cibles sont recréées */
   VkImageView cram, cmap;
   VkSampler sampler;
+  VkImageView rbg[2];  /* cibles de RBG0 et RBG1 (taille de rendu) */
+  unsigned rw, rh;
 } VkNbgTargets;
+/* 1 : RBG0 et RBG1 calculés par le GPU ligne par ligne ; 0 (KRONOS_VDP2_RBG=cpu) : ancien calcul. */
+int vknbg_rbg_active(void);
+void vknbg_rot_line(int line);            /* fil VDP2 : paramètres de rotation de la ligne */
+VkImageView vknbg_lncl_view(int k);       /* couleur de ligne tirée des coefficients de RBG0 (0) ou RBG1 (1) */
 /* Trace les plans dans leurs cibles ; renvoie le masque des plans allumés sur au moins
-   une ligne, ou -1 si rien n'a été tracé. */
+   une ligne (bits 0 à 3 : NBG ; 4 et 5 : RBG0 et RBG1 s'ils sont calculés ici), ou -1 si
+   rien n'a été tracé. */
 int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const VkNbgTargets* t);
 void vknbg_targets_lost(void);
 void vknbg_deinit(void);

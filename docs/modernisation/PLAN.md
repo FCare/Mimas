@@ -50,4 +50,4 @@ Ordre revu le 4 décembre 2026 à la demande de Francois : Vulkan avant les cycl
 6. **Rendu par ligne** : fait pour les NBG, le fond, la couleur de ligne, les fenêtres et la
    composition (5 décembre 2026, `VULKAN.md`, « Rendu par ligne ») : le GPU calcule chaque
    point avec l'état de sa ligne, par bandes de lignes au même état. L'ancien tracé par le
-   processeur sert de référence de comparaison. Reste : RBG.
+   processeur est retiré. RBG faits le 6 décembre 2026 (l'ancien calcul reste en référence).

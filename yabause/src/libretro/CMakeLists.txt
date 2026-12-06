@@ -39,6 +39,9 @@ set(SOURCES
   ${SRC}/utils/src/japmodem.c
   ${SRC}/tools/junzip/junzip.c
   ${SRC}/sys/memory/src/memory.c
+  ${SRC}/sys/state/src/savestate.c
+  ${SRC}/sys/state/src/savestate_io.c
+  ${SRC}/sys/state/src/savestate_info.c
   ${SRC}/ctrl/src/movie.c
   ${SRC}/utils/src/netlink.c
   ${SRC}/core/peripheral/common/peripheral.c
@@ -55,6 +58,7 @@ set(SOURCES
   ${SRC}/core/sh2/sh2_kronos/src/sh2_opcodes.c
   ${SRC}/core/sound/dummy/snddummy.c
   ${SRC}/sys/vdp1/src/vdp1.c
+  ${SRC}/sys/vdp1/src/vdp1_exact.c
   ${SRC}/sys/vdp2/src/vdp2.c
   ${SRC}/ctrl/src/yabause.c
   ${SRC}/core/m68k/musashi/m68kcpu.c
@@ -92,6 +96,10 @@ set(SOURCES
   ${LZMA}/C/LzFind.c
   ${LZMA}/C/LzmaDec.c
   ${ZLIB}/adler32.c
+  ${ZLIB}/compress.c
+  ${ZLIB}/deflate.c
+  ${ZLIB}/trees.c
+  ${ZLIB}/uncompr.c
   ${ZLIB}/crc32.c
   ${ZLIB}/inffast.c
   ${ZLIB}/inflate.c
@@ -136,13 +144,23 @@ list(APPEND SOURCES
   ${SRC}/core/video/vulkan/vdp2_compose_glsl.c
   ${SRC}/core/video/vulkan/output_glsl.c)
 
+# Identité du build pour les sauvegardes d'état : commit, arbre sale, empreinte des
+# modifications. La cible tourne à CHAQUE compilation (pas seulement à la configuration) ;
+# le script ne réécrit l'en-tête que s'il change.
+set(KRONOS_GIT_INFO_DIR ${CMAKE_CURRENT_BINARY_DIR}/git-info)
+add_custom_target(kronos_git_info ALL
+  COMMAND sh ${SRC}/../../outils/git-info.sh ${KRONOS_GIT_INFO_DIR}/kronos_git_info.h
+  BYPRODUCTS ${KRONOS_GIT_INFO_DIR}/kronos_git_info.h
+  COMMENT "Identité git du build" VERBATIM)
+
 add_library(kronos_libretro MODULE ${SOURCES})
+add_dependencies(kronos_libretro kronos_git_info)
 target_link_libraries(kronos_libretro PRIVATE volk glslang glslang-default-resource-limits)
 set_target_properties(kronos_libretro PROPERTIES PREFIX "" OUTPUT_NAME kronos_libretro)
 target_include_directories(kronos_libretro PRIVATE
   ${MUSASHI_GEN} ${CMAKE_CURRENT_SOURCE_DIR} ${SRC}
   ${SRC}/sys/bios/include ${SRC}/sys/vdp1/include ${SRC}/sys/vdp2/include ${SRC}/sys/sh2/include
-  ${SRC}/sys/memory/include ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
+  ${SRC}/sys/memory/include ${SRC}/sys/state/include ${KRONOS_GIT_INFO_DIR} ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
   ${SRC}/core/sh2/sh2_kronos/include ${SRC}/core/video ${SRC}/core/video/vulkan
   ${SRC}/core/peripheral/common ${SRC}/core/net ${SRC}/core/net/linux ${SRC}/core/m68k ${SRC}/core/osd/include
   ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads ${SRC}/ctrl/threads/linux

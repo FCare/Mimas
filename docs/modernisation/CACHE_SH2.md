@@ -99,8 +99,8 @@ chronologie il le lit à 1 avant que le tracé demandé soit dans le tampon. C'e
 émulé qui est en cause (CEF devrait retomber dès que le tracé part), pas le cache : signalé
 au fil du banc matériel, écart enregistré dans la référence.
 
-À FAIRE dans cette étape : les étiquettes, bits V et LRU ne sont pas dans les sauvegardes
-d'état (ils ne l'étaient pas non plus avant) ; une sauvegarde chargée repart cache purgé.
+Sauvegardes d'état : données, étiquettes, bits V, LRU et lignes gardées sont dans la
+section `MSH2`/`SSH2` du format KSS (branche `savestate`, `docs/SAVESTATE.md`).
 Outil : `KRONOS_CACHE_STALE=1` signale les lectures où la voie ne contient plus ce qu'il y
 a en mémoire.
 

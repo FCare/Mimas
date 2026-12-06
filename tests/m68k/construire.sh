@@ -39,6 +39,10 @@ else
   echo "Mednafen absent ($MEDNAFEN_M68K) : banc construit sans lui."
 fi
 "$CC" "${OPT[@]}" -Wall -Wextra "${defs[@]}" -I"$mus" -I"$sortie/gen" -c "$ici/banc.c" -o "$sortie/banc.o"
-"$CXX" ${LDFLAGS:-} -o "$sortie/banc" "$sortie/banc.o" "${objs[@]}" -lm
+"$CXX" ${LDFLAGS:-} -rdynamic -o "$sortie/banc" "$sortie/banc.o" "${objs[@]}" -lm -ldl
+# Interruptions et STOP contre FX68K (mister/irq.cpp) : Musashi seul.
+mus_objs=("$sortie/m68kcpu.o" "$sortie"/m68kop*.o)
+"$CC" "${OPT[@]}" -Wall -I"$mus" -I"$sortie/gen" -c "$ici/irq_banc.c" -o "$sortie/irq_banc.o"
+"$CC" -o "$sortie/irq_banc" "$sortie/irq_banc.o" "${mus_objs[@]}" -lm
 python3 -I "$ici/convertir.py" "$M68K_TESTS" "$depot/banc-m68k-build/sst2"
 echo "construit dans $sortie"

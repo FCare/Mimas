@@ -48,6 +48,7 @@
 #include "movie.h"
 #include "bios.h"
 #include "peripheral.h"
+#include "savestate.h"
 
 
 
@@ -600,6 +601,8 @@ void SH2DynMemRefresh(void)
       qu'ici (succès de cache sans émulation, écriture qui occupe le bus) et ne s'en sert que
       cache émulé éteint et bus déjà marqué occupé. */
    SH2DynMem.hwKey = (hwDirect && (HighWram != NULL)) ? 3u : 0xFFFFFFFFu;
+   /* bus partagé (g_bus_arb, mode exact) : chaque accès doit passer par SH2BusRead/Write */
+   if (g_bus_arb) SH2DynMem.hwKey = 0xFFFFFFFFu;
 }
 
 static void FillMemoryArea(unsigned short start, unsigned short end,
@@ -646,13 +649,18 @@ void MappedMemoryInit()
    { int a; memset(sh2CachedArea, 0, sizeof(sh2CachedArea));
      for (a = 0; a < 0x1000; a++) sh2CachedArea[a] = 1;   // toute la partition 000 (8.3)
      /* temps d'accès (sh2core.c) et coût d'une lecture d'instruction cache éteint, en quarts
-        de cycle (sh2int.c) : CACHE_SH2.md. PROVISOIRE : les autres zones ne coûtent rien de plus. */
+        de cycle (sh2int.c) : CACHE_SH2.md. Les autres zones (code hors du BIOS et des RAM de
+        travail, que les jeux n'exécutent pas) ne coûtent rien de plus : À FAIRE si un jeu le fait. */
      memset(sh2MemKind, 0, sizeof(sh2MemKind)); memset(sh2FetchQ, 0, 0x1000);
      for (a = 0x00; a < 0x10; a++) { sh2MemKind[a] = 1; sh2FetchQ[a] = 38; }   // BIOS : mesuré avec l'attente de DCC.sv
-     for (a = 0x20; a < 0x30; a++) { sh2MemKind[a] = 2; sh2FetchQ[a] = 33; }   // RAM basse : PROVISOIRE, proportion 7/8 du BIOS
+     /* RAM basse : mesuré (outils/temps-sh7604, prog.S, troisième tour : code recopié en RAM basse,
+        cache éteint, attente de DCC.sv) : 16 NOP en 151 cycles, soit 8,44 cycles de lecture par
+        instruction (BIOS 10,56 - 1, RAM haute 5,375 - 1, ce que donnent 38 et 17) */
+     for (a = 0x20; a < 0x30; a++) { sh2MemKind[a] = 2; sh2FetchQ[a] = 34; }
      for (a = 0x600; a < 0x800; a++) { sh2MemKind[a] = 3; sh2FetchQ[a] = 17; }
      /* derrière le SCU (outils/temps-sh7604/scu) */
-     for (a = 0x200; a < 0x580; a++) sh2MemKind[a] = 7;   // bus A, CS0 et CS1 (cartouche)
+     for (a = 0x200; a < 0x400; a++) sh2MemKind[a] = 7;   // bus A, CS0 (cartouche)
+     for (a = 0x400; a < 0x580; a++) sh2MemKind[a] = 11;  // bus A, CS1 et zone vide
      for (a = 0x580; a < 0x590; a++) sh2MemKind[a] = 5;   // bus A, CS2 : bloc CD
      sh2MemKind[0x581] = 6;                               // port de données du bloc CD
      for (a = 0x5A0; a < 0x5C0; a++) sh2MemKind[a] = 10;  // SCSP
@@ -875,18 +883,18 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
-        { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 1); }
+        { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusReadA(context, k_, 1, addr); }
         return DirectReadByte(ReadByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0:
       case 0x4:
       {
-         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
          if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
-         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 1); } }
+         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusReadA(context, k_, 1, addr); } }
          return DirectReadByte(ReadByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x2:
@@ -960,16 +968,16 @@ u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1);; //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr);; //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
-        { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 2); }
+        { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusReadA(context, k_, 2, addr); }
         return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0: //0x0 cache
-      ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+      ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
       if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
            if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
-         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 2); } }
+         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusReadA(context, k_, 2, addr); } }
          return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       case 0x2:
       case 0x5:
@@ -1020,17 +1028,17 @@ u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
    {
       case 0x1: //0x0 no cache
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
-        { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 4); }
+        { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusReadA(context, k_, 4, addr); }
         return DirectReadLong(ReadLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0:
       {
-        ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+        ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
         if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
-         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 4); } }
+         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusReadA(context, k_, 4, addr); } }
          return DirectReadLong(ReadLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x2:
@@ -1104,7 +1112,7 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
         if (context && (sh2MemKind[(addr >> 16) & 0xFFF] == 2 || sh2MemKind[(addr >> 16) & 0xFFF] == 3)) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteByte(WriteByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1113,7 +1121,7 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
       case 0x0:
       {
         CACHE_LOG("wb %x %x\n", addr, addr >> 29);
-        ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+        ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          else DirectWriteByte(WriteByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1177,7 +1185,7 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
         if (context && (sh2MemKind[(addr >> 16) & 0xFFF] == 2 || sh2MemKind[(addr >> 16) & 0xFFF] == 3)) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteWord(WriteWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1187,7 +1195,7 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
       {
 CACHE_LOG("ww %x %x\n", addr, addr >> 29);
          // Cache/Non-Cached
-         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
          if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          else DirectWriteWord(WriteWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1252,7 +1260,7 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
         if (context && (sh2MemKind[(addr >> 16) & 0xFFF] == 2 || sh2MemKind[(addr >> 16) & 0xFFF] == 3)) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteLong(WriteLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1262,7 +1270,7 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
       {
 CACHE_LOG("wl %x %x\n", addr, addr >> 29);
          // Cache/Non-Cached
-         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
          if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          else DirectWriteLong(WriteLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1563,556 +1571,67 @@ void FormatBackupRam(u8 *mem, u32 size)
 
 //////////////////////////////////////////////////////////////////////////////
 
-static int MemStateCurrentOffset = 0;
-
-void MemStateWrite(void * ptr, size_t size, size_t nmemb, void ** stream)
-{
-   if (stream != NULL)
-      memcpy((char *)(*stream) + MemStateCurrentOffset, ptr, size*nmemb);
-   MemStateCurrentOffset += size*nmemb;
-}
-
-void MemStateWriteOffset(void * ptr, size_t size, size_t nmemb, void ** stream, int offset)
-{
-   if (stream != NULL)
-      memcpy((char *)(*stream) + offset, ptr, size*nmemb);
-}
-
-int MemStateWriteHeader(void ** stream, const char *name, int version)
-{
-   MemStateWrite((void *)name, 1, 4, stream); // lengths are fixed for this, no need to guess
-   MemStateWrite((void *)&version, sizeof(version), 1, stream);
-   MemStateWrite((void *)&version, sizeof(version), 1, stream); // place holder for size
-   return MemStateCurrentOffset;
-}
-
-int MemStateFinishHeader(void ** stream, int offset)
-{
-   int size = 0;
-   size = MemStateCurrentOffset - offset;
-   MemStateWriteOffset((void *)&size, sizeof(size), 1, stream, offset - 4);
-   return (size + 12);
-}
-
-void MemStateRead(void * ptr, size_t size, size_t nmemb, const void * stream)
-{
-   memcpy(ptr, (const char *)stream + MemStateCurrentOffset, size*nmemb);
-   MemStateCurrentOffset += size*nmemb;
-}
-
-void MemStateReadOffset(void * ptr, size_t size, size_t nmemb, const void * stream, int offset)
-{
-   memcpy(ptr, (const char *)stream + offset, size*nmemb);
-}
-
-int MemStateCheckRetrieveHeader(const void * stream, const char *name, int *version, int *size) {
-   char id[4];
-
-   MemStateRead((void *)id, 1, 4, stream);
-
-   if (strncmp(name, id, 4) != 0)
-      return -2;
-
-   MemStateRead((void *)version, 1, 4, stream);
-   MemStateRead((void *)size, 1, 4, stream);
-
-   return 0;
-}
-
-void MemStateSetOffset(int offset) {
-   MemStateCurrentOffset = offset;
-}
-
-int MemStateGetOffset() {
-   return MemStateCurrentOffset;
-}
-
-//////////////////////////////////////////////////////////////////////////////
+/* Sauvegardes d'état : le format est celui de sys/state (docs/SAVESTATE.md). Les fonctions
+   ci-dessous gardent les noms hérités de Yabause pour leurs appelants. */
 
 int YabSaveStateBuffer(void ** buffer, size_t * size)
 {
-   int status;
-
-   // Reset buffer & size if needed
-   if (buffer != NULL) *buffer = NULL;
-   *size = 0;
-
-   // Get size
-   status = YabSaveStateStream(NULL);
-   if (status != 0) {
-      return status;
-   }
-   *size = MemStateGetOffset();
-
-   // Allocate buffer
-   *buffer = (void *)malloc(*size);
-   if (buffer == NULL) {
-      return -1;
-   }
-
-   // Fill buffer
-   status = YabSaveStateStream(buffer);
-   if (status != 0) {
-      return status;
-   }
-
-   return 0;
+   return YabStateSave(buffer, size);
 }
-
-//////////////////////////////////////////////////////////////////////////////
-
-int YabSaveState(const char *filename)
-{
-   FILE *fp;
-   int status;
-
-   // use a second set of savestates for movies
-   filename = MakeMovieStateName(filename);
-   if (!filename)
-      return -1;
-
-   // stop if we can't open file
-   if ((fp = fopen(filename, "wb")) == NULL)
-      return -1;
-
-   // retrieve savestate buffer and its size
-   void *buffer;
-   size_t size;
-   status = YabSaveStateBuffer(&buffer, &size);
-
-   // if retrieval failed, cleanup and stop
-   if (status != 0) {
-      fclose(fp);
-      if(buffer)
-         free(buffer);
-      return status;
-   }
-
-   // if writing fails (out of space ?), cleanup and stop
-   if (fwrite(buffer, 1, size, fp) != size) {
-      fclose(fp);
-      if(buffer)
-         free(buffer);
-      return -1;
-   }
-
-   // cleanup
-   fclose(fp);
-   if(buffer)
-      free(buffer);
-
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-// FIXME: Here's a (possibly incomplete) list of data that should be added
-// to the next version of the save state file:
-//    yabsys.DecilineStop (new format)
-//    yabsys.SH2CycleFrac (new field)
-//    yabsys.DecilineUSed (new field)
-//    [scsp2.c] It would be nice to redo the format entirely because so
-//              many fields have changed format/size from the old scsp.c
-//    [scsp2.c] scsp_clock, scsp_clock_frac, ScspState.sample_timer (timing)
-//    [scsp2.c] cdda_buf, cdda_next_in, cdda_next_out (CDDA buffer)
-//    [sh2core.c] frc.div changed to frc.shift
-//    [sh2core.c] wdt probably needs to be written as well
-
-int YabSaveStateStream(void ** stream)
-{
-   u32 i;
-   int offset;
-   u8 *buf;
-   int totalsize;
-   int outputwidth;
-   int outputheight;
-   int movieposition;
-   int temp;
-   u32 temp32;
-   u8 endian;
-   char header[4] = "YSS";
-
-   // Set buffer position to 0
-   MemStateSetOffset(0);
-
-   // Write signature
-   MemStateWrite((void*)header, 1, 3, stream);
-
-   // Write endianness byte
-#ifdef WORDS_BIGENDIAN
-   endian = 0x00;
-#else
-   endian = 0x01;
-#endif
-   MemStateWrite((void *)&endian, 1, 1, stream);
-
-   // Write version(fix me)
-   i = 3;
-   MemStateWrite((void *)&i, sizeof(i), 1, stream);
-
-   // Skip the next 4 bytes for now
-   i = 0;
-   MemStateWrite((void *)&i, sizeof(i), 1, stream);
-
-   //write frame number
-   MemStateWrite((void *)&framecounter, 4, 1, stream);
-
-   //this will be updated with the movie position later
-   MemStateWrite((void *)&framecounter, 4, 1, stream);
-
-   // Go through each area and write each state
-   i += CartSaveState(stream);
-   i += Cs2SaveState(stream);
-   i += SH2SaveState(MSH2, stream);
-   i += SH2SaveState(SSH2, stream);
-   i += SoundSaveState(stream);
-   i += ScuSaveState(stream);
-   i += SmpcSaveState(stream);
-   i += Vdp1SaveState(stream);
-   i += Vdp2SaveState(stream);
-
-   offset = MemStateWriteHeader(stream, "OTHR", 1);
-
-   // Other data
-   //MemStateWrite((void *)BupRam, 0x8000, 1, stream); // do we really want to save this?
-   MemStateWrite((void *)HighWram, 0x100000, 1, stream);
-   MemStateWrite((void *)LowWram, 0x100000, 1, stream);
-
-   MemStateWrite((void *)&yabsys.DecilineCount, sizeof(int), 1, stream);
-   MemStateWrite((void *)&yabsys.LineCount, sizeof(int), 1, stream);
-   MemStateWrite((void *)&yabsys.VBlankLineCount, sizeof(int), 1, stream);
-   MemStateWrite((void *)&yabsys.MaxLineCount, sizeof(int), 1, stream);
-   temp = yabsys.DecilineStop >> YABSYS_TIMING_BITS;;
-   MemStateWrite((void *)&temp, sizeof(int), 1, stream);
-   temp = (yabsys.CurSH2FreqType == CLKTYPE_26MHZ) ? 268 : 286;
-   MemStateWrite((void *)&temp, sizeof(int), 1, stream);
-   temp32 = 0;
-   MemStateWrite((void *)&temp32, sizeof(u32), 1, stream);
-   MemStateWrite((void *)&yabsys.CurSH2FreqType, sizeof(int), 1, stream);
-   MemStateWrite((void *)&yabsys.IsPal, sizeof(int), 1, stream);
-
-   VIDCore->GetGlSize(&outputwidth, &outputheight);
-
-   totalsize=outputwidth * outputheight * sizeof(u32);
-
-   if ((buf = (u8 *)malloc(totalsize)) == NULL)
-   {
-      return -2;
-   }
-
-   //YuiSwapBuffers();
-   //memcpy(buf, dispbuffer, totalsize);
-   //YuiSwapBuffers();
-
-   MemStateWrite((void *)&outputwidth, sizeof(outputwidth), 1, stream);
-   MemStateWrite((void *)&outputheight, sizeof(outputheight), 1, stream);
-
-   MemStateWrite((void *)buf, totalsize, 1, stream);
-
-   movieposition=MemStateGetOffset();
-
-   //write the movie to the end of the savestate
-   SaveMovieInState(stream);
-
-   i += MemStateFinishHeader(stream, offset);
-
-   // Go back and update size
-   MemStateWriteOffset((void *)&i, sizeof(i), 1, stream, 8);
-   MemStateWriteOffset((void *)&movieposition, sizeof(movieposition), 1, stream, 16);
-
-   free(buf);
-
-   OSDPushMessage(OSDMSG_STATUS, 150, "STATE SAVED");
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
 
 int YabLoadStateBuffer(const void * buffer, size_t size)
 {
-   int status;
-
-   status = YabLoadStateStream(buffer, size);
-
-   return status;
+   return YabStateLoad(buffer, size);
 }
 
-//////////////////////////////////////////////////////////////////////////////
+int YabSaveState(const char *filename)
+{
+   void *buffer = NULL;
+   size_t size = 0;
+   FILE *fp;
+   int status = YabStateSave(&buffer, &size);
+   if (status != 0) return status;
+   if ((fp = fopen(filename, "wb")) == NULL) { free(buffer); return -1; }
+   if (fwrite(buffer, 1, size, fp) != size) status = -1;
+   fclose(fp);
+   free(buffer);
+   return status;
+}
 
 int YabLoadState(const char *filename)
 {
    FILE *fp;
+   void *buffer;
+   long size;
    int status;
-
-   filename = MakeMovieStateName(filename);
-   if (!filename)
-      return -1;
-
-   if ((fp = fopen(filename, "rb")) == NULL)
-      return -1;
-
-   // retrieve filesize
+   if ((fp = fopen(filename, "rb")) == NULL) return -1;
    fseek(fp, 0, SEEK_END);
-   size_t size = ftell(fp);
+   size = ftell(fp);
    fseek(fp, 0L, SEEK_SET);
-
-   // prepare buffer
-   void *buffer = (void *)malloc(size);
-   if (buffer == NULL) {
-      fclose(fp);
-      return -1;
-   }
-   fread(buffer, 1, size, fp);
-
+   if (size <= 0 || (buffer = malloc((size_t)size)) == NULL) { fclose(fp); return -1; }
+   status = (fread(buffer, 1, (size_t)size, fp) == (size_t)size) ? YabStateLoad(buffer, (size_t)size) : -1;
    fclose(fp);
-
-   status = YabLoadStateBuffer(buffer, size);
-
-   if(buffer)
-      free(buffer);
-
+   free(buffer);
    return status;
 }
 
-//////////////////////////////////////////////////////////////////////////////
-
-int YabLoadStateStream(const void * stream, size_t size_stream)
+/* Section « MEM » : RAM de travail haute et basse, mémoire de sauvegarde interne.
+   Les RAM sont écrites dans la disposition mémoire de Kronos sur hôte petit-boutiste
+   (mots de 16 bits de la console rangés dans l'ordre de l'hôte). La mémoire de sauvegarde
+   est restaurée elle aussi : le jeu la lit, la suite de l'émulation en dépend. */
+void MemoryStateSync(StateIO *io)
 {
-   char id[3];
-   u8 endian;
-   int headerversion, version, size, chunksize, headersize;
-   u8* buf;
-   int totalsize;
-   int outputwidth;
-   int outputheight;
-   int curroutputwidth;
-   int curroutputheight;
-   int movieposition;
-   int temp;
-   u32 temp32;
-   int test_endian;
-
-   headersize = 0xC;
-
-   // Set buffer position to 0
-   MemStateSetOffset(0);
-
-   // Read signature
-   MemStateRead(&id, 1, 3, stream);
-
-   if (strncmp(id, "YSS", 3) != 0)
-   {
-      YuiMsg("Save file is not a YSS\n");
-      return -2;
+   u32 bupsize = backup_file_size;
+   STBYTES(io, HighWram, 0x100000);
+   STBYTES(io, LowWram, 0x100000);
+   ST32(io, bupsize);
+   if (bupsize == backup_file_size && BupRam != NULL) {
+      STBYTES(io, BupRam, bupsize);
+      if (io->loading) BupRamWritten = 1;
+   } else if (io->loading) {
+      YuiMsg("Sauvegarde d'état : mémoire de sauvegarde de taille différente (%u octets, ici %u), laissée telle quelle\n", bupsize, backup_file_size);
+      io->pos += bupsize;
    }
-
-   // Read header
-   MemStateRead((void *)&endian, 1, 1, stream);
-   MemStateRead((void *)&headerversion, 4, 1, stream);
-   MemStateRead((void *)&size, 4, 1, stream);
-
-   switch(headerversion)
-   {
-      case 1:
-         /* This is the "original" version of the format */
-         break;
-      case 2:
-      case 3:
-         /* version 2 adds video recording */
-         MemStateRead((void *)&framecounter, 4, 1, stream);
-         movieposition=MemStateGetOffset(); // yabause was doing this, why ? it's replaced right after
-         MemStateRead((void *)&movieposition, 4, 1, stream);
-         headersize = 0x14;
-         break;
-      default:
-         /* we're trying to open a save state using a future version
-          * of the YSS format, that won't work, sorry :) */
-         YuiMsg("Save file is not supported. Might be a future version (%d).\n", headerversion);
-         return -3;
-         break;
-   }
-
-#ifdef WORDS_BIGENDIAN
-   test_endian = endian == 1;
-#else
-   test_endian = endian == 0;
-#endif
-   if (test_endian)
-   {
-      // should setup reading so it's byte-swapped
-      YabSetError(YAB_ERR_OTHER, (void *)"Load State byteswapping not supported");
-      return -3;
-   }
-
-   // Make sure size variable matches actual size minus header
-   if (size != (size_stream - headersize))
-      return -2;
-
-   // Verify version here
-
-   if (MemStateCheckRetrieveHeader(stream, "CART", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "CART", version);
-      return -3;
-   }
-   CartLoadState(stream, version, chunksize);
-
-   if (MemStateCheckRetrieveHeader(stream, "CS2 ", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "CS2", version);
-      return -3;
-   }
-   Cs2LoadState(stream, version, chunksize);
-
-   if (MemStateCheckRetrieveHeader(stream, "MSH2", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "MSH2", version);
-      return -3;
-   }
-   SH2LoadState(MSH2, stream, version, chunksize);
-
-   if (MemStateCheckRetrieveHeader(stream, "SSH2", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "SSH2", version);
-      return -3;
-   }
-   SH2LoadState(SSH2, stream, version, chunksize);
-
-   if (MemStateCheckRetrieveHeader(stream, "SCSP", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "SCSP", version);
-      return -3;
-   }
-   SoundLoadState(stream, version, chunksize);
-
-   if (MemStateCheckRetrieveHeader(stream, "SCU ", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "SCU", version);
-      return -3;
-   }
-   ScuLoadState(stream, version, chunksize);
-
-   if (MemStateCheckRetrieveHeader(stream, "SMPC", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "SMPC", version);
-      return -3;
-   }
-   SmpcLoadState(stream, version, chunksize);
-
-   if (MemStateCheckRetrieveHeader(stream, "VDP1", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "VDP1", version);
-      return -3;
-   }
-   Vdp1LoadState(stream, version, chunksize);
-
-   if (MemStateCheckRetrieveHeader(stream, "VDP2", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "VDP2", version);
-      return -3;
-   }
-   Vdp2LoadState(stream, version, chunksize);
-
-   if (MemStateCheckRetrieveHeader(stream, "OTHR", &version, &chunksize) != 0)
-   {
-      // Revert back to old state here
-      YuiMsg("Can not load %s (Ver %d)\n", "OTHR", version);
-      return -3;
-   }
-   // Other data
-   //MemStateRead((void *)BupRam, 0x8000, 1, stream);
-   MemStateRead((void *)HighWram, 0x100000, 1, stream);
-   MemStateRead((void *)LowWram, 0x100000, 1, stream);
-
-   MemStateRead((void *)&yabsys.DecilineCount, sizeof(int), 1, stream);
-   MemStateRead((void *)&yabsys.LineCount, sizeof(int), 1, stream);
-   MemStateRead((void *)&yabsys.VBlankLineCount, sizeof(int), 1, stream);
-   MemStateRead((void *)&yabsys.MaxLineCount, sizeof(int), 1, stream);
-   MemStateRead((void *)&temp, sizeof(int), 1, stream);
-   MemStateRead((void *)&temp, sizeof(int), 1, stream);
-   MemStateRead((void *)&temp32, sizeof(u32), 1, stream);
-   MemStateRead((void *)&yabsys.CurSH2FreqType, sizeof(int), 1, stream);
-   MemStateRead((void *)&yabsys.IsPal, sizeof(int), 1, stream);
-   YabauseChangeTiming(yabsys.CurSH2FreqType);
-   yabsys.UsecFrac = 0;
-
-   if (headerversion > 1) {
-
-      MemStateRead((void *)&outputwidth, sizeof(outputwidth), 1, stream);
-      MemStateRead((void *)&outputheight, sizeof(outputheight), 1, stream);
-
-      totalsize=outputwidth * outputheight * sizeof(u32);
-
-      if ((buf = (u8 *)malloc(totalsize)) == NULL)
-      {
-         return -2;
-      }
-
-      MemStateRead((void *)buf, totalsize, 1, stream);
-
-      YuiTimedSwapBuffers();
-
-      VIDCore->GetGlSize(&curroutputwidth, &curroutputheight);
-      YuiTimedSwapBuffers();
-      free(buf);
-
-      MemStateSetOffset(movieposition);
-      MovieReadState(stream);
-   }
-
-   OSDPushMessage(OSDMSG_STATUS, 150, "STATE LOADED");
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-int YabSaveStateSlot(const char *dirpath, u8 slot)
-{
-  int rtn;
-   char filename[512];
-
-   if (cdip == NULL)
-      return -1;
-
-#ifdef WIN32
-   sprintf(filename, "%s\\%s_%03d.yss", dirpath, cdip->itemnum, slot);
-#else
-   sprintf(filename, "%s/%s_%03d.yss", dirpath, cdip->itemnum, slot);
-#endif
-
-   rtn = YabSaveState(filename);
-
-   return rtn;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-int YabLoadStateSlot(const char *dirpath, u8 slot)
-{
-   int rtn;
-   char filename[512];
-
-   if (cdip == NULL)
-      return -1;
-
-#ifdef WIN32
-   sprintf(filename, "%s\\%s_%03d.yss", dirpath, cdip->itemnum, slot);
-#else
-   sprintf(filename, "%s/%s_%03d.yss", dirpath, cdip->itemnum, slot);
-#endif
-
-   rtn = YabLoadState(filename);
-
-   return rtn;
 }
 
 //////////////////////////////////////////////////////////////////////////////

@@ -27,6 +27,7 @@
 
 #include <stdlib.h>
 #include "renderer.h"
+#include "savestate.h"
 #include "vdp2.h"
 #include "debug.h"
 #include "peripheral.h"
@@ -317,6 +318,14 @@ u32 FASTCALL Vdp2ColorRamReadLong(SH2_struct *context, u8* mem, u32 addr) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+// CRAM en mode 0 (1024 couleurs sur 15 bits) : une écriture va dans les deux moitiés de la mémoire,
+// qui portent donc les mêmes couleurs (manuel VDP2, figure 3.10 ; cœur MiSTer, VDP2.sv, écriture de
+// la CRAM en mode 0 ; Mednafen, vdp2.cpp, CRAM_MODE_RGB555_1024). Un indice de couleur qui dépasse
+// 1024 (décalage CRAOFA/CRAOFB, 2048 couleurs, couleur de ligne) retombe ainsi sur la même couleur.
+static INLINE int Vdp2ColorRamMirror(u8* mem) {
+   return (Vdp2Internal.ColorMode == 0) && (mem == Vdp2ColorRam);
+}
+
 void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
    addr &= 0xFFF;
    // printf("[VDP2] Update Coloram Byte %08X:%08X\n", addr, val);
@@ -324,6 +333,11 @@ void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 v
      T2WriteByte(mem, addr, val);
      nbAddrToUpdate = 1;
      if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 1, addr, val);
+   }
+   if (Vdp2ColorRamMirror(mem) && (val != T2ReadByte(mem, addr ^ 0x800))) {
+     T2WriteByte(mem, addr ^ 0x800, val);
+     nbAddrToUpdate = 1;
+     if (g_vdp2_msg_write) g_vdp2_msg_write(1, 1, addr ^ 0x800, val);
    }
 }
 
@@ -337,6 +351,11 @@ void FASTCALL Vdp2ColorRamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 
      nbAddrToUpdate = 1;
      if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 2, addr, val);
    }
+   if (Vdp2ColorRamMirror(mem) && (val != T2ReadWord(mem, addr ^ 0x800))) {
+     T2WriteWord(mem, addr ^ 0x800, val);
+     nbAddrToUpdate = 1;
+     if (g_vdp2_msg_write) g_vdp2_msg_write(1, 2, addr ^ 0x800, val);
+   }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -346,15 +365,21 @@ void FASTCALL Vdp2ColorRamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 
    // printf("[VDP2] Update Coloram Long %08X:%08X\n", addr, val);
    T2WriteLong(mem, addr, val);
    if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 4, addr, val);
-   if (Vdp2Internal.ColorMode == 2) {
-     nbAddrToUpdate = 1;
+   if (Vdp2ColorRamMirror(mem)) {
+     const u32 m0 = addr ^ 0x800, m1 = ((addr + 2) & 0xFFF) ^ 0x800;
+     T2WriteWord(mem, m0, val >> 16);
+     T2WriteWord(mem, m1, val & 0xFFFF);
+     if (g_vdp2_msg_write) {
+       g_vdp2_msg_write(1, 2, m0, val >> 16);
+       g_vdp2_msg_write(1, 2, m1, val & 0xFFFF);
+     }
    }
-   else {
-     nbAddrToUpdate = 1;
-   }
+   nbAddrToUpdate = 1;
 }
 
 //////////////////////////////////////////////////////////////////////////////
+
+#include "vdp2bus.inc"   // attentes de la VRAM vue du bus B
 
 int Vdp2Init(void) {
    if ((Vdp2Regs = (Vdp2 *) calloc(1, sizeof(Vdp2))) == NULL)
@@ -367,6 +392,7 @@ int Vdp2Init(void) {
       return -1;
 
    Vdp2Reset();
+   SH2VramWaitHook = Vdp2VramReadWait;
 
    memset(Vdp2ColorRam, 0xFF, 0x1000);
    g_vdp2_msg_resync = 1;
@@ -1283,51 +1309,86 @@ void FASTCALL Vdp2WriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-int Vdp2SaveState(void ** stream)
+/* Sauvegarde d'état, section « VDP2 » (docs/SAVESTATE.md) : registres (un champ par
+   registre, dans l'ordre des adresses), VRAM, CRAM, cycles d'accès à la VRAM, parité de
+   trame. Les copies des registres par ligne (Vdp2Lines, cell_scroll_data) ne servent qu'au
+   rendu de l'image en cours : entre deux images elles sont périmées, donc pas écrites. */
+static void Vdp2RegsStateSync(Vdp2 *r, StateIO *io)
 {
-   int offset;
-
-   offset = MemStateWriteHeader(stream, "VDP2", 1);
-
-   // Write registers
-   MemStateWrite((void *)Vdp2Regs, sizeof(Vdp2), 1, stream);
-
-   // Write VDP2 ram
-   MemStateWrite((void *)Vdp2Ram, 0x100000, 1, stream);
-
-   // Write CRAM
-   MemStateWrite((void *)Vdp2ColorRam, 0x1000, 1, stream);
-
-   // Write internal variables
-   MemStateWrite((void *)&Vdp2Internal, sizeof(Vdp2Internal_struct), 1, stream);
-
-   return MemStateFinishHeader(stream, offset);
+  ST16(io, r->TVMD); ST16(io, r->EXTEN); ST16(io, r->TVSTAT); ST16(io, r->VRSIZE); ST16(io, r->HCNT);
+  ST16(io, r->VCNT); ST16(io, r->RAMCTL); ST16(io, r->CYCA0L); ST16(io, r->CYCA0U); ST16(io, r->CYCA1L);
+  ST16(io, r->CYCA1U); ST16(io, r->CYCB0L); ST16(io, r->CYCB0U); ST16(io, r->CYCB1L); ST16(io, r->CYCB1U);
+  ST16(io, r->BGON); ST16(io, r->MZCTL); ST16(io, r->SFSEL); ST16(io, r->SFCODE); ST16(io, r->CHCTLA);
+  ST16(io, r->CHCTLB); ST16(io, r->BMPNA); ST16(io, r->BMPNB); ST16(io, r->PNCN0); ST16(io, r->PNCN1);
+  ST16(io, r->PNCN2); ST16(io, r->PNCN3); ST16(io, r->PNCR); ST16(io, r->PLSZ); ST16(io, r->MPOFN);
+  ST16(io, r->MPOFR); ST16(io, r->MPABN0); ST16(io, r->MPCDN0); ST16(io, r->MPABN1); ST16(io, r->MPCDN1);
+  ST16(io, r->MPABN2); ST16(io, r->MPCDN2); ST16(io, r->MPABN3); ST16(io, r->MPCDN3); ST16(io, r->MPABRA);
+  ST16(io, r->MPCDRA); ST16(io, r->MPEFRA); ST16(io, r->MPGHRA); ST16(io, r->MPIJRA); ST16(io, r->MPKLRA);
+  ST16(io, r->MPMNRA); ST16(io, r->MPOPRA); ST16(io, r->MPABRB); ST16(io, r->MPCDRB); ST16(io, r->MPEFRB);
+  ST16(io, r->MPGHRB); ST16(io, r->MPIJRB); ST16(io, r->MPKLRB); ST16(io, r->MPMNRB); ST16(io, r->MPOPRB);
+  ST16(io, r->SCXIN0); ST16(io, r->SCXDN0); ST16(io, r->SCYIN0); ST16(io, r->SCYDN0); ST32(io, r->ZMXN0.all);
+  ST32(io, r->ZMYN0.all); ST16(io, r->SCXIN1); ST16(io, r->SCXDN1); ST16(io, r->SCYIN1); ST16(io, r->SCYDN1);
+  ST32(io, r->ZMXN1.all); ST32(io, r->ZMYN1.all); ST16(io, r->SCXN2); ST16(io, r->SCYN2); ST16(io, r->SCXN3);
+  ST16(io, r->SCYN3); ST16(io, r->ZMCTL); ST16(io, r->SCRCTL); ST32(io, r->VCSTA.all); ST32(io, r->LSTA0.all);
+  ST32(io, r->LSTA1.all); ST32(io, r->LCTA.all); ST16(io, r->BKTAU); ST16(io, r->BKTAL); ST16(io, r->RPMD);
+  ST16(io, r->RPRCTL); ST16(io, r->KTCTL); ST16(io, r->KTAOF); ST16(io, r->OVPNRA); ST16(io, r->OVPNRB);
+  ST32(io, r->RPTA.all); ST16(io, r->WPSX0); ST16(io, r->WPSY0); ST16(io, r->WPEX0); ST16(io, r->WPEY0);
+  ST16(io, r->WPSX1); ST16(io, r->WPSY1); ST16(io, r->WPEX1); ST16(io, r->WPEY1); ST16(io, r->WCTLA);
+  ST16(io, r->WCTLB); ST16(io, r->WCTLC); ST16(io, r->WCTLD); ST32(io, r->LWTA0.all); ST32(io, r->LWTA1.all);
+  ST16(io, r->SPCTL); ST16(io, r->SDCTL); ST16(io, r->CRAOFA); ST16(io, r->CRAOFB); ST16(io, r->LNCLEN);
+  ST16(io, r->SFPRMD); ST16(io, r->CCCTL); ST16(io, r->SFCCMD); ST16(io, r->PRISA); ST16(io, r->PRISB);
+  ST16(io, r->PRISC); ST16(io, r->PRISD); ST16(io, r->PRINA); ST16(io, r->PRINB); ST16(io, r->PRIR);
+  ST16(io, r->CCRSA); ST16(io, r->CCRSB); ST16(io, r->CCRSC); ST16(io, r->CCRSD); ST16(io, r->CCRNA);
+  ST16(io, r->CCRNB); ST16(io, r->CCRR); ST16(io, r->CCRLB); ST16(io, r->CLOFEN); ST16(io, r->CLOFSL);
+  ST16(io, r->COAR); ST16(io, r->COAG); ST16(io, r->COAB); ST16(io, r->COBR); ST16(io, r->COBG); ST16(io, r->COBB);
 }
 
-//////////////////////////////////////////////////////////////////////////////
+extern void VIDCSStateVdp2Loaded(void);   /* vulkan/vidcs.c */
+extern int VIDCSStateDisplayRead(u8 **pix, unsigned *w, unsigned *h);       /* vulkan/vk_backend.c */
+extern void VIDCSStateDisplayRestore(const u8 *pix, unsigned w, unsigned h);
 
-int Vdp2LoadState(const void * stream, UNUSED int version, int size)
+void Vdp2StateSync(StateIO *io)
 {
-   // Read registers
-   MemStateRead((void *)Vdp2Regs, sizeof(Vdp2), 1, stream);
+   Vdp2RegsStateSync(Vdp2Regs, io);
+   STBYTES(io, Vdp2Ram, 0x100000);
+   STBYTES(io, Vdp2ColorRam, 0x1000);   // disposition mémoire de Kronos (comme les RAM)
+   STS32(io, Vdp2Internal.ColorMode);
+   STS32(io, Vdp2External.disptoggle);
+   STS32(io, Vdp2External.cpu_cycle_a); STS32(io, Vdp2External.cpu_cycle_b);
+   STBYTES(io, Vdp2External.AC_VRAM, sizeof(Vdp2External.AC_VRAM));
+   STBYTES(io, Vdp2External.vdp2_blocked, sizeof(Vdp2External.vdp2_blocked));
+   STS32(io, vdp2_is_odd_frame);
+   STS32(io, isSkipped);
+   STS32(io, g_frame_count);
 
-   // Read VDP2 ram
-   MemStateRead((void *)Vdp2Ram, 0x100000, 1, stream);
+   if (io->loading) {
+      // État déduit : le rendu reprend toute la VRAM et toute la CRAM
+      g_vdp2_msg_resync = 1;
+      Vdp2Ram_Updated = 1;
+      nbAddrToUpdate = 1;
+      VIDCSStateVdp2Loaded();
+      VIDCSStateDisplayRestore(NULL, 0, 0);   /* la section AFFI, si elle est là, la remplit */
+   }
+}
 
-   // Read CRAM
-   MemStateRead((void *)Vdp2ColorRam, 0x1000, 1, stream);
-   g_vdp2_msg_resync = 1;
-
-   // Read internal variables
-   MemStateRead((void *)&Vdp2Internal, sizeof(Vdp2Internal_struct), 1, stream);
-
-   Vdp2Ram_Updated = 1;
-
-   if(VIDCore) VIDCore->Resize(0,0,0,0,0);
-
-   nbAddrToUpdate = 1;
-
-   return size;
+/* Section « AFFI » : image affichée, utile seulement en entrelacé double densité (l'autre
+   trame de la première image après un chargement). Pas un état de la machine : hors de
+   l'empreinte de l'état (savestate.c). */
+void DisplayStateSync(StateIO *io)
+{
+   u8 *pix = NULL;
+   u32 w = 0, h = 0;
+   if (!io->loading) {
+      unsigned rw = 0, rh = 0;
+      VIDCSStateDisplayRead(&pix, &rw, &rh);
+      w = rw; h = rh;
+   }
+   ST32(io, w); ST32(io, h);
+   if (w > 4096 || h > 4096) { io->error = 1; return; }
+   if (io->loading && w && h) pix = (u8 *)malloc((size_t)w * h * 4);
+   if (w && h && pix) STBYTES(io, pix, (size_t)w * h * 4);
+   if (io->loading && !io->error) VIDCSStateDisplayRestore(pix, w, h);
+   free(pix);
 }
 
 //////////////////////////////////////////////////////////////////////////////

@@ -280,6 +280,7 @@ static int process(const V2Msg* m) {
         vknbg_rec_line(L);
         c_pending |= set_lines_from(L);
         if (cb_line) cb_line(L);
+        vknbg_rot_line(L);
         if (c_in_frame && bands_on && c_pending && cb_cut) cb_cut(c_pending, L);
         c_pending = 0;
       }
@@ -466,6 +467,7 @@ void vk_vdp2_frame_end(int display, int redo) {
 /* Fil principal : attend que le fil VDP2 ait traité tout ce qui précède (fil arrêté au retour). */
 void vk_vdp2_sync(void) {
   ensure_started();
+  resume();  /* fil déjà arrêté par une synchronisation précédente (chargement d'état) */
   push(M_SYNC, 0, 0, 0, 0);
   ++stops_pending;
   wake();

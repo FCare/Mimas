@@ -24,6 +24,7 @@
 
 #include <stdlib.h>
 #include <ctype.h>
+#include "savestate.h"
 #include "cs2.h"
 #include "debug.h"
 #include "error.h"
@@ -73,6 +74,9 @@
 extern void resetSyncVideo(void);
 
 static int blckNb[46875];
+// Lecture du sous-code RW par groupes (commande GetSubcodeQRW) : état, écrit dans les sauvegardes
+static int lastfad=0;
+static u16 group=0;
 
 enum CDB_DATATRANSTYPE
 {
@@ -424,6 +428,14 @@ u32 FASTCALL Cs2ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr) {
                   return ((Cs2Area->reg.CR4 << 16) | Cs2Area->reg.CR4);
     case 0x28: return ((Cs2Area->reg.MPEGRGB << 16) | Cs2Area->reg.MPEGRGB);
     case 0x00:
+                  // Table des matières et informations de fichier lues en 32 bits : la même file que
+                  // la lecture en 16 bits, deux mots de suite (Mednafen sert une seule file pour les
+                  // deux largeurs ; Kronos rendait 0).
+                  if (Cs2Area->infotranstype >= 0 && Cs2Area->infotranstype <= 2)
+                  {
+                     u32 haut = Cs2ReadWord(context, memory, 0x00);
+                     return (haut << 16) | Cs2ReadWord(context, memory, 0x00);
+                  }
                   // transfer data
                   if (Cs2Area->datatranstype != CDB_DATATRANSTYPE_INVALID)
                   {
@@ -1435,7 +1447,8 @@ void Cs2GetHardwareInfo(void) {
   Cs2Area->reg.CR1 = Cs2Area->status << 8;
   // hardware flags/CD Version
   //Cs2Area->reg.CR2 = 0x0201; // mpeg card exists
-  Cs2Area->reg.CR2 = 0x0001; // No mpeg card exists
+  // Version du bloc CD : 02H (Mednafen, cdb.cpp, COMMAND_GET_HWINFO ; Kronos rendait 01H)
+  Cs2Area->reg.CR2 = 0x0002; // No mpeg card exists
   // mpeg version, it actually is required(at least by the bios)
 
   if (Cs2Area->mpgauth)
@@ -1444,7 +1457,10 @@ void Cs2GetHardwareInfo(void) {
      Cs2Area->reg.CR3 = 0;
 
   // drive info/revision
-  Cs2Area->reg.CR4 = 0x0400;
+  // 0600H : valeur de Mednafen (cdb.cpp, COMMAND_GET_HWINFO). Le manuel (ST-038, CDC_GetHwInfo)
+  // ne détaille pas ce mot ; Kronos rendait 0400H. PROVISOIRE : pas de lecture possible dans le
+  // cœur MiSTer, dont le bloc CD exécute le programme d'origine.
+  Cs2Area->reg.CR4 = 0x0600;
   Cs2SetIRQ(CDB_HIRQ_CMOK);
 }
 
@@ -1628,6 +1644,10 @@ void Cs2EndDataTransfer(void) {
      Cs2Area->reg.CR3 = 0;
      Cs2Area->reg.CR4 = 0;
   }
+
+  // fin du transfert d'informations aussi (table des matières, fichiers) : sinon un transfert
+  // laissé à moitié détournait les lectures 32 bits des données suivantes
+  Cs2Area->infotranstype = -1;
 
   // stop any transfers that may be going(this is still probably wrong), and
   // set/clear the appropriate flags
@@ -1946,8 +1966,6 @@ void Cs2GetSubcodeQRW(void) {
      case 1:
      {
              // Get RW Channel
-             static int lastfad=0;
-             static u16 group=0;
              int i;
 
              Cs2Area->reg.CR1 = (Cs2Area->status << 8) | 0;
@@ -2476,6 +2494,7 @@ void Cs2GetSectorData(void)
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
    Cs2Area->datatranstype = CDB_DATATRANSTYPE_GETSECTOR;
+   Cs2Area->infotranstype = -1;  // un seul transfert à la fois (Mednafen : une seule file)
    Cs2Area->datatranspartition = Cs2Area->partition + gsdbufno;
    Cs2Area->datatranspartitionnum = (u8)gsdbufno;
    Cs2Area->datatransoffset = 0;
@@ -2571,6 +2590,7 @@ void Cs2GetThenDeleteSectorData(void)
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
    Cs2Area->datatranstype = CDB_DATATRANSTYPE_GETDELSECTOR;
+   Cs2Area->infotranstype = -1;  // un seul transfert à la fois (Mednafen : une seule file)
    Cs2Area->datatranspartition = Cs2Area->partition + gtdsdbufno;
    Cs2Area->datatransoffset = 0;
    Cs2Area->datanumsecttrans = 0;
@@ -2619,6 +2639,7 @@ void Cs2PutSectorData(void) {
          // Setup Data Transfer
          Cs2Area->cdwnum = 0;
          Cs2Area->datatranstype = CDB_DATATRANSTYPE_PUTSECTOR;
+   Cs2Area->infotranstype = -1;  // un seul transfert à la fois (Mednafen : une seule file)
          Cs2Area->datatranspartition = Cs2Area->partition + psdbufno;
          Cs2Area->datatranspartitionnum = (u8)psdbufno;
          Cs2Area->datatransoffset = 0;
@@ -4015,6 +4036,7 @@ u8 Cs2GetIP(int autoregion) {
       // Make sure we're dealing with a saturn game
       if (memcmp(buf, "SEGA SEGASATURN", 15) == 0)
       {
+         cdip->ipcrc = KssCrc32(0, buf, 2048);
          memcpy(cdip->system, buf, 16);
          cdip->system[16]='\0';
          memcpy(cdip->company, buf+0x10, 16);
@@ -4135,263 +4157,107 @@ u8 Cs2GetRegionID(void)
 
 //////////////////////////////////////////////////////////////////////////////
 
-int Cs2SaveState(void ** stream) {
-   int offset, i, i2;
-
-   // This is mostly kludge, but it will have to do until I have time to rewrite it all
-
-   offset = MemStateWriteHeader(stream, "CS2 ", 3);
-
-   // Write cart type
-   MemStateWrite((void *)&Cs2Area->carttype, 4, 1, stream);
-
-   // Write cd block registers
-   MemStateWrite((void *)&Cs2Area->reg, sizeof(blockregs_struct), 1, stream);
-
-   // Write current Status variables(needs a rewrite)
-   MemStateWrite((void *)&Cs2Area->FAD, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->status, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->options, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->repcnt, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->ctrladdr, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->track, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->index, 1, 1, stream);
-
-   // Write other cd block internal variables
-   MemStateWrite((void *)&Cs2Area->satauth, 2, 1, stream);
-   MemStateWrite((void *)&Cs2Area->mpgauth, 2, 1, stream);
-
-   MemStateWrite((void *)&Cs2Area->transfercount, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->cdwnum, 4, 1, stream);
-   MemStateWrite((void *)Cs2Area->TOC, 4, 102, stream);
-   MemStateWrite((void *)&Cs2Area->playFAD, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->playendFAD, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->maxrepeat, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->getsectsize, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->putsectsize, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->calcsize, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->infotranstype, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->datatranstype, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->isonesectorstored, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->isdiskchanged, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->isbufferfull, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->speed1x, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->isaudio, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->transfileinfo, 1, 12, stream);
-   MemStateWrite((void *)&Cs2Area->lastbuffer, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->transscodeq, 5*2, 1, stream);
-   MemStateWrite((void *)&Cs2Area->transscoderw, 12*2, 1, stream);
-   MemStateWrite((void *)&Cs2Area->_command, 1, 1, stream);
-   {
-      u32 temp = (Cs2Area->_periodictiming + 3) / 3;
-      MemStateWrite((void *)&temp, 4, 1, stream);
-   }
-   MemStateWrite((void *)&Cs2Area->_commandtiming, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->outconcddevnum, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->outconmpegfbnum, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->outconmpegbufnum, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->outconmpegromnum, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->outconhostnum, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->datatranspartitionnum, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->datatransoffset, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->datanumsecttrans, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->datatranssectpos, 2, 1, stream);
-   MemStateWrite((void *)&Cs2Area->datasectstotrans, 2, 1, stream);
-   MemStateWrite((void *)&Cs2Area->blockfreespace, 4, 1, stream);
-   MemStateWrite((void *)&Cs2Area->curdirsect, 4, 1, stream);
-
-   // Write CD buffer
-   MemStateWrite((void *)Cs2Area->block, sizeof(block_struct), MAX_BLOCKS, stream);
-
-   // Write partition data
-   for (i = 0; i < MAX_SELECTORS; i++)
-   {
-      MemStateWrite((void *)&Cs2Area->partition[i].size, 4, 1, stream);
-      MemStateWrite((void *)Cs2Area->partition[i].blocknum, 1, MAX_BLOCKS, stream);
-      MemStateWrite((void *)&Cs2Area->partition[i].numblocks, 1, 1, stream);
-
-      u32 index = 0;
-      for (i2 = 0; i2 < MAX_BLOCKS; i2++)
-      {
-        if (Cs2Area->partition[i].block[i2] == NULL)
-          index = 0xFFFFFFFF;
-        else
-          index = Cs2Area->partition[i].block[i2] - Cs2Area->block;
-        MemStateWrite(&index, 4, 1, stream);
-      }
-   }
-
-   // Write filter data
-   MemStateWrite((void *)Cs2Area->filter, sizeof(filter_struct), MAX_SELECTORS, stream);
-
-   // Write File Info Table
-   MemStateWrite((void *)Cs2Area->fileinfo, sizeof(dirrec_struct), MAX_FILES, stream);
-
-   // Write MPEG card registers here
-
-   // Write current MPEG card status variables
-   MemStateWrite((void *)&Cs2Area->actionstatus, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->pictureinfo, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->mpegaudiostatus, 1, 1, stream);
-   MemStateWrite((void *)&Cs2Area->mpegvideostatus, 2, 1, stream);
-   MemStateWrite((void *)&Cs2Area->vcounter, 2, 1, stream);
-
-   // Write other MPEG card internal variables
-   MemStateWrite((void *)&Cs2Area->mpegintmask, 4, 1, stream);
-   MemStateWrite((void *)Cs2Area->mpegcon, sizeof(mpegcon_struct), 2, stream);
-   MemStateWrite((void *)Cs2Area->mpegstm, sizeof(mpegstm_struct), 2, stream);
-
-   MemStateWrite((void *)&Cs2Area->playtype, 4, 1, stream);
-
-   MemStateWrite((void *)&Cs2Area->_seekToStop, 1, 1, stream);
-   return MemStateFinishHeader(stream, offset);
+/* Sauvegarde d'état, section « CS2 » (docs/SAVESTATE.md) : tout le bloc CD, champ par champ
+   (registres, lecture en cours, minuteries, filtres, partitions, tampon de 200 secteurs,
+   secteur de travail, répertoire courant, carte MPEG). Les pointeurs deviennent des indices.
+   Non écrit : l'état du lecteur côté hôte (plateau ouvert), qui est une action de
+   l'utilisateur, et le fichier image, retrouvé par le disque chargé. */
+static void Cs2FilterStateSync(filter_struct *f, StateIO *io) {
+   ST32(io, f->FAD); ST32(io, f->range);
+   ST8(io, f->mode); ST8(io, f->chan); ST8(io, f->smmask); ST8(io, f->cimask); ST8(io, f->fid);
+   ST8(io, f->smval); ST8(io, f->cival); ST8(io, f->condtrue); ST8(io, f->condfalse);
 }
 
-//////////////////////////////////////////////////////////////////////////////
+static void Cs2DirrecStateSync(dirrec_struct *d, StateIO *io) {
+   ST8(io, d->recordsize); ST8(io, d->xarecordsize);
+   ST32(io, d->lba); ST32(io, d->size);
+   ST8(io, d->dateyear); ST8(io, d->datemonth); ST8(io, d->dateday); ST8(io, d->datehour);
+   ST8(io, d->dateminute); ST8(io, d->datesecond); ST8(io, d->gmtoffset);
+   ST8(io, d->flags); ST8(io, d->fileunitsize); ST8(io, d->interleavegapsize);
+   ST16(io, d->volumesequencenumber);
+   ST8(io, d->namelength);
+   STBYTES(io, d->name, 32);
+   ST16(io, d->xarecord.groupid); ST16(io, d->xarecord.userid);
+   ST16(io, d->xarecord.attributes); ST16(io, d->xarecord.signature);
+   ST8(io, d->xarecord.filenumber);
+   STBYTES(io, d->xarecord.reserved, 5);
+}
 
-int Cs2LoadState(const void * stream, int version, int size) {
+void Cs2StateSync(StateIO *io) {
+   Cs2 *c = Cs2Area;
    int i, i2;
 
-   Cs2Reset();
+   ST32(io, c->reg.DTR); ST16(io, c->reg.UNKNOWN); ST16(io, c->reg.HIRQ); ST16(io, c->reg.HIRQMASK);
+   ST16(io, c->reg.CR1); ST16(io, c->reg.CR2); ST16(io, c->reg.CR3); ST16(io, c->reg.CR4); ST16(io, c->reg.MPEGRGB);
+   ST32(io, c->FAD);
+   ST8(io, c->status); ST8(io, c->options); ST8(io, c->repcnt); ST8(io, c->ctrladdr); ST8(io, c->track); ST8(io, c->index);
+   ST16(io, c->satauth); ST16(io, c->mpgauth);
+   ST32(io, c->transfercount); ST32(io, c->cdwnum);
+   STA32(io, c->TOC, 102);
+   ST32(io, c->playFAD); ST32(io, c->playendFAD); ST32(io, c->maxrepeat);
+   ST32(io, c->getsectsize); ST32(io, c->putsectsize); ST32(io, c->calcsize);
+   STS32(io, c->infotranstype); STS32(io, c->datatranstype);
+   STS32(io, c->isonesectorstored); STS32(io, c->isdiskchanged); STS32(io, c->isbufferfull);
+   STS32(io, c->speed1x); STS32(io, c->isaudio);
+   STBYTES(io, c->transfileinfo, 12);
+   ST8(io, c->lastbuffer);
+   STBYTES(io, c->transscodeq, 5 * 2);
+   STBYTES(io, c->transscoderw, 12 * 2);
 
-   // This is mostly kludge, but it will have to do until I have time to rewrite it all
-   CDLOG("************* Cs2LoadState *********************");
+   for (i = 0; i < MAX_SELECTORS; i++) Cs2FilterStateSync(&c->filter[i], io);
+   STPTR(io, c->outconcddev, c->filter, MAX_SELECTORS);
+   STPTR(io, c->outconmpegfb, c->filter, MAX_SELECTORS);
+   STPTR(io, c->outconmpegbuf, c->filter, MAX_SELECTORS);
+   STPTR(io, c->outconmpegrom, c->filter, MAX_SELECTORS);
+   STPTR(io, c->outconhost, c->filter, MAX_SELECTORS);
+   ST8(io, c->outconcddevnum); ST8(io, c->outconmpegfbnum); ST8(io, c->outconmpegbufnum);
+   ST8(io, c->outconmpegromnum); ST8(io, c->outconhostnum);
 
-   // Read cart type
-   MemStateRead((void *)&Cs2Area->carttype, 4, 1, stream);
-
-   // Read cd block registers
-   MemStateRead((void *)&Cs2Area->reg, sizeof(blockregs_struct), 1, stream);
-
-   // Read current Status variables(needs a reRead)
-   MemStateRead((void *)&Cs2Area->FAD, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->status, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->options, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->repcnt, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->ctrladdr, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->track, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->index, 1, 1, stream);
-
-   // Read other cd block internal variables
-   MemStateRead((void *)&Cs2Area->satauth, 2, 1, stream);
-   MemStateRead((void *)&Cs2Area->mpgauth, 2, 1, stream);
-
-   MemStateRead((void *)&Cs2Area->transfercount, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->cdwnum, 4, 1, stream);
-   MemStateRead((void *)Cs2Area->TOC, 4, 102, stream);
-   MemStateRead((void *)&Cs2Area->playFAD, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->playendFAD, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->maxrepeat, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->getsectsize, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->putsectsize, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->calcsize, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->infotranstype, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->datatranstype, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->isonesectorstored, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->isdiskchanged, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->isbufferfull, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->speed1x, 1, 1, stream);
-   if (version > 1)
-      MemStateRead((void *)&Cs2Area->isaudio, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->transfileinfo, 1, 12, stream);
-   MemStateRead((void *)&Cs2Area->lastbuffer, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->transscodeq, 5 * 2, 1, stream);
-   MemStateRead((void *)&Cs2Area->transscoderw, 12 * 2, 1, stream);
-   MemStateRead((void *)&Cs2Area->_command, 1, 1, stream);
-   {
-      u32 temp;
-      MemStateRead((void *)&temp, 4, 1, stream);
-      // Derive the actual, accurate value (always a multiple of 10)
-      Cs2Area->_periodictiming = ((temp * 3) / 10) * 10;
+   for (i = 0; i < MAX_SELECTORS; i++) {
+      STS32(io, c->partition[i].size);
+      for (i2 = 0; i2 < MAX_BLOCKS; i2++) STPTR(io, c->partition[i].block[i2], c->block, MAX_BLOCKS);
+      STBYTES(io, c->partition[i].blocknum, MAX_BLOCKS);
+      ST8(io, c->partition[i].numblocks);
    }
-   MemStateRead((void *)&Cs2Area->_commandtiming, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->outconcddevnum, 1, 1, stream);
-   if (Cs2Area->outconcddevnum == 0xFF)
-      Cs2Area->outconcddev = NULL;
-   else
-      Cs2Area->outconcddev = Cs2Area->filter + Cs2Area->outconcddevnum;
+   STPTR(io, c->datatranspartition, c->partition, MAX_SELECTORS);
+   ST8(io, c->datatranspartitionnum);
+   STS32(io, c->datatransoffset);
+   ST32(io, c->datanumsecttrans);
+   ST16(io, c->datatranssectpos); ST16(io, c->datasectstotrans);
+   ST32(io, c->blockfreespace);
 
-   MemStateRead((void *)&Cs2Area->outconmpegfbnum, 1, 1, stream);
-   if (Cs2Area->outconmpegfbnum == 0xFF)
-      Cs2Area->outconmpegfb = NULL;
-   else
-      Cs2Area->outconmpegfb = Cs2Area->filter + Cs2Area->outconmpegfbnum;
-
-   MemStateRead((void *)&Cs2Area->outconmpegbufnum, 1, 1, stream);
-   if (Cs2Area->outconmpegbufnum == 0xFF)
-      Cs2Area->outconmpegbuf = NULL;
-   else
-      Cs2Area->outconmpegbuf = Cs2Area->filter + Cs2Area->outconmpegbufnum;
-
-   MemStateRead((void *)&Cs2Area->outconmpegromnum, 1, 1, stream);
-   if (Cs2Area->outconmpegromnum == 0xFF)
-      Cs2Area->outconmpegrom = NULL;
-   else
-      Cs2Area->outconmpegrom = Cs2Area->filter + Cs2Area->outconmpegromnum;
-
-   MemStateRead((void *)&Cs2Area->outconhostnum, 1, 1, stream);
-   if (Cs2Area->outconhostnum == 0xFF)
-      Cs2Area->outconhost = NULL;
-   else
-      Cs2Area->outconhost = Cs2Area->filter + Cs2Area->outconhostnum;
-
-   MemStateRead((void *)&Cs2Area->datatranspartitionnum, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->datatransoffset, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->datanumsecttrans, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->datatranssectpos, 2, 1, stream);
-   MemStateRead((void *)&Cs2Area->datasectstotrans, 2, 1, stream);
-   MemStateRead((void *)&Cs2Area->blockfreespace, 4, 1, stream);
-   MemStateRead((void *)&Cs2Area->curdirsect, 4, 1, stream);
-
-   // Read CD buffer
-   MemStateRead((void *)Cs2Area->block, sizeof(block_struct), MAX_BLOCKS, stream);
-
-   // Read partition data
-   for (i = 0; i < MAX_SELECTORS; i++)
-   {
-      MemStateRead((void *)&Cs2Area->partition[i].size, 4, 1, stream);
-      MemStateRead((void *)Cs2Area->partition[i].blocknum, 1, MAX_BLOCKS, stream);
-      MemStateRead((void *)&Cs2Area->partition[i].numblocks, 1, 1, stream);
-
-      u32 index=0;
-      for (i2 = 0; i2 < MAX_BLOCKS; i2++)
-      {
-        MemStateRead((void *)&index, 4, 1, stream);
-        if (index == 0xFFFFFFFF){
-          Cs2Area->partition[i].block[i2] = NULL;
-        }
-        else{
-          Cs2Area->partition[i].block[i2] = Cs2Area->block + index;
-        }
-      }
+   for (i = 0; i < MAX_BLOCKS; i++) {
+      block_struct *b = &c->block[i];
+      STS32(io, b->size); ST32(io, b->FAD);
+      ST8(io, b->cn); ST8(io, b->fn); ST8(io, b->sm); ST8(io, b->ci);
+      STBYTES(io, b->data, 2352);
    }
+   STS32(io, c->workblock.size); ST32(io, c->workblock.FAD);
+   ST8(io, c->workblock.cn); ST8(io, c->workblock.fn); ST8(io, c->workblock.sm); ST8(io, c->workblock.ci);
+   STBYTES(io, c->workblock.data, 2448);
 
-   // Read filter data
-   MemStateRead((void *)Cs2Area->filter, sizeof(filter_struct), MAX_SELECTORS, stream);
+   ST32(io, c->curdirsect); ST32(io, c->curdirsize); ST32(io, c->curdirfidoffset);
+   for (i = 0; i < MAX_FILES; i++) Cs2DirrecStateSync(&c->fileinfo[i], io);
+   ST32(io, c->numfiles);
 
-   // Read File Info Table
-   MemStateRead((void *)Cs2Area->fileinfo, sizeof(dirrec_struct), MAX_FILES, stream);
-
-   // Read MPEG card registers here
-
-   // Read current MPEG card status variables
-   MemStateRead((void *)&Cs2Area->actionstatus, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->pictureinfo, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->mpegaudiostatus, 1, 1, stream);
-   MemStateRead((void *)&Cs2Area->mpegvideostatus, 2, 1, stream);
-   MemStateRead((void *)&Cs2Area->vcounter, 2, 1, stream);
-
-   // Read other MPEG card internal variables
-   MemStateRead((void *)&Cs2Area->mpegintmask, 4, 1, stream);
-   MemStateRead((void *)Cs2Area->mpegcon, sizeof(mpegcon_struct), 2, stream);
-   MemStateRead((void *)Cs2Area->mpegstm, sizeof(mpegstm_struct), 2, stream);
-
-   MemStateRead((void *)&Cs2Area->playtype, 4, 1, stream);
-
-   if (version > 2) {
-     MemStateRead((void *)&Cs2Area->_seekToStop, 1, 1, stream);
+   ST32(io, c->mpegintmask);
+   ST8(io, c->mpegmode.vidplaymode); ST8(io, c->mpegmode.dectimingmode); ST8(io, c->mpegmode.outmode); ST8(io, c->mpegmode.slmode);
+   for (i = 0; i < 2; i++) {
+      ST8(io, c->mpegcon[i].audcon); ST8(io, c->mpegcon[i].audlay); ST8(io, c->mpegcon[i].audbufnum);
+      ST8(io, c->mpegcon[i].vidcon); ST8(io, c->mpegcon[i].vidlay); ST8(io, c->mpegcon[i].vidbufnum);
+      ST8(io, c->mpegstm[i].audstm); ST8(io, c->mpegstm[i].audstmid); ST8(io, c->mpegstm[i].audchannum);
+      ST8(io, c->mpegstm[i].vidstm); ST8(io, c->mpegstm[i].vidstmid); ST8(io, c->mpegstm[i].vidchannum);
    }
-   return size;
+   STS32(io, c->_command);
+   ST32(io, c->_statuscycles); ST32(io, c->_statustiming);
+   ST32(io, c->_periodiccycles); ST32(io, c->_periodictiming);
+   ST32(io, c->_commandtiming);
+   STS32(io, c->carttype); STS32(io, c->playtype);
+   ST8(io, c->actionstatus); ST8(io, c->pictureinfo); ST8(io, c->mpegaudiostatus);
+   ST16(io, c->mpegvideostatus); ST16(io, c->vcounter);
+   ST8(io, c->_seekToStop); ST8(io, c->nextStatus);
+
+   STS32(io, lastfad); ST16(io, group);
 }
 
 u32 Cs2GetMasterStackAdress(){ if (cdip) return cdip->msh2stack; else return 0x6002000; }

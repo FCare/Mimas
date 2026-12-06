@@ -44,66 +44,9 @@ static YglCacheHash * YglgetNewCash(YglTextureManager * tm) {
   return rtn;
 }
 
-int YglIsCached(YglTextureManager * tm, u64 addr, YglCache * c) {
-  u32 hashkey;
-  hashkey = YglgetHash(addr);  /* get hash */
-
-  if (tm->HashTable[hashkey] == NULL) {  /* Empty Hash */
-    return 0;        /* Not Found */
-  }
-  else {  /* needs liner search */
-	  YglCacheHash *at = tm->HashTable[hashkey];
-    while (at != NULL) {
-      if (at->addr == addr) {  /* Find! */
-        c->x = at->x;
-        c->y = at->y;
-        return 1;
-      }
-      at = at->next;
-    }
-    return 0;  /* Not found */
-  }
-
-  return 1;
-}
 
 //////////////////////////////////////////////////////////////////////////////
 
-void YglCacheAdd(YglTextureManager * tm, u64 addr, YglCache * c) {
-
-  u32 hashkey;
-  YglCacheHash *add;
-  hashkey = YglgetHash(addr);
-
-  if (tm->HashTable[hashkey] == NULL){
-	add = YglgetNewCash(tm);
-    add->addr = addr;
-    add->x = c->x;
-    add->y = c->y;
-    add->next = NULL;
-	tm->HashTable[hashkey] = add;
-  }
-  else{
-	  YglCacheHash *at = tm->HashTable[hashkey];
-    while (at != NULL) {
-      if (at->addr == addr  ) {
-        at->addr = addr;
-        at->x = c->x;
-        at->y = c->y;
-        return;
-      }
-      at = at->next;
-    }
-
-	add = YglgetNewCash(tm);
-    add->addr = addr;
-    add->x = c->x;
-    add->y = c->y;
-	add->next = tm->HashTable[hashkey];
-	tm->HashTable[hashkey] = add;
-  }
-
-}
 
 //////////////////////////////////////////////////////////////////////////////
 

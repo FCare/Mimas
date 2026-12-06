@@ -9,6 +9,9 @@
 // (captures) attendent la file.
 #include <libretro_vulkan.h>
 
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 
@@ -21,6 +24,8 @@ LibretroHost* g_vk_host = nullptr;
 std::mutex g_queue_mutex;
 retro_hw_render_interface_vulkan g_iface{};
 }  // namespace
+
+std::mutex& LibretroHost::vulkan_queue_mutex() { return g_queue_mutex; }
 
 bool LibretroHost::create_vulkan_device(std::string* error) {
   g_vk_host = this;
@@ -119,6 +124,7 @@ void LibretroHost::destroy_vulkan_device() {
     vk_fences_[i] = VK_NULL_HANDLE;
     vk_fence_pending_[i] = false;
   }
+  destroy_readback();
   if (vk_pool_) vkDestroyCommandPool(vk_device_, vk_pool_, nullptr);
   vk_pool_ = VK_NULL_HANDLE;
   const auto* ni = static_cast<const retro_hw_render_context_negotiation_interface_vulkan*>(vk_negotiation_);
@@ -152,42 +158,76 @@ void LibretroHost::submit_vulkan_frame() {
   vk_signal_semaphore_ = VK_NULL_HANDLE;
 }
 
+void LibretroHost::destroy_readback() const {
+  Readback& r = vk_readback_;
+  if (r.mapped) vkUnmapMemory(vk_device_, r.memory);
+  if (r.buffer) vkDestroyBuffer(vk_device_, r.buffer, nullptr);
+  if (r.memory) vkFreeMemory(vk_device_, r.memory, nullptr);
+  if (r.cmd) vkFreeCommandBuffers(vk_device_, vk_pool_, 1, &r.cmd);
+  if (r.fence) vkDestroyFence(vk_device_, r.fence, nullptr);
+  r = Readback{};
+}
+
+// Relecture de l'image présentée. Coût mesuré sur l'intro de Sega Rally (RTX 2060, 352x224) :
+// avant, ~20 ms par image, dont 17 ms à lire une mémoire HOST_COHERENT non mise en cache
+// (combinée en écriture : chaque lecture du processeur traverse le bus) et 1 ms d'attente du
+// GPU ; d'où les 32 im/s de kronos-run dès qu'il relit chaque image. On prend donc une mémoire
+// HOST_CACHED (invalidée après la copie si elle n'est pas cohérente), gardée d'une fois sur
+// l'autre avec son tampon de commandes, et on attend la barrière de la copie au lieu de
+// vider toute la file.
 std::vector<uint8_t> LibretroHost::read_rgb_vulkan() const {
+  // Mesure (KRONOS_TIMING) : préparation, attente du GPU, copie vers la mémoire de l'hôte.
+  static const bool timing = std::getenv("KRONOS_TIMING") != nullptr;
+  static double t_prep = 0, t_wait = 0, t_copy = 0;
+  static unsigned reads = 0;
+  const auto r0 = std::chrono::steady_clock::now();
   const unsigned w = frame_w_, h = frame_h_;
   std::vector<uint8_t> rgb(static_cast<size_t>(w) * h * 3);
   if (!vk_has_image_ || !w || !h) return rgb;
   const VkImage image = vk_image_.create_info.image;
   const VkDeviceSize size = static_cast<VkDeviceSize>(w) * h * 4;
-  VkBuffer buf;
-  VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-  bci.size = size;
-  bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-  vkCreateBuffer(vk_device_, &bci, nullptr, &buf);
-  VkMemoryRequirements req;
-  vkGetBufferMemoryRequirements(vk_device_, buf, &req);
-  VkPhysicalDeviceMemoryProperties mp;
-  vkGetPhysicalDeviceMemoryProperties(vk_setup_.gpu, &mp);
-  uint32_t type = 0;
-  for (uint32_t i = 0; i < mp.memoryTypeCount; ++i)
-    if ((req.memoryTypeBits & (1u << i)) &&
-        (mp.memoryTypes[i].propertyFlags & (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
-            (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
-      type = i;
-      break;
+  Readback& r = vk_readback_;
+  if (r.size < size) {
+    // Tampon (re)créé à la taille de l'image ; le précédent n'est plus en vol (attente plus bas).
+    destroy_readback();
+    VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bci.size = size;
+    bci.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    vkCreateBuffer(vk_device_, &bci, nullptr, &r.buffer);
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(vk_device_, r.buffer, &req);
+    VkPhysicalDeviceMemoryProperties mp;
+    vkGetPhysicalDeviceMemoryProperties(vk_setup_.gpu, &mp);
+    // Préférence : visible + en cache + cohérente, puis visible + en cache, puis visible + cohérente.
+    const VkMemoryPropertyFlags wanted[] = {
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT};
+    uint32_t type = UINT32_MAX;
+    for (VkMemoryPropertyFlags f : wanted) {
+      for (uint32_t i = 0; i < mp.memoryTypeCount && type == UINT32_MAX; ++i)
+        if ((req.memoryTypeBits & (1u << i)) && (mp.memoryTypes[i].propertyFlags & f) == f) type = i;
+      if (type != UINT32_MAX) break;
     }
-  VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-  mai.allocationSize = req.size;
-  mai.memoryTypeIndex = type;
-  VkDeviceMemory mem;
-  vkAllocateMemory(vk_device_, &mai, nullptr, &mem);
-  vkBindBufferMemory(vk_device_, buf, mem, 0);
-
-  VkCommandBuffer cmd;
-  VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-  cai.commandPool = vk_pool_;
-  cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-  cai.commandBufferCount = 1;
-  vkAllocateCommandBuffers(vk_device_, &cai, &cmd);
+    if (type == UINT32_MAX) type = 0;
+    r.coherent = (mp.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
+    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = type;
+    vkAllocateMemory(vk_device_, &mai, nullptr, &r.memory);
+    vkBindBufferMemory(vk_device_, r.buffer, r.memory, 0);
+    vkMapMemory(vk_device_, r.memory, 0, VK_WHOLE_SIZE, 0, &r.mapped);
+    r.size = size;
+    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    cai.commandPool = vk_pool_;
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    vkAllocateCommandBuffers(vk_device_, &cai, &r.cmd);
+    VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    vkCreateFence(vk_device_, &fci, nullptr, &r.fence);
+  }
+  VkCommandBuffer cmd = r.cmd;
+  vkResetCommandBuffer(cmd, 0);
   VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   vkBeginCommandBuffer(cmd, &bi);
@@ -203,34 +243,54 @@ std::vector<uint8_t> LibretroHost::read_rgb_vulkan() const {
   VkBufferImageCopy region{};
   region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
   region.imageExtent = {w, h, 1};
-  vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf, 1, &region);
+  vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, r.buffer, 1, &region);
   b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
   b.newLayout = vk_image_.image_layout;
   b.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
   b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT;
   vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+  // Écriture du transfert visible du processeur (la barrière la rend disponible côté hôte).
+  VkMemoryBarrier hb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+  hb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  hb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+  vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &hb, 0, nullptr, 0, nullptr);
   vkEndCommandBuffer(cmd);
   VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
   si.commandBufferCount = 1;
   si.pCommandBuffers = &cmd;
+  const auto r1 = std::chrono::steady_clock::now();
   {
     std::lock_guard lock(g_queue_mutex);
-    vkQueueSubmit(vk_queue_, 1, &si, VK_NULL_HANDLE);
-    vkQueueWaitIdle(vk_queue_);
+    vkResetFences(vk_device_, 1, &r.fence);
+    vkQueueSubmit(vk_queue_, 1, &si, r.fence);
   }
-  void* p = nullptr;
-  vkMapMemory(vk_device_, mem, 0, size, 0, &p);
-  const uint8_t* src = static_cast<const uint8_t*>(p);
+  // La barrière couvre la copie et, par l'ordre de soumission, tout le travail de l'image.
+  vkWaitForFences(vk_device_, 1, &r.fence, VK_TRUE, UINT64_MAX);
+  const auto r2 = std::chrono::steady_clock::now();
+  if (!r.coherent) {
+    VkMappedMemoryRange mr{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+    mr.memory = r.memory;
+    mr.size = VK_WHOLE_SIZE;
+    vkInvalidateMappedMemoryRanges(vk_device_, 1, &mr);
+  }
+  const uint8_t* src = static_cast<const uint8_t*>(r.mapped);
   const bool bgra = vk_image_.create_info.format == VK_FORMAT_B8G8R8A8_UNORM || vk_image_.create_info.format == VK_FORMAT_B8G8R8A8_SRGB;
-  for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i) {
-    rgb[i * 3 + 0] = src[i * 4 + (bgra ? 2 : 0)];
-    rgb[i * 3 + 1] = src[i * 4 + 1];
-    rgb[i * 3 + 2] = src[i * 4 + (bgra ? 0 : 2)];
+  const int ir = bgra ? 2 : 0, ib = bgra ? 0 : 2;
+  uint8_t* dst = rgb.data();
+  for (size_t i = 0, n = static_cast<size_t>(w) * h; i < n; ++i) {
+    dst[i * 3 + 0] = src[i * 4 + ir];
+    dst[i * 3 + 1] = src[i * 4 + 1];
+    dst[i * 3 + 2] = src[i * 4 + ib];
   }
-  vkUnmapMemory(vk_device_, mem);
-  vkFreeCommandBuffers(vk_device_, vk_pool_, 1, &cmd);
-  vkDestroyBuffer(vk_device_, buf, nullptr);
-  vkFreeMemory(vk_device_, mem, nullptr);
+  if (timing) {
+    const auto r3 = std::chrono::steady_clock::now();
+    t_prep += std::chrono::duration<double>(r1 - r0).count();
+    t_wait += std::chrono::duration<double>(r2 - r1).count();
+    t_copy += std::chrono::duration<double>(r3 - r2).count();
+    if (++reads % 500 == 0)
+      std::fprintf(stderr, "[hôte] %u relectures : préparation %.2f ms, attente %.2f ms, copie %.2f ms en moyenne\n", reads,
+                   t_prep * 1e3 / reads, t_wait * 1e3 / reads, t_copy * 1e3 / reads);
+  }
   return rgb;  // en Vulkan, l'origine est en haut à gauche
 }
 

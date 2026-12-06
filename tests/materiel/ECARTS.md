@@ -371,6 +371,14 @@ lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
   d'écran couvrent 5 cellules du plan et le VDP2 n'en lit que 4 ; MiSTer affiche alors deux points sur huit
   tirés d'une autre cellule, quel que soit le placement des accès. Ces scènes prennent leur attendu de la
   simulation (`sc_modele_sim`).
+  Corrigé le 6 décembre 2026 (branche `filtres-reductions`) : l'explication par la cinquième cellule
+  est fausse, l'écart existe aussi à défilement aligné (`Z N0 016C X400 Y400 F`, défilement multiple de 8).
+  Règle retrouvée au point près sur les 8 scènes : dans chaque groupe de 8 points d'écran, la cellule
+  j = 2 (comptée depuis la cellule du premier point) prend la palette et le retournement horizontal de la
+  cellule j = 1 ; sur NBG1, la cellule j = 3 n'est pas affichée. Origine dans le cœur (`MISTER.md`) :
+  indice de place du nom de motif partagé avec la réduction à la moitié en 256 couleurs. Mednafen suit
+  le manuel. Kronos a été aligné sur MiSTer (d9e029de9), puis ramené au manuel et à Mednafen (règle de Francois du 6 décembre 2026, 19 h 33 UTC : le manuel corrigé prime ; quand il est clair, MiSTer seul ne l'emporte pas) :
+  les 8 scènes restent en écart avec l'attendu de MiSTer simulé, écart MiSTer non suivi.
 - Défilement vertical par colonne : la simulation tranche, une entrée par cellule du plan, la première pour
   la cellule en partie visible au bord gauche. Le modèle est aligné (plus de scène provisoire) ; l'écart de
   Kronos (entrée c + 1) est confirmé.
@@ -437,7 +445,9 @@ Vu aussi avec le cœur d'`ordonnanceur` (avant la reprise) : ce n'est pas la fus
 2 et par 4 tombent pile entre deux points du plan, le rendu dépend alors de l'arrondi du GPU, et cet
 arrondi ne serait pas reproductible (piste : coordonnées calculées en flottant, ordre des calculs).
 Dans les références, la dernière colonne de ces scènes vaut `~` : on n'y compare que le statut
-(`outils/reference.py`). À FAIRE : trouver la cause dans le rendu Vulkan.
+(`outils/reference.py`). Réglé par le calcul des NBG ligne par ligne sur le GPU (voir « Reprise de
+`modernisation` (b6fd2a833) » plus bas) ; cause et preuve du déterminisme : `docs/modernisation/ETAT.md`,
+« Réductions des NBG : déterminisme ».
 
 ### Calcul de couleur étendu en CRAM modes 1 et 2 (5 décembre, soir)
 
@@ -600,6 +610,70 @@ et sans rapport régulier avec la durée attendue (une fois les durées ramenée
 plus bas : 16 µs au lieu de 340 µs pour TIMA = F0H, 2,2 ms au lieu de 2,9 ms pour TIMA = 80H). Le SCSP de
 Kronos avance par paquets (fil du son), pas au rythme des échantillons. Leur verdict change d'un
 lancement à l'autre : marquées `~*`.
+## Corrections de l'émulateur (branche `ecarts-banc`, 6 décembre 2026)
+
+Fil chargé de corriger Kronos sur les écarts relevés ici. Banc complet avant : 955 conformes sur
+1194 (NTSC), 958 sur 1203 (PAL) ; après, avec la section SMPC en plus : 1016 sur 1226 et 1019 sur
+1235. Références réenregistrées sur cet état.
+
+| Correctif | Source | Vérifications repassées conformes |
+|---|---|---|
+| CRAM repliée : écriture dans les deux moitiés en mode 0, indice de couleur sur 11 bits, 1024 couleurs doublées en mode 2 | MiSTer et Mednafen (d'accord), figure 3.10 | `O Nn CRAM 0 DECALAGE` (2), `CRAM MODE 0 MOITIE HAUTE` et `BASSE`, `LC BIT 10 IGNORE`, `B N0 2K CRAM MODE 0` |
+| Décalage de couleur rangé exactement (9 bits signés) : il ajoutait 1 à chaque composante de toute image | MiSTer (`Color555To888`, `ColorOffset`), manuel 13 | `B N0 16M` (4), `P N0 16MC` (5), `B N0 256C CRAM MODE 2`, `O Nn CRAM 2 DECALAGE` (4) |
+| VDP1 : en RVB, bit 15 nul = transparent | MiSTer et Mednafen contre le manuel | `V1 NORMAUX` ; les autres scènes V1 ne gardent que les écarts de tracé |
+| Fenêtres aux coordonnées hors de l'écran | MiSTer (`W0_HIT`) | `W0 FIN HORS ECRAN` (2), `T0768`, `T0888`, `T1072`, `T0902` |
+| SMPC : SETTIME, OREG31, octets d'état d'INTBACK, durée des commandes | SMPC de MiSTer simulé, Mednafen | 19 (section SMPC : 32 sur 32 en NTSC) |
+| Rapport de calcul du fond (BKCCRT) sur un fond d'une seule couleur | manuel 12.1, MiSTer | `C PAR LE DESSOUS`, `C DESSOUS AVEC SPRITES`, `C ETENDU PAR LE DESSOUS` |
+| VDP1 : CEF tombe dès l'écriture de PTMR = 1 | MiSTer (`START_DRAW_PEND`) | `DECOUPE SYSTEME 0 0` (dépendait de la ligne où tombait l'écriture) |
+
+Deux défauts du banc trouvés au passage :
+- `rom/trace.c` écrivait FBCR = 0 avant chaque scène V1 depuis 1f858b4fa (changement de tampon à
+  chaque image, donc pendant la relecture) : les 35 scènes V1 sortaient en écart complet. Corrigé ici
+  (mode manuel gardé ; DIE et DIL écrits avec FCM = FCT = 1 et deux retours verticaux d'attente).
+- `CODE DE FIN RVB ECD 1` (`rom/vdp1.c`) attend que 7FFFH soit tracé avec ECD = 1 et SPD = 0, d'après
+  le manuel. MiSTer (`GetPattern` : `TP = ~DATA[15]`, quel que soit ECD) et Mednafen ne le tracent pas :
+  l'attendu est à refaire. La vérification est en écart depuis le correctif du code transparent.
+
+`construire.sh` accepte `BANC_TRANCHES=<masque>` (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé,
+32 cache, 64 SMPC) pour ne jouer que les tranches touchées par un correctif.
+
+### Suite des corrections (6 décembre, matin)
+
+Après refusion de `modernisation` (RBG par ligne sur le GPU) et du banc à jour (ad4ee27ae) : 1278
+conformes sur 1384 en NTSC, 1282 sur 1393 en PAL, aucune vérification passée de conforme à écart par
+rapport aux références du banc.
+
+| Correctif | Source | Vérifications repassées conformes |
+|---|---|---|
+| Bloc CD : table des matières et informations de fichier lues en 32 bits ; Get Hardware Info (CR2 = 0002H, CR4 = 0600H, PROVISOIRE) | Mednafen (le bloc CD de MiSTer exécute le programme d'origine) | `CD TOC EN 32 BITS` (2), `CD INFO MATERIEL CR2`, `CR4` |
+| FRT : FRC, OCRA/OCRB, FICR accédés par octet passent par TEMP | MiSTer (`FRT.sv`) et Mednafen (`RW_Temp`) | les mesures au FRT ne sautent plus de 19 ms ; c'était l'essentiel du « FRT 16 fois trop vite » |
+| SCSP : la part de ligne qui ne fait pas un échantillon passe à la ligne suivante (2 échantillons par ligne au lieu de 2,8, rattrapage d'un bloc en fin d'image) | manuel ST-077 | section SCSP 13 sur 13 (minuteries A et B) |
+| Diviseur : plus de division de l'hôte qui déborde (SIGFPE sur 80000000H / FFFFFFFFH), dépassement décidé sur les trois premiers pas | MiSTer (`DIVU.sv`, transcrit et comparé à Mednafen sur 24 millions de cas ; seul écart : un quotient de -2^31 exact en 64 bits, MiSTer l'emporte) | tranches 512 et 1024 : 117 sur 117 |
+| WDT : wdtcycles repart de zéro avec les cycles en début d'image (OVF montait à chaque image) | manuel SH7604, MiSTer (`WDT.sv`), Mednafen | `WDT OVF CKS 5`, `6`, `7` |
+
+Le correctif du bloc CD a d'abord laissé un transfert d'informations ouvert détourner les lectures 32
+bits des données : huit jeux de la campagne n'affichaient plus rien après 500 images. Un transfert de
+données ou End Data Transfer ferme maintenant le transfert d'informations (a6abe2eba, d'après Mednafen).
+
+`CODE DE FIN RVB ECD 1` est conforme avec le correctif du code transparent (7c226b1f3), sans autre
+changement. Vitesse : VF2, 1500 images, la boucle prend 6,2 s de processeur avec le correctif du SCSP
+contre 6,8 s sans (moins d'attente du fil son en fin d'image), SH-2 et SCU inchangés.
+
+### Écarts restants (NTSC, 106)
+
+| Famille | Nombre | Pourquoi ce n'est pas corrigé ici |
+|---|---|---|
+| Tracé du VDP1 (`V1`), y compris double entrelacement, rotation et 8 bits | 43 | tracé de Kronos (calcul sur GPU par figure) différent du matériel (lignes de Bresenham, anticrénelage) ; tampon de 512 x 256 agrandi au lieu des dispositions du matériel : réécriture du tracé |
+| `H8` (10), `8 BITS POINT` (3), `T908` | 14 | même cause (tampon du VDP1 en 8 bits) |
+| Réduction au quart (`Z`) | 8 | écart MiSTer non suivi : MiSTer prend pour la 3e cellule de chaque groupe de 8 points les attributs de la 2e (erreur d'indice probable de `VDP2.sv`, voir `MISTER.md`) ; Kronos suit le manuel et Mednafen (règle du 6 décembre 2026) |
+| Durées de tracé du VDP1 (`D`) | 7 | modèle de temps du VDP1 (marquées `~*`, non comparées) |
+| Compteurs (`VCNT` 6, `LIGNES` 4, `HBLANK` 2, `HCNT` 1) | 13 | 225 lignes affichées, pas de HBLANK pendant VBLANK ; convention « rangée r = ligne r + 1 » du rendu par ligne à revoir en même temps |
+| `FRT TICS PAR IMAGE A 1 %` | 1 | le FRT est juste ; la ligne NTSC de Kronos dure 1817 cycles (horloge de 352 points) au lieu de 1708 en 320 points : changement global de l'ordonnanceur (CKCHG320/352), non fait |
+| Gradation (`G`) | 5 | bord gauche calculé par MiSTer avant le bord |
+| `LC` (4), `C` (4) | 8 | shader de composition, corrections tirées de jeux à reprendre une par une |
+| `T CRAM` (2), `CY N0 256C UN SEUL MOTIF`, `P N0 16MC 2M0 2X2 PL0` | 4 | changement de CRAM en cours d'image, cycles VRAM |
+| `R DEPASSEMENT 2X2 256C` (2) | 2 | RBG, fil Vulkan (aucun fichier RBG touché ici) |
+| `RESDISA DUREE` | 1 | 80 cycles du SMPC mesurés pour 126 attendus depuis que les durées sont ramenées au temps émulé ; à reprendre |
 
 ## Reprises du fil des écarts (6 décembre, matin)
 

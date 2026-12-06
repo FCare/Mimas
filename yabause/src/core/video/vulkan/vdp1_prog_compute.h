@@ -34,6 +34,7 @@ static const char vdp1_draw_line_start_f[] =
 VDP1_LINE_UNIFORMS
 
 "shared uint endIndex[256];\n"
+"ivec2 PD;\n"
 
 "bool clip(ivec2 P, ivec4 usrClip, ivec2 sysClip, uint CMDPMOD) {\n"
 " if (((CMDPMOD >> 9) & 0x3u) == 2u) {\n"
@@ -82,6 +83,7 @@ static const char vdp1_draw_line_start_f_rw[] =
 VDP1_LINE_UNIFORMS
 
 "shared uint endIndex[256];\n"
+"ivec2 PD;\n"
 
 "bool clip(ivec2 P, ivec4 usrClip, ivec2 sysClip, uint CMDPMOD) {\n"
 " if (((CMDPMOD >> 9) & 0x3u) == 2u) {\n"
@@ -321,9 +323,11 @@ static const char vdp1_get_textured_f[] =
 "      if ((temp == 0x7FFFu) && END) {\n"
 "       valid = false;\n"
 "      }\n"
-/* Manuel VDP1 corrigé (ST-013-R3 Fixed v1.0, Transparent Pixel Disable) : en RVB, le code
-   transparent est 0000H ; avec ECD = 1, 7FFF est une couleur comme les autres. */
-"      if ((temp == 0x0000u) && (!SPD)) {\n"
+/* ÉCART À LA DOC : le manuel VDP1 (table des codes transparents) ne donne que 0000H en RVB.
+   Le cœur MiSTer (VDP1_pkg.sv, GetPattern) et Mednafen (vdp1.cpp, TexFetch) s'accordent : tout
+   point dont le bit 15 est nul est transparent quand SPD = 0 ; ils l'emportent sur le manuel
+   (décision de Francois du 5 décembre 2026). Code de fin : 7FFFH (MiSTer). */
+"      if (((temp & 0x8000u) == 0u) && (!SPD)) {\n"
 "        valid = false;\n"
 "      }\n"
 "      else {\n"
@@ -537,7 +541,7 @@ static char vdp1_draw_mesh_f[] =
 " discarded = false;\n"
 /* Manuel VDP1 (ST-013-R3, Mesh Enable) : seuls les points où X + Y est pair sont tracés
    (banc matériel, tests/materiel/ECARTS.md). */
-" if( ((int(P.x) + int(P.y)) & 0x01) == 1 ){\n"
+" if( ((int(PD.x) + int(PD.y)) & 0x01) == 1 ){\n"
 "   valid = false;\n"
 " }\n"
 " if (valid) return getColoredPixel(pixcmd, uv, P, valid);\n"
@@ -605,7 +609,12 @@ static const char vdp1_draw_poly_test[] =
 "  barrier();\n"
 " }\n"
 " ivec2 P = ivec2(gl_GlobalInvocationID.xy)+bound;\n"
-" bool valid = clip(P,usrClip, sysClip, cmd[0].CMDPMOD);\n"
+/* Double entrelacement (FBCR DIE) : P est le point du tampon d'image, PD le point du tracé.
+   Le VDP1 ne trace que les lignes de la parité de DIL et range la ligne y à la ligne y/2 du
+   tampon (MiSTer VDP1.sv : DI_NOT_DRAW, FB_Y = DRAW_Y[9:1] ; Mednafen vdp1_common.h,
+   PlotPixel) ; découpage et maillage se jugent sur les coordonnées du tracé. */
+" PD = (dieLine >= 0) ? ivec2(P.x, P.y*2 + dieLine) : P;\n"
+" bool valid = clip(PD,usrClip, sysClip, cmd[0].CMDPMOD);\n"
 " if (!valid) return;\n"
 " for (int l = 0; l < nbLineDraw; l++) {"
 "  int idx = nbLineDraw-1 - l;\n"
@@ -621,17 +630,17 @@ static const char vdp1_draw_poly_test[] =
 "  mat2 transrev = trans;\n"
 "  P0 = ivec2(trans*P0);\n"
 "  P1 = ivec2(trans*P1);\n"
-"  ivec2 Pn = ivec2(trans*P);\n"
+"  ivec2 Pn = ivec2(trans*PD);\n"
 "  a = sign(P1-P0);\n"
 "  if (a.x == 0) a.x = 1;\n"
 "  if (a.y == 0) a.y = 1;\n"
 "  int veclong = P1.x-P0.x+a.x;\n"
 "  bool pixelOnLine = (P1.x == P0.x);\n"
 "  float slope = 1.0;\n"
-"  if (P.x < min(pixcmd.CMDXA,pixcmd.CMDXB)) continue;\n"
-"  if (P.x > max(pixcmd.CMDXA,pixcmd.CMDXB)) continue;\n"
-"  if (P.y < min(pixcmd.CMDYA,pixcmd.CMDYB)) continue;\n"
-"  if (P.y > max(pixcmd.CMDYA,pixcmd.CMDYB)) continue;\n"
+"  if (PD.x < min(pixcmd.CMDXA,pixcmd.CMDXB)) continue;\n"
+"  if (PD.x > max(pixcmd.CMDXA,pixcmd.CMDXB)) continue;\n"
+"  if (PD.y < min(pixcmd.CMDYA,pixcmd.CMDYB)) continue;\n"
+"  if (PD.y > max(pixcmd.CMDYA,pixcmd.CMDYB)) continue;\n"
 "  if (!pixelOnLine) {\n"
 "    slope = float(P1.y-P0.y)/float(P1.x-P0.x);\n"
 "    pixelOnLine = isOnLine(Pn, P0, slope);\n"

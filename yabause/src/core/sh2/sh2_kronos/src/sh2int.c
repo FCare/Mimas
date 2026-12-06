@@ -24,6 +24,7 @@
     \brief SH2 interpreter interface
 */
 
+#include "savestate.h"
 #include "sh2core.h"
 #include "cs0.h"
 #include "debug.h"
@@ -528,44 +529,105 @@ static INLINE void SH2UBCInterrupt(SH2_struct *context, u32 flag)
    context->onchip.BRCR |= flag;
 }
 
+/* KRONOS_ITRACE=<fichier> KRONOS_ITRACE_FRAME=<image> : une ligne par instruction exécutée par
+   l'interpréteur pendant cette image (temps de l'image, processeur, PC, R0-R15, SR), pour trouver
+   la première instruction où deux ordonnancements divergent (mode exact contre référence). */
+static FILE *itraceFile; static int itraceOn = -1; static u32 itraceFrame;
+static void itrace(SH2_struct *c) {
+  if (itraceOn < 0) { const char *f = getenv("KRONOS_ITRACE"); itraceOn = f && (itraceFile = fopen(f, "w")); itraceFrame = getenv("KRONOS_ITRACE_FRAME") ? (u32)atoi(getenv("KRONOS_ITRACE_FRAME")) : 0; }
+  if (!itraceOn || yabsys.frame_count != itraceFrame) return;
+  { int i; u32 h = 0; for (i = 0; i < 16; i++) h = h * 31 + c->regs.R[i];
+    fprintf(itraceFile, "%u %d %08x %08x %03x %08x\n", c->cycles + (u32)c->frameOff, c->isslave, c->regs.PC, h, c->regs.SR.all, c->regs.R[0]); }
+}
+#define ITRACE(c) do { if (itraceOn) itrace(c); } while (0)
 FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
 {
+  int units = 0;
   context->target_cycles = context->cycles + cycles;
     SH2HandleInterrupts(context);
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    /* mode exact (yabause.c) : la référence à un cycle finit une tranche après chaque unité
+       (instruction et sa case de retard) ; les minuteries lues se ramènent à cet instant
+       (SH2TimersCatchUp), et une fenêtre s'arrête quand g_exact_break est posé */
+    if (g_exact_mode && !context->doNotInterrupt) {
+      if (g_exact_break && units) break;
+      context->timersEnd = context->cycles;
+      units++;
+    }
     context->doNotInterrupt = 0;
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
     u32 id = cacheId[(context->regs.PC >> 20) & 0xFFF];
+    ITRACE(context);
     SH2InstrFetch(context, context->regs.PC);
     cacheCode[context->isslave][id][(context->regs.PC >> 1) & cacheMask[id]](context);
+    if (context->blockingMask & A_BUS_ACCESS) { SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
   }
   context->target_cycles = 0;
 }
 
+static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs);
 FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs)
 {
   context->target_cycles = context->cycles + cycles;
   SH2HandleInterrupts(context);
+  execSaveLoop(context, oldRegs);
+}
+static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
+{
+  int units = 0;
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    if (g_exact_mode && !context->doNotInterrupt) {   // voir SH2KronosInterpreterExec
+      if (g_exact_break && units) break;
+      context->timersEnd = context->cycles;
+      units++;
+    }
     context->doNotInterrupt = 0;
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
     memcpy(oldRegs, &context->regs, sizeof(sh2regs_struct));
+    const u8 busQ0 = context->busQ;
+    const u32 busUntil0 = context->busUntil, scuUntil0 = context->scuUntil;
+    context->instrStart = context->cycles;
     int id = (context->regs.PC >> 20) & 0xFFF;
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
+    context->inReplayable = 1;
+    ITRACE(context);
     SH2InstrFetch(context, context->regs.PC);
-    u16 opcode = krfetchlist[id](context, context->regs.PC);
-    if(context->isBlocked == 0) { context->inReplayable = 1; opcodeTable[opcode](context); context->inReplayable = 0; }
+    if(context->isBlocked == 0) { u16 opcode = krfetchlist[id](context, context->regs.PC); opcodeTable[opcode](context); }
+    context->inReplayable = 0;
     if(context->isBlocked != 0) {
-      context->cycles = context->target_cycles;
       memcpy(&context->regs, oldRegs, sizeof(sh2regs_struct));
+      if (context->dmaStall) {
+        /* Attente de la fin d'un DMA du SCU (SH2DmaStall) : l'instruction est reprise de façon que
+           son accès au bus tombe à l'instant où le DMA rend le bus ; ce qu'elle avait compté
+           avant est refait. */
+        context->busQ = busQ0; context->busUntil = busUntil0; context->scuUntil = scuUntil0;
+        context->cycles = context->dmaStallTo;
+        context->dmaStall = 0;
+        SH2UpdateBlockedState(context);
+        if (context->isBlocked == 0) continue;   // reprise ici, ou à la tranche suivante si l'instant est passé
+        context->cycles = context->target_cycles > context->cycles ? context->target_cycles : context->cycles;
+      } else {
+        context->cycles = context->target_cycles;
+      }
       context->target_cycles = 0;
       return;
     }
   }
   context->target_cycles = 0;
+}
+
+/* Fin de la tranche en cours par ExecSave, sans nouvelle prise d'interruption : un DMA du SCU vient
+   de démarrer pendant que le SH-2 tournait hors d'ExecSave (dynarec ou interpréteur simple). */
+static sh2regs_struct restRegs;
+void SH2KronosInterpreterExecSaveRest(SH2_struct *context)
+{
+  const u32 target = context->target_cycles;
+  if ((s32)(target - context->cycles) <= 0) return;
+  execSaveLoop(context, &restRegs);
+  context->target_cycles = target;
 }
 
 static int enableTrace = 0;
@@ -1072,6 +1134,86 @@ void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr) {
     const u32 idx = (a >> 1) & cacheMask[cid];
     const opcode_func f = cacheCode[cpu][cid][idx];
     if (cid != 8 && f != decode && !SH2KronosIsHook(f)) cacheSet(cpu, cid, idx, decode);
+  }
+}
+
+/* Sauvegarde d'état (sh2core.c, SH2StateSync) : les crochets posés dans la table de code
+   décodé font partie de l'état de la machine (retour d'interruption, interruption notifiée
+   qui attend la prochaine instruction, fonctions de sauvegarde du BIOS détournées). Ils sont
+   écrits comme une liste (zone, indice, genre). Le reste de la table se déduit de la mémoire :
+   au chargement tout est remis à « pas encore décodé », puis les crochets sont reposés.
+   Zone 8 (adresses sans mémoire) : non écrite. Une écriture y fait passer l'entrée de
+   SH2undecoded à decode, ce qui ne compte que pour un processeur qui exécuterait du code
+   hors de toute mémoire ; au chargement elle revient à SH2undecoded. */
+static opcode_func hookOfKind(u32 kind) {
+  if (kind == 0) return decode;
+  if (kind == 1) return decodeInt;
+  if (kind == 2) return outOfInt;
+  if (kind == 3) return BUPDetectInit;
+  if (kind == 4) return BUPInstallHooks;
+  if (kind >= 5 && kind < 15) return BUPEntries[kind - 5];
+  return NULL;
+}
+static int kindOfHook(opcode_func f) {
+  int i;
+  if (f == decodeInt) return 1;
+  if (f == outOfInt) return 2;
+  if (f == BUPDetectInit) return 3;
+  if (f == BUPInstallHooks) return 4;
+  for (i = 0; i < 10; i++) if (f == BUPEntries[i]) return 5 + i;
+  return -1;
+}
+static INLINE u32 zonePages(int cid) { const u32 n = (u32)cacheSize[cid] >> CODE_PAGE_SHIFT; return n ? n : 1; }
+
+void SH2KronosStateHooks(SH2_struct *context, StateIO *io) {
+  const int cpu = context->isslave;
+  u32 count = 0, n = 0;
+  int cid, pass;
+  if (io->loading) {
+    // tout oublier, pour ce processeur
+    for (cid = 0; cid < 9; cid++) {
+      const opcode_func blank = (cid == 8) ? SH2undecoded : decode;
+      u32 page, j;
+      for (page = 0; page < zonePages(cid); page++) {
+        if (cid != 8 && codePages[cpu][cid][page] == 0) continue;
+        for (j = 0; j < CODE_PAGE_ENTRIES; j++) {
+          const u32 idx = (page << CODE_PAGE_SHIFT) + j;
+          if (idx >= (u32)cacheSize[cid]) break;
+          if (cacheCode[cpu][cid][idx] != blank) cacheSet(cpu, cid, idx, blank);
+        }
+      }
+    }
+    ST32(io, count);
+    for (n = 0; n < count && !io->error; n++) {
+      u32 zone = 0, idx = 0, kind = 0;
+      opcode_func f;
+      ST8(io, zone); ST32(io, idx); ST8(io, kind);
+      f = hookOfKind(kind);
+      if (zone < 8 && kind != 0 && idx < (u32)cacheSize[zone] && f != NULL) cacheSet(cpu, (int)zone, idx, f);
+      else io->error = 1;
+    }
+    return;
+  }
+  // écriture : première passe pour compter, seconde pour écrire
+  for (pass = 0; pass < 2; pass++) {
+    if (pass == 1) ST32(io, count);
+    for (cid = 0; cid < 8; cid++) {
+      u32 page, j;
+      for (page = 0; page < zonePages(cid); page++) {
+        if (codePages[cpu][cid][page] == 0) continue;
+        for (j = 0; j < CODE_PAGE_ENTRIES; j++) {
+          const u32 idx = (page << CODE_PAGE_SHIFT) + j;
+          opcode_func f;
+          int kind;
+          if (idx >= (u32)cacheSize[cid]) break;
+          f = cacheCode[cpu][cid][idx];
+          kind = (f != decode) ? kindOfHook(f) : -1;
+          if (kind < 0) continue;
+          if (pass == 0) count++;
+          else { u32 zone = (u32)cid, at = idx, k = (u32)kind; ST8(io, zone); ST32(io, at); ST8(io, k); }
+        }
+      }
+    }
   }
 }
 

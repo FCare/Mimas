@@ -8,6 +8,8 @@ typedef void (FASTCALL *opcode_func)(SH2_struct *);
 typedef u16 (FASTCALL *fetchfunc)(SH2_struct *context, u32);
 
 extern SH2Interface_struct SH2KronosInterpreter;
+/* Fin de la tranche par ExecSave quand un DMA du SCU démarre en cours de tranche (sh2int.c). */
+void SH2KronosInterpreterExecSaveRest(SH2_struct *context);
 
 extern fetchfunc krfetchlist[0x1000];
 extern opcode_func opcodeTable[0x10000];
@@ -19,7 +21,14 @@ extern opcode_func opcodeTable[0x10000];
 extern u8 sh2FetchQ[0x1000];
 static INLINE void SH2FetchCost(SH2_struct *sh, u32 pc) {
   const u32 q = sh2FetchQ[(pc >> 16) & 0xFFF];
-  if (q) { SH2BusWait(sh); SH2BusQuarters(sh, q); }
+  if (q) {
+    SH2_DMA_STALL(sh, pc);   // la lecture sort sur le bus : attend un DMA du SCU qui le tient
+    if (sh->dmaStall) return;
+    SH2BusWait(sh);
+    { u32 qq = q;
+      if (g_bus_arb) { if (sh->isslave) qq += 6; SH2BusClaim(sh, qq); }   // esclave : SLAVE_READ_Q (sh2core.c)
+      SH2BusQuarters(sh, qq); }
+  }
 }
 /* Lecture d'une instruction, avant son exécution : sur le bus quand le cache est éteint ou que
    le PC est hors de la zone cachée ; par le cache quand le cache émulé est allumé ; rien sinon

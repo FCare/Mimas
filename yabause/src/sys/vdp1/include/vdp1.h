@@ -64,7 +64,10 @@ typedef struct {
    u16 userclipX2;
    u16 userclipY2;
 
-
+   // FBCR tel que le VDP1 l'a pris au début du tracé en cours (bits DIE et DIL) : le VDP1
+   // de MiSTer copie DIE et DIL au départ du tracé et à l'échange des tampons (VDP1.sv),
+   // une écriture de FBCR pendant le tracé ne change donc pas les lignes tracées.
+   u16 drawFBCR;
 } Vdp1;
 
 // struct for Vdp1 part that shouldn't be saved
@@ -232,8 +235,6 @@ void FASTCALL	Vdp1WriteByte(SH2_struct *context, u8*, u32, u8);
 void FASTCALL	Vdp1WriteWord(SH2_struct *context, u8*, u32, u16);
 void FASTCALL	Vdp1WriteLong(SH2_struct *context, u8*, u32, u32);
 
-int Vdp1SaveState(void ** stream);
-int Vdp1LoadState(const void * stream, int version, int size);
 
 u32 Vdp1DebugGetCommandAddr(u32 number);
 char *Vdp1DebugGetCommandNumberName(u32 addr);

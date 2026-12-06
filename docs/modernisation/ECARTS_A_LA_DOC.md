@@ -37,3 +37,39 @@ implémenté, et où est l'écart à la doc.
 - **Non vérifié** : SPWINEN = 0 avec xxSWA = 1 (zone active à l'extérieur d'une fenêtre vide,
   donc tout l'écran transparent en OU comme en ET). Kronos applique la même règle ; aucun jeu
   de la campagne ne l'utilise à notre connaissance.
+
+## Tranchés par le cœur MiSTer et Mednafen
+
+Règle de Francois (5 décembre 2026) : quand le cœur MiSTer et Mednafen s'accordent contre le
+manuel, ils l'emportent ; s'ils divergent, MiSTer prime. Chaque entrée porte un commentaire
+« ÉCART À LA DOC » ou la source dans le code.
+
+Règle de Francois (6 décembre 2026, 19 h 33 UTC), qui remplace la précédente là où le manuel corrigé
+est clair : le manuel prime ; si MiSTer et Mednafen divergent, on suit le manuel. Écart MiSTer non
+suivi à ce titre : réduction au quart des NBG en 16 couleurs (MiSTer donne à la 3e cellule de chaque
+groupe de 8 points les attributs de la 2e, probablement une erreur de `VDP2.sv` ; voir
+`tests/materiel/MISTER.md`).
+
+### VDP1 : code transparent en mode RVB
+
+- **Manuel** (VDP1, table des codes transparents) : en RVB (mode de couleur 5), seul 0000H est
+  transparent quand SPD = 0.
+- **Implémenté** : tout point dont le bit 15 est nul est transparent quand SPD = 0, que ECD
+  vaille 0 ou 1 ; le code de fin reste 7FFFH. Code : `vdp1_prog_compute.h`, mode 5 de `getColor`.
+- **Sources** : cœur MiSTer, `VDP1_pkg.sv`, `GetPattern` (`TP = ~DATA[15]`) ; Mednafen, `vdp1.cpp`,
+  `TexFetch`. Le banc matériel le vérifie par `V1 NORMAUX` (attendu du VDP1 de MiSTer simulé).
+
+### VDP2 : fenêtres aux coordonnées hors de l'écran
+
+- **Manuel** : ne décrit pas ces cas.
+- **Implémenté** (`Vdp2WindowLine`, `vidcs.c`) : début horizontal >= 360H = depuis le bord
+  gauche ; fin >= 360H ou égale à 2ECH = pas de fenêtre sur la ligne ; fin verticale de F0H (100H
+  en 240 ou 256 lignes) à 1EDH = toutes les lignes, hors double densité ; début vertical 1FEH ou
+  fin >= 1FEH = aucune ligne.
+- **Sources** : cœur MiSTer, `VDP2.sv`, `W0_HIT` et `W1_HIT`. Mednafen a la même idée avec un
+  seuil de 380H (marqué « kludge » dans son code) : MiSTer prime.
+
+### SMPC : valeur de OREG8 d'INTBACK
+
+- **Manuel** : code de cartouche. **Implémenté** : 1, valeur du SMPC du cœur MiSTer simulé
+  (Mednafen rend 0 avec un « TODO ») : MiSTer prime.

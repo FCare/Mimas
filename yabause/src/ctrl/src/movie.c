@@ -374,58 +374,7 @@ int PlayMovie(const char *filename) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SaveMovieInState(void ** stream) {
-
-	struct MovieBufferStruct* tempbuffer;
-
-	if(Movie.Status == Recording || Movie.Status == Playback) {
-		tempbuffer=ReadMovieIntoABuffer(Movie.fp);
-
-		MemStateWrite(&(tempbuffer->size), 4, 1, stream);
-		MemStateWrite(&(tempbuffer->data), tempbuffer->size, 1, stream);
-		free(tempbuffer->data);
-		free(tempbuffer);
-	}
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-void MovieReadState(const void * stream) {
-
-	ReadMovieInState(stream);
-	MovieLoadState();//file pointer and truncation
-
-}
-
-void ReadMovieInState(const void * stream) {
-
-	struct MovieBufferStruct tempbuffer;
-	int fpos;
-
-	//overwrite the main movie on disk if we are recording or read+write playback
-	if(Movie.Status == Recording || (Movie.Status == Playback && Movie.ReadOnly == 0)) {
-
-		fpos=MemStateGetOffset();//where we are in the savestate
-
-		if (fpos < 0)
-		{
-			YabSetError(YAB_ERR_OTHER, "ReadMovieInState fpos is negative");
-			return;
-		}
-
-		MemStateRead(&tempbuffer.size, 4, 1, stream);//size
-		if ((tempbuffer.data = (char *)malloc(tempbuffer.size)) == NULL)
-		{
-			return;
-		}
-		MemStateRead(tempbuffer.data, 1, tempbuffer.size, stream);//movie
-		MemStateSetOffset(fpos);//reset savestate position
-
-		rewind(Movie.fp);
-		fwrite(&(tempbuffer.data), 1, tempbuffer.size, Movie.fp);
-		rewind(Movie.fp);
-	}
-}
+// Le film n'est plus rangé dans les sauvegardes d'état (docs/SAVESTATE.md).
 
 //////////////////////////////////////////////////////////////////////////////
 

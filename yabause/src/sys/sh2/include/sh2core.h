@@ -445,6 +445,7 @@ typedef struct SH2_struct_s
       u32 leftover;
       u32 shift;
    } frc;
+   u8 frtTemp;  // registre TEMP du FRT (accès octet à FRC, OCRA/B, FICR) ; dans les sauvegardes (section SH-2 version 2)
 
    struct
    {
@@ -534,6 +535,13 @@ typedef struct SH2_struct_s
     u32 scuUntil;   // fin des écritures en tampon dans le SCU (zones derrière le SCU)
     u32 cacheMisses;
     u32 fetchNext;      // adresse de l'instruction suivante attendue (lecture d'instruction par le cache)
+    // Attente d'un DMA du SCU (docs/BUS_CYCLE_ETAPE_D.md) : temps de l'image = cycles + frameOff
+    // (frameOff posé au début de chaque image, yabause.c) ; une instruction dont l'accès au bus
+    // tombe pendant un DMA qui tient le bus est rejouée à l'instant où il le rend (dmaStallTo).
+    s32 frameOff;
+    u32 instrStart;     // cycles au début de l'instruction en cours (ExecSave)
+    u32 dmaStallTo;
+    u8 dmaStall;
 //ENd debug
 } SH2_struct;
 
@@ -607,8 +615,8 @@ void SH2TimersCatchUp(SH2_struct *context);
    (docs/modernisation/CACHE_SH2.md, outils/temps-sh7604). Genre de mémoire : 0 autre,
    1 BIOS, 2 RAM basse (bus de 16 bits), 3 RAM haute (SDRAM) ; derrière le SCU : 4 registres
    du SCU, 5 bloc CD, 6 port de données du bloc CD, 7 reste du bus A (cartouche), 8 VDP1,
-   9 VDP2, 10 SCSP. */
-#define SH2_MEMKINDS 11
+   9 VDP2, 10 SCSP, 11 reste du bus A (CS1, zone vide). */
+#define SH2_MEMKINDS 12   // 11 : bus A, CS1 et zone vide
 static INLINE void SH2BusQuarters(SH2_struct *sh, u32 q) {
   const u32 t = (u32)sh->busQ + q;
   sh->cycles += t >> 2;
@@ -617,11 +625,32 @@ static INLINE void SH2BusQuarters(SH2_struct *sh, u32 q) {
 static INLINE void SH2BusWait(SH2_struct *sh) {   // attend la fin de l'écriture en cours
   if ((s32)(sh->busUntil - sh->cycles) > 0) sh->cycles = sh->busUntil;
 }
+/* Bus partagé entre les deux SH-2 (docs/BUS_CYCLE_ETAPE_D.md, outils/temps-sh7604/scu/banc_2sh.sv) :
+   instant, en quarts de cycle depuis le début de l'image, où le bus du maître se libère. Tenu
+   seulement quand les accès sont faits dans l'ordre du temps (g_bus_arb : mode exact de
+   l'ordonnanceur et référence à un cycle) ; dans la sauvegarde (section SYS version 2). */
+extern u8 g_bus_arb;
+extern u32 g_bus_free_q;
+void SH2BusClaim(SH2_struct *sh, u32 occQ);              // attend le bus partagé, le tient occQ quarts
+void SH2BusFrameStart(u32 frame_cycles);                 // début d'image : le temps repart de zéro
+u64 *SH2BusFrameBase(void);                              // début de l'image depuis le début de l'émulation (phase du SCSP)
 void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur le bus
+void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr);   // id., adresse connue (attentes de la VRAM du VDP2)
+extern u32 (*SH2VramWaitHook)(u32 t, u32 addr);   // attente de la VRAM du VDP2 (vdp2.c), NULL sans VDP2
 void SH2BusWrite(SH2_struct *sh, int kind, int size);  // écriture (toujours sur le bus)
 void SH2BusHit(SH2_struct *sh);                         // lecture servie par le cache
+void SH2BusSetASR0(u32 asr0);                           // attentes du bus A (registre ASR0 de la SCU)
+/* Accès qui sort du processeur pendant un DMA du SCU (scu.c, g_scu_dma_busy) : attend que le
+   DMA rende le bus. Sous ExecSave, l'instruction est rejouée à cet instant (SH2_BUS_STALLED) ;
+   ailleurs, le processeur saute à cet instant et le DMA est fini sur-le-champ. */
+extern u8 g_scu_dma_busy;
+extern u8 g_exact_mode, g_exact_break;   // mode exact de l'ordonnanceur (sh2core.c, yabause.c)
+void SH2ExactBreak(void);
+void SH2DmaStall(SH2_struct *sh, int kind);
+#define SH2_DMA_STALL(ctx, addr) do { if (g_scu_dma_busy && (ctx) != NULL) { const u8 k__ = sh2MemKind[((addr) >> 16) & 0xFFF]; if (k__) SH2DmaStall((ctx), k__); } } while (0)
 extern u8 sh2MemKind[0x1000];
 int SH2CacheHasLine(SH2_struct *context, u32 addr);
+int SH2CacheReadFast(SH2_struct *context, u32 addr, int size, u32 *val);   // succès de cache seulement (recompilateur)
 int SH2CacheKeepLine(SH2_struct *context, u32 addr);
 int SH2CacheLineWord(SH2_struct *context, u32 addr, u16 *op);
 void SH2CacheFetch(SH2_struct *context, u32 pc);                          // genre de mémoire par tranche de 64 Ko (memory.c)
@@ -698,8 +727,8 @@ void FASTCALL DataArrayWriteLong(SH2_struct *context, u32 addr, u32 val);
 void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* mem, u32 addr, u16 data);
 void FASTCALL SSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* mem, u32 addr, u16 data);
 
-int SH2SaveState(SH2_struct *context, void ** stream);
-int SH2LoadState(SH2_struct *context, const void * stream, int version, int size);
+struct StateIO;
+void SH2StateSync(SH2_struct *context, struct StateIO *io);   // sauvegarde d'état (docs/SAVESTATE.md)
 
 extern SH2Interface_struct SH2Dyn;
 extern SH2Interface_struct SH2DynDebug;

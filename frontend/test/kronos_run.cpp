@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "host/libretro_host.h"
+#include "savestate.h"
 
 namespace fs = std::filesystem;
 
@@ -28,6 +29,29 @@ void write_ppm(const std::string& path, const std::vector<uint8_t>& rgb, unsigne
     std::fwrite(rgb.data(), 1, rgb.size(), f);
     std::fclose(f);
   }
+}
+
+std::vector<uint8_t> read_file(const std::string& path) {
+  std::vector<uint8_t> v;
+  if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+    std::fseek(f, 0, SEEK_END);
+    const long n = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    if (n > 0) {
+      v.resize(static_cast<size_t>(n));
+      if (std::fread(v.data(), 1, v.size(), f) != v.size()) v.clear();
+    }
+    std::fclose(f);
+  }
+  return v;
+}
+
+bool write_file(const std::string& path, const std::vector<uint8_t>& v) {
+  std::FILE* f = std::fopen(path.c_str(), "wb");
+  if (!f) return false;
+  const bool ok = std::fwrite(v.data(), 1, v.size(), f) == v.size();
+  std::fclose(f);
+  return ok;
 }
 
 uint64_t fnv(const std::vector<uint8_t>& v) {
@@ -72,13 +96,23 @@ void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
                "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--quiet] [--pace] [--reset-at N]\n"
+               "          [--fps-from N]       mesure : images par seconde de l'image N à la fin (moyenne, pire et\n"
+               "                               meilleure fenêtre d'une seconde), sur la sortie d'erreur\n"
+               "          [--readback]         mesure : relit l'image (read_rgb) après chaque image valide\n"
                "          [--son]              ajoute l'empreinte du son à la ligne de résultat\n"
-               "          [--state <fichier.yss>] [--state-at N]   charge une sauvegarde d'état à l'image N (120 par défaut)\n"
+               "          [--state-save <fichier> --state-save-at N]   sauvegarde d'état après l'image N\n"
+               "          [--state-load <fichier> [--frame-base N]]    charge une sauvegarde avant la première image ;\n"
+               "                               les images sont alors numérotées à partir de N + 1\n"
+               "          [--state-resave <fichier>]   réécrit l'état juste après le chargement (aller-retour)\n"
+               "          [--state-trace <fichier> [--state-trace-from N]]   une ligne par image : empreinte de l'état\n"
+               "                               par section, de l'image et du son\n"
+               "       %s --state-info <fichier>   affiche l'en-tête d'une sauvegarde (commit, arbre sale, jeu...)\n"
+               "          [--state <fichier.kss>] [--state-at N]   charge une sauvegarde d'état à l'image N (120 par défaut)\n"
                "          [--state-out <préfixe>] [--state-every N]   écrit une sauvegarde d'état toutes les N images\n"
                "          [--tap <bouton>:<début>:<période>]   appuie 4 images sur a, b, c, x, y, z, l, r, start, haut, bas, gauche, droite\n"
                "          [--banc <préfixe>]   banc matériel (tests/materiel) : s'arrête quand le programme de test\n"
                "                               a fini, écrit <préfixe>.bin (bloc de résultats) et les captures de scènes\n",
-               argv0);
+               argv0, argv0);
 }
 
 }  // namespace
@@ -91,7 +125,11 @@ int main(int argc, char** argv) {
   unsigned frames = 600, shot_every = 0, tap_start = 0;
   bool quiet = false, son = false;
   unsigned reset_at = 0;  // --reset-at N : redémarre la machine à l'image N
+  unsigned fps_from = 0;  // --fps-from N : chronométrage de l'image N à la fin
+  bool readback = false;  // --readback : relecture de chaque image (coût de la synchronisation GPU)
   bool pace = false;  // --pace : 60 images par seconde (comme un frontal), pour mesurer le processeur consommé au rythme réel
+  std::string state_save, state_load, state_resave, state_trace, state_info;
+  unsigned state_save_at = 0, frame_base = 0, state_trace_from = 0;
   std::vector<std::pair<std::string, std::string>> options;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -127,6 +165,16 @@ int main(int argc, char** argv) {
     else if (a == "--son") son = true;
     else if (a == "--vulkan") {}  // ancien choix du rendu : Vulkan est le seul
     else if (a == "--pace") pace = true;
+    else if (a == "--fps-from") fps_from = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--readback") readback = true;
+    else if (a == "--state-save") state_save = next();
+    else if (a == "--state-save-at") state_save_at = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--state-load") state_load = next();
+    else if (a == "--frame-base") frame_base = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--state-resave") state_resave = next();
+    else if (a == "--state-trace") state_trace = next();
+    else if (a == "--state-trace-from") state_trace_from = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--state-info") state_info = next();
     else if (a == "--reset-at") reset_at = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--option") {
       const std::string kv = next();
@@ -137,6 +185,15 @@ int main(int argc, char** argv) {
       usage(argv[0]);
       return 2;
     }
+  }
+  if (!state_info.empty()) {
+    // Sans cœur : l'en-tête se lit avec n'importe quelle version de kronos-run du même format.
+    const std::vector<uint8_t> data = read_file(state_info);
+    static char text[8192];
+    const int err = KssDescribe(data.data(), data.size(), text, sizeof text);
+    std::fputs(text, stdout);
+    if (err) std::fprintf(stderr, "erreur : %s\n", KssErrorText(err));
+    return err ? 1 : 0;
   }
   if (core.empty() || bios.empty() || disc.empty()) {
     usage(argv[0]);
@@ -170,6 +227,10 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::vector<uint8_t> last;
+    std::chrono::steady_clock::time_point fps_t0, fps_win_t0;
+    unsigned fps_win_f0 = 0;
+    double fps_min = 1e9, fps_max = 0, readback_s = 0;
+    unsigned readbacks = 0;
     unsigned pending_shot = 0;  // capture en attente d'une image valide (le cœur saute parfois des images)
     const auto pace_start = std::chrono::steady_clock::now();
     // Banc matériel : le programme de test tient un bloc de résultats en 0x06080000
@@ -182,8 +243,28 @@ int main(int argc, char** argv) {
     unsigned banc_attente = 0;
     bool banc_fini = false;
     double cadence = 0;
-    for (unsigned f = 1; f <= frames && !banc_fini; ++f) {
-      if (pace) std::this_thread::sleep_until(pace_start + std::chrono::microseconds(16683ll * (f - 1)));
+    std::FILE* trace = state_trace.empty() ? nullptr : std::fopen(state_trace.c_str(), "w");
+    if (!state_load.empty()) {
+      // Le cœur n'accepte un état qu'une fois le rendu démarré : une image d'abord.
+      const std::vector<uint8_t> data = read_file(state_load);
+      bool ok = false;
+      for (int k = 0; k < 5 && !ok; ++k) {
+        host.run_frame();
+        ok = host.load_state(data);
+      }
+      if (!ok) {
+        std::fprintf(stderr, "erreur : chargement de %s refusé\n", state_load.c_str());
+        return 1;
+      }
+      audio_frames = 0;
+      audio_hash = 14695981039346656037ull;
+      if (!state_resave.empty() && !write_file(state_resave, host.save_state())) {
+        std::fprintf(stderr, "erreur : écriture de %s\n", state_resave.c_str());
+        return 1;
+      }
+    }
+    for (unsigned f = frame_base + 1; f <= frame_base + frames && !banc_fini; ++f) {
+      if (pace) std::this_thread::sleep_until(pace_start + std::chrono::microseconds(16683ll * (f - frame_base - 1)));
       // Start enfoncé pendant 4 images toutes les `tap_start` images.
       unsigned boutons = (tap_start && f >= tap_start && (f % tap_start) < 4) ? (1u << RETRO_DEVICE_ID_JOYPAD_START) : 0;
       for (const Tap& t : taps)
@@ -204,9 +285,32 @@ int main(int argc, char** argv) {
       }
       if (reset_at && f == reset_at) host.reset();
       host.run_frame();
+      if (readback && host.frame_valid()) {
+        const auto r0 = std::chrono::steady_clock::now();
+        (void)host.read_rgb();
+        if (fps_from && f >= fps_from) readback_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - r0).count(), ++readbacks;
+      }
+      if (fps_from && f >= fps_from) {
+        // Chronométrage : temps total et fenêtres d'une seconde.
+        const auto t = std::chrono::steady_clock::now();
+        if (f == fps_from) fps_t0 = fps_win_t0 = t, fps_win_f0 = f;
+        const double win = std::chrono::duration<double>(t - fps_win_t0).count();
+        if (win >= 1.0) {
+          const double v = (f - fps_win_f0) / win;
+          fps_min = std::min(fps_min, v);
+          fps_max = std::max(fps_max, v);
+          fps_win_t0 = t;
+          fps_win_f0 = f;
+        }
+        if (f == frame_base + frames && f > fps_from)
+          std::fprintf(stderr, "fps : images %u à %u : %.1f im/s en moyenne (fenêtres d'1 s : %.1f à %.1f)\n", fps_from, f,
+                       (f - fps_from) / std::chrono::duration<double>(t - fps_t0).count(), fps_min, fps_max);
+        if (f == frame_base + frames && readbacks)
+          std::fprintf(stderr, "fps : %u relectures, %.2f ms en moyenne\n", readbacks, readback_s * 1e3 / readbacks);
+      }
       if (!state_out.empty() && state_every && f > state_at && (f - state_at) % state_every == 0) {
         const std::vector<uint8_t> etat = host.save_state();
-        if (std::FILE* out = std::fopen((state_out + "." + std::to_string(f) + ".yss").c_str(), "wb")) {
+        if (std::FILE* out = std::fopen((state_out + "." + std::to_string(f) + ".kss").c_str(), "wb")) {
           std::fwrite(etat.data(), 1, etat.size(), out);
           std::fclose(out);
         }
@@ -216,8 +320,24 @@ int main(int argc, char** argv) {
         cadence = host.av_info().timing.fps;
         if (std::getenv("KRONOS_TRACE")) std::fprintf(stderr, "[kronos-run] image %u : cadence du cœur %.2f images par seconde\n", f, cadence);
       }
-      if (!shot.empty() && ((shot_every && f % shot_every == 0) || f == frames)) pending_shot = f;
-      if ((pending_shot || f == frames) && host.frame_valid()) {
+      if (trace && f >= state_trace_from) {
+        const std::vector<uint8_t> rgb = host.frame_valid() ? host.read_rgb() : std::vector<uint8_t>();
+        std::fprintf(trace, "%u %s image=%016llX son=%016llX\n", f, host.state_fingerprint().c_str(),
+                     static_cast<unsigned long long>(fnv(rgb)), static_cast<unsigned long long>(audio_hash));
+      }
+      if (!state_save.empty() && f == state_save_at) {
+        const std::vector<uint8_t> data = host.save_state();
+        if (data.empty() || !write_file(state_save, data)) {
+          std::fprintf(stderr, "erreur : sauvegarde d'état refusée ou non écrite (%s)\n", state_save.c_str());
+          return 1;
+        }
+        if (!quiet) std::fprintf(stderr, "état sauvé à l'image %u : %s (%zu octets)\n", f, state_save.c_str(), data.size());
+        audio_frames = 0;   // le son se compare à partir de la sauvegarde
+        audio_hash = 14695981039346656037ull;
+      }
+      const unsigned last_frame = frame_base + frames;
+      if (!shot.empty() && ((shot_every && f % shot_every == 0) || f == last_frame)) pending_shot = f;
+      if ((pending_shot || f == last_frame) && host.frame_valid()) {
         last = host.read_rgb();
         if (pending_shot) write_ppm(shot + "." + std::to_string(pending_shot) + ".ppm", last, host.frame_width(), host.frame_height());
         pending_shot = 0;
@@ -274,6 +394,7 @@ int main(int argc, char** argv) {
         }
       }
     }
+    if (trace) std::fclose(trace);
     if (!banc.empty() && !banc_fini) {
       std::fprintf(stderr, "erreur : le programme de test n'a pas terminé en %u images\n", frames);
       const std::vector<uint8_t> bloc = host.read_work_ram(banc_offset, 0x24000);

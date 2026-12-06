@@ -314,6 +314,12 @@ int ScuInit(void);
 void ScuDeInit(void);
 void ScuReset(u8 powering_up);
 void ScuExec(u32 timing);
+/* Moteur de DMA daté (scu.c) : instant où un accès d'un SH-2 au temps t vers une zone de genre
+   kind (sh2MemKind) peut se faire ; début d'image (temps remis à zéro) ; temps de la SCU. */
+u32 ScuDmaBusWait(u32 t, int kind);
+void ScuFrameStart(void);
+u32 ScuNow(void);
+u32 ScuNextEvent(void);   // mode exact de l'ordonnanceur
 extern u8 ScuCPUBAccess();
 
 u8 FASTCALL	ScuReadByte(SH2_struct *sh,u8*, u32);
@@ -367,8 +373,6 @@ int ScuDspAddCodeBreakpoint(u32 addr);
 int ScuDspDelCodeBreakpoint(u32 addr);
 scucodebreakpoint_struct *ScuDspGetBreakpointList(void);
 void ScuDspClearCodeBreakpoints(void);
-int ScuSaveState(void ** stream);
-int ScuLoadState(const void * stream, int version, int size);
 
 #ifdef __cplusplus
 }

@@ -266,6 +266,7 @@ typedef struct {
    u32 firstprogaddr;
    u32 firstprogsize;
    u64 gameid;
+   u32 ipcrc;   // CRC32 du premier secteur du disque (identifie le jeu dans les sauvegardes d'état)
 } ip_struct;
 
 extern Cs2 * Cs2Area;
@@ -384,8 +385,6 @@ partition_struct * Cs2ReadUnFilteredSector(u32 rufsFAD);
 int Cs2ReadFilteredSector(u32 rfsFAD, partition_struct **partition);
 u8 Cs2GetIP(int autoregion);
 u8 Cs2GetRegionID(void);
-int Cs2SaveState(void ** stream);
-int Cs2LoadState(const void * stream, int version, int size);
 u32 Cs2GetMasterStackAdress(void);
 u32 Cs2GetSlaveStackAdress(void);
 u64 Cs2GetGameId();

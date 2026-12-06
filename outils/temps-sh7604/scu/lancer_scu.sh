@@ -3,6 +3,7 @@
 # le SCU du cœur MiSTer, en simulation (Verilator dans l'image Docker kronos-verilator).
 #
 #   outils/temps-sh7604/scu/lancer_scu.sh
+#   PROG=prog_dma.S RESUME=resume_dma.py outils/temps-sh7604/scu/lancer_scu.sh   (durées des DMA du SCU)
 #
 # Mêmes prérequis que ../lancer.sh (copie du cœur MiSTer, Docker, compilateur sh-elf).
 # Sortie : obj/m.txt (marques datées) et le tableau de resume_scu.py.
@@ -35,7 +36,8 @@ t = remplace(t, "module SCU_DSP (", "module SCU_DSP import SCUDSP_PKG::*; (")
 (dst / "DSP.sv").write_text(t)
 (dst / "DSP_PKG.sv").write_text((src / "DSP_PKG.sv").read_text())
 PY
-"${SH_ELF}gcc" -m2 -mb -nostdlib -c prog_scu.S -o obj/prog.o
+PROG="${PROG:-prog_scu.S}"; RESUME="${RESUME:-resume_scu.py}"
+"${SH_ELF}gcc" -m2 -mb -nostdlib -c "$PROG" -o obj/prog.o
 "${SH_ELF}ld" -T ../lien.ld obj/prog.o -o obj/prog.elf
 "${SH_ELF}objcopy" -O binary obj/prog.elf obj/prog.bin
 docker image inspect kronos-verilator >/dev/null 2>&1 || printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends verilator g++ make && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t kronos-verilator - >/dev/null
@@ -47,4 +49,4 @@ docker run --rm -u "$(id -u):$(id -g)" -v "$ici/..:/w" -w /w/scu kronos-verilato
     src/FRT.sv src/WDT.sv src/SCI.sv src/DIVU.sv src/MULT.sv src/MSBY.sv src/SH7604.sv ../modeles.sv \
     src/SCU_PKG.sv src/DSP_PKG.sv src/DSP.sv ram_scu.sv src/SCU.sv banc_scu.sv banc_scu.cpp >obj/verilator.log 2>&1 \
   && ./obj/banc_scu obj/prog.bin > obj/m.txt' || { tail -30 obj/verilator.log; exit 1; }
-python3 resume_scu.py < obj/m.txt
+python3 "$RESUME" < obj/m.txt

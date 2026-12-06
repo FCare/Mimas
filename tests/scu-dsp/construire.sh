@@ -31,6 +31,11 @@ if [ -f "$src/sys/scu/src/scudsp.c" ]; then
   "$CC" "${OPT[@]}" "${kflags[@]}" -c "$src/sys/scu/src/scudsp.c" -o "$sortie/scudsp.o"
   objs_k+=("$sortie/scudsp.o")
 fi
+# Primitives des sauvegardes d'état dont scu.c se sert (absentes des copies plus anciennes).
+if [ -f "$src/sys/state/src/savestate_io.c" ]; then
+  "$CC" "${OPT[@]}" "${kflags[@]}" -c "$src/sys/state/src/savestate_io.c" -o "$sortie/savestate_io.o"
+  objs_k+=("$sortie/savestate_io.o")
+fi
 "$CC" "${OPT[@]}" "${kflags[@]}" -I"$ici" -c "$ici/kronos_colle.c" -o "$sortie/kronos_colle.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -c "$ici/dspref.c" -o "$sortie/dspref.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -Wno-unused-function -c "$ici/banc.c" -o "$sortie/banc.o"

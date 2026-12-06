@@ -192,8 +192,9 @@ change n'est pas forcément une régression : comparer les planches.
   s'applique qu'en mode entrelacé.
   - Vérifié : VF2 (704x448 entrelacé), filtres adaptatif et bob, même empreinte qu'OpenGL ;
     options maillage amélioré et bandes améliorées sur Sega Rally, même empreinte qu'OpenGL.
-  - À FAIRE : filtres bilinéaire, bicubique, lignes de balayage et agrandisseurs (hq4x...),
-    inaccessibles depuis les options libretro actuelles.
+  - Lignes de balayage et agrandisseurs (hq4x, 4xBRZ, 6xBRZ) : faits ensuite (9faa781f6, voir
+    « Filtres de l'ancienne interface » plus bas) ; bilinéaire et bicubique : faits le 6 décembre
+    (branche `filtres-reductions`, voir le même paragraphe).
 
 - **Étape 5, déterminisme.** Deux causes trouvées :
   - le 68000 et le SCSP tournaient dans leur propre fil (`ScspAsynMainCpu`), une image entière
@@ -225,6 +226,15 @@ change n'est pas forcément une régression : comparer les planches.
   s'enchaînent avec des dépendances de sous-passe explicites.
   - Vérifié (sur llvmpipe, voir ci-dessous) : 4xBRZ et 6xBRZ lissent comme attendu, lignes de
     balayage visibles, interface autonome en 4xBRZ.
+  - **Bilinéaire et bicubique** (6 décembre 2026, branche `filtres-reductions`) : valeurs 1 et 2
+    de `kronos_video_filter_type` (anciens `AA_BILINEAR_FILTER`, `AA_BICUBIC_FILTER` d'OpenGL),
+    menu Affichage > Filtre de sortie de l'interface. Interpolation faite dans le shader
+    (`output_glsl.c` : 4 ou 16 points lus par texelFetch, l'échantillonneur reste au plus
+    proche) ; bicubique = noyau de Mitchell-Netravali B = 0, C = 0,75 de l'ancien filtre
+    OpenGL. Sortie de 4 fois l'image (2 fois au-delà de 300 lignes), 1 fois derrière un
+    agrandisseur. Vérifié sur la carte : Guardian Heroes image 1500, 1280x896, lissage visible,
+    orientation juste (écart moyen 1,6 au centre des points) ; sans filtre, empreinte inchangée.
+    Captures : `~/workspace/kronos-claude-filtres-captures/filtres-bilineaire-bicubique-planche.png`.
   - À VÉRIFIER : hq4x donne des bords proches d'un simple agrandissement ; à comparer à
     OpenGL. En OpenGL (libretro), ces filtres restent sans effet visible : l'image est
     ramenée à la taille du jeu.
@@ -556,6 +566,180 @@ change n'est pas forcément une régression : comparer les planches.
   - À FAIRE : SPIR-V mis en cache ; RBG sur le même principe ; retirer le tracé des cellules
     par le processeur quand Francois aura validé les images.
 
+- **RBG par ligne sur GPU, tracé des cellules retiré** (6 décembre 2026, demandes de Francois).
+  - RBG0 et RBG1 calculés par le même programme de fragment que les NBG (`vk_nbg.c`,
+    `kRbgBody`), d'après l'arithmétique du cœur MiSTer : virgule fixe 16.16 sur 32 bits,
+    chaque produit tronqué ; table de paramètres relue à chaque ligne par le fil VDP2
+    (`vknbg_rot_line`), Xst, Yst et l'adresse des coefficients accumulés ligne après ligne ;
+    coefficients par ligne ou par point, en VRAM ou en CRAM ; modes de paramètres 0 à 3 ;
+    hors zone (répétition, motif de dépassement, transparent, zone 512) ; bitmap ; couleur
+    de ligne tirée des coefficients. `KRONOS_VDP2_RBG=cpu` : ancien calcul (préparation par
+    le processeur puis compute), gardé comme référence.
+  - Le tracé des cellules des NBG par le processeur est retiré de `vidcs.c` (4900 → 2650
+    lignes) avec ses quadrilatères et son cache de motifs ; `KRONOS_VDP2_NBG` n'existe plus.
+  - Vérifié : banc matériel complet 945 → 1016 conformes sur 1139 (1019 sur 1148 en PAL),
+    aucune perdue ; les 66 scènes de rotation et de coefficients, toutes en écart avant, sont
+    conformes. Jeux : NiGHTS, VF2, Sega Rally, 3D Baseball changent d'un point au loin
+    (l'ancien calcul perdait un point passé le milieu de l'écran) ; sur 3D Baseball le
+    terrain montre maintenant une zone de terre à droite : **à montrer à Francois**.
+  - Mode 3 des coefficients sur un mot : format 1.12.2 du manuel (le cœur MiSTer range
+    autrement les deux bits de fraction) ; PROVISOIRE.
+  - Restent en écart au banc côté plans : bitmaps en palette quand l'adresse de CRAM
+    dépasse 3FFH en mode 0 (repli de la CRAM, corrigé par le fil du banc), 16 M de couleurs
+    (bit bas du bleu pris par le calcul de couleur), réduction 1/4 de NBG0/NBG1.
+  - À FAIRE : retirer l'ancien calcul RBG (rbg_compute.cpp, vk_rbg.c, atlas, quadrilatères,
+    suivi des pages lues) quand Francois aura validé les images ; fraction verticale en
+    agrandissement interne.
+
+## Sauvegardes d'état (branche `savestate`, 6 décembre 2026)
+
+Format KSS à sections (en-tête avec commit git, arbre sale et empreinte du diff, jeu, BIOS,
+réglages ; zlib et CRC par section), toutes les unités en champs explicites, ancien format
+YSS et code `MemState*` retirés. Le chargement est déterministe : la suite est bit à bit
+celle de l'exécution qui a continué (état, son, image), sur le BIOS et 17 jeux, avec les deux
+cœurs SH-2, première image affichée comprise. Convertisseur à part des anciens `.yss` :
+`outils/yss2kss.py`. Détail, outils et résultats : `docs/SAVESTATE.md`.
+
+## Sprites en double densité et double entrelacement du VDP1 (branche `sprites-double-densite`, 6 décembre 2026)
+
+Écart relevé par le banc (`E ENTRELACE DOUBLE SPRITES` : aucun sprite en 448 lignes, alors que MiSTer montre
+chaque ligne du tampon deux fois) : il venait de la recréation des tampons du VDP1 au changement de
+résolution, qui perdait leur contenu ; déjà corrigé dans `modernisation` par 3920c9b43 (branche
+`savestate`), que `banc-materiel` n'avait pas encore. Vérifié en remettant l'ancien code : l'écart revient
+à l'identique (92 160 points).
+
+Corrigé ensuite sur cette branche (sources : MiSTer `VDP1.sv` et `VDP2.sv`, Mednafen `vdp1_common.h` et
+`vdp2.cpp`, d'accord entre eux) :
+- double entrelacement du VDP1 (FBCR DIE) : au tracé à l'échelle 1, seules les lignes de la parité de DIL
+  sont tracées, la ligne y du tracé rangée à la ligne y/2 du tampon de 512 x 256 ; découpage et maillage
+  jugés sur les coordonnées du tracé (`vk_vdp1.c`, `vdp1_prog_compute.h`). Avant, toutes les lignes
+  étaient tracées dans un tampon de double hauteur, que le processeur relisait faux. Le tampon garde
+  donc sa disposition matérielle et l'image en double densité montre la ligne R/2 du tampon affiché,
+  avec ou sans DIE. Le tracé agrandi (2X, 4X) garde l'ancien procédé (PROVISOIRE, non exact) ;
+- DIE et DIL pris au départ du tracé, comme MiSTer (`Vdp1Regs->drawFBCR`, section VDP1 des sauvegardes
+  KSS en version 4) ;
+- composition entrelacée : la trame ODD = 1 va sur les rangées paires (MiSTer `WSCRNY = {SCRNY, ~ODD}`,
+  Mednafen `InterlaceField = !Odd`). Kronos les avait inversées, sans effet visible tant que le VDP1
+  traçait toutes les lignes ; avec le tracé exact, VF2 montrait ses rangées 2k et 2k + 1 échangées.
+
+Résultats :
+- banc matériel complet, NTSC et PAL : seules les 5 scènes `V1 ENTRELACE ...` changent, toutes en mieux
+  (polygones 67 141 → 20 mots en écart, déformés 69 478 → 6241, lignes 69 444 → 382) ; ce qui reste est
+  l'écart du tracé VDP1 hors entrelacement (mêmes ordres de grandeur que `V1 POLYGONES`, `V1 DEFORMES`,
+  `V1 LIGNES`). Aucune autre vérification ne bouge ;
+- 8 jeux de référence : 7 identiques ; VF2 (704 x 448) change sur les combattants, image équivalente à
+  l'œil (planche `~/workspace/kronos-deps/captures/double-entrelacement-avant-apres.png`) ;
+- 36 jeux : 34 identiques ; True Pinball (640 x 512) réparé (la table était coupée en deux et brouillée,
+  elle est maintenant entière) ; Astra Superstars (640 x 448) : seul le fond animé change de phase ;
+- sauvegardes d'état : VF2, True Pinball et Burning Rangers identiques sur 100 images après chargement.
+
+## Son et 68000 exacts (branche `son-68k`, 6 décembre 2026)
+
+Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé contre MiSTer ;
+68000 avec erreurs d'adresse, interruptions et STOP exacts.
+
+- **SCSP en mode exact** (par défaut ; `KRONOS_SCSP_MODE=horizons` : ancien fil son d'une
+  ligne) : le 68000 et le SCSP avancent dans le fil principal et sont rattrapés à la date de
+  l'accès avant tout accès d'un SH-2 ou de la SCU aux registres du SCSP ou à la mémoire son,
+  et à la fin de chaque tranche ; les débordements de minuterie autorisés dans MCIEB bornent
+  la tranche, l'interruption vers la SCU tombe donc à sa date ; celles que lève le 68000
+  (MCIPD bit 5) ou la fin d'un DMA partent au plus tard à la fin de la tranche (128 cycles
+  SH-2 au plus). Temps du son : cycles du 68000 depuis le début de l'image ; date d'un SH-2 :
+  `SH2_struct.cycles`, au prorata des durées de l'image. Limite : sur une tranche, l'esclave
+  passe après le maître ; un accès de l'esclave daté avant la fin de la tranche du maître voit
+  le son à la date déjà atteinte (jamais de retour en arrière).
+- **Points de contact avec l'ordonnanceur** (fil « bus et SH-2 exacts au cycle ») :
+  `sh2RunSpan` borne la tranche par `ScspExactNextEvent(MSH2->cycles)` et appelle
+  `ScspExactSyncTo(MSH2->cycles)` après `ScuExec` ; `YabauseEmulate` appelle
+  `ScspExactFrameBegin` (somme de la table des décilignes sur l'image) au début et
+  `ScspExactFrameEnd` à la fin (à la place du rendez-vous de ligne) ; les accès SH-2 dans
+  `scsp.c` datent par `context->cycles` (par `MSH2->cycles` pour la SCU). `SyncSh2And68k`
+  (50 cycles par accès à la mémoire son) n'est pas touché.
+- **Minuteries et interruptions du SCSP** d'après `SCSP.sv` : compteur de cadence commun,
+  interruption au passage de FF à 00 (MiSTer et Mednafen d'accord : un top de plus que la
+  formule du manuel), remise à 0 ; niveau vers le 68000 recalculé et qui retombe, priorités de
+  MiSTer (10, 8, 7, 6, 5, 4 ; puis 9, 3-0 : PROVISOIRE, sources que MiSTer n'émule pas) ;
+  vers la SCU, front montant de MCIPD & MCIEB ; bit 5 de SCIPD et MCIPD écrit tel quel.
+  Kronos ne faisait que monter le niveau du 68000 (Musashi l'effaçait à la prise).
+- **68000** (`tests/m68k`) : erreurs d'adresse 178 112 / 178 112 tests identiques à FX68K ;
+  interruptions et STOP 12 720 / 12 720 scénarios identiques à FX68K (prise au dernier cycle
+  de bus, acquittement synchronisé sur E, STOP sans coût pour l'hôte).
+- **DSP du SCSP** (`tests/scsp-dsp`) contre `SCSP.sv` simulé : décaleur sur 26 bits, accès à
+  la mémoire seulement après les pas impairs, mot lu converti à IWT selon le NOFL d'il y a
+  deux pas, écriture qui charge le mot lu (PROVISOIRE), lecture repliée au-delà de 40000H
+  mots, instruction armée par son dernier mot (DSP_MPRO_SET). Mednafen diffère maintenant.
+- **Arbitrage** (règle de Francois du 6 décembre 2026, soir : manuel d'abord ; s'il n'est pas
+  clair, MiSTer ; s'il est clair et que MiSTer et Mednafen sont d'accord contre lui, eux) :
+
+  | Choix | Manuel ST-077-R2 | MiSTer | Mednafen | Retenu |
+  |---|---|---|---|---|
+  | Durée des minuteries | formule (FFH - TIM) cycles, mais table 4.37 : 1 à 256 cycles, soit (100H - TIM) : pas clair | 100H - TIM | 100H - TIM | MiSTer et Mednafen |
+  | Cadence des minuteries | 1 top tous les 2^TxCTL échantillons | compteur commun | compteur commun | MiSTer |
+  | Bit 5 de SCIPD / MCIPD écrit à 0 | clair : « 0 est sans effet » (table 4.38) | recopie le bit | sans effet | **manuel** (changé) |
+  | Priorités des interruptions vers le 68000 | muet | 10, 8, 7, 6, 5, 4 | OU des niveaux | MiSTer |
+  | Niveau qui retombe à l'acquittement | implicite (SCIRE efface la demande) | oui | oui | MiSTer et Mednafen |
+  | Front vers la SCU | muet (côté SCU) | front | niveau | MiSTer |
+  | DSP : six corrections | muet sauf « au plus 64 accès mémoire par échantillon » | voir `tests/scsp-dsp/LISEZMOI.md` | | MiSTer (manuel pour les 64 accès) |
+  | 68000 (erreurs d'adresse, interruptions, STOP) | manuels Sega muets ; référence : FX68K, tiré du microcode | | | FX68K |
+- **Sauvegardes** : section SCSP version 2 (`docs/SAVESTATE.md`) ; `savestate.sh` : VF2 et
+  Guardian Heroes identiques sur 300 images après chargement, aller-retour identique.
+- **Non-régression** (6000 images, contre la base d75bd894e) : NiGHTS, Daytona, Guardian Heroes,
+  Sega Rally, Virtual Hydlide, Alone in the Dark identiques ; VF2 (démo de combat, l'horloge du
+  combat décalée d'une image à partir de l'image 2500, même scène : planche
+  `~/workspace/kronos-deps/captures/son-68k-vf2-avant-apres.png`) et 3D Baseball (seule
+  l'image 6000 diffère, un joueur à une image d'écart : `son-68k-3dbaseball-avant-apres.png`)
+  décalés, dans les deux modes (exact et horizons) : l'effet vient des minuteries, des
+  interruptions ou du 68000, pas du rattrapage. Le son change sur tous les jeux.
+- **Banc matériel** (NTSC) : 1276 conformes sur 1384 contre 1278 pour la base ; seules
+  différences : MINUTERIE A TIM FE CTL 3 et TIM F8 CTL 7 passent en écart (le manuel compte
+  FFH - TIM cycles, MiSTer et Mednafen d'accord en comptent un de plus : écart à la doc
+  justifié, à reporter dans l'attendu du banc par le fil qui le tient) et FRT TICS PAR IMAGE
+  (relevé, 1 tic).
+
+## Mode sans synchro et relecture rapide (branche `no-vsync`, 6 décembre 2026)
+
+- Interface autonome : `--no-vsync` ou menu Affichage > « Sans synchro (vitesse maximale) »
+  (`no_vsync=1` dans `kronos.ini`) : émulation non cadencée, présentation MAILBOX, sinon
+  IMMEDIATE, repli FIFO ; images par seconde réelles dans le titre. Intro de Sega Rally avec
+  affichage : 116 im/s (machine chargée). Le son n'est pas utilisable dans ce mode (mesure).
+- Relecture de l'image par l'hôte (`read_rgb`) : 21,5 ms → 0,46 ms ; kronos-run avec relecture
+  sur l'intro de Sega Rally 32,6 → 109 im/s. Cause : mémoire mappée non mise en cache. Détail
+  dans `VULKAN.md`, « Mode sans synchro et relecture de l'image ».
+- L'affichage de l'interface tient le verrou de la file Vulkan partagée avec le cœur.
+- `kronos-run --fps-from N` et `--readback` pour mesurer.
+
+## Tracé exact du VDP1 (branche `vdp1-exact`, 6 décembre 2026)
+
+Demande de Francois : un tracé du VDP1 identique au VDP1 de MiSTer au point près, écritures
+multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Proposition et état :
+`docs/modernisation/VDP1_EXACT.md` (section 9) ; banc : `tests/vdp1` (LISEZMOI.md).
+
+- Port C de l'automate de MiSTer (`sys/vdp1/src/vdp1_exact.c`) : 10 000 états aléatoires sur
+  10 000 identiques à MiSTer simulé, écriture par écriture. Le marcheur tourne dans le fil des
+  SH-2 et envoie les lignes au fil VDP1 ; le GPU trace chaque ligne et applique les écritures de
+  chaque mot du tampon dans l'ordre (`vdp1x_glsl.h`, `vk_vdp1x.inc`).
+- Fusionné dans `modernisation` le 6 décembre 2026 sur accord de Francois. Banc matériel : 1323 conformes sur 1384 (1278 avec l'ancien tracé), aucun recul hors quatre
+  relevés tirés du manuel que MiSTer contredit (arrondi de la demi-transparence, anticrénelage de
+  la ligne à 45°) : attendus changés.
+- PROVISOIRE : durées des commandes calées sur MiSTer simulé (écart médian 1 à 6 %), la simulation
+  servant les mémoires sans attente ; coupure du lot à une écriture en VRAM sur une texture en lecture ; mémoire de la file
+  de motifs estimée pour les rangées d'un motif.
+- Section VDP1 des sauvegardes d'état en version 5.
+- Règle de Francois du 6 décembre au soir (manuel corrigé d'abord) : demi-transparence en `(a + b) / 2` (manuel et Mednafen contre MiSTer), dans le tracé exact et dans la simulation de MiSTer du banc ; anticrénelage des lignes gardé (manuel muet, MiSTer). Banc : 1331 conformes sur 1384.
+- Restent en écart (comme avant) : tampon du VDP1 en 8 bits et en rotation, scènes de double
+  entrelacement du banc.
+
+## Bus au cycle et étape D (branche `bus-cycle-exact`, 6 décembre 2026)
+
+Détail, mesures et sources : `docs/BUS_CYCLE_ETAPE_D.md`. Mode exact de l'ordonnanceur
+(`KRONOS_SCHED=exact`) : mêmes traces que la référence à un cycle, par fenêtres, recompilateur
+compris ; bus partagé des deux SH-2 et du DMAC, créneaux de la VRAM du VDP2 (VDP2 de MiSTer
+simulé) et de la mémoire du SCSP, en mode exact seulement. Lecture d'instruction en RAM basse et
+mode indirect de la SCU mesurés (tous modes).
+- PROVISOIRE : esclave qui garde le bus sur des accès enchaînés (MiSTer) non reproduit ; DMA de la
+  SCU vers la VRAM du VDP2 sans créneaux ; SCSP d'après lecture de `SCSP.sv` (voix et DSP non pris
+  en compte) ; durée du DMA du DSP de la SCU (`scudsp.c`).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
@@ -743,8 +927,8 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   RAM basse, accès directs du dynarec avec ces coûts. 44 vérifications du cache dans le banc
   matériel, toutes conformes. Le cache est toujours émulé (option `kronos_usecache` sans
   effet, demande de Francois) et le dynarec lit ses instructions par le cache dans son code
-  natif. PROVISOIRE : bus A et B sans attente, quelques coûts déduits par proportion, état du
-  cache et du bus hors des sauvegardes. À FAIRE : le dynarec a perdu une partie de son avance
+  natif. PROVISOIRE : bus A et B sans attente, quelques coûts déduits par proportion (état du
+  cache et du bus écrits dans les sauvegardes depuis la branche `savestate`). À FAIRE : le dynarec a perdu une partie de son avance
   (succès de cache des instructions et des données traités par appel de fonction).
 
 - Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
@@ -764,4 +948,73 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   caches du SH7604 conforme. `lancer.sh --tout` fait les deux passes en parallèle (2 min 30) et
   les scènes sont comparées en parallèle. PROVISOIRE : onze scènes de réduction de NBG0/NBG1
   rendues différemment d'un lancement à l'autre par Kronos (marquées `~` dans les références,
-  statut seul comparé) ; cause à trouver dans le rendu Vulkan (`tests/materiel/ECARTS.md`).
+  statut seul comparé) ; réglé depuis, voir « Réductions des NBG : déterminisme » ci-dessous.
+
+- **Réductions des NBG : déterminisme** (6 décembre 2026, branche `filtres-reductions`).
+  - Cause : l'ancien tracé des cellules par le processeur (retiré en 7cdae5e85) dessinait chaque
+    cellule en quadrilatère texturé tiré d'un atlas et échantillonnait au centre du point d'écran,
+    soit (compteur + 0,5) × incrément. En réduction exacte (×1/2, ×1/4, et certaines positions de
+    X2AB avec fraction) chaque échantillon tombe pile sur la frontière de deux points de l'atlas : le
+    point retenu dépend de l'arrondi flottant des coordonnées interpolées, donc de la position de la
+    cellule dans l'atlas et du découpage en bandes, qui variaient d'un lancement à l'autre (atlas et
+    cache des motifs remplis par le fil VDP2). D'où des points isolés différents le long des bords de
+    cellules. Le déclencheur exact de la variation de la liste de quadrilatères n'a pas été isolé : ce
+    code n'existe plus.
+  - Correction : le calcul des NBG ligne par ligne sur le GPU (b6fd2a833, `vk_nbg.c`) prend la
+    coordonnée du manuel en entiers, partie fractionnaire jetée, sans atlas ni cache ni dépendance au
+    fil : déterministe par construction. Aucun nouvel état émulé (rien à ajouter aux KSS).
+  - Preuve : tranche « plans » du banc (`BANC_TRANCHES=4`, 615 scènes) jouée 5 fois avec le cœur de
+    la branche, une prise du verrou par passe : les 615 captures identiques octet pour octet entre les
+    5 passes. Le cœur 7cc2e4720 avec `KRONOS_VDP2_NBG=cpu` (ancien tracé), 2 passes : 6 scènes de
+    réduction diffèrent (`Z N0 016C X200 Y200 E/F`, `Z N0 016C X2AB Y7FF E/F`, `Z N1 016C X400 Y400 F`,
+    `Z N1 256C X200 Y200 E`), toutes de la liste des onze ; aucune autre. Planche :
+    `~/workspace/kronos-claude-filtres-captures/reductions-determinisme-avant-apres.png`.
+  - Sources : réduction à la moitié (8 scènes `X200`) : Kronos = modèle du manuel = VDP2 de MiSTer
+    simulé (`vdp2sim`, 0 point d'écart) ; Mednafen fait le même calcul (`T_DrawNBG` : `xc >> 8`,
+    `xc += xcinc`). Réduction au quart (8 scènes `X400`, `X2AB`) : Kronos = manuel = Mednafen ; MiSTer
+    diverge, la 3e cellule de chaque groupe de 8 points prend la palette et le retournement de la 2e
+    (et sur NBG1 la 4e cellule n'est pas affichée). Règle retrouvée au point près sur les 8 scènes ;
+    dans le code de MiSTer elle vient d'un indice de place partagé avec la réduction à la moitié en
+    256 couleurs, ce qui ressemble à une erreur du cœur. Kronos a été aligné sur MiSTer (d9e029de9),
+    puis ramené au manuel et à Mednafen (règle de Francois du 6 décembre 2026, 19 h 33 UTC : le manuel corrigé prime ; quand il est clair, MiSTer seul ne l'emporte pas) : écart MiSTer non suivi,
+    les 8 scènes restent en écart dans les références (`tests/materiel/MISTER.md`). Planche :
+    `~/workspace/kronos-claude-filtres-captures/reduction-quart-kronos-mister.png`.
+
+## Écarts du banc matériel corrigés (branche `ecarts-banc`, 6 décembre 2026)
+
+Branche partie de `modernisation` (b6fd2a833) avec `banc-materiel` (99621bd58) fusionnée, non
+fusionnée dans `modernisation` (accord de Francois attendu). Détail des correctifs, de leurs sources
+et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de l'émulateur ».
+
+- Banc matériel : 955 conformes sur 1194 avant (NTSC), 1016 sur 1226 après (section SMPC en plus).
+- Corrigé : CRAM repliée (mode 0 écrit dans les deux moitiés, indice sur 11 bits) ; décalage de couleur
+  exact (toute image sortait avec +1 par composante) ; code transparent RVB du VDP1 au bit 15 ; fenêtres
+  aux coordonnées hors de l'écran ; SMPC (SETTIME, OREG31, octets d'état, durée des commandes) ; rapport
+  du fond en deuxième image ; CEF du VDP1 à l'écriture de PTMR = 1.
+- Conséquence pour la non-régression : toutes les empreintes d'image changent (une unité sur 8 bits),
+  et la durée des commandes du SMPC décale d'une image ou plus trois jeux de la campagne (Batsugun,
+  Konami Antiques MSX, Astra Superstars). Les campagnes se comparent donc point par point avec une
+  tolérance, pas par empreinte ; les empreintes de référence sont à réenregistrer à la fusion.
+- PROVISOIRE : durée d'INTBACK avec périphériques inchangée (hors du banc) ; `SNDON DUREE` en écart en
+  PAL (la durée d'une commande est comptée par pas de ligne, 20 cycles du SMPC de jeu).
+- Non traité ici : RBG (refaits par le fil « rendu Vulkan seul »), tracé exact du VDP1, tampon du VDP1
+  en 8 bits, en rotation et en double entrelacement, compteurs H et V.
+- Suite (6 décembre, matin), après refusion de `modernisation` (RBG par ligne) et du banc à jour :
+  banc 1278 conformes sur 1384 (NTSC), 1282 sur 1393 (PAL), aucun recul. Corrigé : bloc CD (table
+  des matières et informations de fichier en 32 bits, Get Hardware Info, PROVISOIRE d'après
+  Mednafen ; un transfert de données ferme le transfert d'informations) ; registre TEMP du FRT
+  (une retenue entre les deux octets faussait FRC de 256 : c'était le « FRT 16 fois trop vite ») ;
+  SCSP qui perdait la part de ligne inférieure à un échantillon (2 échantillons par ligne au lieu de
+  2,8, rattrapage en fin d'image) ; diviseur du SH-2 (SIGFPE sur 80000000H / FFFFFFFFH, dépassement
+  comme le DIVU de MiSTer) ; WDT qui débordait à chaque image. Détail : `tests/materiel/ECARTS.md`.
+- Campagne des 36 jeux (`frontend/test/jeux-vdp2.txt`, 6000 images) : les 36 vont au bout, 1499 s
+  au total contre 2094 s avec les binaires de jeux-final (même machine, six jeux à la fois). Un jeu
+  prend de 26 à 59 s. `jeux.sh` lance au plus six jeux (borné par la mémoire disponible, 3 Go par
+  jeu ; un kronos-run prend 1,2 Go, stable), arrête un jeu au bout de 5 min (« DÉLAI DÉPASSÉ »),
+  relève la durée de chaque jeu, et ne prend le verrou commun que par lot.
+- Athlete Kings (Europe) : écran noir à partir de l'image 600, déjà avant ces correctifs (binaires
+  de `modernisation` et d'avant la branche). Le SH-2 attend « OK » (4F4BH en 3C2AH de la mémoire du
+  son) du pilote son chargé à l'image 622 ; le 68000 se perd une quarantaine d'images après SNDON.
+  Le jeu marche avec l'ancien fil son (KRONOS_SCSP_THREAD=1), pas en mode synchrone ni en horizons :
+  défaut du 68000 entrelacé avec les SH-2, À FAIRE (trace du 68000 comparée entre les deux modes).
+- Fins de ligne : deux commits (CD, SMPC) avaient converti des fichiers CRLF en LF ; rétablis.

@@ -137,12 +137,6 @@ static void M68KDummySetWriteB(UNUSED M68K_WRITE *Func) {
 static void M68KDummySetWriteW(UNUSED M68K_WRITE *Func) {
 }
 
-static void M68KDummySaveState(UNUSED void ** stream) {
-}
-
-static void M68KDummyLoadState(UNUSED const void * stream) {
-}
-
 M68K_struct M68KDummy = {
 	0,
 	"Dummy 68k Interface",
@@ -168,7 +162,5 @@ M68K_struct M68KDummy = {
 	M68KDummySetReadB,
 	M68KDummySetReadW,
 	M68KDummySetWriteB,
-	M68KDummySetWriteW,
-	M68KDummySaveState,
-	M68KDummyLoadState
+	M68KDummySetWriteW
 };

@@ -61,12 +61,19 @@ if [ -f "$src/core/sh2/sh2_kronos/src/sh2dyn.c" ]; then
   objs_dyn=("$sortie/sh2dyn.o")
 fi
 
+# Primitives des sauvegardes d'état dont sh2int.c se sert (absentes des copies plus anciennes).
+objs_etat=()
+if [ -f "$src/sys/state/src/savestate_io.c" ]; then
+  compile_kronos "$src/sys/state/src/savestate_io.c" "$sortie/savestate_io.o"
+  objs_etat=("$sortie/savestate_io.o")
+fi
+
 "$CC" "${OPT[@]}" "${kflags[@]}" -I"$ici" -c "$ici/kronos_glue.c" -o "$sortie/kronos_glue.o"
 # Le listing du manuel accède à SR par une structure de champs de bits posée dessus et
 # contient des instructions sans effet (fautes d'impression laissées telles quelles).
 "$CC" "${OPT[@]}" -Wall -Wextra -Wno-unused-value -fno-strict-aliasing -c "$ici/sh2ref.c" -o "$sortie/sh2ref.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -c "$ici/banc.c" -o "$sortie/banc.o"
-"$CC" ${LDFLAGS:-} -o "$sortie/banc" "$sortie/banc.o" "$sortie/sh2ref.o" "$sortie/kronos_glue.o" "$sortie/sh2int.o" "$sortie/sh2_opcodes.o" "${objs_dyn[@]}"
+"$CC" ${LDFLAGS:-} -o "$sortie/banc" "$sortie/banc.o" "$sortie/sh2ref.o" "$sortie/kronos_glue.o" "$sortie/sh2int.o" "$sortie/sh2_opcodes.o" "${objs_dyn[@]}" "${objs_etat[@]}"
 "$CC" ${LDFLAGS:-} "${OPT[@]}" -Wall -Wextra -o "$sortie/sst_sh4" "$ici/sst_sh4.c" "$sortie/sh2ref.o"
 "$CC" ${LDFLAGS:-} "${OPT[@]}" -Wall -Wextra -o "$sortie/verif_decodage" "$ici/verif_decodage.c" "$sortie/sh2ref.o"
 echo "construit dans $sortie"

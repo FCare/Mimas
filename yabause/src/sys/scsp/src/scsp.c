@@ -89,6 +89,7 @@
 #include <stdarg.h>
 #include <math.h>
 #include <limits.h>
+#include <string.h>
 #include <stdbool.h>
 
 #include "cs2.h"
@@ -101,6 +102,7 @@
 #include "yui.h"
 #include "scsp.h"
 #include "scspdsp.h"
+#include "savestate.h"
 #include "threads.h"
 #include "vdp2.h"
 
@@ -280,6 +282,7 @@ static void hz_sh2_write(u8 reg, u8 size, u32 addr, u32 val) {
   hz_log_push(&hz_sh2_log, reg, size, addr, val);
   if (hz_sh2_log.n >= 65536) ScspHorizonIdle();
 }
+static INLINE void ScspExactSync(SH2_struct *context);  /* mode exact : rattrape le son avant un accès */
 static int hz_snd_logging(void) { return g_scsp_horizon && tls_sound_thread && !tls_applying; }
 void ScspHorizonIdle(void);
 static void hz_join(void);
@@ -1934,114 +1937,71 @@ scsp_round (double val)
 ////////////////////////////////////////////////////////////////
 // Interrupts
 
-static INLINE void
-scsp_trigger_main_interrupt (u32 id)
-{
-  SCSPLOG ("scsp main interrupt accepted %.4X\n", id);
-  scsp.mintf();
-}
+/* Interruptions (d'après SCSP.sv de MiSTer, décembre 2026).
+   - Vers le 68000 : le niveau est un état, recalculé à chaque changement de SCIPD, SCIEB
+     ou SCILV, et il retombe à 0 (Kronos ne faisait que le monter : le 68000 restait
+     interrompu après son acquittement). C'est le niveau du bit en attente et autorisé le
+     plus prioritaire, dans l'ordre 10, 8, 7, 6, 5, 4 (MiSTer), lu dans SCILV0-2 au rang du
+     bit (rang 7 pour les bits 7 à 10). Les bits 9 et 3 à 0 (MIDI, entrées externes), que
+     MiSTer n'émule pas, viennent ensuite dans cet ordre : PROVISOIRE. Mednafen combine les
+     niveaux autrement (OU des trois lignes) : MiSTer l'emporte. Le 68000 prend un
+     autovecteur (SCAVEC_N = cycle d'acquittement).
+   - Vers la SCU : la ligne vaut (MCIPD & MCIEB) != 0 ; la SCU ne voit que son front
+     montant (SCU.sv : SCSP_REQ = !IRQS_N & IRQS_N_OLD). Kronos envoyait une demande à
+     chaque bit levé, même quand la ligne était déjà active.
+   - Bit 5 de SCIPD et MCIPD (interruption logicielle) : écrire 1 la lève, écrire 0 est sans
+     effet (manuel ST-077, table 4.38, clair ; Mednafen d'accord) ; MiSTer recopie le bit écrit.
+   Règle de Francois (6 décembre 2026, soir) : le manuel fait foi ; s'il n'est pas clair, MiSTer ;
+   s'il est clair mais que MiSTer et Mednafen sont d'accord contre lui, MiSTer et Mednafen.
+   Priorités entre interruptions en attente : le manuel n'en dit rien, on suit MiSTer. */
+static u32 scsp_irq_level = 0;   /* niveau présenté au 68000 */
+static int scsp_main_line = 0;   /* ligne d'interruption vers la SCU */
 
 void scsp_check_interrupt() {
-  unsigned mask_test;
-  unsigned lvmasked[3];
-  unsigned level = 0;
-
-  mask_test = scsp.scipd & scsp.scieb;
-  if (mask_test &~0xFF)
-    mask_test = (mask_test & 0xFF) | 0x80;
-
-  lvmasked[0] = (scsp.scilv0 & mask_test) << 0;
-  lvmasked[1] = (scsp.scilv1 & mask_test) << 1;
-  lvmasked[2] = (scsp.scilv2 & mask_test) << 2;
-
-  for (unsigned i = 0; i < 8; i++)
+  static const u8 order[11] = { 10, 8, 7, 6, 5, 4, 9, 3, 2, 1, 0 };
+  const u32 pend = scsp.scipd & scsp.scieb;
+  u32 level = 0;
+  int i;
+  for (i = 0; i < 11; i++)
   {
-    unsigned l = (lvmasked[0] & 0x1) | (lvmasked[1] & 0x2) | (lvmasked[2] & 0x4);
-
-    if (l > level)
-      level = l;
-
-    lvmasked[0] >>= 1;
-    lvmasked[1] >>= 1;
-    lvmasked[2] >>= 1;
+    const u32 b = order[i];
+    if (pend & (1u << b))
+    {
+      const u32 r = b > 7 ? 7 : b;
+      level = ((scsp.scilv0 >> r) & 1) | (((scsp.scilv1 >> r) & 1) << 1) | (((scsp.scilv2 >> r) & 1) << 2);
+      break;
+    }
   }
-  if (level != 0) {
-    SCSPLOG("SCSP LV0=%08X, LV1=%08X, LV2=%08X, SCIPD = %08X, SCIEB = %08X\n",
-      scsp.scilv0, scsp.scilv1, scsp.scilv2, scsp.scipd, scsp.scieb);
+  if (level != scsp_irq_level)
+  {
+    scsp_irq_level = level;
     scsp.sintf(level);
   }
-
 }
 
-static INLINE void
-scsp_trigger_sound_interrupt (u32 id)
+static void scsp_check_main_interrupt(void)
 {
-   u32 level;
-   level = 0;
-   if (id > 0x80) id = 0x80;
-   if (scsp.scilv0 & id) level |= 1;
-   if (scsp.scilv1 & id) level |= 2;
-   if (scsp.scilv2 & id) level |= 4;
-#if 0
-   unsigned mask_test;
-   unsigned lvmasked[3];
-   unsigned level = 0;
-
-   scsp.scipd |= id;
-
-   mask_test = scsp.scipd & scsp.scieb;
-   if (mask_test &~0xFF)
-     mask_test = (mask_test & 0xFF) | 0x80;
-
-   lvmasked[0] = (scsp.scilv0 & mask_test) << 0;
-   lvmasked[1] = (scsp.scilv1 & mask_test) << 1;
-   lvmasked[2] = (scsp.scilv2 & mask_test) << 2;
-
-   for (unsigned i = 0; i < 8; i++)
-   {
-     unsigned l = (lvmasked[0] & 0x1) | (lvmasked[1] & 0x2) | (lvmasked[2] & 0x4);
-
-     if (l > level)
-       level = l;
-
-     lvmasked[0] >>= 1;
-     lvmasked[1] >>= 1;
-     lvmasked[2] >>= 1;
-   }
-#endif
-
-#ifdef SCSP_DEBUG
-   if (id == 0x8) SCSPLOG ("scsp sound interrupt accepted %.2X lev=%d\n", id, level);
-#endif
-
-   //if(level!=0)SCSPLOG("scsp sound interrupt accepted %.2X lev=%d\n", id, level);
-   scsp.sintf (level);
+  const int line = (scsp.mcipd & scsp.mcieb & 0x7FF) != 0;
+  if (line && !scsp_main_line)
+  {
+    SCSPLOG ("scsp main interrupt %.4X\n", scsp.mcipd & scsp.mcieb);
+    scsp.mintf();
+  }
+  scsp_main_line = line;
 }
-
 
 void scsp_main_interrupt (u32 id)
 {
-//  if (scsp.mcipd & id) return;
-//  if (id != 0x400) SCSPLOG("scsp main interrupt %.4X\n", id);
-
   scsp.mcipd |= id;
   WRITE_THROUGH (scsp.mcipd);
-
-  if (scsp.mcieb & id)
-    scsp_trigger_main_interrupt (id);
+  scsp_check_main_interrupt();
 }
 
 void scsp_sound_interrupt (u32 id)
 {
-//  if (scsp.scipd & id) return;
-
-//  SCSPLOG ("scsp sound interrupt %.4X\n", id);
-
   scsp.scipd |= id;
   WRITE_THROUGH (scsp.scipd);
-
-  if (scsp.scieb & id)
-    scsp_trigger_sound_interrupt (id);
+  scsp_check_interrupt();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -2912,8 +2872,9 @@ scsp_set_b (u32 a, u8 d)
       scsp_check_interrupt();
       return;
     }
-    case 0x21: // SCIPD(low byte)
-      if (d & 0x20) scsp_sound_interrupt (0x20);
+    case 0x21: // SCIPD(low byte) : 1 au bit 5 lève l'interruption, 0 est sans effet (manuel ST-077, table 4.38 ; Mednafen)
+      scsp.scipd |= (d & 0x20);
+      scsp_check_interrupt();
       return;
 
     case 0x22: // SCIRE(high byte)
@@ -2942,24 +2903,28 @@ scsp_set_b (u32 a, u8 d)
       return;
 
     case 0x2A: // MCIEB(high byte)
-      scsp.mcieb = (scsp.mcieb & 0xFF) | (d << 8);
+      scsp.mcieb = (scsp.mcieb & 0xFF) | ((d & 7) << 8);
+      scsp_check_main_interrupt();
       return;
 
     case 0x2B: // MCIEB(low byte)
       scsp.mcieb = (scsp.mcieb & 0x700) | d;
+      scsp_check_main_interrupt();
       return;
 
-    case 0x2D: // MCIPD(low byte)
-      if (d & 0x20)
-        scsp_main_interrupt(0x20);
+    case 0x2D: // MCIPD(low byte) : 1 au bit 5 lève l'interruption, 0 est sans effet (manuel ST-077, table 4.38 ; Mednafen)
+      scsp.mcipd |= (d & 0x20);
+      scsp_check_main_interrupt();
       return;
 
     case 0x2E: // MCIRE(high byte)
       scsp.mcipd &= ~(d << 8);
+      scsp_check_main_interrupt();
       return;
 
     case 0x2F: // MCIRE(low byte)
       scsp.mcipd &= ~(u32)d;
+      scsp_check_main_interrupt();
       return;
     }
 }
@@ -3040,12 +3005,13 @@ scsp_set_w (u32 a, u16 d)
 
     case 0x1E: // SCIEB
     {
-      scsp.scieb = d;
+      scsp.scieb = d & 0x7FF;
       scsp_check_interrupt();
       return;
     }
-    case 0x20: // SCIPD
-      if (d & 0x20) scsp_sound_interrupt (0x20);
+    case 0x20: // SCIPD : 1 au bit 5 lève l'interruption, 0 est sans effet (manuel ST-077, table 4.38)
+      scsp.scipd |= (d & 0x20);
+      scsp_check_interrupt();
       return;
 
     case 0x22: // SCIRE
@@ -3054,35 +3020,33 @@ scsp_set_w (u32 a, u16 d)
       return;
 
     case 0x24: // SCILV0
-      scsp.scilv0 = d;
+      scsp.scilv0 = d & 0xFF;
+      scsp_check_interrupt();
       return;
 
     case 0x26: // SCILV1
-      scsp.scilv1 = d;
+      scsp.scilv1 = d & 0xFF;
+      scsp_check_interrupt();
       return;
 
     case 0x28: // SCILV2
-      scsp.scilv2 = d;
+      scsp.scilv2 = d & 0xFF;
+      scsp_check_interrupt();
       return;
 
     case 0x2A: // MCIEB
-    {
-      int i;
-      scsp.mcieb = d;
-      for (i = 0; i < 11; i++)
-        {
-          if (scsp.mcieb & (1 << i) && scsp.mcipd & (1 << i))
-            scsp_trigger_main_interrupt ((1 << i));
-        }
+      scsp.mcieb = d & 0x7FF;
+      scsp_check_main_interrupt();
       return;
-    }
 
-    case 0x2C: // MCIPD
-      if (d & 0x20) scsp_main_interrupt (0x20);
+    case 0x2C: // MCIPD : 1 au bit 5 lève l'interruption, 0 est sans effet (manuel ST-077, table 4.38)
+      scsp.mcipd |= (d & 0x20);
+      scsp_check_main_interrupt();
       return;
 
     case 0x2E: // MCIRE
       scsp.mcipd &= ~d;
+      scsp_check_main_interrupt();
       return;
     }
 }
@@ -4043,42 +4007,39 @@ scsp_update_monitor(void)
 #endif
 }
 
+/* Minuteries A, B, C. Le manuel ST-077 n'est pas cohérent : sa formule donne
+   (FFH - TIM) cycles, mais sa table 4.37 donne 1 cycle au plus court et 256 au plus long,
+   soit (100H - TIM) ; MiSTer et Mednafen comptent tous deux (100H - TIM) : c'est le choix
+   (règle : manuel pas clair, MiSTer, confirmé par Mednafen). D'après SCSP.sv : un compteur d'échantillons commun
+   (CNT, 7 bits) donne les cadences 1, 2, 4... 128 échantillons ; TIMx (8 bits, rangé dans
+   timxcnt << 8) avance au top choisi par TxCTL, et l'interruption est levée quand il passe
+   de FF à 00. Kronos levait l'interruption en arrivant à FF, avec un diviseur propre à
+   chaque minuterie. */
+static INLINE int scsp_timer_tick(s32 *cnt, u32 sd, u32 ce)
+{
+   int ovf;
+   if (!(ce >> sd & 1)) return 0;
+   ovf = ((*cnt >> 8) & 0xFF) == 0xFF;
+   *cnt = ((((*cnt >> 8) + 1) & 0xFF) << 8);
+   return ovf;
+}
+
 void
 scsp_update_timer (u32 len)
 {
-   scsp_sample_count += len;
-   scsp.timacnt += len << (8 - scsp.timasd);
-
-   if (scsp.timacnt >= 0xFF00)
+   while (len--)
    {
-      scsp_sound_interrupt(0x40);
-      scsp_main_interrupt(0x40);
-      scsp.timacnt -= 0xFF00;
-   }
-
-   scsp.timbcnt += len << (8 - scsp.timbsd);
-
-   if (scsp.timbcnt >= 0xFF00)
-   {
-      scsp_sound_interrupt(0x80);
-      scsp_main_interrupt(0x80);
-      scsp.timbcnt -= 0xFF00;
-   }
-
-   scsp.timccnt += len << (8 - scsp.timcsd);
-
-   if (scsp.timccnt >= 0xFF00)
-   {
-      scsp_sound_interrupt(0x100);
-      scsp_main_interrupt(0x100);
-      scsp.timccnt -= 0xFF00;
-   }
-
-   // 1F interrupt can't be accurate here...
-   if (len)
-   {
-      scsp_sound_interrupt(0x400);
-      scsp_main_interrupt(0x400);
+      const u32 c = (u32)scsp_sample_count & 0x7F;
+      u32 ce = 1, k, pend = 0x400;
+      for (k = 1; k < 8; k++) if ((c & ((1u << k) - 1)) == 0) ce |= 1u << k;
+      scsp_sample_count++;
+      if (scsp_timer_tick(&scsp.timacnt, scsp.timasd, ce)) pend |= 0x40;
+      if (scsp_timer_tick(&scsp.timbcnt, scsp.timbsd, ce)) pend |= 0x80;
+      if (scsp_timer_tick(&scsp.timccnt, scsp.timcsd, ce)) pend |= 0x100;
+      scsp.scipd |= pend;
+      scsp.mcipd |= pend;
+      scsp_check_interrupt();
+      scsp_check_main_interrupt();
    }
 }
 
@@ -4212,6 +4173,7 @@ scsp_midi_out_read (void)
 void FASTCALL
 scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_w++;
   if (hz_sh2_side()) { hz_sh2_write(1, 1, a, d); return; }
   a &= 0xFFF;
@@ -4300,6 +4262,8 @@ scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
     default:
       break;
     }
+    /* MiSTer (DSP_MPRO_SET) : le pas n'exécute son instruction qu'une fois son dernier mot écrit */
+    if ((a & 6) == 6) scsp_dsp.mpro_set[address] = 1;
     return;
   }
   else if (a > 0xC00 && a <= 0xee2)
@@ -4318,6 +4282,7 @@ scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
 void FASTCALL
 scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_w++;
   if (hz_sh2_side()) { hz_sh2_write(1, 2, a, d); return; }
   if (a & 1)
@@ -4376,6 +4341,7 @@ scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
      case 6:
      case 0xe:
         scsp_dsp.mpro[address] = (current_val & 0xffffffffffff0000) | d;
+        scsp_dsp.mpro_set[address] = 1;   /* MiSTer : instruction armée par son dernier mot */
         break;
      default:
         break;
@@ -4399,6 +4365,7 @@ scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
 void FASTCALL
 scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_w++;
   if (hz_sh2_side()) { hz_sh2_write(1, 4, a, d); return; }
   if (a & 3)
@@ -4448,6 +4415,7 @@ scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
 u8 FASTCALL
 scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_r++;
   if (hz_sh2_side()) ScspHorizonIdle();  /* état du SCSP lu au rendez-vous */
   a &= 0xFFF;
@@ -4487,6 +4455,7 @@ scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
 u16 FASTCALL
 scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_r++;
   if (hz_sh2_side()) ScspHorizonIdle();  /* état du SCSP lu au rendez-vous */
   if (a & 1)
@@ -4575,6 +4544,7 @@ scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
 u32 FASTCALL
 scsp_r_d (SH2_struct *context, UNUSED u8* m, u32 a)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.reg_r++;
   if (hz_sh2_side()) ScspHorizonIdle();  /* état du SCSP lu au rendez-vous */
   if (a & 3)
@@ -4639,9 +4609,10 @@ scsp_reset (void)
   scsp.midflag   = SCSP_MIDI_IN_EMP | SCSP_MIDI_OUT_EMP;
   scsp.midflag2  = 0;
 
-  scsp.timacnt   = 0xFF00;
-  scsp.timbcnt   = 0xFF00;
-  scsp.timccnt   = 0xFF00;
+  scsp.timacnt   = 0;   /* MiSTer : registres remis à 0 */
+  scsp.timbcnt   = 0;
+  scsp.timccnt   = 0;
+  scsp_sample_count = 0; /* compteur des cadences des minuteries (CNT de MiSTer) */
   scsp.timasd    = 0;
   scsp.timbsd    = 0;
   scsp.timcsd    = 0;
@@ -4653,6 +4624,8 @@ scsp_reset (void)
   scsp.scilv0    = 0;
   scsp.scilv1    = 0;
   scsp.scilv2    = 0;
+  scsp_main_line = 0;
+  if (scsp_irq_level != 0) { scsp_irq_level = 0; if (scsp.sintf) scsp.sintf(0); }
 
   for(slot = &(scsp.slot[0]); slot < &(scsp.slot[32]); slot++)
     {
@@ -4803,8 +4776,15 @@ scsp_init (u8 *scsp_ram, void (*sint_hand)(u32), void (*mint_hand)(void))
      d'exécution reste disponible pour comparaison (KRONOS_SCSP_THREAD=1). */
   /* Mode horizons par défaut (fil son parallèle et déterministe) ; KRONOS_SCSP_SYNC=1 :
      tout dans la boucle principale ; KRONOS_SCSP_THREAD=1 : ancien fil non déterministe. */
-  g_scsp_sync = (getenv("KRONOS_SCSP_THREAD") == NULL);
-  g_scsp_horizon = g_scsp_sync && (getenv("KRONOS_SCSP_SYNC") == NULL);
+  /* Décembre 2026 : mode exact par défaut (voir « Mode exact » plus bas) ; le fil son
+     par horizons d'une ligne reste disponible (KRONOS_SCSP_MODE=horizons) pour comparer. */
+  {
+    const char *m = getenv("KRONOS_SCSP_MODE");
+    const int horizons = (m != NULL && strcmp(m, "horizons") == 0) || getenv("KRONOS_SCSP_HORIZON") != NULL;
+    g_scsp_sync = (getenv("KRONOS_SCSP_THREAD") == NULL);
+    g_scsp_horizon = g_scsp_sync && horizons && (getenv("KRONOS_SCSP_SYNC") == NULL);
+    g_scsp_exact = g_scsp_sync && !g_scsp_horizon && (getenv("KRONOS_SCSP_SYNC") == NULL);
+  }
   thread_running = true;
   if (!g_scsp_sync) YabThreadStart(YAB_THREAD_SCSP, ScspAsynMainCpu, NULL);
   if (g_scsp_horizon) {
@@ -4925,11 +4905,14 @@ c68k_word_write (const u32 adr, u32 data)
 
 //////////////////////////////////////////////////////////////////////////////
 
+extern void M68KMusashiSetIRQAgo(s32 level, s32 ago);   /* m68kmusashi.c */
 static void
 c68k_interrupt_handler (u32 level)
 {
-  // send interrupt to 68k
-  M68K->SetIRQ ((s32)level);
+  /* Niveau vers le 68000. Le 68000 a pu dépasser de -savedcycles cycles la date du son en
+     finissant sa dernière instruction : le niveau est apparu ce nombre de cycles plus tôt
+     (règle de prise : m68kcpu.c). */
+  M68KMusashiSetIRQAgo((s32)level, savedcycles < 0 ? -savedcycles : 0);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -4947,6 +4930,7 @@ scu_interrupt_handler (void)
 u8 FASTCALL
 SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0x7FFFF;
@@ -4969,6 +4953,7 @@ SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteByte (SH2_struct *context, u8* mem, u32 addr, u8 val)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0x7FFFF;
@@ -4996,7 +4981,9 @@ void SyncSh2And68k(SH2_struct *context){
   if (IsM68KRunning) {
     // Memory Access cycle = 128 times per 44.1Khz
     // 28437500 / 4410 / 128 = 50
-    SH2Core->AddCycle(context, 50);
+    /* bus partagé (g_bus_arb : mode exact, référence à un cycle) : l'attente de la mémoire du son
+       est comptée par les créneaux du SCSP (scspSlotWait, sh2core.c) */
+    if (!g_bus_arb) SH2Core->AddCycle(context, 50);
 
     if (!g_scsp_horizon && mem_access_counter++ >= 128) {
       YabThreadYield();
@@ -5008,6 +4995,7 @@ void SyncSh2And68k(SH2_struct *context){
 u16 FASTCALL
 SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -5038,6 +5026,7 @@ SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -5066,6 +5055,7 @@ SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 u32 FASTCALL
 SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -5101,6 +5091,7 @@ SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 void FASTCALL
 SoundRamWriteLong (SH2_struct *context, u8* mem, u32 addr, u32 val)
 {
+  ScspExactSync(context);
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -5287,6 +5278,7 @@ ScspDeInit (void)
 void
 M68KStart (void)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   if (IsM68KRunning == 0) {
     M68K->Reset ();
@@ -5301,6 +5293,7 @@ M68KStart (void)
 void
 M68KStop (void)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   if (IsM68KRunning == 1) {
     M68K->Reset();
@@ -5322,6 +5315,7 @@ void ScspHalt(void) {
 void
 ScspReset (void)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
   scsp_reset();
   ScspUnLockThread();
@@ -5332,6 +5326,7 @@ ScspReset (void)
 int
 ScspChangeVideoFormat (int type)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) ScspHorizonIdle();
   fps = type ? 50.0 : 60.0;
   scspsoundlen = 44100 / (type ? 50 : 60);
@@ -5484,6 +5479,7 @@ ScspConvert32uto16s (s32 *srcL, s32 *srcR, s16 *dst, u32 len)
 void
 ScspReceiveCDDA (const u8 *sector)
 {
+  if (MSH2 != NULL) ScspExactSync(NULL);
   if (hz_sh2_side()) ScspHorizonIdle();  /* tampon CDDA et rythme du CD : état du fil son */
    // If buffer is half empty or less, boost timing for a bit until we've buffered a few sectors
    if (cdda_out_left < (sizeof(cddabuf.data) / 2))
@@ -5664,6 +5660,123 @@ u64 ScspSyncRun(u64 max_cycles)
   return done;
 }
 
+/* --- Mode exact (par défaut depuis décembre 2026) ---
+   Le 68000 et le SCSP avancent dans le fil principal, en retard sur les SH-2, et sont
+   rattrapés jusqu'à la date de l'accès avant tout accès d'un SH-2 ou de la SCU aux
+   registres du SCSP ou à la mémoire son (ScspExactSync), et à la fin de chaque tranche des
+   SH-2 (ScspExactSyncTo, appelé par sh2RunSpan). Un accès voit donc l'état du son à sa
+   date, et une interruption du SCSP vers la SCU part au plus tard à la fin de la tranche
+   où elle est levée ; celles des minuteries, prévisibles, bornent la tranche
+   (ScspExactNextEvent) et tombent à leur date.
+   Temps du son : cycles du 68000 (11,2896 MHz, 256 par échantillon) depuis le début de
+   l'image. Date d'un SH-2 : ses cycles depuis le début de l'image (SH2_struct.cycles),
+   convertis au prorata des durées de l'image (SH-2 : somme de la table des décilignes,
+   donnée par ScspExactFrameBegin ; son : 44100 x 256 / fps). Le 68000 exécute des
+   instructions entières : il peut dépasser la cible de quelques cycles, reportés
+   (savedcycles < 0). L'échantillon k est produit à la date 256 (k + 1) ; ses minuteries
+   peuvent interrompre le 68000, qui prend l'interruption à sa prochaine instruction.
+   Limite connue : les deux SH-2 s'exécutent l'un après l'autre sur une tranche ; un accès de
+   l'esclave daté avant la fin de la tranche du maître voit le son à la date déjà atteinte
+   (jamais de retour en arrière). */
+int g_scsp_exact = 0;
+static int ex_in_sound = 0;     /* rattrapage en cours : les accès viennent du 68000 ou du SCSP */
+static u64 ex_now = 0;          /* temps du son atteint dans l'image (cycles du 68000) */
+static u64 ex_frame = 188160;   /* durée de l'image du son */
+static u64 ex_sh2_frame = 1;    /* durée de l'image des SH-2 */
+unsigned long long g_scsp_exact_syncs = 0;  /* mesure : rattrapages qui ont fait avancer le son */
+
+static u64 ex_sh2_to_snd(u32 sh2_cycles)
+{
+  const u64 c = sh2_cycles < ex_sh2_frame ? sh2_cycles : ex_sh2_frame;
+  return ex_frame * c / ex_sh2_frame;
+}
+
+/* Fait avancer le 68000 et le SCSP jusqu'à la date target du son. */
+static void ex_run_to(u64 target)
+{
+  if (target > ex_frame) target = ex_frame;
+  if (target <= ex_now) return;
+  g_scsp_exact_syncs++;
+  ex_in_sound = 1;
+  while (ex_now < target)
+  {
+    const u64 next_sample = (ex_now / 256 + 1) * 256;
+    const u64 stop = target < next_sample ? target : next_sample;
+    MM68KExec((s32)(stop - ex_now));
+    ex_now = stop;
+    if (ex_now == next_sample) new_scsp_exec(512);
+  }
+  ex_in_sound = 0;
+}
+
+void ScspExactFrameBegin(u64 sh2_frame_cycles)
+{
+  ex_sh2_frame = sh2_frame_cycles ? sh2_frame_cycles : 1;
+  ex_frame = (u64)(44100 * 256) / (u64)fps;
+  ex_now = 0;
+}
+
+void ScspExactSyncTo(u32 sh2_cycles)
+{
+  if (!g_scsp_exact || ex_in_sound) return;
+  ex_run_to(ex_sh2_to_snd(sh2_cycles));
+}
+
+/* Accès d'un SH-2 (context) ou de la SCU (context NULL hors rattrapage : date du maître,
+   la SCU s'exécute après lui sur la tranche) à l'état du son. */
+static INLINE void ScspExactSync(SH2_struct *context)
+{
+  if (!g_scsp_exact || ex_in_sound) return;
+  {
+    /* bus partagé (mode exact et référence à un cycle, bus-cycle-exact) : temps de l'image =
+       cycles + frameOff, le même pour les deux SH-2 (l'esclave démarré en cours d'image a un frameOff) */
+    const SH2_struct *c = context ? context : MSH2;
+    ex_run_to(ex_sh2_to_snd(g_bus_arb ? c->cycles + (u32)c->frameOff : c->cycles));
+  }
+}
+
+/* Cycles SH-2 entre sh2_now et la prochaine interruption prévisible du SCSP vers la SCU
+   (débordement d'une minuterie ou échantillon autorisés par MCIEB), quand la ligne est
+   au repos (sinon aucun front n'est possible) ; un grand nombre s'il n'y en a pas. */
+u32 ScspExactNextEvent(u32 sh2_now)
+{
+  u64 best = (u64)-1;
+  u32 i;
+  if (!g_scsp_exact || !IsM68KRunning || scsp_main_line) return 0x7FFFFFFF;
+  if (scsp.mcieb & 0x400) best = 1;
+  for (i = 0; i < 3; i++)
+  {
+    const u32 bit = 0x40u << i;
+    const s32 cnt = i == 0 ? scsp.timacnt : (i == 1 ? scsp.timbcnt : scsp.timccnt);
+    const u32 sd = i == 0 ? scsp.timasd : (i == 1 ? scsp.timbsd : scsp.timcsd);
+    const u32 p = 1u << sd, c = (u32)scsp_sample_count;
+    const u64 ticks = 0x100 - ((cnt >> 8) & 0xFF);  /* tops jusqu'au passage de FF à 00 */
+    /* l'échantillon produit avec le compteur c donne un top si c est multiple de p */
+    const u64 n = (u64)((p - (c & (p - 1))) & (p - 1)) + (ticks - 1) * p + 1;
+    if (!(scsp.mcieb & bit)) continue;
+    if (n < best) best = n;
+  }
+  if (best == (u64)-1) return 0x7FFFFFFF;
+  {
+    /* l'échantillon n (1 = le prochain) est produit à la date (ex_now / 256 + n) x 256 */
+    const u64 t = (ex_now / 256 + best) * 256;
+    const u64 sh2 = (t * ex_sh2_frame + ex_frame - 1) / ex_frame;
+    if (sh2 <= sh2_now) return 1;
+    return sh2 - sh2_now > 0x7FFFFFFF ? 0x7FFFFFFF : (u32)(sh2 - sh2_now);
+  }
+}
+
+/* Fin d'image : le son rattrape la fin de son image, produit la sortie et repart de 0. */
+void ScspExactFrameEnd(void)
+{
+  if (!g_scsp_exact) return;
+  ex_run_to(ex_frame);
+  ScspInternalVars->scsptiming2 = 0;
+  ScspInternalVars->scsptiming1 = scsplines;
+  ScspExecAsync();
+  ex_now = 0;
+}
+
 /* --- Fil son par horizons --- */
 
 static void hz_apply_sh2_ops(const SndLog* l) {
@@ -5700,6 +5813,7 @@ static void* ScspHorizonThread(void* p) {
   (void)p;
   tls_sound_thread = 1;
   int seq = 0;
+  u64 carry = 0;  /* cycles de la ligne précédente pas encore joués (moins d'un échantillon) */
   for (;;) {
     hz_wait_until(&hz_job_seq, &hz_job_sleeper, ++seq);
     if (!thread_running) break;
@@ -5709,7 +5823,19 @@ static void* ScspHorizonThread(void* p) {
       sync_budget += hz_job_frame_add;
       sync_frame_done = 0;
     }
-    ScspSyncRun(hz_job_frame_end ? (u64)-1 : hz_job_cycles);
+    /* Le SCSP avance par échantillons de 256 cycles : ce qui reste d'une ligne (sa part
+       n'est pas un multiple de 256) passe à la ligne suivante. Sans ce report, chaque ligne
+       perdait jusqu'à 255 cycles (2 échantillons par ligne au lieu de 2,8 en NTSC) et le
+       retard de l'image était rattrapé d'un bloc à sa dernière ligne : minuteries, son et
+       interruptions du 68000 arrivaient en paquets (banc matériel, section SCSP). */
+    if (hz_job_frame_end) {
+      ScspSyncRun((u64)-1);
+      carry = 0;
+    } else {
+      const u64 m = hz_job_cycles + carry;
+      const u64 done = ScspSyncRun(m);
+      carry = sync_frame_done ? 0 : m - done;
+    }
     hz_post(&hz_done_seq, NULL, seq);
   }
   return NULL;
@@ -5789,6 +5915,7 @@ void ScspHorizonLine(u64 cycles, int frame_end) {
 
 void ScspAddCycles(u64 cycles)
 {
+    if (g_scsp_exact) return;  /* mode exact : ScspExactFrameBegin */
     if (g_scsp_horizon) {
       hz_frame_add += cycles;
       return;
@@ -6073,692 +6200,150 @@ M68KClearCodeBreakpoints ()
 
 //////////////////////////////////////////////////////////////////////////////
 
-int SoundSaveState(void ** stream)
+/* Sauvegarde d'état, section « SCSP » (docs/SAVESTATE.md) : 68000, SCSP, DSP, mémoire son,
+   tampon du son du CD, avancement dans l'image. Écrit le fil son à l'arrêt au rendez-vous
+   (ScspHorizonIdle), écritures des SH-2 appliquées : ses journaux sont vides.
+   Au chargement, rien n'est rejoué : l'ancien code réécrivait les registres des voix pour
+   reconstruire l'ancien moteur de voix (scsp.slot[], qui ne produit plus de son), ce qui
+   repassait par le journal du fil son et retouchait l'état après coup. */
+extern void M68KMusashiStateSync(StateIO *io);   /* m68kmusashi.c */
+
+static void ScspSlotStateSync(struct Slot *slot, StateIO *io)
 {
-  if (hz_sh2_side()) ScspHorizonIdle();
+  struct SlotRegs *r = &slot->regs;
+  struct SlotState *t = &slot->state;
+  ST8(io, r->kx); ST8(io, r->kb); ST8(io, r->sbctl); ST8(io, r->ssctl); ST8(io, r->lpctl); ST8(io, r->pcm8b);
+  ST32(io, r->sa); ST16(io, r->lsa); ST16(io, r->lea);
+  ST8(io, r->d2r); ST8(io, r->d1r); ST8(io, r->hold); ST8(io, r->ar); ST8(io, r->unknown1); ST8(io, r->ls);
+  ST8(io, r->krs); ST8(io, r->dl); ST8(io, r->rr); ST8(io, r->unknown2); ST8(io, r->si); ST8(io, r->sd);
+  ST16(io, r->tl);
+  ST8(io, r->mdl); ST8(io, r->mdxsl); ST8(io, r->mdysl); ST8(io, r->unknown3); ST8(io, r->oct); ST8(io, r->unknown4);
+  ST16(io, r->fns);
+  ST8(io, r->re); ST8(io, r->lfof); ST8(io, r->plfows); ST8(io, r->plfos); ST8(io, r->alfows); ST8(io, r->alfos);
+  ST8(io, r->unknown5); ST8(io, r->isel); ST8(io, r->imxl); ST8(io, r->disdl); ST8(io, r->dipan); ST8(io, r->efsdl); ST8(io, r->efpan);
+
+  ST16(io, t->wave);
+  STS32(io, t->backwards);
+  ST8(io, t->envelope);
+  STS16(io, t->output);
+  ST16(io, t->attenuation);
+  STS32(io, t->step_count);
+  ST32(io, t->sample_counter); ST32(io, t->envelope_steps_taken);
+  STS32(io, t->waveform_phase_value); STS32(io, t->sample_offset);
+  ST32(io, t->address_pointer); ST32(io, t->lfo_counter); ST32(io, t->lfo_pos);
+  STS32(io, t->num); STS32(io, t->is_muted);
+}
+
+static void ScspDspStateSync(ScspDsp *d, StateIO *io)
+{
   int i;
-#ifndef IMPROVED_SAVESTATES
-  u32 temp;
-#endif
-  int offset;
-  u8 nextphase;
-
-  offset = MemStateWriteHeader (stream, "SCSP", 4);
-
-  // Save 68k registers first
-  MemStateWrite((void *)&IsM68KRunning, 1, 1, stream);
-  MemStateWrite((void *)&savedcycles, sizeof(s32), 1, stream);
-
-#ifdef IMPROVED_SAVESTATES
-
-  M68K->SaveState(stream);
-#else
-  for (i = 0; i < 8; i++)
-    {
-      temp = M68K->GetDReg (i);
-      MemStateWrite((void *)&temp, 4, 1, stream);
-    }
-
-  for (i = 0; i < 8; i++)
-    {
-      temp = M68K->GetAReg (i);
-      MemStateWrite((void *)&temp, 4, 1, stream);
-    }
-
-  temp = M68K->GetSR ();
-  MemStateWrite((void *)&temp, 4, 1, stream);
-  temp = M68K->GetPC ();
-  MemStateWrite((void *)&temp, 4, 1, stream);
-#endif
-
-  MemStateWrite((void *)&new_scsp_outbuf_pos, sizeof(int), 1, stream);
-  MemStateWrite((void *)&new_scsp_outbuf_l, sizeof(s32), 900, stream);
-  MemStateWrite((void *)&new_scsp_outbuf_r, sizeof(s32), 900, stream);
-
-  MemStateWrite((void *)&new_scsp_cycles, sizeof(int), 1, stream);
-  MemStateWrite((void *)new_scsp.sound_stack, sizeof(u16), 64, stream);
-  for (i = 0; i < 32; i++) {
-    MemStateWrite((void *)&new_scsp.slots[i].regs.kx, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.kb, sizeof(u8),  1,stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.sbctl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.ssctl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.lpctl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.pcm8b, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.sa, sizeof(u32), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.lsa, sizeof(u16), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.lea, sizeof(u16), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.d2r, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.d1r, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.hold, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.ar, sizeof(u8),  1,stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.unknown1, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.ls, sizeof(u8),  1,stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.krs, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.dl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.rr, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.unknown2, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.si, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.sd, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.tl, sizeof(u16), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.mdl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.mdxsl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.mdysl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.unknown3, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.oct, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.unknown4, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.fns, sizeof(u16), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.re, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.lfof, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.plfows, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.plfos, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.alfows, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.alfos, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.unknown5, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.isel,  sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.imxl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.disdl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.dipan, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.efsdl, sizeof(u8), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].regs.efpan, sizeof(u8), 1, stream);
-
-    MemStateWrite((void *)&new_scsp.slots[i].state.wave, sizeof(u16), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.backwards, sizeof(int), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.envelope, sizeof(int), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.output, sizeof(s16), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.attenuation, sizeof(u16), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.step_count, sizeof(int), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.sample_counter, sizeof(u32), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.envelope_steps_taken, sizeof(u32), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.waveform_phase_value, sizeof(s32), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.sample_offset, sizeof(s32), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.address_pointer, sizeof(u32), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.lfo_counter, sizeof(u32), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.lfo_pos, sizeof(u32), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.num, sizeof(int), 1, stream);
-    MemStateWrite((void *)&new_scsp.slots[i].state.is_muted, sizeof(int), 1, stream);
-
+  STA16(io, d->coef, 64);
+  STA16(io, d->madrs, 32);
+  for (i = 0; i < 128; i++) ST64(io, d->mpro[i]);
+  STA32(io, d->temp, 128);
+  STA32(io, d->mems, 32);
+  STA32(io, d->mixs, 16);
+  STA16(io, d->efreg, 16);
+  STA16(io, d->exts, 2);
+  ST32(io, d->mdec_ct);
+  STS32(io, d->inputs); STS32(io, d->b); STS32(io, d->x);
+  STS16(io, d->y);
+  STS32(io, d->acc); STS32(io, d->shifted); STS32(io, d->y_reg);
+  ST16(io, d->frc_reg); ST16(io, d->adrs_reg);
+  STS32(io, d->mul_out);
+  ST32(io, d->mrd_value);
+  STS32(io, d->rbl); STS32(io, d->rbp);
+  STS32(io, d->need_read); STS32(io, d->need_nofl);
+  ST32(io, d->io_addr);
+  STS32(io, d->need_write);
+  ST16(io, d->write_data);
+  STS32(io, d->updated); STS32(io, d->last_step);
+  STS64(io, d->product);
+  ST32(io, d->read_value); ST32(io, d->write_value);
+  STS32(io, d->read_pending); STS32(io, d->write_pending);
+  ST32(io, d->shift_reg);
+  if (io->version >= 2) {
+    /* Version 2 : accès mémoire et instructions armées d'après MiSTer */
+    ST16(io, d->inp_reg);
+    ST8(io, d->nofl1); ST8(io, d->nofl2);
+    ST8(io, d->latch_cnt); ST32(io, d->latch_addr);
+    STBYTES(io, d->mpro_set, 128);
+  } else if (io->loading) {
+    memset(d->mpro_set, 1, sizeof(d->mpro_set));   /* avant : toutes les instructions s'exécutaient */
+    d->inp_reg = 0; d->nofl1 = d->nofl2 = 0; d->latch_cnt = 0; d->latch_addr = 0;
   }
-
-
-  // Now for the SCSP registers
-  MemStateWrite((void *)scsp_reg, sizeof(u8), 0x1000, stream);
-
-  //Plfo
-  MemStateWrite((void *)plfo.saw_table, 256, 1, stream);
-  MemStateWrite((void *)plfo.square_table, 256, 1, stream);
-  MemStateWrite((void *)plfo.tri_table, 256, 1, stream);
-  MemStateWrite((void *)plfo.saw_table, 256, 1, stream);
-  //Alfo
-  MemStateWrite((void *)alfo.saw_table, 256, 1, stream);
-  MemStateWrite((void *)alfo.square_table, 256, 1, stream);
-  MemStateWrite((void *)alfo.tri_table, 256, 1, stream);
-  MemStateWrite((void *)alfo.saw_table, 256, 1, stream);
-
-  // Sound RAM is important
-  MemStateWrite((void *)SoundRam, 0x80000, 1, stream);
-
-  MemStateWrite((void *)cddabuf.data, CDDA_NUM_BUFFERS*2352, 1, stream);
-
-  // Write slot internal variables
-  for (i = 0; i < 32; i++)
-    {
-      s32 einc;
-
-#ifdef IMPROVED_SAVESTATES
-      MemStateWrite((void *)&scsp.slot[i].swe, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].sdir, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].pcm8b, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].sbctl, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].ssctl, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].lpctl, sizeof(u8), 1, stream);
-#endif
-      MemStateWrite((void *)&scsp.slot[i].key, 1, 1, stream);
-#ifdef IMPROVED_SAVESTATES
-      MemStateWrite((void *)&scsp.slot[i].keyx, sizeof(u8), 1, stream);
-#endif
-      //buf8,16 get regenerated on state load
-
-      MemStateWrite((void *)&scsp.slot[i].fcnt, 4, 1, stream);
-#ifdef IMPROVED_SAVESTATES
-      MemStateWrite((void *)&scsp.slot[i].finc, sizeof(u32), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].finct, sizeof(u32), 1, stream);
-#endif
-      MemStateWrite((void *)&scsp.slot[i].ecnt, 4, 1, stream);
-
-      if (scsp.slot[i].einc == &scsp.slot[i].einca)
-        einc = 0;
-      else if (scsp.slot[i].einc == &scsp.slot[i].eincd)
-        einc = 1;
-      else if (scsp.slot[i].einc == &scsp.slot[i].eincs)
-        einc = 2;
-      else if (scsp.slot[i].einc == &scsp.slot[i].eincr)
-        einc = 3;
-      else
-        einc = 4;
-
-      MemStateWrite((void *)&einc, 4, 1, stream);
-
-      //einca,eincd,eincs,eincr
-
-      MemStateWrite((void *)&scsp.slot[i].ecmp, 4, 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].ecurp, 4, 1, stream);
-#ifdef IMPROVED_SAVESTATES
-      MemStateWrite((void *)&scsp.slot[i].env, sizeof(s32), 1, stream);
-#endif
-      if (scsp.slot[i].enxt == scsp_env_null_next)
-        nextphase = 0;
-      else if (scsp.slot[i].enxt == scsp_release_next)
-        nextphase = 1;
-      else if (scsp.slot[i].enxt == scsp_sustain_next)
-        nextphase = 2;
-      else if (scsp.slot[i].enxt == scsp_decay_next)
-        nextphase = 3;
-      else if (scsp.slot[i].enxt == scsp_attack_next)
-        nextphase = 4;
-      MemStateWrite((void *)&nextphase, 1, 1, stream);
-
-      MemStateWrite((void *)&scsp.slot[i].lfocnt, 4, 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].lfoinc, 4, 1, stream);
-#ifdef IMPROVED_SAVESTATES
-      MemStateWrite((void *)&scsp.slot[i].sa, sizeof(u32), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].lsa, sizeof(u32), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].lea , sizeof(u32), 1, stream);
-
-      MemStateWrite((void *)&scsp.slot[i].tl, sizeof(s32), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].sl, sizeof(s32), 1, stream);
-
-      MemStateWrite((void *)&scsp.slot[i].ar, sizeof(s32), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].dr, sizeof(s32), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].sr, sizeof(s32), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].rr, sizeof(s32), 1, stream);
-
-      //arp
-      //drp
-      //srp
-      //rrp
-
-      MemStateWrite((void *)&scsp.slot[i].krs, sizeof(u32), 1, stream);
-
-      //lfofmw
-      //lfoemw
-
-      MemStateWrite((void *)&scsp.slot[i].lfofms, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].lfoems, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].fsft, sizeof(u8), 1, stream);
-
-      MemStateWrite((void *)&scsp.slot[i].mdl, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].mdx, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].mdy, sizeof(u8), 1, stream);
-
-      MemStateWrite((void *)&scsp.slot[i].imxl, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].disll, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].dislr, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].efsll, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].efslr, sizeof(u8), 1, stream);
-
-      MemStateWrite((void *)&scsp.slot[i].eghold, sizeof(u8), 1, stream);
-      MemStateWrite((void *)&scsp.slot[i].lslnk, sizeof(u8), 1, stream);
-#endif
-    }
-
-  // Write main internal variables
-  MemStateWrite((void *)&scsp.mem4b, 4, 1, stream);
-  MemStateWrite((void *)&scsp.mvol, 4, 1, stream);
-
-  MemStateWrite((void *)&scsp.rbl, 4, 1, stream);
-  MemStateWrite((void *)&scsp.rbp, 4, 1, stream);
-
-  MemStateWrite((void *)&scsp.mslc, 4, 1, stream);
-  MemStateWrite((void *)&scsp.dmea, 4, 1, stream);
-  MemStateWrite((void *)&scsp.drga, 4, 1, stream);
-  MemStateWrite((void *)&scsp.dmfl, 4, 1, stream);
-  MemStateWrite((void *)&scsp.dmlen, 4, 1, stream);
-
-  MemStateWrite((void *)scsp.midinbuf, 1, 4, stream);
-  MemStateWrite((void *)scsp.midoutbuf, 1, 4, stream);
-  MemStateWrite((void *)&scsp.midincnt, 1, 1, stream);
-  MemStateWrite((void *)&scsp.midoutcnt, 1, 1, stream);
-  MemStateWrite((void *)&scsp.midflag, 1, 1, stream);
-
-  MemStateWrite((void *)&scsp.timacnt, 4, 1, stream);
-  MemStateWrite((void *)&scsp.timasd, 4, 1, stream);
-  MemStateWrite((void *)&scsp.timbcnt, 4, 1, stream);
-  MemStateWrite((void *)&scsp.timbsd, 4, 1, stream);
-  MemStateWrite((void *)&scsp.timccnt, 4, 1, stream);
-  MemStateWrite((void *)&scsp.timcsd, 4, 1, stream);
-
-  MemStateWrite((void *)&scsp.scieb, 4, 1, stream);
-  MemStateWrite((void *)&scsp.scipd, 4, 1, stream);
-  MemStateWrite((void *)&scsp.scilv0, 4, 1, stream);
-  MemStateWrite((void *)&scsp.scilv1, 4, 1, stream);
-  MemStateWrite((void *)&scsp.scilv2, 4, 1, stream);
-  MemStateWrite((void *)&scsp.mcieb, 4, 1, stream);
-  MemStateWrite((void *)&scsp.mcipd, 4, 1, stream);
-
-  MemStateWrite((void *)scsp.stack, 4, 32 * 2, stream);
-
-  MemStateWrite((void *)scsp_dsp.coef, sizeof(u16), 64, stream);
-  MemStateWrite((void *)scsp_dsp.madrs, sizeof(u16), 32, stream);
-  MemStateWrite((void *)scsp_dsp.mpro, sizeof(u64), 128, stream);
-  MemStateWrite((void *)scsp_dsp.temp, sizeof(s32), 128, stream);
-  MemStateWrite((void *)scsp_dsp.mems, sizeof(s32), 32, stream);
-  MemStateWrite((void *)scsp_dsp.mixs, sizeof(s32), 16, stream);
-  MemStateWrite((void *)scsp_dsp.efreg, sizeof(s16), 16, stream);
-  MemStateWrite((void *)scsp_dsp.exts, sizeof(s16), 2, stream);
-  MemStateWrite((void *)&scsp_dsp.mdec_ct, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.inputs, sizeof(s32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.b, sizeof(s32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.x, sizeof(s32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.y, sizeof(s16), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.acc, sizeof(s32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.shifted, sizeof(s32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.y_reg, sizeof(s32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.frc_reg, sizeof(u16), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.adrs_reg, sizeof(u16), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.mul_out, sizeof(s32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.mrd_value, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.rbl, sizeof(int), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.rbp, sizeof(int), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.need_read, sizeof(int), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.io_addr, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.need_write, sizeof(int), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.write_data, sizeof(u16), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.updated, sizeof(int), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.last_step, sizeof(int), 1, stream);
-
-  MemStateWrite((void *)&scsp_dsp.shift_reg, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.read_pending, sizeof(int), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.read_value, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.write_pending, sizeof(int), 1, stream);
-  MemStateWrite((void *)&scsp_dsp.write_value, sizeof(u32), 1, stream);
-
-  MemStateWrite((void *)&ScspInternalVars->scsptiming1, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&ScspInternalVars->scsptiming2, sizeof(u32), 1, stream);
-
-  MemStateWrite((void *)&cdda_next_in, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&cdda_out_left, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&scsp_mute_flags, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&scspsoundlen, sizeof(u32), 1, stream);
-  MemStateWrite((void *)&scsplines, sizeof(u32), 1, stream);
-
-
-  g_scsp_lock = 0;
-
-  return MemStateFinishHeader (stream, offset);
 }
 
-//////////////////////////////////////////////////////////////////////////////
-
-int SoundLoadState (const void * stream, int version, int size)
+void SoundStateSync(StateIO *io)
 {
-  if (hz_sh2_side()) { ScspHorizonIdle(); hz_copy_dirty = 1; }
-  int i, i2;
-  u32 temp;
-  u8 nextphase;
-  IOCheck_struct check = { 0, 0 };
+  int i;
+  ScspHorizonIdle();
 
-  u8 newM68state;
-  // Read 68k registers first
-  MemStateRead((void *)&newM68state, 1, 1, stream);
-  MemStateRead((void *)&savedcycles, sizeof(s32), 1, stream);
-if (IsM68KRunning != newM68state) {
-  if (newM68state) M68KStart();
-  else M68KStop();
-}
-#ifdef IMPROVED_SAVESTATES
-  if (version >= 4){
-    M68K->LoadState(stream);
-  }
-#else
-  for (i = 0; i < 8; i++)
-    {
-      MemStateRead((void *)&temp, 4, 1, stream);
-      M68K->SetDReg (i, temp);
-    }
+  // 68000
+  ST8(io, IsM68KRunning);
+  STS32(io, savedcycles);
+  ST32(io, m68kcycle);
+  M68KMusashiStateSync(io);
 
-  for (i = 0; i < 8; i++)
-    {
-      MemStateRead((void *)&temp, 4, 1, stream);
-      M68K->SetAReg (i, temp);
-    }
+  // SCSP : sortie en cours, voix, registres
+  STS32(io, new_scsp_outbuf_pos);
+  STA32(io, new_scsp_outbuf_l, 900);
+  STA32(io, new_scsp_outbuf_r, 900);
+  STS32(io, new_scsp_cycles);
+  STA16(io, new_scsp.sound_stack, 64);
+  for (i = 0; i < 32; i++) ScspSlotStateSync(&new_scsp.slots[i], io);
+  STBYTES(io, scsp_reg, 0x1000);   // disposition mémoire de Kronos (comme les RAM)
+  // Tables de bruit des LFO : tirées au hasard à l'initialisation
+  STBYTES(io, plfo.noise_table, 256);
+  STBYTES(io, alfo.noise_table, 256);
 
-  MemStateRead((void *)&temp, 4, 1, stream);
-  M68K->SetSR (temp);
-  MemStateRead((void *)&temp, 4, 1, stream);
-  M68K->SetPC (temp);
-#endif
-  if (version >= 4){
-    MemStateRead((void *)&new_scsp_outbuf_pos, sizeof(int), 1, stream );
-    MemStateRead((void *)&new_scsp_outbuf_l, 900*sizeof(s32), 1, stream );
-    MemStateRead((void *)&new_scsp_outbuf_r, 900*sizeof(s32), 1, stream );
-  }
+  ST32(io, scsp.mem4b); ST32(io, scsp.mvol); ST32(io, scsp.rbl); ST32(io, scsp.rbp);
+  ST32(io, scsp.mslc); ST32(io, scsp.ca); ST32(io, scsp.sgc); ST32(io, scsp.eg);
+  ST32(io, scsp.dmea); ST32(io, scsp.drga); ST32(io, scsp.dmfl); ST32(io, scsp.dmlen);
+  STBYTES(io, scsp.midinbuf, 4); STBYTES(io, scsp.midoutbuf, 4);
+  ST8(io, scsp.midincnt); ST8(io, scsp.midoutcnt); ST8(io, scsp.midflag); ST8(io, scsp.midflag2);
+  STS32(io, scsp.timacnt); ST32(io, scsp.timasd);
+  STS32(io, scsp.timbcnt); ST32(io, scsp.timbsd);
+  STS32(io, scsp.timccnt); ST32(io, scsp.timcsd);
+  ST32(io, scsp.scieb); ST32(io, scsp.scipd);
+  ST32(io, scsp.scilv0); ST32(io, scsp.scilv1); ST32(io, scsp.scilv2);
+  ST32(io, scsp.mcieb); ST32(io, scsp.mcipd);
 
-  MemStateRead((void *)&new_scsp_cycles, 1, sizeof(u32), stream);
-  MemStateRead((void *)new_scsp.sound_stack, 64, sizeof(u16), stream);
-  for (i = 0; i < 32; i++) {
-    MemStateRead((void *)&new_scsp.slots[i].regs.kx, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.kb, sizeof(u8),  1,stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.sbctl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.ssctl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.lpctl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.pcm8b, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.sa, sizeof(u32), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.lsa, sizeof(u16), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.lea, sizeof(u16), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.d2r, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.d1r, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.hold, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.ar, sizeof(u8),  1,stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.unknown1, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.ls, sizeof(u8),  1,stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.krs, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.dl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.rr, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.unknown2, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.si, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.sd, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.tl, sizeof(u16), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.mdl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.mdxsl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.mdysl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.unknown3, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.oct, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.unknown4, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.fns, sizeof(u16), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.re, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.lfof, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.plfows, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.plfos, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.alfows, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.alfos, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.unknown5, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.isel,  sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.imxl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.disdl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.dipan, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.efsdl, sizeof(u8), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].regs.efpan, sizeof(u8), 1, stream);
+  ScspDspStateSync(&scsp_dsp, io);
 
-    MemStateRead((void *)&new_scsp.slots[i].state.wave, sizeof(u16), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.backwards, sizeof(int), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.envelope, sizeof(int), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.output, sizeof(s16), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.attenuation, sizeof(u16), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.step_count, sizeof(int), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.sample_counter, sizeof(u32), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.envelope_steps_taken, sizeof(u32), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.waveform_phase_value, sizeof(s32), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.sample_offset, sizeof(s32), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.address_pointer, sizeof(u32), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.lfo_counter, sizeof(u32), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.lfo_pos, sizeof(u32), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.num, sizeof(u32), 1, stream);
-    MemStateRead((void *)&new_scsp.slots[i].state.is_muted, sizeof(u32), 1, stream);
+  // Mémoire son et son du CD en attente
+  STBYTES(io, SoundRam, 0x80000);
+  STBYTES(io, cddabuf.data, sizeof(cddabuf.data));
+  ST32(io, cdda_next_in); ST32(io, cdda_out_left);
 
+  // Avancement dans l'image
+  ST32(io, ScspInternalVars->scsptiming1); ST32(io, ScspInternalVars->scsptiming2);
+  ST32(io, scspsoundlen); ST32(io, scsplines);
+  ST32(io, scspsoundgenpos); ST32(io, scspsoundoutleft);
+  STS32(io, scsp_sample_count); STS32(io, scsp_checktime);
+  ST64(io, sync_budget); STS32(io, sync_frame); STS32(io, sync_frame_done);
+  ST64(io, hz_frame_add);
+  STS32(io, hz_pending_irq);
+  if (io->version >= 2) {
+    /* Version 2 (décembre 2026) : son au cycle près (mode exact) et lignes d'interruption ;
+       l'état ajouté au 68000 est écrit avec lui (M68KMusashiStateSync). */
+    ST32(io, scsp_irq_level);
+    STS32(io, scsp_main_line);
+    ST64(io, ex_now); ST64(io, ex_frame); ST64(io, ex_sh2_frame);
   }
 
-
-  // Now for the SCSP registers
-  MemStateRead((void *)scsp_reg, 0x1000, 1, stream);
-
-  if (version >= 4) {
-    //Plfo
-    MemStateRead((void *)plfo.saw_table, 256, 1, stream);
-    MemStateRead((void *)plfo.square_table, 256, 1, stream);
-    MemStateRead((void *)plfo.tri_table, 256, 1, stream);
-    MemStateRead((void *)plfo.saw_table, 256, 1, stream);
-    //Alfo
-    MemStateRead((void *)alfo.saw_table, 256, 1, stream);
-    MemStateRead((void *)alfo.square_table, 256, 1, stream);
-    MemStateRead((void *)alfo.tri_table, 256, 1, stream);
-    MemStateRead((void *)alfo.saw_table, 256, 1, stream);
+  if (io->loading && io->version < 2) {
+    /* ancienne sauvegarde : lignes d'interruption déduites des registres */
+    scsp_main_line = (scsp.mcipd & scsp.mcieb & 0x7FF) != 0;
+    scsp_irq_level = 0xFF;          /* forcé : scsp_check_interrupt présente le niveau au 68000 */
+    scsp_check_interrupt();
   }
-
-  // Lastly, sound ram
-  MemStateRead((void *)SoundRam, 0x80000, 1, stream);
-
-  MemStateRead((void *)cddabuf.data, CDDA_NUM_BUFFERS*2352, 1, stream);
-
-  if (version > 1)
-    {
-      // Internal variables need to be regenerated
-      for(i = 0; i < 32; i++)
-        {
-          for (i2 = 0; i2 < 0x20; i2 += 2){
-            //scsp_slot_set_w (i, 0x1E - i2, scsp_slot_get_w (i, 0x1E - i2));
-            u32 addr = (i << 5) + 0x1E - i2;
-            u16 val = *(u16 *)&scsp_isr[addr ^ 2];
-            scsp_w_w(NULL, NULL, addr, val);
-          }
-        }
-
-      scsp_set_w (0x402, scsp_get_w (0x402));
-
-      // Read slot internal variables
-      for (i = 0; i < 32; i++)
-        {
-          s32 einc;
-#ifdef IMPROVED_SAVESTATES
-          MemStateRead((void *)&scsp.slot[i].swe, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].sdir, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].pcm8b, sizeof(u8), 1, stream);
-
-          MemStateRead((void *)&scsp.slot[i].sbctl, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].ssctl, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].lpctl, sizeof(u8), 1, stream);
-#endif
-          MemStateRead((void *)&scsp.slot[i].key, 1, 1, stream);
-#ifdef IMPROVED_SAVESTATES
-          MemStateRead((void *)&scsp.slot[i].keyx, sizeof(u8), 1, stream);
-#endif
-          //buf8,16 regenerated at end
-
-          MemStateRead((void *)&scsp.slot[i].fcnt, 4, 1, stream);
-#ifdef IMPROVED_SAVESTATES
-          MemStateRead((void *)&scsp.slot[i].finc, sizeof(u32), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].finct, sizeof(u32), 1, stream);
-#endif
-          MemStateRead((void *)&scsp.slot[i].ecnt, 4, 1, stream);
-
-          MemStateRead((void *)&einc, 4, 1, stream);
-          switch (einc)
-            {
-            case 0:
-              scsp.slot[i].einc = &scsp.slot[i].einca;
-              break;
-            case 1:
-              scsp.slot[i].einc = &scsp.slot[i].eincd;
-              break;
-            case 2:
-              scsp.slot[i].einc = &scsp.slot[i].eincs;
-              break;
-            case 3:
-              scsp.slot[i].einc = &scsp.slot[i].eincr;
-              break;
-            default:
-              scsp.slot[i].einc = NULL;
-              break;
-            }
-
-          //einca,eincd,eincs,eincr
-
-          MemStateRead((void *)&scsp.slot[i].ecmp, 4, 1, stream);
-          MemStateRead((void *)&scsp.slot[i].ecurp, 4, 1, stream);
-#ifdef IMPROVED_SAVESTATES
-          MemStateRead((void *)&scsp.slot[i].env, sizeof(s32), 1, stream);
-#endif
-          MemStateRead((void *)&nextphase, 1, 1, stream);
-          switch (nextphase)
-            {
-            case 0:
-              scsp.slot[i].enxt = scsp_env_null_next;
-              break;
-            case 1:
-              scsp.slot[i].enxt = scsp_release_next;
-              break;
-            case 2:
-              scsp.slot[i].enxt = scsp_sustain_next;
-              break;
-            case 3:
-              scsp.slot[i].enxt = scsp_decay_next;
-              break;
-            case 4:
-              scsp.slot[i].enxt = scsp_attack_next;
-              break;
-            default: break;
-            }
-
-          MemStateRead((void *)&scsp.slot[i].lfocnt, 4, 1, stream);
-          MemStateRead((void *)&scsp.slot[i].lfoinc, 4, 1, stream);
-
-#ifdef IMPROVED_SAVESTATES
-          MemStateRead((void *)&scsp.slot[i].sa, sizeof(u32), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].lsa, sizeof(u32), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].lea, sizeof(u32), 1, stream);
-
-          MemStateRead((void *)&scsp.slot[i].tl, sizeof(s32), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].sl, sizeof(s32), 1, stream);
-
-          MemStateRead((void *)&scsp.slot[i].ar, sizeof(s32), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].dr, sizeof(s32), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].sr, sizeof(s32), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].rr, sizeof(s32), 1, stream);
-
-          //arp
-          //drp
-          //srp
-          //rrp
-
-          MemStateRead((void *)&scsp.slot[i].krs, sizeof(u32), 1, stream);
-
-          //lfofmw
-          //lfoemw
-
-          MemStateRead((void *)&scsp.slot[i].lfofms, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].lfoems, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].fsft, sizeof(u8), 1, stream);
-
-          MemStateRead((void *)&scsp.slot[i].mdl, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].mdx, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].mdy, sizeof(u8), 1, stream);
-
-          MemStateRead((void *)&scsp.slot[i].imxl, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].disll, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].dislr, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].efsll, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].efslr, sizeof(u8), 1, stream);
-
-          MemStateRead((void *)&scsp.slot[i].eghold, sizeof(u8), 1, stream);
-          MemStateRead((void *)&scsp.slot[i].lslnk, sizeof(u8), 1, stream);
-#endif
-
-          // depends on pcm8b, sa, lea being loaded first
-          // Rebuild the buf8/buf16 variables
-          if (scsp.slot[i].pcm8b)
-            {
-              scsp.slot[i].buf8 = (s8*)&(scsp.scsp_ram[scsp.slot[i].sa]);
-              if ((scsp.slot[i].sa + (scsp.slot[i].lea >> SCSP_FREQ_LB)) >
-                  SCSP_RAM_MASK)
-                scsp.slot[i].lea = (SCSP_RAM_MASK - scsp.slot[i].sa) <<
-                                   SCSP_FREQ_LB;
-            }
-          else
-            {
-              scsp.slot[i].buf16 = (s16*)&(scsp.scsp_ram[scsp.slot[i].sa & ~1]);
-              if ((scsp.slot[i].sa + (scsp.slot[i].lea >> (SCSP_FREQ_LB - 1))) >
-                  SCSP_RAM_MASK)
-                scsp.slot[i].lea = (SCSP_RAM_MASK - scsp.slot[i].sa) <<
-                                   (SCSP_FREQ_LB - 1);
-            }
-        }
-
-      // Read main internal variables
-      MemStateRead((void *)&scsp.mem4b, 4, 1, stream);
-      MemStateRead((void *)&scsp.mvol, 4, 1, stream);
-
-      MemStateRead((void *)&scsp.rbl, 4, 1, stream);
-      MemStateRead((void *)&scsp.rbp, 4, 1, stream);
-
-      MemStateRead((void *)&scsp.mslc, 4, 1, stream);
-
-      MemStateRead((void *)&scsp.dmea, 4, 1, stream);
-      MemStateRead((void *)&scsp.drga, 4, 1, stream);
-      MemStateRead((void *)&scsp.dmfl, 4, 1, stream);
-      MemStateRead((void *)&scsp.dmlen, 4, 1, stream);
-
-      MemStateRead((void *)scsp.midinbuf, 1, 4, stream);
-      MemStateRead((void *)scsp.midoutbuf, 1, 4, stream);
-      MemStateRead((void *)&scsp.midincnt, 1, 1, stream);
-      MemStateRead((void *)&scsp.midoutcnt, 1, 1, stream);
-      MemStateRead((void *)&scsp.midflag, 1, 1, stream);
-
-      MemStateRead((void *)&scsp.timacnt, 4, 1, stream);
-      MemStateRead((void *)&scsp.timasd, 4, 1, stream);
-      MemStateRead((void *)&scsp.timbcnt, 4, 1, stream);
-      MemStateRead((void *)&scsp.timbsd, 4, 1, stream);
-      MemStateRead((void *)&scsp.timccnt, 4, 1, stream);
-      MemStateRead((void *)&scsp.timcsd, 4, 1, stream);
-
-      MemStateRead((void *)&scsp.scieb, 4, 1, stream);
-      MemStateRead((void *)&scsp.scipd, 4, 1, stream);
-      MemStateRead((void *)&scsp.scilv0, 4, 1, stream);
-      MemStateRead((void *)&scsp.scilv1, 4, 1, stream);
-      MemStateRead((void *)&scsp.scilv2, 4, 1, stream);
-      MemStateRead((void *)&scsp.mcieb, 4, 1, stream);
-      MemStateRead((void *)&scsp.mcipd, 4, 1, stream);
-
-      MemStateRead((void *)scsp.stack, 4, 32 * 2, stream);
-
-    }
-
-    MemStateRead((void *)scsp_dsp.coef, sizeof(u16), 64, stream);
-    MemStateRead((void *)scsp_dsp.madrs, sizeof(u16), 32, stream);
-    MemStateRead((void *)scsp_dsp.mpro, sizeof(u64), 128, stream);
-    MemStateRead((void *)scsp_dsp.temp, sizeof(s32), 128, stream);
-    MemStateRead((void *)scsp_dsp.mems, sizeof(s32), 32, stream);
-    MemStateRead((void *)scsp_dsp.mixs, sizeof(s32), 16, stream);
-    MemStateRead((void *)scsp_dsp.efreg, sizeof(s16), 16, stream);
-    MemStateRead((void *)scsp_dsp.exts, sizeof(s16), 2, stream);
-    MemStateRead((void *)&scsp_dsp.mdec_ct, sizeof(u32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.inputs, sizeof(s32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.b, sizeof(s32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.x, sizeof(s32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.y, sizeof(s16), 1, stream);
-    MemStateRead((void *)&scsp_dsp.acc, sizeof(s32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.shifted, sizeof(s32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.y_reg, sizeof(s32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.frc_reg, sizeof(u16), 1, stream);
-    MemStateRead((void *)&scsp_dsp.adrs_reg, sizeof(u16), 1, stream);
-    MemStateRead((void *)&scsp_dsp.mul_out, sizeof(s32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.mrd_value, sizeof(u32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.rbl, sizeof(int), 1, stream);
-    MemStateRead((void *)&scsp_dsp.rbp, sizeof(int), 1, stream);
-    MemStateRead((void *)&scsp_dsp.need_read, sizeof(int), 1, stream);
-    MemStateRead((void *)&scsp_dsp.io_addr, sizeof(u32), 1, stream);
-    MemStateRead((void *)&scsp_dsp.need_write, sizeof(int), 1, stream);
-    MemStateRead((void *)&scsp_dsp.write_data, sizeof(u16), 1, stream);
-    MemStateRead((void *)&scsp_dsp.updated, sizeof(int), 1, stream);
-    MemStateRead((void *)&scsp_dsp.last_step, sizeof(int), 1, stream);
-
-    if (version >= 4) {
-      MemStateRead((void *)&scsp_dsp.shift_reg, sizeof(u32), 1, stream);
-      MemStateRead((void *)&scsp_dsp.read_pending, sizeof(int), 1, stream);
-      MemStateRead((void *)&scsp_dsp.read_value, sizeof(u32), 1, stream);
-      MemStateRead((void *)&scsp_dsp.write_pending, sizeof(int), 1, stream);
-      MemStateRead((void *)&scsp_dsp.write_value, sizeof(u32), 1, stream);
-    }
-
-    MemStateRead((void *)&ScspInternalVars->scsptiming1, sizeof(u32), 1, stream);
-    MemStateRead((void *)&ScspInternalVars->scsptiming2, sizeof(u32), 1, stream);
-
-    if (version >= 3) {
-      MemStateRead((void *)&cdda_next_in, sizeof(u32), 1, stream);
-      MemStateRead((void *)&cdda_out_left, sizeof(u32), 1, stream);
-      MemStateRead((void *)&scsp_mute_flags, sizeof(u32), 1, stream);
-      MemStateRead((void *)&scspsoundlen, sizeof(u32), 1, stream);
-      MemStateRead((void *)&scsplines, sizeof(u32), 1, stream);
-    }
-  return size;
+  if (io->loading) {
+    hz_sh2_mem4b = scsp.mem4b;
+    hz_copy_dirty = 1;     // la copie de la mémoire son vue par les SH-2 est reprise en entier
+    ScspHorizonIdle();
+    g_scsp_lock = 0;
+  }
 }
 
 //////////////////////////////////////////////////////////////////////////////

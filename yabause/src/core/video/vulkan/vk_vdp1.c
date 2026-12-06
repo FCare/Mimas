@@ -54,6 +54,7 @@ typedef struct {
   s32 bound[2];
   u32 is8bit, antialiased;
   s32 nbLines, nbLineDraw;
+  s32 dieLine;  /* double entrelacement : parité des lignes tracées (DIL), -1 sans DIE */
 } Vk1LinePush;
 typedef struct {
   s32 usrClip[4];
@@ -307,9 +308,12 @@ static void destroy_images(void) {
   }
 }
 
+static void vk1x_deinit(void);
+static void vk1x_images_changees(void);
 void vk1_deinit(void) {
   if (!V.ready) return;
   vk1_report();
+  vk1x_deinit();
   vk1_flush(1);
   vkDeviceWaitIdle(g_vk.device);
   VkDevice d = g_vk.device;
@@ -432,6 +436,7 @@ int vdp1_backend_init(int w, int h) {
   }
   V.w = (unsigned)w;
   V.h = (unsigned)h;
+  vk1x_images_changees();
   Vk1Batch* b = begin();
   VkClearColorValue zero = {{0.0f, 0.0f, 0.0f, 0.0f}};
   VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -485,6 +490,16 @@ void vdp1_dispatch_lines(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, int a
   pc.antialiased = (u32)antialiased;
   pc.bound[0] = Bound.x;
   pc.bound[1] = Bound.y;
+  if (pc.dieLine >= 0) {
+    /* double entrelacement : lignes du tampon dont la ligne de tracé 2y + DIL est dans la
+       boîte [Bound.y, Bound.y + dy - 1] */
+    const int d = pc.dieLine;
+    const int fy0 = (Bound.y - d + 1) >> 1;
+    const int fy1 = (Bound.y + dy - 1 - d) >> 1;
+    if (fy1 < fy0) return;
+    pc.bound[1] = fy0;
+    dy = fy1 - fy0 + 1;
+  }
   pc.nbLines = nbTotalLines;
   for (int i = 0; i < nbLines; i += NB_LINE_MAX_PER_DRAW) {
     int n = MIN(NB_LINE_MAX_PER_DRAW, (nbLines - i));
@@ -529,6 +544,9 @@ void startVdp1Render(void) {
   V.line.usrClip[1] = Vdp1Regs->userclipY1;
   V.line.usrClip[2] = Vdp1Regs->userclipX2;
   V.line.usrClip[3] = Vdp1Regs->userclipY2;
+  /* DIE et DIL pris au départ du tracé (vdp1.c). Le tracé agrandi (2X, 4X) garde l'ancien
+     tracé de toutes les lignes dans un tampon de double hauteur (vidcs.c, Vdp1SetTextureRatio). */
+  V.line.dieLine = (Vdp1Regs->drawFBCR & 0x8) ? ((Vdp1Regs->drawFBCR >> 2) & 1) : -1;
 }
 
 void endVdp1Render(void) {
@@ -642,3 +660,61 @@ VkDeviceSize vk1_ring_alloc(VkDeviceSize size, void** ptr) { return ring_alloc(s
 VkBuffer vk1_ring_buffer(void) { return V.ring.buffer; }
 VkDeviceSize vk1_ring_size(void) { return V.ring.size; }
 void vk1_barrier(VkCommandBuffer cmd) { barrier(cmd); }
+
+/* ------------------------------------------------------------------------- */
+/* Sauvegarde d'état : contenu brut des textures du VDP1 (docs/SAVESTATE.md)   */
+/* ------------------------------------------------------------------------- */
+/* Les textures du rendu sont plus riches que le tampon de 16 bits vu par la machine :
+   en haute résolution entrelacée elles font 1024 x 512 (les deux trames), et les canaux
+   bleu et alpha gardent la précision étendue du Gouraud. Pour que la première image après
+   un chargement soit exacte, on les garde telles quelles. kind : 0 tampon, 1 maillage. */
+static KvkImage* vk1_state_image(int frame, int kind) { return kind ? &V.mesh[frame & 1] : &V.fb[frame & 1]; }
+
+static int vk1_state_copy(int frame, int kind, u8* data, int to_image) {
+  KvkImage* img = vk1_state_image(frame, kind);
+  const VkDeviceSize bytes = (VkDeviceSize)V.w * V.h * 4;
+  Vk1Buffer t;
+  if (!vk1_buffer(&t, bytes, to_image ? VK_BUFFER_USAGE_TRANSFER_SRC_BIT : VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+    return 0;
+  if (to_image) memcpy(t.mapped, data, (size_t)bytes);
+  Vk1Batch* b = begin();
+  barrier(b->cmd);
+  VkBufferImageCopy region = {0};
+  region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  region.imageSubresource.layerCount = 1;
+  region.imageExtent.width = V.w;
+  region.imageExtent.height = V.h;
+  region.imageExtent.depth = 1;
+  if (to_image)
+    vkCmdCopyBufferToImage(b->cmd, t.buffer, img->image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+  else
+    vkCmdCopyImageToBuffer(b->cmd, img->image, VK_IMAGE_LAYOUT_GENERAL, t.buffer, 1, &region);
+  barrier(b->cmd);
+  vk1_flush(1);
+  if (!to_image) memcpy(data, t.mapped, (size_t)bytes);
+  vk1_buffer_destroy(&t);
+  return 1;
+}
+
+/* Lecture : rend un tampon alloué par malloc (w * h * 4 octets), NULL si rien. */
+u8* vk1_state_read(int frame, int kind, unsigned* w, unsigned* h) {
+  *w = *h = 0;
+  if (!V.ready || !V.w || !V.h) return NULL;
+  vk1_flush(1);
+  u8* data = (u8*)malloc((size_t)V.w * V.h * 4);
+  if (data == NULL) return NULL;
+  if (!vk1_state_copy(frame, kind, data, 0)) { free(data); return NULL; }
+  *w = V.w;
+  *h = V.h;
+  return data;
+}
+
+/* Écriture : 0 si la taille n'est pas celle des textures en place. */
+int vk1_state_write(int frame, int kind, const u8* data, unsigned w, unsigned h) {
+  if (!V.ready || w != V.w || h != V.h) return 0;
+  return vk1_state_copy(frame, kind, (u8*)data, 1);
+}
+
+/* Tracé exact (docs/modernisation/VDP1_EXACT.md) */
+#include "vk_vdp1x.inc"

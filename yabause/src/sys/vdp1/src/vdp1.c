@@ -29,7 +29,9 @@
 #include <math.h>
 #include "yabause.h"
 #include "renderer.h"
+#include "savestate.h"
 #include "vdp1.h"
+#include "vdp1_exact.h"
 #include "debug.h"
 #include "scu.h"
 #include "vdp2.h"
@@ -59,6 +61,7 @@ extern void YglGenerate();
 extern void syncVdp1FBBuffer(u32 addr);
 
 static int getVdp1CyclesPerLine(void);
+void Vdp1ExactReset(void);
 
 VideoInterface_struct *VIDCore=NULL;
 extern VideoInterface_struct *VIDCoreList[];
@@ -439,7 +442,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteLong(SH2_struct *context, u8* mem, u32 addr,
 //////////////////////////////////////////////////////////////////////////////
 
 int Vdp1Init(void) {
-   if ((Vdp1Regs = (Vdp1 *) malloc(sizeof(Vdp1))) == NULL)
+   if ((Vdp1Regs = (Vdp1 *) calloc(1, sizeof(Vdp1))) == NULL)   // tout à zéro : systemclipX1/Y1 ne sont jamais écrits
       return -1;
 
    if ((Vdp1Ram = T1MemoryInit(0x80000)) == NULL)
@@ -549,6 +552,7 @@ void Vdp1Reset(void) {
    VDP1_MASK = 0xFFFF;
    VIDCore->Vdp1Reset();
    vdp1_clock = 0;
+   Vdp1ExactReset();
 }
 
 int VideoSetSetting( int type, int value )
@@ -665,11 +669,23 @@ static void updateFBCRVBE() {
   }
 }
 
+static int edsrShifted = 0;
 static void Vdp1TryDraw(void) {
-  if ((yabsys.LineCount >= yabsys.MaxLineCount-2) && (yabsys.LineCount <= yabsys.MaxLineCount-1)) return;
+  if ((yabsys.LineCount >= yabsys.MaxLineCount-2) && (yabsys.LineCount <= yabsys.MaxLineCount-1)) {
+    // Le tracé ne partira qu'après ces deux lignes, mais CEF tombe dès la demande (cœur MiSTer,
+    // VDP1.sv, START_DRAW_PEND : EDSR.CEF <= 0). Sinon un programme qui écrit PTMR = 1 ici puis
+    // attend CEF = 1 lit le CEF du tracé précédent et relit le tampon avant le tracé (banc
+    // matériel, DECOUPE SYSTEME 0 0, selon la ligne où tombe l'écriture).
+    if ((oldNeedVdp1draw == 0) && (needVdp1draw != 0) && !edsrShifted) {
+      Vdp1Regs->EDSR >>= 1;
+      edsrShifted = 1;
+    }
+    return;
+  }
   if ((oldNeedVdp1draw == 0) && (needVdp1draw != 0)) {
     FRAMELOG("Shift EDSR\n");
-    Vdp1Regs->EDSR >>= 1;
+    if (!edsrShifted) Vdp1Regs->EDSR >>= 1;
+    edsrShifted = 0;
     checkFBSync();
     FRAMELOG("Will drawn on frame %d\n",_Ygl->drawframe);
   }
@@ -1428,6 +1444,36 @@ static int sameCmd(vdp1cmd_struct* a, vdp1cmd_struct* b) {
   return 0;
 }
 
+/* Tracé exact (docs/modernisation/VDP1_EXACT.md) : le marcheur suit l'automate de tracé du
+   VDP1 de MiSTer (vdp1_exact.c) et rend chaque ligne au rendu, qui la trace sur le GPU. Les
+   crochets sont posés par le rendu (vk_vdp1_fil.c) ; g_v1x_actif dit si le tracé exact sert pour
+   la liste qui commence (pas en tracé agrandi, ni avec KRONOS_VDP1=ancien). */
+void (*g_v1x_cmd_hook)(const V1xCmd*) = NULL;
+void (*g_v1x_ligne_hook)(const V1xLigne*) = NULL;
+int (*g_v1x_actif)(void) = NULL;
+V1xEtat g_v1x_etat;              /* registres de l'automate gardés d'une commande à l'autre */
+static int v1x_on = 0, v1x_cmd_envoyee = 0;
+static void v1x_ligne_cb(void* ctx, const V1xCmd* c, const V1xLigne* l) {
+  (void)ctx;
+  if (!v1x_cmd_envoyee) { g_v1x_cmd_hook(c); v1x_cmd_envoyee = 1; }
+  g_v1x_ligne_hook(l);
+}
+/* Exécute une commande (tracé, découpe, coordonnée locale) ; rend sa durée en cycles du VDP1
+   (PROVISOIRE : estimation, voir vdp1_exact.c). */
+static long v1x_exec(u8* ram, Vdp1* regs) {
+  V1xMemoire m;
+  long cyc;
+  memset(&m, 0, sizeof(m));
+  m.vram = ram;
+  m.ligne = v1x_ligne_cb;
+  g_v1x_etat.tvmr = regs->TVMR;
+  g_v1x_etat.fbcr = (u16)((regs->drawFBCR & 0xC) | (regs->FBCR & 0x10));
+  v1x_cmd_envoyee = 0;
+  cyc = v1x_commande(&g_v1x_etat, &m, regs->addr & 0x7FFE0);
+  return cyc < 0 ? 0 : (cyc + 1) / 2;
+}
+void Vdp1ExactReset(void) { v1x_etat_init(&g_v1x_etat); }
+
 static int lastHash = -1;
 void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
 {
@@ -1460,7 +1506,9 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
      // CEF <- 0
      Vdp1Regs->COPR = 0;
      Vdp1Regs->lCOPR = 0;
+     Vdp1Regs->drawFBCR = Vdp1Regs->FBCR & 0xC;   // DIE et DIL pris au départ du tracé
      if (VIDCore->startVdp1Render) VIDCore->startVdp1Render();
+     v1x_on = g_v1x_actif && g_v1x_cmd_hook && g_v1x_ligne_hook && g_v1x_actif();
   }
 
    Vdp1External.status &= ~VDP1_STATUS_MASK;
@@ -1498,6 +1546,18 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
          }
          oldCmd = cmd;
          Vdp1ReadCommand(&cmd, regs->addr, ram);
+         if (v1x_on && (command & 0x000F) <= 0xB) {
+           /* tracé exact : toutes les commandes passent par l'automate (découpes comprises,
+              qui gardent aussi les registres de Kronos à jour) */
+           yabsys.vdp1cycles += v1x_exec(ram, regs);
+           switch (command & 0x000F) {
+             case 8: VIDCore->Vdp1UserClipping(&cmd, ram, regs); break;
+             case 9: VIDCore->Vdp1SystemClipping(&cmd, ram, regs); break;
+             case 10: VIDCore->Vdp1LocalCoordinate(&cmd, ram, regs); break;
+             case 11: break;
+             default: nbCmdToProcess++; break;
+           }
+         } else
          switch (command & 0x000F) {
            case 0: // normal sprite draw
            if (!sameCmd(&cmd, &oldCmd)) {
@@ -1774,78 +1834,134 @@ static void FASTCALL Vdp1ReadCommand(vdp1cmd_struct *cmd, u32 addr, u8* ram) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-int Vdp1SaveState(void ** stream)
+/* Sauvegarde d'état, section « VDP1 » (docs/SAVESTATE.md) : registres, VRAM, avancement
+   du tracé (modèle temporel), drapeaux de changement et d'effacement de tampon, et les deux
+   tampons d'image relus du rendu (pixels de 16 bits, 512 x 256). Lire l'état ne change
+   rien à la machine : l'ancien code relisait le tampon par Vdp1FrameBuffer16bReadByte, qui
+   décompte le temps du VDP1 à chaque octet. */
+extern void VIDCSStateVdp1FB(int frame, u16 *pix, int loading);   /* vulkan/vk_backend.c */
+extern u8 *VIDCSStateVdp1RawRead(int frame, int kind, unsigned *w, unsigned *h);
+extern void VIDCSStateVdp1RawPending(int frame, int kind, u8 *data, unsigned w, unsigned h);
+
+void Vdp1StateSync(StateIO *io)
 {
-   int offset;
-#ifdef IMPROVED_SAVESTATES
-   int i = 0;
-   u8 back_framebuffer[0x40000] = { 0 };
-#endif
+   static u16 pix[0x20000];
+   int j;
 
-   offset = MemStateWriteHeader(stream, "VDP1", 2);
+   ST16(io, Vdp1Regs->TVMR); ST16(io, Vdp1Regs->FBCR); ST16(io, Vdp1Regs->PTMR);
+   ST16(io, Vdp1Regs->EWDR); ST16(io, Vdp1Regs->EWLR); ST16(io, Vdp1Regs->EWRR);
+   ST16(io, Vdp1Regs->ENDR); ST16(io, Vdp1Regs->EDSR); ST16(io, Vdp1Regs->LOPR);
+   ST16(io, Vdp1Regs->COPR); ST16(io, Vdp1Regs->MODR); ST16(io, Vdp1Regs->lCOPR);
+   ST32(io, Vdp1Regs->addr);
+   STS16(io, Vdp1Regs->localX); STS16(io, Vdp1Regs->localY);
+   ST16(io, Vdp1Regs->systemclipX1); ST16(io, Vdp1Regs->systemclipY1);
+   ST16(io, Vdp1Regs->systemclipX2); ST16(io, Vdp1Regs->systemclipY2);
+   ST16(io, Vdp1Regs->userclipX1); ST16(io, Vdp1Regs->userclipY1);
+   ST16(io, Vdp1Regs->userclipX2); ST16(io, Vdp1Regs->userclipY2);
 
-   // Write registers
-   MemStateWrite((void *)Vdp1Regs, sizeof(Vdp1), 1, stream);
+   STBYTES(io, Vdp1Ram, 0x80000);
 
-   // Write VDP1 ram
-   MemStateWrite((void *)Vdp1Ram, 0x80000, 1, stream);
+   STS32(io, Vdp1External.disptoggle);
+   STS32(io, Vdp1External.manualerase); STS32(io, Vdp1External.manualchange);
+   STS32(io, Vdp1External.onecycleerase); STS32(io, Vdp1External.onelasterase);
+   STS32(io, Vdp1External.onecyclechange); STS32(io, Vdp1External.useVBlankErase);
+   STS32(io, Vdp1External.current_frame); STS32(io, Vdp1External.updateVdp1Ram);
+   STS32(io, Vdp1External.checkEDSR); STS32(io, Vdp1External.status); STS32(io, Vdp1External.blocked);
 
-#ifdef IMPROVED_SAVESTATES
-   for (i = 0; i < 0x40000; i++)
-      back_framebuffer[i] = Vdp1FrameBuffer16bReadByte(NULL, NULL, i);
+   STS32(io, vdp1_clock);
+   STS32(io, nbCmdToProcess); STS32(io, CmdListInLoop);
+   STS32(io, needVdp1draw); STS32(io, oldNeedVdp1draw);
+   ST32(io, lastVRamBankCol);
+   STS32(io, Vdp1LoopAddr);
+   ST8(io, FBCRChangeUpdated); ST8(io, FBCREraseUpdated);
+   STS32(io, rasterValue);
+   ST32(io, returnAddr);
+   STS32(io, lastHash);
+   STS32(io, VDP1_MASK);
 
-   MemStateWrite((void *)back_framebuffer, 0x40000, 1, stream);
-#endif
-
-    // VDP1 status
-   int size = sizeof(Vdp1External_struct);
-   MemStateWrite((void *)(&size), sizeof(int),1,stream);
-   MemStateWrite((void *)(&Vdp1External), sizeof(Vdp1External_struct),1,stream);
-   return MemStateFinishHeader(stream, offset);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-int Vdp1LoadState(const void * stream, UNUSED int version, int size)
-{
-#ifdef IMPROVED_SAVESTATES
-   int i = 0;
-   u8 back_framebuffer[0x40000] = { 0 };
-#endif
-
-   // Read registers
-   MemStateRead((void *)Vdp1Regs, sizeof(Vdp1), 1, stream);
-
-   // Read VDP1 ram
-   MemStateRead((void *)Vdp1Ram, 0x80000, 1, stream);
-   if (g_vdp1_resync_hook) g_vdp1_resync_hook();
-   vdp1Ram_update_start = 0x0;
-   vdp1Ram_update_end = 0x80000;
-#ifdef IMPROVED_SAVESTATES
-   MemStateRead((void *)back_framebuffer, 0x40000, 1, stream);
-
-   YglGenerate();
-
-   for (i = 0; i < 0x40000; i++)
-      Vdp1FrameBuffer16bWriteByte(NULL, NULL, i, back_framebuffer[i]);
-#endif
-   if (version > 1) {
-     int size = 0;
-     MemStateRead((void *)(&size), sizeof(int), 1, stream);
-     if (size == sizeof(Vdp1External_struct)) {
-        MemStateRead((void *)(&Vdp1External), sizeof(Vdp1External_struct),1,stream);
-     } else {
-       YuiMsg("Too old savestate, can not restore Vdp1External\n");
-       memset((void *)(&Vdp1External), 0, sizeof(Vdp1External_struct));
-     }
-   } else {
-     YuiMsg("Too old savestate, can not restore Vdp1External\n");
-     memset((void *)(&Vdp1External), 0, sizeof(Vdp1External_struct));
+   // Tampons d'image, puis les drapeaux du rendu qui les concernent (après : la remise en
+   // place des pixels passe par ces drapeaux).
+   for (j = 0; j < 2; j++) {
+      if (!io->loading) VIDCSStateVdp1FB(j, pix, 0);
+      STA16(io, pix, 0x20000);
+      if (io->loading) VIDCSStateVdp1FB(j, pix, 1);
    }
-   Vdp1External.updateVdp1Ram = 1;
-   if (Vdp1Regs->TVMR & 0x1) switchFB8bit();
-   else switchFB16bit();
-   return size;
+   STS32(io, _Ygl->drawframe); STS32(io, _Ygl->readframe);
+   for (j = 0; j < 2; j++) {
+      STS32(io, _Ygl->shallVdp1Erase[j]);
+      STS32(io, _Ygl->vdp1IsNotEmpty[j]);
+      STS32(io, _Ygl->FBDirty[j]);
+   }
+
+   // Version 2 : textures du rendu telles quelles (haute résolution entrelacée : 1024 x 512,
+   // les deux trames ; précision étendue du Gouraud). Appliquées après la mise en place de la
+   // résolution (VIDCSStateVdp2Loaded) ; sinon le tampon de 16 bits ci-dessus sert seul.
+   if (io->version >= 2) {
+      int k;
+      for (j = 0; j < 2; j++)
+         for (k = 0; k < 2; k++) {
+            unsigned rw = 0, rh = 0;
+            u8 *raw = NULL;
+            u32 w, h;
+            if (!io->loading) raw = VIDCSStateVdp1RawRead(j, k, &rw, &rh);
+            w = rw; h = rh;
+            ST32(io, w); ST32(io, h);
+            if (w > 4096 || h > 4096) { io->error = 1; return; }
+            if (io->loading && w && h) raw = (u8 *)malloc((size_t)w * h * 4);
+            if (w && h && raw) STBYTES(io, raw, (size_t)w * h * 4);
+            if (io->loading && raw && !io->error) { VIDCSStateVdp1RawPending(j, k, raw, w, h); raw = NULL; }
+            free(raw);
+         }
+   }
+
+   // Version 3 : EDSR déjà décalé par une demande de tracé tombée dans les deux dernières
+   // lignes (Vdp1TryDraw).
+   if (io->version >= 3) {
+      u8 shifted = (u8)(edsrShifted != 0);
+      ST8(io, shifted);
+      if (io->loading) edsrShifted = shifted;
+   } else if (io->loading) {
+      edsrShifted = 0;
+   }
+
+   // Version 4 : DIE et DIL pris au départ du tracé (double entrelacement du VDP1).
+   if (io->version >= 4) {
+      ST16(io, Vdp1Regs->drawFBCR);
+   } else if (io->loading) {
+      Vdp1Regs->drawFBCR = Vdp1Regs->FBCR & 0xC;
+   }
+
+   // Version 5 : registres de l'automate du tracé exact gardés d'une commande à l'autre
+   // (découpes et coordonnée locale vues par MiSTer, tables lues au début des commandes,
+   // mémoire de la file de motifs, HSS_EN et CLIP_H de la dernière ligne).
+   if (io->version >= 5) {
+      int k;
+      STS16(io, g_v1x_etat.ux1); STS16(io, g_v1x_etat.uy1); STS16(io, g_v1x_etat.ux2); STS16(io, g_v1x_etat.uy2);
+      STS16(io, g_v1x_etat.sx2); STS16(io, g_v1x_etat.sy2); STS16(io, g_v1x_etat.locx); STS16(io, g_v1x_etat.locy);
+      for (k = 0; k < 4; k++) ST16(io, g_v1x_etat.grd[k]);
+      for (k = 0; k < 16; k++) ST16(io, g_v1x_etat.clt[k]);
+      ST16(io, g_v1x_etat.fifo[0]); ST16(io, g_v1x_etat.fifo[1]);
+      STS32(io, g_v1x_etat.hss_en); ST32(io, g_v1x_etat.clip_h);
+      // tracé exact actif pour la liste en cours : déduit du rendu en place (pas sauvé)
+      if (io->loading) v1x_on = g_v1x_actif && g_v1x_cmd_hook && g_v1x_ligne_hook && g_v1x_actif();
+   } else if (io->loading) {
+      v1x_on = g_v1x_actif && g_v1x_cmd_hook && g_v1x_ligne_hook && g_v1x_actif();
+      v1x_etat_init(&g_v1x_etat);
+      g_v1x_etat.ux1 = (s16)(Vdp1Regs->userclipX1 & 0x3FF); g_v1x_etat.uy1 = (s16)(Vdp1Regs->userclipY1 & 0x3FF);
+      g_v1x_etat.ux2 = (s16)(Vdp1Regs->userclipX2 & 0x3FF); g_v1x_etat.uy2 = (s16)(Vdp1Regs->userclipY2 & 0x3FF);
+      g_v1x_etat.sx2 = (s16)(Vdp1Regs->systemclipX2 & 0x3FF); g_v1x_etat.sy2 = (s16)(Vdp1Regs->systemclipY2 & 0x3FF);
+      g_v1x_etat.locx = (s16)(Vdp1Regs->localX & 0xFFF); g_v1x_etat.locy = (s16)(Vdp1Regs->localY & 0xFFF);
+   }
+
+   if (io->loading) {
+      // État déduit : copie de la VRAM du fil VDP1, textures à refaire, format du tampon
+      if (g_vdp1_resync_hook) g_vdp1_resync_hook();
+      vdp1Ram_update_start = 0x0;
+      vdp1Ram_update_end = 0x80000;
+      Vdp1External.updateVdp1Ram = 1;
+      if (Vdp1Regs->TVMR & 0x1) switchFB8bit();
+      else switchFB16bit();
+   }
 }
 
 //////////////////////////////////////////////////////////////////////////////

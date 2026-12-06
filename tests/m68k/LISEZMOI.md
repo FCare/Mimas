@@ -14,8 +14,9 @@ tests/m68k/lancer.sh /chemin/copie   # le même banc sur une autre copie des sou
 banc-m68k-build/<copie>/banc banc-m68k-build/sst2 --fx banc-m68k-build/fx/res --fichier DIVS --detail 20 --durees
 ```
 
-`lancer.sh` rend 0 si Musashi n'a aucun écart, ni de résultat ni de durée, hors erreurs
-d'adresse, et si l'empreinte de ses résultats est celle de `reference/empreinte.txt`. Le
+`lancer.sh` rend 0 si Musashi n'a aucun écart, ni de résultat ni de durée, erreurs d'adresse
+comprises, si les scénarios d'interruption donnent les mêmes dates que FX68K, et si
+l'empreinte de ses résultats est celle de `reference/empreinte.txt`. Le
 rapport est dans `banc-m68k-build/<copie>/rapport.txt`.
 
 ## Les tests
@@ -91,14 +92,58 @@ En jeu (huit jeux de référence, 3 000 images) : images identiques avant et apr
 change sur les huit, comme attendu puisque des durées d'instructions changent.
 `kronos-run --son` donne l'empreinte du son, reproductible d'une passe à l'autre.
 
+## Erreurs d'adresse (décembre 2026)
+
+Musashi est maintenant compilé avec `M68K_EMULATE_ADDRESS_ERROR`. La trame du groupe 0 est
+celle de FX68K : mot d'état (bits 15-5 de IR, R/W, I/N à 0, FC), adresse fautive, IR, SR au
+moment de la faute, PC. Ce qui dépend du microprogramme (PC empilé, durée, effets faits avant
+la faute) est lu dans `m68k_aerr.inc`, par gestionnaire de Musashi et rang de l'accès fautif ;
+la table est apprise sur les résultats de FX68K :
+
+```bash
+banc-m68k-build/son-68k/banc banc-m68k-build/sst2 --fx banc-m68k-build/fx/res --apprendre-ae m68k_aerr.inc
+```
+
+(deux passes : la deuxième part de la table de la première). Effets appris : drapeaux de MOVE
+déjà posés (N et Z d'après l'opération, le mot fort ou faible, Z enchaîné), V et C remis à
+0, lecture avant écriture (CLR, MOVE depuis SR), prédécrémentation pas encore faite ou
+faite d'un seul mot, postincrémentation déjà faite (CMPM), compteur de DBcc pas encore
+décrémenté, adresse de retour de JSR pas encore empilée, PC empilé = adresse fautive (BSR),
+adresse décalée (long en -(An) : mot faible d'abord). Un saut à une adresse impaire fait
+fauter l'instruction qui saute. BRA et BSR avec un déplacement FFH font un saut court de -1.
+
+Résultat : 178 112 tests sur 178 112 conformes. 1 204 sont jugés d'après la suite : FX68K y
+voit l'instruction finie au décodage de la suivante, avant la dernière écriture qui faute
+(MOVE vers -(An)...) ; le banc FX68K ne voit pas la faute, la suite si.
+
+## Interruptions et STOP (décembre 2026)
+
+`mister/irq.cpp` joue sur FX68K, branché comme sur la Saturn (autovecteur : VPA quand FC =
+7), 12 720 scénarios : corps NOP, MULU, accès mémoire ou STOP ; niveau 1 à 7 apparu au cycle T
+(0 à 159) ; masque nul, inférieur ou égal. `irq_banc.c` mène Musashi comme Kronos (jusqu'à la
+date T, dépassement d'une instruction compris, puis `m68k_set_irq_ago`) et compare la fin du
+traitement, le PC et le SR empilés : 12 720 sur 12 720 identiques. Règles relevées
+(`m68kcpu.c`) :
+
+- l'interruption est prise à la fin de la première instruction dont le dernier cycle de bus
+  commence au moins 2 cycles après l'apparition du niveau ; ce cycle est presque toujours le
+  préchargement final, mais il est au début pour MULU, DIVU, les décalages par registre...
+  (`m68k_dernier_bus.inc`, tiré de FX68K par `dernier_bus.py` : `mister/valide` écrit pour
+  chaque test la date du début de son dernier cycle de bus) ;
+- arrêté par STOP, le 68000 regarde IPL tous les 4 cycles depuis la fin du STOP ;
+- le cycle d'acquittement commence 12 cycles après le début du traitement et finit sur
+  l'horloge E (10 cycles, comptée depuis la remise à zéro du 68000) ; le traitement finit 37
+  cycles plus tard ;
+- le niveau est un état tenu par le SCSP (il n'est plus effacé à la prise) ; le niveau 7 est
+  pris sur son front.
+
 ## Ce que le banc ne couvre pas
 
-- Les **erreurs d'adresse** (178 112 tests : un accès de mot ou de long à une adresse
-  impaire) : Kronos compile Musashi sans elles (`M68K_EMULATE_ADDRESS_ERROR`). FX68K les
-  passe ; ses résultats sont là pour le jour où on les voudra.
-- Les interruptions, STOP, la trace, le bit T.
+- La trace, le bit T.
 - L'ordre et la date des accès au bus à l'intérieur d'une instruction (Musashi n'émule pas
-  le préchargement).
+  le préchargement) ; seule la date du dernier est connue (interruptions).
+- Une erreur d'adresse pendant la pile d'une exception de groupe 1 ou 2 : Musashi arrête le
+  68000 comme pour une double faute.
 
 ## Fichiers
 
@@ -110,4 +155,6 @@ change sur les huit, comme attendu puisque des durées d'instructions changent.
 | `mednafen/` | ce que le 68000 de Mednafen attend du reste de Mednafen, et sa colle |
 | `mister/valide.cpp`, `mister/construire.sh` | les tests passés à FX68K sous Verilator |
 | `construire.sh`, `lancer.sh` | construction et lancement |
+| `irq_banc.c`, `mister/irq.cpp`, `mister/construire_irq.sh` | interruptions et STOP contre FX68K |
+| `dernier_bus.py` | table `m68k_dernier_bus.inc` (début du dernier cycle de bus) d'après FX68K |
 | `reference/empreinte.txt` | empreinte enregistrée des résultats de Musashi |
