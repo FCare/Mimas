@@ -106,13 +106,60 @@ qui ralentit). Pas d'attente ajoutée.
 - Mode indirect de la SCU (`prog_dma.S`, essais 60 à 62) : table lue en 11 cycles sur le bus C, 13
   de remise en route entre deux entrées.
 
+### Boucles d'attente et recompilateur
+
+- L'esclave d'Astal attend dans `0x060B7B40 : MOV.L @R13,R2 ; MOV.L @R2,R0 ; TST R0,R0 ; BT 7B7A`,
+  `7B7A : BRA 7B40 ; NOP` (relevé dans la RAM haute à l'image 1400). Ce n'est pas une boucle sur
+  FRC (FRC n'est remis à zéro puis relu qu'autour d'une commande, pour en mesurer la durée) ; elle
+  n'était pas reconnue parce qu'elle se ferme hors du bloc. `SH2DynWait` la reconnaît maintenant
+  (branchement vers un bloc « BRA début ; NOP »). Astal, 2400 images : 31,2 puis 82,6 millions de
+  tours sautés, traces identiques avant et après, et identiques à l'interpréteur.
+- Cache émulé : une lecture de donnée qui trouve sa ligne est servie par `SH2CacheReadFast`
+  (sans l'aiguillage de `SH2MappedMemoryRead*`). `KRONOS_SH2DYN_NOFAST=1` pour comparer.
+
 ## Tests
 
-(à compléter)
+- `tests/sh2/lancer.sh` : empreinte de référence inchangée, recompilateur identique à l'interpréteur
+  (après chaque changement du SH-2).
+- `tests/scu/lancer.sh` : aucun écart.
+- `outils/temps-sh7604/bbus/verifie.c` : le code de Kronos (`vdp2bus.inc`) redonne les 1980 mesures
+  du VDP2 de MiSTer.
+- Mode exact contre référence à un cycle (`frontend/test/sched-exact.sh`, traces des deux SH-2 et
+  des RAM de travail à chaque image) : voir le tableau de vitesse.
+- Sauvegardes d'état (`frontend/test/savestate.sh`, Sega Rally, 600 + 200 images) : mode par défaut,
+  recompilateur et interpréteur : identique (suite et aller-retour) ; mode exact : RESULTAT_SS_EXACT.
+- Banc matériel (`tests/materiel/lancer.sh`) : RESULTAT_BANC.
+- Huit jeux (Sega Rally, Virtua Fighter 2, Burning Rangers, Astal, Mass Destruction, Doom, Quake,
+  Grandia), mode par défaut, 3000 images, avant (d75bd894e, base de la branche) et après : mêmes
+  scènes aux images 1500 et 3000 (planche regardée) ; les traces diffèrent par des décalages dans
+  le temps (durées des DMA de la SCU, attentes du bus A, mode indirect, lecture en RAM basse).
 
 ## Vitesse
 
-(à compléter)
+Temps « SH-2+SCU » (`KRONOS_TIMING=1`), machine partagée avec d'autres fils (chiffres à ±10 %) :
+
+| Jeu, images | référence à 1 cycle | mode exact | traces | quantum (défaut) |
+|---|---|---|---|---|
+| Virtua Fighter 2, 600 | 6,79 s | 1,92 s | identiques | – |
+| Astal, 1500 | 22,91 s | 19,01 s | identiques | – |
+| TABLEAU_SUITE
+
+Mode par défaut, huit jeux, 3000 images, somme des temps SH-2+SCU : 111,7 s avant, 114,7 s après
+(dans le bruit de la machine chargée). Chemin court des succès de cache : CHEMIN_COURT.
+
+### Longueur des fenêtres (`KRONOS_SCHED_STATS=1`)
+
+Sega Rally, 1200 images : le maître exécute 76 millions de fenêtres de 7,5 cycles en moyenne,
+l'esclave 73 millions de 3,7 cycles : quand les deux processeurs tournent, chaque fenêtre s'arrête
+à l'instant de l'autre et ils avancent « à saute-mouton », une ou deux instructions à la fois. Le
+maître sort sur le bus partagé tous les 22 cycles, l'esclave tous les 620 seulement. C'est la
+mesure qui guide la suite : laisser l'esclave avancer au-delà de l'instant du maître tant qu'il ne
+sort pas sur le bus (succès de cache, registres) allongerait ses fenêtres d'un facteur ~100, et
+celles du maître avec. Ce qui l'empêche aujourd'hui : (1) arrêter une instruction avant son
+premier accès partagé demande la reprise d'instruction d'`ExecSave` (interpréteur seulement) ;
+(2) une écriture du maître vers la capture d'entrée du FRT de l'esclave (ou une NMI) tombée dans
+l'intervalle oblige à revenir en arrière (copie de l'état de l'esclave au début de l'avance,
+réexécution jusqu'à l'instant de l'écriture). Ce n'est pas fait.
 
 ## Reste à faire
 

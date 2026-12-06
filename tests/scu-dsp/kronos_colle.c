@@ -31,6 +31,10 @@ void FASTCALL DMAMappedMemoryWriteByte(u32 addr, u8 val) { j_ecrit(&jr, addr, 1,
 void SH2IntcSetIrl(SH2_struct *sh, u8 irl, u8 vec) { (void)sh; (void)irl; if (vec == 0x45) irq_dsp = 1; }
 void SH2WriteNotify(SH2_struct *sh, u32 a, u32 n) { (void)sh; (void)a; (void)n; }
 void SH2SetCPUConcurrency(SH2_struct *sh, u8 m) { (void)sh; (void)m; }
+u8 g_exact_mode = 0, g_exact_break = 0;   // mode exact (sh2core.c) : jamais dans le banc
+void SH2ExactBreak(void) { g_exact_break = 1; }
+void SH2BusSetASR0(u32 asr0) { (void)asr0; }
+void (*SH2CacheStateHook)(SH2_struct *) = NULL;
 void SH2ClearCPUConcurrency(SH2_struct *sh, u8 m) { (void)sh; (void)m; }
 void Vdp1SetDMAConcurrency(void) { }
 void Vdp1ClearDMAConcurrency(void) { }
