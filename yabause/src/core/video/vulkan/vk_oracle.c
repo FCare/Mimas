@@ -298,7 +298,15 @@ static void rangee(int v, const uint16_t* r0, const u8* fb, unsigned fw, unsigne
   e.vdp1 = vk_oracle_v1_rangee(e.y, O.w);
   if (!e.vdp1) { e.vdp1 = vdp1_rangee(fb, fw, fh, huit, e.y, O.w); O.mode_a++; }
   Vdp2oSortie s;
+  /* KRONOS_ORACLE_POINT=x,y : pile du point (x, y) dans oracle.log, à chaque image rendue */
+  static int px = -2, py = -1;
+  if (px == -2) { const char* pt = getenv("KRONOS_ORACLE_POINT"); px = -1; if (pt) sscanf(pt, "%d,%d", &px, &py); }
+  vdp2o_detail_x = (px >= 0 && e.y == py) ? px : -1;
   vdp2o_ligne(&O.ctx, &e, &s);
+  if (vdp2o_detail_x >= 0 && O.log) {
+    fprintf(O.log, "point (%d, %d) image %ld : %s ; oracle %06X\n", px, py, O.numero + 1, vdp2o_detail, s.rgb[px] & 0xFFFFFF);
+    vdp2o_detail_x = -1;
+  }
   if (e.y < 512) {
     const int w = s.w < O.w ? s.w : O.w;
     memcpy(&O.img[(size_t)e.y * VDP2O_LMAX], s.rgb, (size_t)w * 4);
@@ -443,6 +451,23 @@ static void capture(long n, const u8* vk, unsigned vw) {
 /* Compare la sortie Vulkan (RGBA, vw x vh) de l'image `numero` à l'image de l'oracle. */
 void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
   if (O.etat != 1 || !attente_reprendre(numero)) return;
+  {
+    /* KRONOS_ORACLE_POINT : point des six cibles des plans du rendu Vulkan (format de la composition
+       exacte : couleur 24 bits ou indice de CRAM ; alpha = priorité << 5 | calcul << 4 | palette << 3 | présent) */
+    extern uint32_t vk_oracle_couches[6];
+    extern int vk_oracle_couches_ok;
+    if (vk_oracle_couches_ok && getenv("KRONOS_ORACLE_POINT") && O.log) {
+      static const char* nm[6] = {"NBG0", "NBG1", "NBG2", "NBG3", "RBG0", "RBG1"};
+      fprintf(O.log, "point image %ld, cibles Vulkan :", numero);
+      for (int i = 0; i < 6; ++i) {
+        const uint32_t t = vk_oracle_couches[i];
+        const unsigned a = t >> 24;
+        if (a & 1) fprintf(O.log, " [%s prio %u cc %u %s %06X]", nm[i], a >> 5, (a >> 4) & 1, (a & 8) ? "pal" : "rvb", t & 0xFFFFFF);
+        else fprintf(O.log, " [%s absent]", nm[i]);
+      }
+      fprintf(O.log, "\n");
+    }
+  }
   if (numero < O.depuis) return;
   O.images++;
   if ((int)vw == O.w && (int)vh > O.h && O.log)

@@ -712,6 +712,8 @@ static inline uint32_t demi(uint32_t c) { return (c >> 1) & 0x7F7F7F; }
 static inline uint32_t quart(uint32_t c) { return (c >> 2) & 0x3F3F3F; }
 static inline unsigned comp(uint32_t c, int k) { return (c >> (k * 8)) & 0xFF; }
 
+int vdp2o_detail_x = -1;
+char vdp2o_detail[1024];
 void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
   Ln lnb, *ln = &lnb;
   memset(ln, 0, sizeof(*ln));
@@ -803,6 +805,18 @@ void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
     bk.cosl = (R(0x112) >> 5) & 1;
     bk.sd = ((R(0xE2) >> 5) & 1) && sd.sd;
     bk.couche = VDP2O_FOND;
+    if (x == vdp2o_detail_x) {
+      /* diagnostic (KRONOS_ORACLE_POINT) : pile du point, après tri */
+      static const char* nm[] = {"NBG0", "NBG1", "NBG2", "NBG3", "RBG0", "RBG1", "sprite", "fond", "éteint"};
+      int o = snprintf(vdp2o_detail, sizeof(vdp2o_detail), "sprite mot %04X (tp %d pr %u cc %u sd %d wn %d) ; ccw %d ; pile :",
+                       (e->vdp1 && x >= 0) ? e->vdp1[x] : 0, sd.tp, sd.pr, sd.cc, sd.sd, wn, ccw);
+      for (int i = 0; i < np && o < (int)sizeof(vdp2o_detail) - 128; ++i)
+        o += snprintf(vdp2o_detail + o, sizeof(vdp2o_detail) - o, " [%s prio %d %s %06X cc %d m3 %d ratio %d coen %d cosl %d sd %d lcen %d]",
+                      nm[pile[i].couche % 9], pile[i].prio, pile[i].pal ? "pal" : "rvb", pile[i].col, pile[i].cc, pile[i].ccm3, pile[i].ratio,
+                      pile[i].coen, pile[i].cosl, pile[i].sd, pile[i].lcen);
+      for (int k = 0; k < 4 && o < (int)sizeof(vdp2o_detail) - 64; ++k)
+        if (!n[k].on) o += snprintf(vdp2o_detail + o, sizeof(vdp2o_detail) - o, " (NBG%d absent)", k);
+    }
     Pt fst = np > 0 ? pile[0] : bk, sec = np > 1 ? pile[1] : bk, thd = np > 2 ? pile[2] : bk, fth;
     /* MiSTer : RBG0 ne va jamais en troisième position (il n'entre qu'en FST ou SEC), mais il n'y
        a que le sprite qui puisse le précéder : sans effet */
