@@ -687,3 +687,9 @@ vers mémoire (DDIR = 1), rien n'est écrit en mémoire du son, ni la copie ni l
 100, 200, à une ligne près), drapeau de la minuterie 1 à chaque ligne, et seulement sur la ligne de T0C
 avec T1MD bit 8 ; et drapeaux V-blank IN (ligne 224, VBLANK à 1), V-blank OUT (VBLANK à 0), H-blank IN
 (HBLANK à 1). Kronos est conforme sur les 9.
+
+### VDP1 : rotation en 16 bits et HDTV (6 décembre)
+
+Quatre scènes (`V1 ROTATION16 ...` avec TVMR = 2, `V1 HDTV ...` avec TVMR = 4 ; tampon de 512 x 256 en
+16 bits), attendu du VDP1 de MiSTer simulé. Kronos est presque conforme sur les polygones (36 et 49 mots
+en écart) et s'écarte sur les déformés (17 000 à 22 000 mots), comme en mode normal.

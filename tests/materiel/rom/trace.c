@@ -235,10 +235,13 @@ void tests_trace(void) {
     static const struct { const char *nom; u8 genre, n; u16 pmod, tvmr; } r[] = {
       {"V1 ROTATION POLYGONES", 2, 6, 0x00C0, 3}, {"V1 ROTATION DEFORMES 256C", 3, 5, 0x0020, 3},
       {"V1 ROTATION LIGNES", 0, 16, 0x00C0, 3}, {"V1 8 BITS DEFORMES 256C", 3, 5, 0x0020, 1},
+      // TVM = 2 : rotation en 16 bits (512 x 256) ; TVM = 4 : HDTV (16 bits, 512 x 256)
+      {"V1 ROTATION16 POLYGONES", 2, 6, 0x00C0, 2}, {"V1 ROTATION16 DEFORMES", 3, 5, 0x0028, 2},
+      {"V1 HDTV POLYGONES", 2, 6, 0x00C0, 4}, {"V1 HDTV DEFORMES", 3, 5, 0x0028, 4},
     };
     for (k = 0; k < sizeof r / sizeof r[0]; k++) {
       tvmr_mode = r[k].tvmr;
-      debut_liste(0, 0, 511, r[k].tvmr == 3 ? 511 : 255, 0, 0);
+      debut_liste(0, 0, 511, r[k].tvmr == 3 ? 511 : 255, 0, 0);   // HDTV : 512 x 256 aussi
       for (i = 0; i < r[k].n; i++) figure(r[k].genre, r[k].pmod, 0, 0, 500, r[k].tvmr == 3 ? 500 : 250);
       scene(r[k].nom);
       tvmr_mode = 0;
