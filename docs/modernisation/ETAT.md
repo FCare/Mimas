@@ -829,7 +829,36 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   caches du SH7604 conforme. `lancer.sh --tout` fait les deux passes en parallèle (2 min 30) et
   les scènes sont comparées en parallèle. PROVISOIRE : onze scènes de réduction de NBG0/NBG1
   rendues différemment d'un lancement à l'autre par Kronos (marquées `~` dans les références,
-  statut seul comparé) ; cause à trouver dans le rendu Vulkan (`tests/materiel/ECARTS.md`).
+  statut seul comparé) ; réglé depuis, voir « Réductions des NBG : déterminisme » ci-dessous.
+
+- **Réductions des NBG : déterminisme** (6 décembre 2026, branche `filtres-reductions`).
+  - Cause : l'ancien tracé des cellules par le processeur (retiré en 7cdae5e85) dessinait chaque
+    cellule en quadrilatère texturé tiré d'un atlas et échantillonnait au centre du point d'écran,
+    soit (compteur + 0,5) × incrément. En réduction exacte (×1/2, ×1/4, et certaines positions de
+    X2AB avec fraction) chaque échantillon tombe pile sur la frontière de deux points de l'atlas : le
+    point retenu dépend de l'arrondi flottant des coordonnées interpolées, donc de la position de la
+    cellule dans l'atlas et du découpage en bandes, qui variaient d'un lancement à l'autre (atlas et
+    cache des motifs remplis par le fil VDP2). D'où des points isolés différents le long des bords de
+    cellules. Le déclencheur exact de la variation de la liste de quadrilatères n'a pas été isolé : ce
+    code n'existe plus.
+  - Correction : le calcul des NBG ligne par ligne sur le GPU (b6fd2a833, `vk_nbg.c`) prend la
+    coordonnée du manuel en entiers, partie fractionnaire jetée, sans atlas ni cache ni dépendance au
+    fil : déterministe par construction. Aucun nouvel état émulé (rien à ajouter aux KSS).
+  - Preuve : tranche « plans » du banc (`BANC_TRANCHES=4`, 615 scènes) jouée 5 fois avec le cœur de
+    la branche, une prise du verrou par passe : les 615 captures identiques octet pour octet entre les
+    5 passes. Le cœur 7cc2e4720 avec `KRONOS_VDP2_NBG=cpu` (ancien tracé), 2 passes : 6 scènes de
+    réduction diffèrent (`Z N0 016C X200 Y200 E/F`, `Z N0 016C X2AB Y7FF E/F`, `Z N1 016C X400 Y400 F`,
+    `Z N1 256C X200 Y200 E`), toutes de la liste des onze ; aucune autre. Planche :
+    `~/workspace/kronos-claude-filtres-captures/reductions-determinisme-avant-apres.png`.
+  - Sources : réduction à la moitié (8 scènes `X200`) : Kronos = modèle du manuel = VDP2 de MiSTer
+    simulé (`vdp2sim`, 0 point d'écart) ; Mednafen fait le même calcul (`T_DrawNBG` : `xc >> 8`,
+    `xc += xcinc`). Réduction au quart (8 scènes `X400`, `X2AB`) : Kronos = manuel = Mednafen ; MiSTer
+    diverge, la 3e cellule de chaque groupe de 8 points prend la palette et le retournement de la 2e
+    (et sur NBG1 la 4e cellule n'est pas affichée). Règle retrouvée au point près sur les 8 scènes ;
+    dans le code de MiSTer elle vient d'un indice de place partagé avec la réduction à la moitié en
+    256 couleurs, ce qui ressemble à une erreur du cœur : Kronos n'a pas été aligné, DÉCISION DE
+    FRANCOIS ATTENDUE (`tests/materiel/MISTER.md`). Planche :
+    `~/workspace/kronos-claude-filtres-captures/reduction-quart-kronos-mister.png`.
 
 ## Écarts du banc matériel corrigés (branche `ecarts-banc`, 6 décembre 2026)
 
