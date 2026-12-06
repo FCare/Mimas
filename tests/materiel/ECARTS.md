@@ -968,3 +968,12 @@ rythme de la ligne, moniteur de tranche (SGC de 0 à 3, EG tenu à 0 par EGHOLD)
 mémoire (adresses inversées) et DGATE. `TRANCHE ETAT APRES ATTAQUE` attend désormais 2 : avec DL = 0, la
 décroissance 1 s'arrête aussitôt (MiSTer et Mednafen). Tranche SCSP : 71 conformes sur 72 (la minuterie
 à deux cycles reste instable).
+
+### Compteur H et drapeau HBLANK : corrigés (6 décembre au soir)
+
+HCNT est calculé à l'instant de la lecture d'EXTEN, d'après HCT du VDP2 de MiSTer (un point toutes les 4
+cycles du SH-2, saut de 15AH à 1B0H, HCNT = HCT << 1) et le repère de ligne de `vdp2bus.inc` ; il restait à
+0. Le drapeau HBLANK de TVSTAT bat aussi pendant le retour vertical. `HCNT MAX` et `LIGNES PAR IMAGE`
+deviennent conformes ; jeux de référence identiques. Le reste du groupe (225 lignes affichées, fin du
+retour vertical deux lignes avant la ligne 0, VCNT brut) relève du cadencement des lignes, confié au fil
+du bus au cycle.

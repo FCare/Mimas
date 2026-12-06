@@ -651,8 +651,9 @@ void Vdp2VBlankIN(void) {
 
 
 void Vdp2HBlankIN_It(void) {
+  /* le drapeau HBLANK de TVSTAT bat aussi pendant le retour vertical (manuel du VDP2, 2 ; MiSTer) */
+  Vdp2Regs->TVSTAT |= 0x0004;
   if (yabsys.LineCount < yabsys.VBlankLineCount) {
-    Vdp2Regs->TVSTAT |= 0x0004;
     ScuSendHBlankIN();
   }
   SH2UpdateABusAccess(MSH2, 0);
@@ -700,10 +701,7 @@ void Vdp2StartVisibleLine(void) {
     }
   }
 
-  if (yabsys.LineCount < yabsys.VBlankLineCount)
-  {
-    Vdp2Regs->TVSTAT &= ~0x0004;
-  }
+  Vdp2Regs->TVSTAT &= ~0x0004;
   if (yabsys.LineCount == 1) {
     updateCyclePattern();
   }
@@ -758,6 +756,25 @@ void Vdp2SendExternalLatch(int trigger, int hcnt, int vcnt)
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Compteur H au moment de la lecture (verrou par EXTEN), d'après le VDP2 de MiSTer (VDP2.sv, HCT) : un
+   point toutes les 4 cycles du SH-2 ; HCT compte de 0 à 15AH (176H en 352 points) puis saute à 1B0H et
+   finit à 1FFH ; HCNT = HCT << 1, le bit 0 donnant la moitié du point en 640 et 704 points. Point de la
+   ligne de Kronos : repère de vdp2bus.inc (début de ligne au point 32, HBLANK au point 323 = 143H).
+   Écran exclusif (HRESO 4 à 7) : À FAIRE. */
+static u16 Vdp2HcntNow(SH2_struct *context) {
+  const int large = Vdp2Regs->TVMD & 1, haute = (Vdp2Regs->TVMD >> 1) & 1;
+  const int points = large ? 455 : 427, saut = large ? 0x176 : 0x15A;
+  u32 t, dt;
+  int d, hct;
+  if (context == NULL) return 0;
+  t = context->cycles + (u32)context->frameOff;
+  dt = t - vdp2LineStart;
+  d = (int)((dt >> 2) % (u32)points) + 32;
+  if (d >= points) d -= points;
+  hct = d <= saut ? d : d - (saut + 1) + 0x1B0;
+  return (u16)(((hct & 0x1FF) << 1) | (haute ? ((dt >> 1) & 1) : 0));
+}
+
 u8 FASTCALL Vdp2ReadByte(SH2_struct *context, u8* mem, u32 addr) {
    YuiMsg("Non supported VDP2 register byte read = %08X\n", addr);
    addr &= 0x1FF;
@@ -778,7 +795,7 @@ u16 FASTCALL Vdp2ReadWord(SH2_struct *context, u8* mem, u32 addr) {
          if (!(Vdp2Regs->EXTEN & 0x200))
          {
             // Latch HV counter on read
-            // Vdp2Regs->HCNT = (yabsys.DecilineCount * _Ygl->rwidth / DECILINE_STEP) << 1;
+            Vdp2Regs->HCNT = Vdp2HcntNow(context);
             Vdp2Regs->VCNT = yabsys.LineCount;
             Vdp2Regs->TVSTAT |= 0x200;
          }
