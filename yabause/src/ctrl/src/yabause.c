@@ -143,6 +143,8 @@ void YabauseTimingReport(void) {
                         g_tm_prep_part_ns[0] / 1e9, g_tm_prep_part_ns[1] / 1e9, g_tm_prep_part_ns[2] / 1e9);
   if (tm_on > 0) YuiMsg("[temps] dont VDP1 (commandes) %.2f s, VDP2 (préparation des plans) %.2f s, fin de tracé VDP2 + composition %.2f s\n",
                         g_tm_vdp1_ns / 1e9, g_tm_vdp2_ns / 1e9, g_tm_compose_ns / 1e9);
+  { extern unsigned long long g_tm_vdp1_file_pleine_ns;
+    if (tm_on > 0) YuiMsg("[temps] dont attente du fil VDP1 (file de messages pleine) %.2f s\n", g_tm_vdp1_file_pleine_ns / 1e9); }
   if (tm_on > 0) YuiMsg("[temps] événements VDP %.2f s, SH-2+SCU %.2f s, son %.2f s, SMPC+CD %.2f s, fin d'image %.2f s\n",
                         tm_ns[0] / 1e9, tm_ns[1] / 1e9, tm_ns[2] / 1e9, tm_ns[3] / 1e9, tm_ns[4] / 1e9);
   if (tm_on > 1) YuiMsg("[temps] processeur du fil principal : événements VDP %.2f s, SH-2+SCU %.2f s, son %.2f s, SMPC+CD %.2f s, fin d'image %.2f s\n",
@@ -1092,9 +1094,17 @@ static void sh2RunSpanExact(int nb_cycles) {
     if (other) { const u32 lo = sh2Now(other) + (sh == MSH2 ? 1 : 0); if ((s32)(lo - limit) < 0) limit = lo; }
     h = ScuNextEvent();
     if ((s32)(h - limit) < 0) limit = h;
+    if (g_scsp_exact) {
+      /* son au cycle (son-68k) : rattrapé à l'instant de la fenêtre, et la fenêtre s'arrête à la
+         prochaine interruption prévisible du SCSP vers la SCU (ScspExactNextEvent, en cycles depuis t) */
+      const u32 ev = ScspExactNextEvent(t);
+      ScspExactSyncTo(t);
+      if (ev < 0x7FFFFFFFu && (s32)(t + ev - limit) < 0) limit = t + (ev ? ev : 1);
+    }
     exactWindow(sh, limit);
   }
   scuAdvanceTo(end);
+  if (g_scsp_exact) ScspExactSyncTo(end);
   /* écart à la fin de la tranche, comme sh2ExecuteSync le laisse (temps de l'image suivante) */
   MSH2->cdiff = (int)(s32)(end - sh2Now(MSH2));
   if (yabsys.IsSSH2Running) SSH2->cdiff = (int)(s32)(end - sh2Now(SSH2));
@@ -1128,6 +1138,12 @@ static void sh2RunSpan(int nb_cycles) {
         if (g_sh2_signal) { g_sh2_signal = 0; signal_left = SIGNAL_WINDOW; }
         if (signal_left > 0 && step > SIGNAL_STEP) step = SIGNAL_STEP;
       }
+      if (g_scsp_exact) {
+        /* prochaine interruption prévisible du son vers la SCU (minuteries) : la tranche
+           s'arrête à sa date */
+        const u32 ev = ScspExactNextEvent(MSH2->cycles);
+        if ((u32)step > ev) step = (int)ev;
+      }
       int cycles_to_run = (nb_cycles >= step)?step:nb_cycles;
       if (signal_left > 0) signal_left -= cycles_to_run;
       nb_cycles -= cycles_to_run;
@@ -1150,6 +1166,9 @@ static void sh2RunSpan(int nb_cycles) {
       PROFILE_START("SCU");
       ScuExec(cycles_to_run);
       PROFILE_STOP("SCU");
+      /* Son (mode exact) : rattrapé jusqu'à la fin de la tranche, pour que ses interruptions
+         vers la SCU partent au plus tard ici (les accès des SH-2 le rattrapent eux-mêmes). */
+      if (g_scsp_exact) ScspExactSyncTo(MSH2->cycles);
     }
 
 }
@@ -1205,6 +1224,13 @@ int YabauseEmulate(void) {
    const u64 scsp_slices = (u64)yabsys.MaxLineCount * DECILINE_STEP;
    u64 scsp_slice = 0, scsp_done = 0;
    ScspAddCycles(scsp_frame_cycles);
+   if (g_scsp_exact) {
+     /* durée de l'image des SH-2 : somme de la table des décilignes sur toutes les lignes */
+     u64 sh2_frame = 0;
+     int d;
+     for (d = 0; d < DECILINE_STEP; d++) sh2_frame += cycles[d][0][!yabsys.IsPal];
+     ScspExactFrameBegin(sh2_frame * (u64)yabsys.MaxLineCount);
+   }
    SyncCPUtoSCSP();
 
    if (tm_on < 0) { const char *e = getenv("KRONOS_TIMING"); tm_on = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
@@ -1298,6 +1324,8 @@ int YabauseEmulate(void) {
         ScspHorizonLine(target - scsp_done, last);
         scsp_done = target;
       }
+    } else if (g_scsp_exact) {
+      /* rien : le son est rattrapé par les tranches et les accès */
     } else if (g_scsp_sync) {
       /* 68000 et SCSP : leur part de l'image, au prorata des tranches écoulées */
       const u64 target = scsp_frame_cycles * (++scsp_slice) / scsp_slices;
@@ -1321,7 +1349,8 @@ int YabauseEmulate(void) {
       PROFILE_STOP("Total Emulation");
    }
 
-   if (g_scsp_sync && !g_scsp_horizon) ScspSyncRun((u64)-1);  /* fin de l'image du SCSP */
+   if (g_scsp_exact) ScspExactFrameEnd();
+   else if (g_scsp_sync && !g_scsp_horizon) ScspSyncRun((u64)-1);  /* fin de l'image du SCSP */
    TM_MARK(2);
    if (tm_on) { tm_loop_ns += tm_now() - tm_t0; tm_loop_cpu_ns += tm_cpu_now() - tm_c0; tm_frames++; }
    syncVideoMode();

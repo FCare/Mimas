@@ -44,6 +44,12 @@ Règle de Francois (5 décembre 2026) : quand le cœur MiSTer et Mednafen s'acco
 manuel, ils l'emportent ; s'ils divergent, MiSTer prime. Chaque entrée porte un commentaire
 « ÉCART À LA DOC » ou la source dans le code.
 
+Règle de Francois (6 décembre 2026, 19 h 33 UTC), qui remplace la précédente là où le manuel corrigé
+est clair : le manuel prime ; si MiSTer et Mednafen divergent, on suit le manuel. Écart MiSTer non
+suivi à ce titre : réduction au quart des NBG en 16 couleurs (MiSTer donne à la 3e cellule de chaque
+groupe de 8 points les attributs de la 2e, probablement une erreur de `VDP2.sv` ; voir
+`tests/materiel/MISTER.md`).
+
 ### VDP1 : code transparent en mode RVB
 
 - **Manuel** (VDP1, table des codes transparents) : en RVB (mode de couleur 5), seul 0000H est

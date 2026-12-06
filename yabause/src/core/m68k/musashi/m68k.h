@@ -307,6 +307,8 @@ void m68k_end_timeslice(void);          /* End timeslice now */
  * Setting IRQ to 0 will clear an interrupt request.
  */
 void m68k_set_irq(unsigned int int_level);
+/* Kronos : niveau présent sur IPL depuis ago cycles (voir m68kcpu.c) */
+void m68k_set_irq_ago(unsigned int int_level, unsigned int ago);
 
 
 /* Halt the CPU as if you pulsed the HALT pin. */

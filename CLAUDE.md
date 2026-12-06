@@ -43,8 +43,10 @@ cmake -S . -B build -G Ninja && cmake --build build   # cœur libretro + frontau
 # résultats : build/yabause/src/libretro/kronos_libretro.so, build/frontend/kronos, build/frontend/kronos-run
 
 build/frontend/kronos [--bios <bios>] [<disque>]       # interface autonome
+build/frontend/kronos --no-vsync <disque>              # sans synchro : émulation non bornée, im/s réelles dans le titre (aussi menu Affichage)
 build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so --bios <bios> --disc <image> \
   --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900   # test sans fenêtre
+                                                       # (--fps-from N : im/s mesurées ; --readback : relit chaque image)
 build/frontend/test-manettes                           # manettes de l'interface (branchement à chaud, correspondance, saisie) sur des manettes virtuelles, sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
 tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (1 min 30) : interpréteur et dynarec, à relancer après tout changement de l'un ou de l'autre
@@ -52,8 +54,9 @@ frontend/test/sh2-dynarec.sh "<jeu>" [images]        # dynarec SH-2 (cœur par d
 tests/sh2/arm64.sh                                    # le banc sur ARM64, sous qemu dans Docker
 tests/scu-dsp/lancer.sh [--mister] [copie]           # banc du DSP de la SCU (3 min) : Kronos contre un modèle validé sur le DSP de MiSTer simulé ; à relancer après tout changement de scudsp.c
 tests/scu/lancer.sh [--mister] [copie]               # banc de la SCU (2 s) : registres, interruptions, minuteries, DMA contre la SCU de MiSTer simulée ; à relancer après tout changement de scu.c
-tests/scsp-dsp/lancer.sh [copie]                     # banc du DSP du SCSP (20 s) : Kronos contre le DSP de Mednafen
-tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 s, 3 min la première fois) : Musashi contre FX68K de MiSTer simulé ; à relancer après tout changement de Musashi
+tests/scsp-dsp/lancer.sh [--essais N] [copie]        # banc du DSP du SCSP (2 min 30) : Kronos contre SCSP.sv de MiSTer simulé (Verilator), Mednafen en second avis
+tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 s, 3 min la première fois) : Musashi contre FX68K de MiSTer simulé, erreurs d'adresse, interruptions et STOP compris ; à relancer après tout changement de Musashi
+tests/vdp1/lancer.sh [n] [graine] [famille]          # tracé exact du VDP1 (1 min pour 1000 états) : port C de l'automate contre le VDP1 de MiSTer simulé, écriture par écriture ; à relancer après tout changement de vdp1_exact.c (pour le shader vdp1x_glsl.h : banc matériel et jeux)
 tests/materiel/lancer.sh [--pal] [copie]   # banc matériel (2 min, --tout pour NTSC et PAL) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
@@ -75,6 +78,7 @@ make -C yabause/src/libretro
 | `tests/materiel` | banc de test matériel : programme Saturn autonome qui vérifie chaque capacité documentée (VDP1, fenêtres et sprites dans le VDP2 pour l'instant) et rend ses verdicts à `kronos-run --banc` ; voir `LISEZMOI.md`, `COUVERTURE.md` (plan) et `ECARTS.md` (écarts de Kronos) |
 | `tests/scu-dsp` | banc du DSP de la SCU (modèle de référence au cycle près, validé contre `DSP.sv` de MiSTer sous Verilator ; Mednafen en second avis), voir son `LISEZMOI.md` |
 | `tests/scu` | banc de la SCU hors DSP : scripts joués sur le SH7604 et la SCU de MiSTer simulés et sur Kronos ; moteur de DMA de Mednafen en second avis, voir son `LISEZMOI.md` |
-| `tests/scsp-dsp` | banc du DSP du SCSP contre celui de Mednafen, voir son `LISEZMOI.md` |
+| `tests/scsp-dsp` | banc du DSP du SCSP contre `SCSP.sv` de MiSTer simulé par Verilator (Mednafen en second avis), voir son `LISEZMOI.md` |
 | `tests/m68k` | banc du 68000 : Musashi contre FX68K de MiSTer simulé, sur SingleStepTests/680x0, voir son `LISEZMOI.md` |
+| `tests/vdp1` | banc du tracé exact du VDP1 (port C de l'automate de MiSTer contre MiSTer simulé), voir son `LISEZMOI.md` et `docs/modernisation/VDP1_EXACT.md` |
 | `tests/sh2` | banc de test du jeu d'instructions SH-2 (modèle de référence, programme à part, voir son `LISEZMOI.md`) |

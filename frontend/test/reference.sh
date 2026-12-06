@@ -25,13 +25,10 @@ mkdir -p "$OUT"
 # Garde-fou : chaque exécution est plafonnée (une fuite ne doit pas faire tuer la session
 # par le noyau, qui a déjà vu un kronos-run monter à 58 Go).
 ulimit -v 6000000
-# Une seule campagne lourde à la fois sur la machine (plusieurs copies de travail) : on
-# attend la précédente. KRONOS_SANS_VERROU=1 pour s'en passer.
-if [ -z "${KRONOS_SANS_VERROU:-}" ]; then
-  mkdir -p "$HOME/.cache"
-  exec 9>"$HOME/.cache/kronos-campagne.lock"
-  flock 9
-fi
+# Verrou des campagnes : chaque kronos-run prend un des emplacements de kronos-verrou (~/.local/bin,
+# 8 emplacements, mémoire plafonnée), pour sa seule durée. KRONOS_SANS_VERROU=1 pour s'en passer.
+VERROU=(kronos-verrou)
+{ [ -n "${KRONOS_SANS_VERROU:-}" ] || ! command -v kronos-verrou >/dev/null; } && VERROU=()
 # Binaires figés dans $OUT/bin : on peut recompiler pendant que le test tourne.
 # KRONOS_BIN=<dossier> : prendre kronos-run et kronos_libretro.so de ce dossier, sans compiler.
 mkdir -p "$OUT/bin"
@@ -46,7 +43,7 @@ RUN="$OUT/bin/kronos-run"
 i=0
 for g in "${GAMES[@]}"; do
   i=$((i + 1))
-  ( "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
+  ( "${VERROU[@]}" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
       --frames "$FRAMES" --tap-start 300 --screenshot "$OUT/j$i" --screenshot-every 1000 > "$OUT/j$i.log" 2>&1 || true
     echo "$g" >> "$OUT/j$i.log" ) &
 done

@@ -69,10 +69,10 @@ static const Unit units[] = {
   {"CS2 ", 1, Cs2StateSync, 1},
   {"MSH2", 2, msh2_sync, 1},
   {"SSH2", 2, ssh2_sync, 1},
-  {"SCSP", 1, SoundStateSync, 1},
+  {"SCSP", 2, SoundStateSync, 1},   /* 2 : SCSP au cycle (son-68k) */
   {"SCU ", 2, ScuStateSync, 1},   /* 2 : moteur de DMA daté (bus-cycle-exact) */
   {"SMPC", 1, SmpcStateSync, 1},
-  {"VDP1", 4, Vdp1StateSync, 1},
+  {"VDP1", 5, Vdp1StateSync, 1},
   {"VDP2", 1, Vdp2StateSync, 1},
   {"AFFI", 1, DisplayStateSync, 0},
 };
@@ -97,7 +97,7 @@ static uint8_t sh2_core_kind(void) {
   return 2;
 }
 
-static uint8_t scsp_mode(void) { return g_scsp_horizon ? 2 : (g_scsp_sync ? 1 : 0); }
+static uint8_t scsp_mode(void) { return g_scsp_exact ? 3 : (g_scsp_horizon ? 2 : (g_scsp_sync ? 1 : 0)); }
 
 static uint32_t bios_crc(void) {
   static uint32_t crc;

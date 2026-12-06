@@ -24,8 +24,8 @@
     composition (couleur résolue par la CRAM, bit de calcul de couleur dans le bit bas du
     bleu, rapport et priorité dans l'alpha).
 
-    KRONOS_VDP2_NBG=cpu : ancien tracé des cellules par le processeur (vidcs.c), gardé
-    comme référence de comparaison.
+    L'ancien tracé des cellules par le processeur (KRONOS_VDP2_NBG=cpu) a été retiré
+    (7cdae5e85) ; pour comparer, construire 7cc2e4720.
 */
 #include <stdlib.h>
 #include <string.h>
@@ -310,6 +310,30 @@ static const char kNbgBody[] =
     "layout(location = 1) out vec4 o1;\n"
     "layout(location = 2) out vec4 o2;\n"
     "layout(location = 3) out vec4 o3;\n"
+    /* 4.7, 4.8 : adresse du nom de motif du point (X, Y) du plan n (carte de 2 x 2 plans, plans de 1, 2
+       ou 4 pages de 512 points) */
+    "uint pnadr(uint n, uint X, uint Y, uint big, uint pncn) {\n"
+    "  uint plsz = (R(0x3Au) >> (n * 2u)) & 3u;\n"
+    "  if (plsz == 2u) plsz = 0u;\n"
+    "  uint w = (plsz & 1u) != 0u ? 1024u : 512u, h = (plsz & 2u) != 0u ? 1024u : 512u;\n"
+    "  X %= w * 2u; Y %= h * 2u;\n"
+    "  uint plane = (X >= w ? 1u : 0u) + (Y >= h ? 2u : 0u);\n"
+    "  uint mp = R(0x40u + n * 4u + (plane & 2u));\n"
+    "  mp = (plane & 1u) != 0u ? (mp >> 8) & 0x3Fu : mp & 0x3Fu;\n"
+    "  mp |= ((R(0x3Cu) >> (n * 4u)) & 7u) << 6;\n"
+    "  X %= w; Y %= h;\n"
+    "  bool one = (pncn & 0x8000u) != 0u;\n"
+    "  uint psize = one ? (big != 0u ? 0x800u : 0x2000u) : (big != 0u ? 0x1000u : 0x4000u);\n"
+    "  if ((plsz & 1u) != 0u) mp &= ~1u;\n"
+    "  if ((plsz & 2u) != 0u) mp &= ~3u;\n"
+    "  uint pn = mp * psize;\n"
+    "  pn += ((X >= 512u ? 1u : 0u) + (Y >= 512u ? ((plsz & 1u) != 0u ? 2u : 1u) : 0u)) * psize;\n"
+    "  X &= 511u; Y &= 511u;\n"
+    "  if (big != 0u) pn += ((Y >> 4) * 32u + (X >> 4)) * (one ? 2u : 4u);\n"
+    "  else pn += ((Y >> 3) * 64u + (X >> 3)) * (one ? 2u : 4u);\n"
+    "  pn &= g_vmask;\n"
+    "  return pn;\n"
+    "}\n"
     "vec4 nbg(uint n, uint x, uint y) {\n"
     "  uint bgon = R(0x20u);\n"
     /* 4.1 : plan éteint ; R0ON et R1ON ensemble : plus de plan normal */
@@ -397,26 +421,9 @@ static const char kNbgBody[] =
     "      X -= 8u;\n"
     "    }\n"
     /* 4.7, 4.8 : carte de 2 x 2 plans, plan de 1, 2 ou 4 pages de 512 points */
-    "    uint plsz = (R(0x3Au) >> (n * 2u)) & 3u;\n"
-    "    if (plsz == 2u) plsz = 0u;\n"
     "    uint pncn = R(0x30u + n * 2u);\n"
-    "    uint w = (plsz & 1u) != 0u ? 1024u : 512u, h = (plsz & 2u) != 0u ? 1024u : 512u;\n"
-    "    X %= w * 2u; Y %= h * 2u;\n"
-    "    uint plane = (X >= w ? 1u : 0u) + (Y >= h ? 2u : 0u);\n"
-    "    uint mp = R(0x40u + n * 4u + (plane & 2u));\n"
-    "    mp = (plane & 1u) != 0u ? (mp >> 8) & 0x3Fu : mp & 0x3Fu;\n"
-    "    mp |= ((R(0x3Cu) >> (n * 4u)) & 7u) << 6;\n"
-    "    X %= w; Y %= h;\n"
     "    bool one = (pncn & 0x8000u) != 0u;\n"
-    "    uint psize = one ? (big != 0u ? 0x800u : 0x2000u) : (big != 0u ? 0x1000u : 0x4000u);\n"
-    "    if ((plsz & 1u) != 0u) mp &= ~1u;\n"
-    "    if ((plsz & 2u) != 0u) mp &= ~3u;\n"
-    "    uint pn = mp * psize;\n"
-    "    pn += ((X >= 512u ? 1u : 0u) + (Y >= 512u ? ((plsz & 1u) != 0u ? 2u : 1u) : 0u)) * psize;\n"
-    "    X &= 511u; Y &= 511u;\n"
-    "    if (big != 0u) pn += ((Y >> 4) * 32u + (X >> 4)) * (one ? 2u : 4u);\n"
-    "    else pn += ((Y >> 3) * 64u + (X >> 3)) * (one ? 2u : 4u);\n"
-    "    pn &= g_vmask;\n"
+    "    uint pn = pnadr(n, X, Y, big, pncn);\n"
     /* Kronos : banque sans cycle d'accès aux noms de motif */
     "    if (((fl >> (4u + ((((pn >> 16) & 0xFu) >> vr8) >> 1))) & 1u) == 0u) return vec4(0.0);\n"
     "    uint mot = v16(pn), mot2 = 0u, car, hf, vf;\n"

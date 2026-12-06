@@ -540,9 +540,13 @@
 			m68ki_aerr_fc = FC; \
 			longjmp(m68ki_aerr_trap, 1); \
 		}
+	/* Kronos : accès aux données de l'instruction en cours (rang de l'accès fautif) et
+	   dernière postincrémentation (défaite si c'est son accès qui est fautif). */
+	#define m68ki_count_access() (m68ki_acc_n++)
 #else
 	#define m68ki_set_address_error_trap()
 	#define m68ki_check_address_error(ADDR, WRITE_MODE, FC)
+	#define m68ki_count_access()
 #endif /* M68K_ADDRESS_ERROR */
 
 /* Logging */
@@ -583,12 +587,12 @@
 #define EA_AY_AI_8()   AY                                    /* address register indirect */
 #define EA_AY_AI_16()  EA_AY_AI_8()
 #define EA_AY_AI_32()  EA_AY_AI_8()
-#define EA_AY_PI_8()   (AY++)                                /* postincrement (size = byte) */
-#define EA_AY_PI_16()  ((AY+=2)-2)                           /* postincrement (size = word) */
-#define EA_AY_PI_32()  ((AY+=4)-4)                           /* postincrement (size = long) */
-#define EA_AY_PD_8()   (--AY)                                /* predecrement (size = byte) */
-#define EA_AY_PD_16()  (AY-=2)                               /* predecrement (size = word) */
-#define EA_AY_PD_32()  (AY-=4)                               /* predecrement (size = long) */
+#define EA_AY_PI_8()   (m68ki_pi_reg = &AY, m68ki_pi_old = AY, AY++)                                /* postincrement (size = byte) */
+#define EA_AY_PI_16()  (m68ki_pi_reg = &AY, m68ki_pi_old = AY, (AY+=2)-2)                           /* postincrement (size = word) */
+#define EA_AY_PI_32()  (m68ki_pi_reg = &AY, m68ki_pi_old = AY, (AY+=4)-4)                           /* postincrement (size = long) */
+#define EA_AY_PD_8()   (m68ki_pd_reg = &AY, m68ki_pd_old = AY, --AY)                                /* predecrement (size = byte) */
+#define EA_AY_PD_16()  (m68ki_pd_reg = &AY, m68ki_pd_old = AY, AY-=2)                               /* predecrement (size = word) */
+#define EA_AY_PD_32()  (m68ki_pd_reg = &AY, m68ki_pd_old = AY, AY-=4)                               /* predecrement (size = long) */
 #define EA_AY_DI_8()   (AY+MAKE_INT_16(m68ki_read_imm_16())) /* displacement */
 #define EA_AY_DI_16()  EA_AY_DI_8()
 #define EA_AY_DI_32()  EA_AY_DI_8()
@@ -599,12 +603,12 @@
 #define EA_AX_AI_8()   AX
 #define EA_AX_AI_16()  EA_AX_AI_8()
 #define EA_AX_AI_32()  EA_AX_AI_8()
-#define EA_AX_PI_8()   (AX++)
-#define EA_AX_PI_16()  ((AX+=2)-2)
-#define EA_AX_PI_32()  ((AX+=4)-4)
-#define EA_AX_PD_8()   (--AX)
-#define EA_AX_PD_16()  (AX-=2)
-#define EA_AX_PD_32()  (AX-=4)
+#define EA_AX_PI_8()   (m68ki_pi_reg = &AX, m68ki_pi_old = AX, AX++)
+#define EA_AX_PI_16()  (m68ki_pi_reg = &AX, m68ki_pi_old = AX, (AX+=2)-2)
+#define EA_AX_PI_32()  (m68ki_pi_reg = &AX, m68ki_pi_old = AX, (AX+=4)-4)
+#define EA_AX_PD_8()   (m68ki_pd_reg = &AX, m68ki_pd_old = AX, --AX)
+#define EA_AX_PD_16()  (m68ki_pd_reg = &AX, m68ki_pd_old = AX, AX-=2)
+#define EA_AX_PD_32()  (m68ki_pd_reg = &AX, m68ki_pd_old = AX, AX-=4)
 #define EA_AX_DI_8()   (AX+MAKE_INT_16(m68ki_read_imm_16()))
 #define EA_AX_DI_16()  EA_AX_DI_8()
 #define EA_AX_DI_32()  EA_AX_DI_8()
@@ -612,8 +616,8 @@
 #define EA_AX_IX_16()  EA_AX_IX_8()
 #define EA_AX_IX_32()  EA_AX_IX_8()
 
-#define EA_A7_PI_8()   ((REG_A[7]+=2)-2)
-#define EA_A7_PD_8()   (REG_A[7]-=2)
+#define EA_A7_PI_8()   (m68ki_pi_reg = &REG_A[7], m68ki_pi_old = REG_A[7], (REG_A[7]+=2)-2)
+#define EA_A7_PD_8()   (m68ki_pd_reg = &REG_A[7], m68ki_pd_old = REG_A[7], REG_A[7]-=2)
 
 #define EA_AW_8()      MAKE_INT_16(m68ki_read_imm_16())      /* absolute word */
 #define EA_AW_16()     EA_AW_8()
@@ -857,6 +861,25 @@ typedef struct
 
 extern m68ki_cpu_core m68ki_cpu;
 extern sint           m68ki_remaining_cycles;
+/* Interruptions du 68000 au cycle près (Kronos, décembre 2026 ; règles relevées sur FX68K,
+ * le 68000 du cœur MiSTer, voir tests/m68k/LISEZMOI.md) */
+extern unsigned long long m68ki_clock;      /* horloge depuis la remise à zéro, au début de l'appel en cours de m68k_execute (ou à la fin du dernier) */
+extern int                m68ki_in_execute; /* 1 pendant m68k_execute */
+extern int                m68ki_instr_start;/* GET_CYCLES() au début de l'instruction en cours */
+extern long long          m68ki_ipl_time;   /* date d'apparition du niveau présent sur IPL */
+extern int                m68ki_irq_check;  /* une interruption attend la fin de l'instruction en cours */
+extern int                m68ki_nmi;        /* front montant du niveau 7 pas encore servi */
+extern unsigned long long m68ki_stop_clock; /* fin de la dernière instruction STOP */
+extern unsigned short     m68ki_dernier_bus[0x10000]; /* début du dernier cycle de bus, voir m68ki_last_bus() */
+extern uint               m68ki_acc_n;      /* accès aux données faits par l'instruction en cours */
+extern uint              *m68ki_pi_reg;     /* dernière postincrémentation : registre... */
+extern uint               m68ki_pi_old;     /* ... et sa valeur d'avant */
+extern uint              *m68ki_pd_reg;     /* dernière prédécrémentation : registre... */
+extern uint               m68ki_pd_old;     /* ... et sa valeur d'avant */
+extern uint               m68ki_aerr_value; /* valeur de la dernière écriture de mot ou de long */
+void m68ki_aerr_fetch(void);
+unsigned long long m68ki_now(void);
+void m68ki_irq_at_boundary(int last_ir, unsigned long long last_start);
 extern uint           m68ki_tracing;
 extern uint8          m68ki_shift_8_table[];
 extern uint16         m68ki_shift_16_table[];
@@ -983,6 +1006,7 @@ INLINE void m68ki_exception_illegal(void);
 INLINE void m68ki_exception_format_error(void);
 INLINE void m68ki_exception_address_error(void);
 INLINE void m68ki_exception_interrupt(uint int_level);
+uint m68ki_interrupt_cycles(void);
 INLINE void m68ki_check_interrupts(void);            /* ASG: check for interrupts */
 
 /* quick disassembly (used for logging) */
@@ -1059,17 +1083,20 @@ INLINE uint m68ki_read_imm_32(void)
  */
 INLINE uint m68ki_read_8_fc(uint address, uint fc)
 {
+	m68ki_count_access();
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
 	return m68k_read_memory_8(ADDRESS_68K(address));
 }
 INLINE uint m68ki_read_16_fc(uint address, uint fc)
 {
+	m68ki_count_access();
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
 	m68ki_check_address_error(address, MODE_READ, fc); /* auto-disable (see m68kcpu.h) */
 	return m68k_read_memory_16(ADDRESS_68K(address));
 }
 INLINE uint m68ki_read_32_fc(uint address, uint fc)
 {
+	m68ki_count_access();
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
 	m68ki_check_address_error(address, MODE_READ, fc); /* auto-disable (see m68kcpu.h) */
 	return m68k_read_memory_32(ADDRESS_68K(address));
@@ -1077,17 +1104,22 @@ INLINE uint m68ki_read_32_fc(uint address, uint fc)
 
 INLINE void m68ki_write_8_fc(uint address, uint fc, uint value)
 {
+	m68ki_count_access();
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
 	m68k_write_memory_8(ADDRESS_68K(address), value);
 }
 INLINE void m68ki_write_16_fc(uint address, uint fc, uint value)
 {
+	m68ki_count_access();
+	m68ki_aerr_value = value;
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
 	m68ki_check_address_error(address, MODE_WRITE, fc); /* auto-disable (see m68kcpu.h) */
 	m68k_write_memory_16(ADDRESS_68K(address), value);
 }
 INLINE void m68ki_write_32_fc(uint address, uint fc, uint value)
 {
+	m68ki_count_access();
+	m68ki_aerr_value = value;
 	m68ki_set_fc(fc); /* auto-disable (see m68kcpu.h) */
 	m68ki_check_address_error(address, MODE_WRITE, fc); /* auto-disable (see m68kcpu.h) */
 	m68k_write_memory_32(ADDRESS_68K(address), value);
@@ -2083,34 +2115,16 @@ INLINE void m68ki_exception_format_error(void)
 }
 
 /* Exception for address error */
+/* Kronos (décembre 2026) : trame du groupe 0 du 68000 telle que la produit FX68K (le 68000 du
+ * cœur MiSTer) : mot d'état = bits 15-5 de IR, R/W, I/N, FC ; adresse fautive ; IR ; SR au
+ * moment de la faute ; PC. Le PC empilé et la durée dépendent du microprogramme : ils sont
+ * lus dans m68k_aerr.inc (par gestionnaire d'opcode et rang de l'accès fautif), produit par
+ * tests/m68k/banc --apprendre-ae d'après FX68K. Voir m68ki_aerr_exception (m68kcpu.c). */
+void m68ki_aerr_exception(void);
 INLINE void m68ki_exception_address_error(void)
 {
-	uint sr = m68ki_init_exception();
-
-	/* If we were processing a bus error, address error, or reset,
-	 * this is a catastrophic failure.
-	 * Halt the CPU
-	 */
-	if(CPU_RUN_MODE == RUN_MODE_BERR_AERR_RESET)
-	{
-m68k_read_memory_8(0x00ffff01);
-		CPU_STOPPED = STOP_LEVEL_HALT;
-		return;
-	}
-	CPU_RUN_MODE = RUN_MODE_BERR_AERR_RESET;
-
-	/* Note: This is implemented for 68000 only! */
-	m68ki_stack_frame_buserr(sr);
-
-	m68ki_jump_vector(EXCEPTION_ADDRESS_ERROR);
-
-	/* Use up some clock cycles. Note that we don't need to undo the 
-	instruction's cycles here as we've longjmp:ed directly from the
-	instruction handler without passing the part of the excecute loop
-	that deducts instruction cycles */
-	USE_CYCLES(CYC_EXCEPTION[EXCEPTION_ADDRESS_ERROR]); 
+	m68ki_aerr_exception();
 }
-
 
 /* Service an interrupt request and start exception processing */
 void m68ki_exception_interrupt(uint int_level)
@@ -2175,21 +2189,27 @@ void m68ki_exception_interrupt(uint int_level)
 
 	m68ki_jump(new_pc);
 
-	/* Defer cycle counting until later */
-	CPU_INT_CYCLES += CYC_EXCEPTION[vector];
-
-#if !M68K_EMULATE_INT_ACK
-	/* Automatically clear IRQ if we are not using an acknowledge scheme */
-	CPU_INT_LEVEL = 0;
-#endif /* M68K_EMULATE_INT_ACK */
+	/* Kronos : durée du traitement, cycle d'acquittement synchronisé sur E compris
+	 * (m68ki_interrupt_cycles, m68kcpu.c). Le niveau n'est plus effacé ici : c'est un état
+	 * tenu par le SCSP, qui retombe quand la routine acquitte (SCIRE). */
+	CPU_INT_CYCLES += m68ki_interrupt_cycles();
 }
 
 
 /* ASG: Check for interrupts */
+/* Kronos : la décision de prendre l'interruption se fait à une frontière d'instruction, d'après
+ * la date où le niveau est apparu (m68ki_irq_at_boundary, m68kcpu.c). Appelée pendant une
+ * instruction (changement de SR, écriture du 68000 qui change son propre niveau), elle est
+ * remise à la fin de l'instruction. */
 INLINE void m68ki_check_interrupts(void)
 {
-	if(CPU_INT_LEVEL > FLAG_INT_MASK)
-		m68ki_exception_interrupt(CPU_INT_LEVEL>>8);
+	if(CPU_INT_LEVEL > FLAG_INT_MASK || m68ki_nmi)
+	{
+		if(m68ki_in_execute)
+			m68ki_irq_check = 1;
+		else
+			m68ki_irq_at_boundary(-1, 0);
+	}
 }
 
 

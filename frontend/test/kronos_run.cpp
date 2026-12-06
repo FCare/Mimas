@@ -96,6 +96,9 @@ void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
                "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--quiet] [--pace] [--reset-at N]\n"
+               "          [--fps-from N]       mesure : images par seconde de l'image N à la fin (moyenne, pire et\n"
+               "                               meilleure fenêtre d'une seconde), sur la sortie d'erreur\n"
+               "          [--readback]         mesure : relit l'image (read_rgb) après chaque image valide\n"
                "          [--son]              ajoute l'empreinte du son à la ligne de résultat\n"
                "          [--state-save <fichier> --state-save-at N]   sauvegarde d'état après l'image N\n"
                "          [--state-load <fichier> [--frame-base N]]    charge une sauvegarde avant la première image ;\n"
@@ -122,6 +125,8 @@ int main(int argc, char** argv) {
   unsigned frames = 600, shot_every = 0, tap_start = 0;
   bool quiet = false, son = false;
   unsigned reset_at = 0;  // --reset-at N : redémarre la machine à l'image N
+  unsigned fps_from = 0;  // --fps-from N : chronométrage de l'image N à la fin
+  bool readback = false;  // --readback : relecture de chaque image (coût de la synchronisation GPU)
   bool pace = false;  // --pace : 60 images par seconde (comme un frontal), pour mesurer le processeur consommé au rythme réel
   std::string state_save, state_load, state_resave, state_trace, state_info;
   unsigned state_save_at = 0, frame_base = 0, state_trace_from = 0;
@@ -160,6 +165,8 @@ int main(int argc, char** argv) {
     else if (a == "--son") son = true;
     else if (a == "--vulkan") {}  // ancien choix du rendu : Vulkan est le seul
     else if (a == "--pace") pace = true;
+    else if (a == "--fps-from") fps_from = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--readback") readback = true;
     else if (a == "--state-save") state_save = next();
     else if (a == "--state-save-at") state_save_at = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--state-load") state_load = next();
@@ -220,6 +227,10 @@ int main(int argc, char** argv) {
       return 1;
     }
     std::vector<uint8_t> last;
+    std::chrono::steady_clock::time_point fps_t0, fps_win_t0;
+    unsigned fps_win_f0 = 0;
+    double fps_min = 1e9, fps_max = 0, readback_s = 0;
+    unsigned readbacks = 0;
     unsigned pending_shot = 0;  // capture en attente d'une image valide (le cœur saute parfois des images)
     const auto pace_start = std::chrono::steady_clock::now();
     // Banc matériel : le programme de test tient un bloc de résultats en 0x06080000
@@ -274,6 +285,29 @@ int main(int argc, char** argv) {
       }
       if (reset_at && f == reset_at) host.reset();
       host.run_frame();
+      if (readback && host.frame_valid()) {
+        const auto r0 = std::chrono::steady_clock::now();
+        (void)host.read_rgb();
+        if (fps_from && f >= fps_from) readback_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - r0).count(), ++readbacks;
+      }
+      if (fps_from && f >= fps_from) {
+        // Chronométrage : temps total et fenêtres d'une seconde.
+        const auto t = std::chrono::steady_clock::now();
+        if (f == fps_from) fps_t0 = fps_win_t0 = t, fps_win_f0 = f;
+        const double win = std::chrono::duration<double>(t - fps_win_t0).count();
+        if (win >= 1.0) {
+          const double v = (f - fps_win_f0) / win;
+          fps_min = std::min(fps_min, v);
+          fps_max = std::max(fps_max, v);
+          fps_win_t0 = t;
+          fps_win_f0 = f;
+        }
+        if (f == frame_base + frames && f > fps_from)
+          std::fprintf(stderr, "fps : images %u à %u : %.1f im/s en moyenne (fenêtres d'1 s : %.1f à %.1f)\n", fps_from, f,
+                       (f - fps_from) / std::chrono::duration<double>(t - fps_t0).count(), fps_min, fps_max);
+        if (f == frame_base + frames && readbacks)
+          std::fprintf(stderr, "fps : %u relectures, %.2f ms en moyenne\n", readbacks, readback_s * 1e3 / readbacks);
+      }
       if (!state_out.empty() && state_every && f > state_at && (f - state_at) % state_every == 0) {
         const std::vector<uint8_t> etat = host.save_state();
         if (std::FILE* out = std::fopen((state_out + "." + std::to_string(f) + ".kss").c_str(), "wb")) {
