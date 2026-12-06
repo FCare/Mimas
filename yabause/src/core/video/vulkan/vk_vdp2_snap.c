@@ -289,6 +289,7 @@ static int process(const V2Msg* m) {
     }
     case M_END: {
       const int display = (int)(m->val & 1), redo = (int)((m->val >> 1) & 1);
+      if (c_in_frame) { extern void vknbg_fin_image(int nl); vknbg_fin_image(max_lines()); }
       memcpy(&snap_regs, &end_regs, sizeof(Vdp2));
       memcpy(&vk_Vdp2ExternalSnap, &ext_end, sizeof(ext_end));
       vk_snap_vdp1_tvmr = end_tvmr;

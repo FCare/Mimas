@@ -191,10 +191,16 @@ void vknbg_rot_line(int L) {
   const Vdp2* r = &vk_Vdp2LinesSnap[L];
   if (!(r->BGON & 0x30)) return;
   rot_row(L - 1, r);  /* la ligne L de l'émulation affiche la rangée L - 1 */
-  /* dernière rangée : état de la dernière ligne, accumulateurs avancés d'une ligne de plus (sinon
-     elle gardait les paramètres d'une image précédente ; écart relevé par l'oracle) */
-  const int nl = yabsys.VBlankLineCount < (int)NBG_LINES ? yabsys.VBlankLineCount : (int)NBG_LINES;
-  if (L == nl - 1) rot_row(L, r);
+}
+/* Fin d'image (VBlankIN) : dernière rangée, avec les registres de la dernière ligne et la VRAM de
+   ce moment, accumulateurs avancés d'une ligne de plus (elle gardait les paramètres d'une image
+   précédente ; écart relevé par l'oracle). */
+void vknbg_fin_image(int nl) {
+  if (nl <= 0 || nl > (int)NBG_LINES) return;
+  vknbg_rec_line(nl);   /* écritures de la dernière ligne : bande de la dernière rangée */
+  if (!vk_Vdp2RamSnap) return;
+  const Vdp2* r = &vk_Vdp2LinesSnap[nl - 1];
+  if (r->BGON & 0x30) rot_row(nl - 1, r);
 }
 static void rot_row(int row, const Vdp2* r) {
   for (int s = 0; s < 2; ++s) {

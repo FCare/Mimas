@@ -9,7 +9,8 @@
       - écriture : appliquée à sa VRAM ou sa CRAM ;
       - fin de la ligne L (L >= 1) : rangée L - 1 rendue avec les registres de la ligne L et la
         mémoire de ce moment (même convention que le rendu Vulkan, vk_nbg.c : « rangée r = état
-        relevé à la ligne r + 1 ») ; la dernière rangée reprend l'état de la dernière ligne ;
+        relevé à la ligne r + 1 ») ; la dernière rangée est rendue à la fin d'image, avec les
+        registres de la dernière ligne et la mémoire de ce moment (vk_nbg.c, vknbg_fin_image) ;
       - fin d'image : l'image de l'oracle est complète.
 
     Les points du VDP1 viennent pour l'instant du tampon affiché du rendu Vulkan, relu et lu aux
@@ -205,6 +206,28 @@ static const uint16_t* vdp1_rangee(const u8* fb, unsigned fw, unsigned fh, int h
 
 extern u8* vk1_state_read(int frame, int kind, unsigned* w, unsigned* h);
 
+static void fini(u8* fb, size_t fin, const uint16_t* regs0, int rendre, long numero);
+/* Rend la rangée de la ligne v (rangée d'image 2v + trame en double densité). */
+static void rangee(int v, const uint16_t* r, const u8* fb, unsigned fw, unsigned fh, int huit, int nlignes) {
+  if (v < 0 || v >= nlignes) return;
+  Vdp2oEntree e;
+  e.vram = O.vram;
+  e.cram = O.cram;
+  e.regs = r;
+  e.ligne = v;
+  e.trame = O.trame;
+  e.y = O.dbl ? 2 * v + O.trame : v;
+  e.vdp1 = vdp1_rangee(fb, fw, fh, huit, e.y, O.w);
+  Vdp2oSortie s;
+  vdp2o_ligne(&O.ctx, &e, &s);
+  if (e.y < 512) {
+    const int w = s.w < O.w ? s.w : O.w;
+    memcpy(&O.img[(size_t)e.y * VDP2O_LMAX], s.rgb, (size_t)w * 4);
+    memcpy(&O.couche[(size_t)e.y * VDP2O_LMAX], s.couche, (size_t)w);
+    memcpy(O.regs_rangee[e.y], r, sizeof(O.regs_rangee[e.y]));
+  }
+}
+
 /* Fil principal, composition (VIDCSRender), après l'envoi du tracé VDP1 : rejoue la file jusqu'à
    la dernière fin d'image et prépare l'image de l'oracle. numero : rang de l'image composée. */
 void vk_oracle_rendre(long numero) {
@@ -216,7 +239,7 @@ void vk_oracle_rendre(long numero) {
   unsigned fw = 0, fh = 0;
   u8* fb = rendre ? vk1_state_read(_Ygl->readframe, 0, &fw, &fh) : NULL;
   const int huit = (Vdp1Regs->TVMR & 1) != 0;
-  const uint16_t* regs0 = NULL;
+  const uint16_t* regs0 = NULL, *rlast = NULL;
   int nlignes = 224;
   for (size_t i = 0; i < fin; ++i) {
     const OMsg* m = &O.msg[i];
@@ -242,31 +265,24 @@ void vk_oracle_rendre(long numero) {
           break;
         }
         if (!regs0 || !rendre) break;
-        for (int v = L - 1; v <= L && v < nlignes; ++v) {
-          if (v == L && L != nlignes - 1) break;   /* dernière rangée : état de la dernière ligne */
-          Vdp2oEntree e;
-          e.vram = O.vram;
-          e.cram = O.cram;
-          e.regs = r;
-          e.ligne = v;
-          e.trame = O.trame;
-          e.y = O.dbl ? 2 * v + O.trame : v;
-          e.vdp1 = vdp1_rangee(fb, fw, fh, huit, e.y, O.w);
-          Vdp2oSortie s;
-          vdp2o_ligne(&O.ctx, &e, &s);
-          if (e.y < 512) {
-            const int w = s.w < O.w ? s.w : O.w;
-            memcpy(&O.img[(size_t)e.y * VDP2O_LMAX], s.rgb, (size_t)w * 4);
-            memcpy(&O.couche[(size_t)e.y * VDP2O_LMAX], s.couche, (size_t)w);
-            memcpy(O.regs_rangee[e.y], r, sizeof(O.regs_rangee[e.y]));
-          }
-        }
+        rlast = r;
+        rangee(L - 1, r, fb, fw, fh, huit, nlignes);
         break;
       }
+      case O_FIN:
+        /* dernière rangée : registres de la dernière ligne, mémoire de la fin d'image (comme le rendu
+           Vulkan, vk_nbg.c, vknbg_fin_image) */
+        if (regs0 && rendre && rlast) rangee(nlignes - 1, rlast, fb, fw, fh, huit, nlignes);
+        rlast = NULL;
+        break;
       default:
         break;
     }
   }
+  fini(fb, fin, regs0, rendre, numero);
+}
+/* Fin du rejeu : file consommée retirée, image prête à comparer. */
+static void fini(u8* fb, size_t fin, const uint16_t* regs0, int rendre, long numero) {
   free(fb);
   /* ce qui suit la dernière fin d'image appartient à l'image suivante */
   memmove(O.msg, O.msg + fin, (O.nmsg - fin) * sizeof(OMsg));

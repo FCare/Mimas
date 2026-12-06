@@ -57,7 +57,7 @@ rejoue la file jusqu'à la dernière fin d'image :
 
 - écriture : appliquée à sa propre VRAM ou CRAM (ordre de la Saturn) ;
 - fin de la ligne L ≥ 1 : rangée L − 1 rendue avec les registres de la ligne L et la mémoire de ce
-  moment ; la dernière rangée reprend l'état de la dernière ligne. C'est la convention du rendu
+  moment ; la dernière rangée est rendue à la fin d'image (registres de la dernière ligne, mémoire de VBlankIN ; même règle côté Vulkan depuis cette branche). C'est la convention du rendu
   Vulkan (`vk_nbg.c` : « rangée r = état relevé à la ligne r + 1 ») : la file est la même, le
   consommateur l'interprète de la même façon ; ce n'est pas l'oracle qui juge du moment.
 - double densité : rangée 2 × ligne + trame (trame tirée du bit ODD de TVSTAT de la ligne 0,
