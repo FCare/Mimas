@@ -1092,6 +1092,11 @@ int YabauseEmulate(void) {
    SSH2->cycles = 0;
    SSH2->divcycles = 0;
    SSH2->frtcycles = 0;
+   /* temps de l'image d'un SH-2 = cycles + frameOff : un processeur qui a dépassé la fin de l'image
+      précédente (cdiff < 0) y est déjà de -cdiff cycles (moteur de DMA daté, scu.c) */
+   MSH2->frameOff = -MSH2->cdiff;
+   SSH2->frameOff = -SSH2->cdiff;
+   ScuFrameStart();
 //   SH2OnFrame(MSH2);
 //   SH2OnFrame(SSH2);
    u64 cpu_emutime = 0;

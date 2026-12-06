@@ -205,9 +205,40 @@ static int isDMABlocked(SH2_struct *context) {
   return (context->isAccessingCPUBUS != 0)&&((context->blockingMask & A_BUS_ACCESS)!=0);
 }
 
+/* isBlocked : l'instruction en cours doit être rejouée. Deux causes : un créneau de VRAM du VDP2
+   refusé (isAccessingVram) ou l'attente de la fin d'un DMA du SCU (dmaStall, SH2DmaStall). Avant
+   le 6 décembre 2026, un DMA du SCU sur le bus du processeur bloquait le SH-2 tranche par tranche
+   (A_BUS_ACCESS) ; A_BUS_ACCESS ne sert plus qu'à faire exécuter le SH-2 par ExecSave tant qu'un
+   DMA est en cours. */
 void SH2UpdateBlockedState(SH2_struct *context){
-  context->isBlocked =  (context->isAccessingCPUBUS != 0)||((context->blockingMask & A_BUS_ACCESS)!=0);
-  context->isBlocked |= ((context->isAccessingVram & context->blockingMask)!=0);
+  context->isBlocked = ((context->isAccessingVram & context->blockingMask & ~A_BUS_ACCESS)!=0) || context->dmaStall;
+}
+
+/* Un accès de genre kind (sh2MemKind) sort du processeur pendant un DMA du SCU. Mesuré sur le
+   SH7604 et la SCU du cœur MiSTer simulés (outils/temps-sh7604/scu, prog_dma.S, essais 30 à 44) :
+   - le SH-2 continue tant qu'il trouve tout dans son cache (2000 tours d'une boucle en cache :
+     même durée avec ou sans DMA) ;
+   - un accès qui sort attend la fin du DMA en cours quand celui-ci tient le bus C (la SCU l'a
+     demandé au SH-2 maître, BREQ/BACK, DCC.sv) : lecture de la RAM haute ou d'un registre du
+     VDP2 pendant un DMA bus B -> RAM haute ;
+   - pendant un DMA entre bus A et bus B, seuls les accès aux bus A et B attendent (lecture d'un
+     registre du VDP2 : fin du DMA) ; les registres de la SCU répondent (REG_RD, SCU.sv) et la
+     mémoire du processeur reste à lui.
+   Mednafen arrête au contraire les deux SH-2 pendant tout DMA qui touche le bus C (SetExtHalt,
+   scu.inc, RecalcDMAHalt) : les deux diffèrent, MiSTer est retenu. */
+void SH2DmaStall(SH2_struct *sh, int kind) {
+  const u32 t = sh->cycles + (u32)sh->frameOff;
+  const u32 w = ScuDmaBusWait(t, kind);
+  if (w == t) return;
+  if (sh->inReplayable) {
+    // rejouée à l'instant w : l'accès y retombe, une fois refait ce qui le précède dans l'instruction
+    sh->dmaStallTo = sh->instrStart + (w - t);
+    sh->dmaStall = 1;
+    sh->isBlocked = 1;
+  } else {
+    sh->cycles += w - t;
+    ScuDmaBusWait(w, kind);
+  }
 }
 
 void SH2SetCPUConcurrency(SH2_struct *context, u8 mask) {
@@ -1818,8 +1849,12 @@ void SH2CacheFetch(SH2_struct *context, u32 pc) {
         }
       }
     }
-    else if (context->onchip.CCR & 0x02) SH2BusRead(context, sh2MemKind[(pc >> 16) & 0xFFF], 4);
-    else cacheFill(context, *(MemoryBuffer[(pc >> 16) & 0xFFF]), pc);
+    else {
+      SH2_DMA_STALL(context, pc);   // défaut : la lecture sort sur le bus
+      if (context->dmaStall) return;
+      if (context->onchip.CCR & 0x02) SH2BusRead(context, sh2MemKind[(pc >> 16) & 0xFFF], 4);
+      else cacheFill(context, *(MemoryBuffer[(pc >> 16) & 0xFFF]), pc);
+    }
   }
   context->fetchNext = pc + 2;
 }
@@ -1854,6 +1889,7 @@ static u32 CacheRead(SH2_struct *context, u8 *memory, u32 addr, int size) {
     return cacheLineRead(context->cacheData[line][way], byte, size);
   }
   SH2UpdateABusAccess(context, 1);   // l'accès sort sur le bus
+  SH2_DMA_STALL(context, addr);
   if (SH2_BUS_STALLED(context)) return 0;   // instruction rejouée (SH2_BUS_STALLED)
   if (context->onchip.CCR & 0x04) {
     SH2BusRead(context, sh2MemKind[(addr >> 16) & 0xFFF], size);
@@ -1881,6 +1917,7 @@ static void CacheWrite(SH2_struct *context, u8 *mem, u32 addr, u32 val, int size
     cacheLineWrite(context->cacheData[line][way], addr & 0xF, val, size);
   }
   SH2UpdateABusAccess(context, 1);
+  SH2_DMA_STALL(context, addr);
   if (SH2_BUS_STALLED(context)) return;   // instruction rejouée (SH2_BUS_STALLED)
   if (size == 1) WriteByteList[(addr >> 16) & 0xFFF](context, mem, addr, val);
   else if (size == 2) WriteWordList[(addr >> 16) & 0xFFF](context, mem, addr, val);

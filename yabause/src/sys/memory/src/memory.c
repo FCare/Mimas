@@ -876,7 +876,7 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 1); }
         return DirectReadByte(ReadByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
@@ -884,7 +884,7 @@ CACHE_LOG("rb %x %x\n", addr, addr >> 29);
       case 0x0:
       case 0x4:
       {
-         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
          if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
          { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 1); } }
@@ -961,13 +961,13 @@ u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1);; //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr);; //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 2); }
         return DirectReadWord(ReadWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0: //0x0 cache
-      ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+      ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
       if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
            if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
          { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 2); } }
@@ -1021,14 +1021,14 @@ u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
    {
       case 0x1: //0x0 no cache
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
         { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_ && context) SH2BusRead(context, k_, 4); }
         return DirectReadLong(ReadLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
       }
       case 0x0:
       {
-        ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+        ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
         if (SH2_BUS_STALLED(context)) return 0;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) return CacheReadLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr);
          { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) { if (context->cacheCE && sh2CachedArea[(addr >> 16) & 0xFFF]) SH2BusHit(context); else SH2BusRead(context, k_, 4); } }
@@ -1105,7 +1105,7 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
         if (context && (sh2MemKind[(addr >> 16) & 0xFFF] == 2 || sh2MemKind[(addr >> 16) & 0xFFF] == 3)) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteByte(WriteByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1114,7 +1114,7 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
       case 0x0:
       {
         CACHE_LOG("wb %x %x\n", addr, addr >> 29);
-        ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+        ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteByte(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          else DirectWriteByte(WriteByteList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1178,7 +1178,7 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
         if (context && (sh2MemKind[(addr >> 16) & 0xFFF] == 2 || sh2MemKind[(addr >> 16) & 0xFFF] == 3)) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteWord(WriteWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1188,7 +1188,7 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
       {
 CACHE_LOG("ww %x %x\n", addr, addr >> 29);
          // Cache/Non-Cached
-         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
          if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteWord(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          else DirectWriteWord(WriteWordList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1253,7 +1253,7 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
    {
       case 0x1:
       {
-        ABUS_ACCESS(context, 1); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
+        ABUS_ACCESS(context, 1); SH2_DMA_STALL(context, addr); //When cpu access CPU-BUs at the same time as SCU, there might be a penalty
         if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
         if (context && (sh2MemKind[(addr >> 16) & 0xFFF] == 2 || sh2MemKind[(addr >> 16) & 0xFFF] == 3)) g_sh2_signal = 1;   /* signal entre SH-2 (yabause.c) */
         DirectWriteLong(WriteLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
@@ -1263,7 +1263,7 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
       {
 CACHE_LOG("wl %x %x\n", addr, addr >> 29);
          // Cache/Non-Cached
-         ABUS_ACCESS(context, context->cacheOn ? 0 : 1);
+         ABUS_ACCESS(context, context->cacheOn ? 0 : 1); if (!(context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF])) SH2_DMA_STALL(context, addr);
          if (SH2_BUS_STALLED(context)) return;   /* rejouée plus tard (SH2_BUS_STALLED) */
          if (context->cacheOn && sh2CachedArea[(addr >> 16) & 0xFFF]) CacheWriteLong(context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
          else DirectWriteLong(WriteLongList[(addr >> 16) & 0xFFF], context, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);

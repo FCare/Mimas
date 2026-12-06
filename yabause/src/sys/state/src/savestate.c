@@ -70,7 +70,7 @@ static const Unit units[] = {
   {"MSH2", 2, msh2_sync, 1},
   {"SSH2", 2, ssh2_sync, 1},
   {"SCSP", 1, SoundStateSync, 1},
-  {"SCU ", 1, ScuStateSync, 1},
+  {"SCU ", 2, ScuStateSync, 1},   /* 2 : moteur de DMA daté (bus-cycle-exact) */
   {"SMPC", 1, SmpcStateSync, 1},
   {"VDP1", 4, Vdp1StateSync, 1},
   {"VDP2", 1, Vdp2StateSync, 1},

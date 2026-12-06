@@ -535,6 +535,13 @@ typedef struct SH2_struct_s
     u32 scuUntil;   // fin des écritures en tampon dans le SCU (zones derrière le SCU)
     u32 cacheMisses;
     u32 fetchNext;      // adresse de l'instruction suivante attendue (lecture d'instruction par le cache)
+    // Attente d'un DMA du SCU (docs/BUS_CYCLE_ETAPE_D.md) : temps de l'image = cycles + frameOff
+    // (frameOff posé au début de chaque image, yabause.c) ; une instruction dont l'accès au bus
+    // tombe pendant un DMA qui tient le bus est rejouée à l'instant où il le rend (dmaStallTo).
+    s32 frameOff;
+    u32 instrStart;     // cycles au début de l'instruction en cours (ExecSave)
+    u32 dmaStallTo;
+    u8 dmaStall;
 //ENd debug
 } SH2_struct;
 
@@ -621,6 +628,12 @@ static INLINE void SH2BusWait(SH2_struct *sh) {   // attend la fin de l'écritur
 void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur le bus
 void SH2BusWrite(SH2_struct *sh, int kind, int size);  // écriture (toujours sur le bus)
 void SH2BusHit(SH2_struct *sh);                         // lecture servie par le cache
+/* Accès qui sort du processeur pendant un DMA du SCU (scu.c, g_scu_dma_busy) : attend que le
+   DMA rende le bus. Sous ExecSave, l'instruction est rejouée à cet instant (SH2_BUS_STALLED) ;
+   ailleurs, le processeur saute à cet instant et le DMA est fini sur-le-champ. */
+extern u8 g_scu_dma_busy;
+void SH2DmaStall(SH2_struct *sh, int kind);
+#define SH2_DMA_STALL(ctx, addr) do { if (g_scu_dma_busy && (ctx) != NULL) { const u8 k__ = sh2MemKind[((addr) >> 16) & 0xFFF]; if (k__) SH2DmaStall((ctx), k__); } } while (0)
 extern u8 sh2MemKind[0x1000];
 int SH2CacheHasLine(SH2_struct *context, u32 addr);
 int SH2CacheKeepLine(SH2_struct *context, u32 addr);

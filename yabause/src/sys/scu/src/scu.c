@@ -41,8 +41,10 @@ static int incFlg[4] = { 0 }; // plus utilisé ; gardé pour le format des sauve
 static void ScuTestInterruptMask(u8 id);
 static void ScuTestAllInterrupt();
 static void ScuDmaResetState(void);
+static void ScuDmaEngineReset(void);
 
 static u8 accessCPUBus;
+extern void (*SH2CacheStateHook)(SH2_struct *context);   // sh2core.c : le dynarec rend la main
 static u8 accessVdp1Ram;
 
 static u8 currentInterrupt = 0xFF;
@@ -134,6 +136,7 @@ void ScuReset(u8 powering_up) {
    ScuRegs->timer0 = 0; ScuRegs->timer1_counter = 0; ScuRegs->timer0_set = 0;
    ScuRegs->timer1_set = 3;
    ScuDmaResetState();
+   ScuDmaEngineReset();
    currentInterrupt = 0xFF;
    ScuRegs->ITEdge = 0;
    needEvaluate = 0;
@@ -246,6 +249,7 @@ typedef struct {
   u32 table_addr;
   u64 buffer;
   u32 tab;              // indice de l'entrée courante dans dma_write_tab
+  u32 qpb;              // coût du transfert en cours, en quarts de cycle du SH-2 par octet (ScuDmaQpb)
 } scudmastate_struct;
 #define DMATAB(d) (((const scudmatab_struct *)&dma_write_tab) + (d)->tab)
 static scudmastate_struct dmastate[3];
@@ -264,9 +268,55 @@ static u32 ScuDmaRead32(int bus, u32 a) {
   return DMAMappedMemoryReadLong(a);
 }
 
+/* Durée des DMA, en cycles du SH-2 (28,6 MHz), mesurée sur le SH7604 et la SCU du cœur MiSTer
+   simulés (outils/temps-sh7604/scu, prog_dma.S : PROG=prog_dma.S RESUME=resume_dma.py
+   lancer_scu.sh), registres d'attente du bus A comme le BIOS (ASR0 = 1FF01FF0H). Durée d'activité
+   des bus pour 16, 256 et 4096 octets :
+     bus B (VDP2) -> RAM haute      21, 141, 2073     soit 2 cycles par 4 octets
+     RAM haute -> bus B (pas de 2)  18, 138, 2079     2 cycles par 4 octets
+     RAM haute -> bus B (pas de 4)  256 : 389          6 cycles par 4 octets (pas de rafale)
+     RAM haute -> SCSP (pas de 2)   256 : 643          10 par 4 octets côté SCU, cible prête
+     cartouche (A, CS0) -> RAM haute 169, 2569, 40969  40 par 4 octets (20 par mot de 16 bits)
+     RAM haute -> cartouche          156, 2436, 38916  38 par 4 octets (19 par mot)
+     cartouche -> bus B              163, 2563, 40966  comme la lecture du bus A
+     port de données du CD -> RAM haute 89, 1289, 20489 20 par 4 octets (10 par mot ; attente du
+                                    bloc CD recopiée de YGR019.sv dans le banc)
+     niveaux 1 et 2 : comme le niveau 0.
+   Lecture : le côté bus A ou bus B fixe la cadence, le bus C (RAM haute) se fait en même temps ;
+   entre bus A et bus B, le plus lent des deux. Mise en route : 4 à 13 cycles, 10 retenus.
+   Mednafen (scu.inc, ABusRW_DB, BBusRW_DB, dma_time_thing) donne les mêmes valeurs pour le bus B
+   (1 cycle par mot de 16 bits pour le VDP1 et le VDP2) et pour la lecture du bus A en CS0/CS1
+   (5 + nombre d'attentes + bit 13 de ASR, par mot) ; il diffère sur l'écriture du bus A (5 + ...,
+   MiSTer 4 + ...) et sur le CD (8 par mot, MiSTer 10) : MiSTer est retenu.
+   Le SCSP impose sa propre attente (créneaux de sa mémoire, SCSP.sv : SCU_RRDY/SCU_WRDY), non
+   simulée dans le banc : 13 cycles par mot de Mednafen, au-dessus du minimum de 5 côté SCU.
+   PROVISOIRE : VDP1 et VDP2 prêts tout de suite (créneaux d'accès à la VRAM du VDP2, VDP1 occupé
+   à tracer : non modélisés) ; mode rafale du bus A (ASR bits 2-3, formule de Mednafen) ; écriture
+   en CS2 (8, Mednafen) ; lecture de la table du mode indirect (12 octets, coût du bus de la table). */
+#define SCU_DMA_START 10   // cycles de mise en route d'un transfert
+static u32 ScuDmaSide16(u32 a, int write, int step) {   // cycles par mot de 16 bits côté bus A ou B
+  a &= 0x07FFFFFF;
+  if (a >= 0x02000000 && a <= 0x04FFFFFF) {
+    const u32 cfg = ScuRegs->ASR0 >> ((a & 0x04000000) ? 0 : 16);
+    if ((cfg >> 2) & 3) return 2 + ((cfg >> 8) & 0xF);                       // rafale (Mednafen)
+    return (write ? 4 : 5) + ((cfg >> 4) & 0xF) + ((cfg >> (13 + write)) & 1);
+  }
+  if (a >= 0x05000000 && a <= 0x057FFFFF) return 16;                         // zone vide du bus A (Mednafen)
+  if (a >= 0x05800000 && a <= 0x058FFFFF) return write ? 8 : 10;             // CS2 : bloc CD
+  if (a >= 0x05A00000 && a <= 0x05BFFFFF) return 13;                         // SCSP
+  if (a >= 0x05C00000 && a <= 0x05FDFFFF) return (write && step != 1) ? 3 : 1;   // VDP1, VDP2
+  return 0;                                                                  // bus C
+}
+static u32 ScuDmaQpb(u32 ra, u32 wa, int write_add) {
+  const u32 r = ScuDmaSide16(ra, 0, 1), w = ScuDmaSide16(wa, 1, write_add);
+  return 2 * (r > w ? r : w);   // quarts de cycle par octet
+}
+static u32 ScuDmaTableQ(int bus) { return bus == 2 ? 12 * 2 : 12 * 2 * (bus == 0 ? 20 : 1); }   // PROVISOIRE
+
 static int ScuDmaBegin(scudmastate_struct *d, u32 ra, u32 wa, u32 bc) {
   const int rb = ScuDmaBus(ra), wb = ScuDmaBus(wa);
   if (rb < 0 || wb < 0 || rb == wb) return 0;
+  d->qpb = ScuDmaQpb(ra, wa, d->write_add);
   d->read_bus = rb; d->write_bus = wb;
   d->read_base = ra & ~3u; d->read_sub = ra & 3;
   d->write_addr = wa; d->count = bc;
@@ -350,125 +400,193 @@ static INLINE void ScuDmaPut(scudmastate_struct *d, const u32 n, const u32 db) {
   d->count -= n;
 }
 
-/* Avance le transfert de *time écritures au plus. */
-void SucDmaExec(scudmainfo_struct * dma, int * time ) {
-  scudmastate_struct *d = &dmastate[dma->mode];
-  const u32 start = d->write_addr;
-  while (d->actif && *time > 0) {
-    const scudmatab_struct *e = DMATAB(d);
-    const u32 n = e->size;
-    *time -= 1;
-    if (n) ScuDmaPut(d, n, ScuDmaTake(d, n));
-    d->write_addr += e->delta;
-    if (d->count <= (u32)(s8)e->compare) d->tab++;
-    if (!d->count || !n) {
-      if (d->indirect && !d->final) {
-        if (!ScuDmaNextIndirect(d)) d->actif = 0;
-      } else {
-        d->actif = 0;
+/* Moteur de DMA daté (docs/BUS_CYCLE_ETAPE_D.md).
+   La SCU n'a qu'un moteur : un niveau lancé pendant qu'un autre transfère attend (DSTA : DxWT)
+   et le moteur, libre, prend les niveaux en attente dans l'ordre 0, 1, 2, sans interrompre celui
+   en cours (SCU.sv du cœur MiSTer, DMA_IDLE : DMA_PEND[0], puis [1], puis [2] ; aucun D0BK/D1BK
+   n'est jamais posé). Le manuel de la SCU (3.2, « DMA Status Register ») et Mednafen
+   (UpdateDMA, du niveau 2 au niveau 0) donnent au contraire la priorité au niveau 2 avec
+   interruption du niveau plus bas : les deux diffèrent de MiSTer, MiSTer est retenu.
+   Les registres d'un niveau sont lus quand il démarre réellement (MiSTer : DMA_RA <= DR[n] à la
+   sortie de DMA_IDLE).
+   Temps : en cycles du SH-2 depuis le début de l'image (scuNow = fin de la dernière tranche
+   passée à ScuExec), le moteur en quarts de cycle (dmaTq). */
+u8 g_scu_dma_busy = 0;         // un DMA est en cours (lu par SH2_DMA_STALL)
+static u32 scuNow;             // fin de la dernière tranche, cycles depuis le début de l'image
+static s32 dmaLevel = -1;      // niveau en cours, -1 : moteur libre
+static u8 dmaPend;             // niveaux lancés en attente (bit n : niveau n)
+static u32 dmaTq;              // où en est le moteur, en quarts de cycle depuis le début de l'image
+static u32 dmaStartT;          // début du DMA en cours (cycles)
+static u32 dmaEnd;             // fin du DMA en cours (cycles), calculée au départ
+static u8 dmaCbus;             // le DMA en cours tient le bus C
+
+static scudmainfo_struct *ScuDmaInfo(int level) {
+  return level == 0 ? &ScuRegs->dma0 : (level == 1 ? &ScuRegs->dma1 : &ScuRegs->dma2);
+}
+
+// Durée totale, en quarts de cycle, du transfert qui vient d'être préparé (mode indirect : toute
+// la table, lue d'avance ; elle est dans la mémoire du processeur, qui ne peut pas y écrire
+// pendant le DMA quand elle est sur le bus C).
+static u32 ScuDmaDurationQ(const scudmastate_struct *d0) {
+  scudmastate_struct d = *d0;
+  u32 q = d.count * d.qpb;
+  int guard = 0;
+  while (d.indirect && !d.final && guard++ < 4096) {
+    if (!ScuDmaNextIndirect(&d)) break;
+    q += SCU_DMA_START * 4 + ScuDmaTableQ(d.table_bus) + d.count * d.qpb;
+  }
+  return q;
+}
+
+static void ScuDmaConcurrency(void) {
+  const int busy = dmaLevel >= 0;
+  if (busy != g_scu_dma_busy) {
+    g_scu_dma_busy = (u8)busy;
+    if (busy) {
+      // ExecSave tant que le DMA dure (instruction rejouée sur attente), et le code natif du
+      // dynarec rend la main tout de suite (SH2CacheStateHook ne fait que lever son drapeau)
+      SH2SetCPUConcurrency(MSH2, A_BUS_ACCESS);
+      SH2SetCPUConcurrency(SSH2, A_BUS_ACCESS);
+      if (SH2CacheStateHook) { SH2CacheStateHook(MSH2); SH2CacheStateHook(SSH2); }
+    } else {
+      SH2ClearCPUConcurrency(MSH2, A_BUS_ACCESS);
+      SH2ClearCPUConcurrency(SSH2, A_BUS_ACCESS);
+    }
+  }
+  {
+    u8 v = 0;
+    if (busy) {
+      const scudmastate_struct *d = &dmastate[dmaLevel];
+      const u32 r = (d->read_base & 0x07FFFFFF), w = (d->write_addr & 0x07FFFFFF);
+      v = (r >= 0x05C00000 && r < 0x05C80000) || (w >= 0x05C00000 && w < 0x05C80000);
+    }
+    if (v != accessVdp1Ram) { accessVdp1Ram = v; if (v) Vdp1SetDMAConcurrency(); else Vdp1ClearDMAConcurrency(); }
+  }
+}
+
+// Le moteur est libre à l'instant t (cycles) : démarre le premier niveau en attente.
+static void ScuDmaStartNext(u32 t) {
+  while (dmaLevel < 0 && dmaPend) {
+    const int level = (dmaPend & 1) ? 0 : ((dmaPend & 2) ? 1 : 2);
+    scudmainfo_struct *dma = ScuDmaInfo(level);
+    dmaPend &= (u8)~(1 << level);
+    dma->mode = level;
+    dma->ReadAddress = level == 0 ? ScuRegs->D0R : (level == 1 ? ScuRegs->D1R : ScuRegs->D2R);
+    dma->WriteAddress = level == 0 ? ScuRegs->D0W : (level == 1 ? ScuRegs->D1W : ScuRegs->D2W);
+    dma->TransferNumber = level == 0 ? ScuRegs->D0C : (level == 1 ? ScuRegs->D1C : ScuRegs->D2C);
+    dma->AddValue = level == 0 ? ScuRegs->D0AD : (level == 1 ? ScuRegs->D1AD : ScuRegs->D2AD);
+    dma->ModeAddressUpdate = level == 0 ? ScuRegs->D0MD : (level == 1 ? ScuRegs->D1MD : ScuRegs->D2MD);
+    ScuSetAddValue(dma);
+    if (!dmastate[level].actif) continue;   // DMA illégal : rien à transférer
+    dmaLevel = level;
+    dmaStartT = t;
+    dmaTq = t * 4 + SCU_DMA_START * 4;
+    if (dmastate[level].indirect) dmaTq += ScuDmaTableQ(dmastate[level].table_bus);
+    dmaEnd = (dmaTq + ScuDmaDurationQ(&dmastate[level]) + 3) / 4;
+    dmaCbus = dmastate[level].read_bus == 2 || dmastate[level].write_bus == 2 ||
+              (dmastate[level].indirect && dmastate[level].table_bus == 2);
+  }
+  ScuDmaConcurrency();
+}
+
+// Un niveau est lancé à l'instant t (écriture de DxEN par un SH-2, ou facteur de départ).
+static void ScuDmaLaunch(int level, u32 t) {
+  if ((s32)(t - scuNow) < 0) t = scuNow;
+  dmaPend |= (u8)(1 << level);
+  if (dmaLevel < 0) ScuDmaStartNext(t);
+}
+
+// Fin du niveau en cours : registres d'adresse (RUP, WUP), interruption de fin.
+static void ScuDmaFinish(int level, scudmainfo_struct *dma) {
+  scudmastate_struct *d = &dmastate[level];
+  const u32 ra = (d->read_base + d->read_sub) & 0x07FFFFFF;
+  const u32 wa = (d->indirect ? d->table_addr : d->write_addr) & 0x07FFFFFF;
+  const int rup = (dma->ModeAddressUpdate & 0x10000) && !d->indirect;
+  const int wup = (dma->ModeAddressUpdate & 0x100) != 0;
+  dma->TransferNumber = 0;
+  switch (level) {
+    case 0: if (rup) ScuRegs->D0R = ra; if (wup) ScuRegs->D0W = wa; ScuSendLevel0DMAEnd(); break;
+    case 1: if (rup) ScuRegs->D1R = ra; if (wup) ScuRegs->D1W = wa; ScuSendLevel1DMAEnd(); break;
+    default: if (rup) ScuRegs->D2R = ra; if (wup) ScuRegs->D2W = wa; ScuSendLevel2DMAEnd(); break;
+  }
+}
+
+/* Fait avancer le moteur jusqu'à l'instant t (cycles). Chaque écriture de n octets coûte
+   n * qpb quarts de cycle : le dernier octet tombe à dmaEnd. */
+static void ScuDmaAdvance(u32 t) {
+  const u32 tq = t * 4;
+  while (dmaLevel >= 0 && (s32)(dmaTq - tq) < 0) {
+    const int level = dmaLevel;
+    scudmainfo_struct *dma = ScuDmaInfo(level);
+    scudmastate_struct *d = &dmastate[level];
+    u32 lo = 0xFFFFFFFF, hi = 0;
+    while (d->actif && (s32)(dmaTq - tq) < 0) {
+      const scudmatab_struct *e = DMATAB(d);
+      const u32 n = e->size;
+      if (n) {
+        if (d->write_bus == 2) { const u32 a = d->write_addr & ~3u; if (a < lo) lo = a; if (a + 4 > hi) hi = a + 4; }
+        ScuDmaPut(d, n, ScuDmaTake(d, n));
+      }
+      dmaTq += n * d->qpb;
+      d->write_addr += e->delta;
+      if (d->count <= (u32)(s8)e->compare) d->tab++;
+      if (!d->count || !n) {
+        if (d->indirect && !d->final) {
+          if (!ScuDmaNextIndirect(d)) d->actif = 0;
+          else dmaTq += SCU_DMA_START * 4 + ScuDmaTableQ(d->table_bus);
+        } else {
+          d->actif = 0;
+        }
       }
     }
+    if (lo < hi) SH2WriteNotify(NULL, lo, hi - lo);
+    ScuDmaSync(dma, d);
+    if (d->actif) break;
+    // fini : le dernier octet est tombé à dmaTq
+    dmaLevel = -1;
+    ScuDmaFinish(level, dma);
+    ScuDmaStartNext((dmaTq + 3) / 4);
   }
-  if (d->write_bus == 2 && d->write_addr != start) {
-    // la dernière écriture peut couvrir 4 octets à partir de l'adresse alignée
-    const u32 lo = ((start < d->write_addr) ? start : d->write_addr) & ~3u;
-    const u32 hi = ((start < d->write_addr) ? d->write_addr : start) + 4;
-    SH2WriteNotify(NULL, lo, hi - lo);
-  }
-  ScuDmaSync(dma, d);
+  ScuDmaConcurrency();
 }
 
-void ScuDmaCheck(scudmainfo_struct * dma, int time) {
-  scudmastate_struct *d = &dmastate[dma->mode];
-  int atime = time;
-  if (!d->actif) { dma->TransferNumber = 0; return; }
-  SucDmaExec(dma, &atime);
-  if (d->actif) return;
-  // Fin : mise à jour des registres d'adresse, interruption de fin.
-  {
-    const u32 ra = (d->read_base + d->read_sub) & 0x07FFFFFF;
-    const u32 wa = (d->indirect ? d->table_addr : d->write_addr) & 0x07FFFFFF;
-    const int rup = (dma->ModeAddressUpdate & 0x10000) && !d->indirect;
-    const int wup = (dma->ModeAddressUpdate & 0x100) != 0;
-    switch (dma->mode) {
-      case 0: if (rup) ScuRegs->D0R = ra; if (wup) ScuRegs->D0W = wa; ScuSendLevel0DMAEnd(); break;
-      case 1: if (rup) ScuRegs->D1R = ra; if (wup) ScuRegs->D1W = wa; ScuSendLevel1DMAEnd(); break;
-      default: if (rup) ScuRegs->D2R = ra; if (wup) ScuRegs->D2W = wa; ScuSendLevel2DMAEnd(); break;
-    }
+/* Accès d'un SH-2 au temps t (cycles de l'image) vers une zone de genre kind (sh2MemKind) :
+   instant où il peut se faire. Un DMA qui tient le bus C retient tout accès externe ; un DMA
+   entre bus A et bus B retient les accès aux bus A et B (genres 5 et plus). Un accès qui tombe
+   après la fin prévue fait d'abord finir le transfert. Voir SH2DmaStall (sh2core.c). */
+u32 ScuDmaBusWait(u32 t, int kind) {
+  int guard = 0;
+  while (dmaLevel >= 0 && guard++ < 8) {
+    if ((s32)(t - dmaStartT) < 0) return t;          // le DMA n'a pas encore démarré
+    if (!dmaCbus && kind < 5) return t;               // il ne touche pas à ce bus
+    if ((s32)(t - dmaEnd) < 0) return dmaEnd;
+    ScuDmaAdvance(t);                                 // fini à t : le transfert est fait
   }
+  return t;
 }
 
-static int isOnCPUBUS(u32 addr) {
-  addr &= 0x1FFFFFFF;
-  if ((addr >= 0x6000000) && (addr < 0x8000000)) return 1; //HWRAM
-  if ((addr >= 0x0200000) && (addr < 0x0300000)) return 1; //LWRAM
-  return 0;
+/* Remise à zéro du moteur (ScuReset). DSTP n'arrête rien : la SCU de MiSTer ne le câble pas
+   (SCU.sv, écriture de DSTP en commentaire). */
+static void ScuDmaEngineReset(void) {
+  dmaLevel = -1; dmaPend = 0; dmaTq = scuNow * 4; dmaStartT = dmaEnd = scuNow; dmaCbus = 0;
+  ScuDmaConcurrency();
 }
 
-static void setupBusConcurrency(scudmainfo_struct * dma) {
-  u8 oldaccessCPUBus = accessCPUBus;
-  accessCPUBus &= ~(1<<dma->id);
-  if (dma->TransferNumber > 0) {
-    if (isOnCPUBUS(dma->WriteAddress) || isOnCPUBUS(dma->ReadAddress)) {
-       accessCPUBus |= (1<<dma->id);
-     }
-  }
-  if (accessCPUBus != oldaccessCPUBus) {
-    if (accessCPUBus != 0) {
-      SH2SetCPUConcurrency(MSH2,A_BUS_ACCESS);
-      SH2SetCPUConcurrency(SSH2,A_BUS_ACCESS);
-    } else {
-      SH2ClearCPUConcurrency(MSH2,A_BUS_ACCESS);
-      SH2ClearCPUConcurrency(SSH2,A_BUS_ACCESS);
-    }
-  }
+/* Début d'image : les temps repartent de zéro (yabause.c remet les cycles des SH-2 à zéro). */
+void ScuFrameStart(void) {
+  dmaTq -= scuNow * 4;
+  dmaStartT -= scuNow;
+  dmaEnd -= scuNow;
+  scuNow = 0;
 }
-static int isOnVDp1Ram(u32 addr) {
-  addr &= 0x1FFFFFFF;
-  if ((addr >= 0x5C00000) && (addr < 0x5C80000)) return 1; //VDP1Ram
-  return 0;
-}
-
-static void setupVdp1Concurrency(scudmainfo_struct * dma) {
-  u8 oldaccessVdp1Ram = accessVdp1Ram;
-  accessVdp1Ram &= ~(1<<dma->id);
-  if (dma->TransferNumber > 0) {
-    if (isOnVDp1Ram(dma->WriteAddress) || isOnVDp1Ram(dma->ReadAddress)) {
-       accessVdp1Ram |= (1<<dma->id);
-     }
-  }
-  if (accessVdp1Ram != oldaccessVdp1Ram) {
-    if (accessVdp1Ram != 0) {
-      Vdp1SetDMAConcurrency();
-    } else {
-      Vdp1ClearDMAConcurrency();
-    }
-  }
-}
-
-static void ScuDmaProc(scudmainfo_struct * dma, int time) {
-  ScuDmaCheck(dma, time);
-  setupBusConcurrency(dma);
-  setupVdp1Concurrency(dma);
-}
+u32 ScuNow(void) { return scuNow; }
 
 //////////////////////////////////////////////////////////////////////////////
 void ScuExec(u32 timing) {
 
   if (needEvaluate != 0) ScuTestAllInterrupt();
-  // Un canal DMA sans transfert en cours et sans verrou de bus posé n'a rien à faire :
-  // ScuDmaProc ne changerait rien.
-  const u8 dmaLocks = accessCPUBus | accessVdp1Ram;
-  if ((ScuRegs->dma0.TransferNumber > 0) || (dmaLocks & (1 << ScuRegs->dma0.id)))
-    ScuDmaProc(&ScuRegs->dma0, (int)timing - ScuRegs->dma0.consumedCycles);
-  if ((ScuRegs->dma1.TransferNumber > 0) || ((accessCPUBus | accessVdp1Ram) & (1 << ScuRegs->dma1.id)))
-    ScuDmaProc(&ScuRegs->dma1, (int)timing - ScuRegs->dma1.consumedCycles);
-  if ((ScuRegs->dma2.TransferNumber > 0) || ((accessCPUBus | accessVdp1Ram) & (1 << ScuRegs->dma2.id)))
-    ScuDmaProc(&ScuRegs->dma2, (int)timing - ScuRegs->dma2.consumedCycles);
-
-  ScuRegs->dma0.consumedCycles = 0;
-  ScuRegs->dma1.consumedCycles = 0;
-  ScuRegs->dma2.consumedCycles = 0;
+  scuNow += timing;
+  if (dmaLevel >= 0) ScuDmaAdvance(scuNow);
 
    // DSP : programme en cours, pas à pas ou DMA en cours
    if (ScuDsp->fEX | ScuDsp->fES | ScuDsp->fT0) {
@@ -1209,9 +1327,14 @@ u32 FASTCALL ScuReadLong(SH2_struct *sh, u8* mem, u32 addr) {
       case 0x48:
          return ScuRegs->D2C;
       case 0x7C: {
-        if (ScuRegs->dma0.TransferNumber > 0) { ScuRegs->DSTA |= 0x10; }else{ ScuRegs->DSTA &= ~0x10;  }
-        if (ScuRegs->dma1.TransferNumber > 0) { ScuRegs->DSTA |= 0x100; }else{ ScuRegs->DSTA &= ~0x100;  }
-        if (ScuRegs->dma2.TransferNumber > 0) { ScuRegs->DSTA |= 0x1000; }else{ ScuRegs->DSTA &= ~0x1000; }
+        // DSTA à l'instant de la lecture : DxMV en cours, DxWT en attente (disposition de SCU_PKG.sv)
+        int l;
+        if (dmaLevel >= 0 && sh != NULL) ScuDmaAdvance(sh->cycles + (u32)sh->frameOff);
+        ScuRegs->DSTA &= ~0x3333u;
+        for (l = 0; l < 3; l++) {
+          if (dmaLevel == l) ScuRegs->DSTA |= 0x10u << (4 * l);
+          if (dmaPend & (1 << l)) ScuRegs->DSTA |= 0x20u << (4 * l);
+        }
         return ScuRegs->DSTA;
       }
       case 0x80: // DSP Program Control Port
@@ -1346,20 +1469,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          break;
       case 0x10:
       if (((val & 0x101) == 0x101) && ((ScuRegs->D0MD & 0x7) == 0x7))  // lancement direct : validation et départ
-         {
-            if (ScuRegs->dma0.TransferNumber != 0) {
-              ScuDmaProc(&ScuRegs->dma0, 0x7FFFFFFF);
-            }
-            ScuRegs->dma0.mode = 0;
-            ScuRegs->dma0.ReadAddress = ScuRegs->D0R;
-            ScuRegs->dma0.WriteAddress = ScuRegs->D0W;
-            ScuRegs->dma0.TransferNumber = ScuRegs->D0C;
-            ScuRegs->dma0.AddValue = ScuRegs->D0AD;
-            ScuRegs->dma0.ModeAddressUpdate = ScuRegs->D0MD;
-            ScuSetAddValue(&ScuRegs->dma0);
-            ScuRegs->dma0.consumedCycles = (sh->target_cycles - sh->cycles)/2;
-            ScuDmaProc(&ScuRegs->dma0, ScuRegs->dma0.consumedCycles);
-         }
+         ScuDmaLaunch(0, sh ? sh->cycles + (u32)sh->frameOff : scuNow);
          ScuRegs->D0EN = val & 0x00000101;
          break;
       case 0x14:
@@ -1379,21 +1489,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          break;
       case 0x30:
       if (((val & 0x101) == 0x101) && ((ScuRegs->D1MD & 0x7) == 0x7))  // lancement direct : validation et départ
-         {
-            if (ScuRegs->dma1.TransferNumber != 0) {
-              ScuDmaProc(&ScuRegs->dma1, 0x7FFFFFFF);
-            }
-
-            ScuRegs->dma1.mode = 1;
-            ScuRegs->dma1.ReadAddress = ScuRegs->D1R;
-            ScuRegs->dma1.WriteAddress = ScuRegs->D1W;
-            ScuRegs->dma1.TransferNumber = ScuRegs->D1C;
-            ScuRegs->dma1.AddValue = ScuRegs->D1AD;
-            ScuRegs->dma1.ModeAddressUpdate = ScuRegs->D1MD;
-            ScuSetAddValue(&ScuRegs->dma1);
-            ScuRegs->dma1.consumedCycles = (sh->target_cycles - sh->cycles)/2;
-            ScuDmaProc(&ScuRegs->dma1, ScuRegs->dma1.consumedCycles);
-         }
+         ScuDmaLaunch(1, sh ? sh->cycles + (u32)sh->frameOff : scuNow);
          ScuRegs->D1EN = val & 0x00000101;
          break;
       case 0x34:
@@ -1413,22 +1509,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          break;
       case 0x50:
       if (((val & 0x101) == 0x101) && ((ScuRegs->D2MD & 0x7) == 0x7))  // lancement direct : validation et départ
-         {
-
-            if (ScuRegs->dma2.TransferNumber != 0) {
-              ScuDmaProc(&ScuRegs->dma2, 0x7FFFFFFF);
-            }
-
-            ScuRegs->dma2.mode = 2;
-            ScuRegs->dma2.ReadAddress = ScuRegs->D2R;
-            ScuRegs->dma2.WriteAddress = ScuRegs->D2W;
-            ScuRegs->dma2.TransferNumber = ScuRegs->D2C;
-            ScuRegs->dma2.AddValue = ScuRegs->D2AD;
-            ScuRegs->dma2.ModeAddressUpdate = ScuRegs->D2MD;
-            ScuSetAddValue(&ScuRegs->dma2);
-            ScuRegs->dma2.consumedCycles = (sh->target_cycles - sh->cycles)/2;
-            ScuDmaProc(&ScuRegs->dma2, ScuRegs->dma2.consumedCycles);
-         }
+         ScuDmaLaunch(2, sh ? sh->cycles + (u32)sh->frameOff : scuNow);
          ScuRegs->D2EN = val & 0x00000101;
          break;
       case 0x54:
@@ -1558,46 +1639,11 @@ static INLINE void SetInterrupt(u8 id) {
 
 // 3.2 DMA control register
 static INLINE void ScuChekIntrruptDMA(int id){
-
-  if ((ScuRegs->D0EN & 0x100) && (ScuRegs->D0MD & 0x07) == id){
-    if (ScuRegs->dma0.TransferNumber > 0) {
-      ScuDmaProc(&ScuRegs->dma0, 0x7FFFFFFF);
-    }
-    ScuRegs->dma0.mode = 0;
-    ScuRegs->dma0.ReadAddress = ScuRegs->D0R;
-    ScuRegs->dma0.WriteAddress = ScuRegs->D0W;
-    ScuRegs->dma0.TransferNumber = ScuRegs->D0C;
-    ScuRegs->dma0.AddValue = ScuRegs->D0AD;
-    ScuRegs->dma0.ModeAddressUpdate = ScuRegs->D0MD;
-    ScuSetAddValue(&ScuRegs->dma0);
-    ScuRegs->D0EN = 0;
-  }
-  if ((ScuRegs->D1EN & 0x100) && (ScuRegs->D1MD & 0x07) == id){
-    if (ScuRegs->dma1.TransferNumber > 0) {
-      ScuDmaProc(&ScuRegs->dma1, 0x7FFFFFFF);
-    }
-    ScuRegs->dma1.mode = 1;
-    ScuRegs->dma1.ReadAddress = ScuRegs->D1R;
-    ScuRegs->dma1.WriteAddress = ScuRegs->D1W;
-    ScuRegs->dma1.TransferNumber = ScuRegs->D1C;
-    ScuRegs->dma1.AddValue = ScuRegs->D1AD;
-    ScuRegs->dma1.ModeAddressUpdate = ScuRegs->D1MD;
-    ScuSetAddValue(&ScuRegs->dma1);
-    ScuRegs->D1EN = 0;
-  }
-  if ((ScuRegs->D2EN & 0x100) && (ScuRegs->D2MD & 0x07) == id){
-    if (ScuRegs->dma2.TransferNumber > 0) {
-      ScuDmaProc(&ScuRegs->dma2, 0x7FFFFFFF);
-    }
-    ScuRegs->dma2.mode = 2;
-    ScuRegs->dma2.ReadAddress = ScuRegs->D2R;
-    ScuRegs->dma2.WriteAddress = ScuRegs->D2W;
-    ScuRegs->dma2.TransferNumber = ScuRegs->D2C;
-    ScuRegs->dma2.AddValue = ScuRegs->D2AD;
-    ScuRegs->dma2.ModeAddressUpdate = ScuRegs->D2MD;
-    ScuSetAddValue(&ScuRegs->dma2);
-    ScuRegs->D2EN = 0;
-  }
+  // départ par un facteur (lignes de suppression, minuteries, son, fin de tracé) : le niveau est
+  // mis en attente au temps de la SCU ; DxEN retombe (banc tests/scu, SCU du cœur MiSTer)
+  if ((ScuRegs->D0EN & 0x100) && (ScuRegs->D0MD & 0x07) == id) { ScuRegs->D0EN = 0; ScuDmaLaunch(0, scuNow); }
+  if ((ScuRegs->D1EN & 0x100) && (ScuRegs->D1MD & 0x07) == id) { ScuRegs->D1EN = 0; ScuDmaLaunch(1, scuNow); }
+  if ((ScuRegs->D2EN & 0x100) && (ScuRegs->D2MD & 0x07) == id) { ScuRegs->D2EN = 0; ScuDmaLaunch(2, scuNow); }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1885,6 +1931,18 @@ void ScuStateSync(StateIO *io)
    }
    ST8(io, currentInterrupt); ST8(io, needEvaluate);
    ST8(io, accessCPUBus); ST8(io, accessVdp1Ram);
+   if (io->version >= 2) {   // moteur de DMA daté (section SCU version 2)
+      for (i = 0; i < 3; i++) ST32(io, dmastate[i].qpb);
+      ST32(io, scuNow); STS32(io, dmaLevel); ST8(io, dmaPend);
+      ST32(io, dmaTq); ST32(io, dmaStartT); ST32(io, dmaEnd); ST8(io, dmaCbus);
+   } else if (io->loading) {
+      // ancienne sauvegarde : niveaux actifs repris tels quels, le premier devient le niveau en cours
+      dmaLevel = -1; dmaPend = 0;
+      for (i = 0; i < 3; i++) if (dmastate[i].actif) { if (dmaLevel < 0) dmaLevel = i; else dmastate[i].actif = 0; }
+      if (dmaLevel >= 0) dmastate[dmaLevel].qpb = 2;
+      dmaTq = scuNow * 4; dmaStartT = scuNow; dmaEnd = scuNow; dmaCbus = 1;
+   }
+   if (io->loading) { g_scu_dma_busy = (u8)!(dmaLevel >= 0); ScuDmaConcurrency(); }
 
    if (io->loading) ScuDspDecodeAll();
 }

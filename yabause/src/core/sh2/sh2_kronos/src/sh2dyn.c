@@ -1079,6 +1079,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
       SH2InstrFetch(context, pc);
       id = cacheId[(pc >> 20) & 0xFFF];
       cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
+      if (context->blockingMask & A_BUS_ACCESS) { SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
       continue;
     }
     if (d->resBlk != NULL) {
@@ -1108,6 +1109,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
       d->fromNative = 1;
       SH2DynStat.enters++;
       { PROF_T0(); dynEnter(context, d, entry); PROF_ADD(profNative); }
+      if (context->blockingMask & A_BUS_ACCESS) { d->resBlk = NULL; SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
       continue;
     }
     d->fromNative = 0;
@@ -1116,6 +1118,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     SH2InstrFetch(context, pc);   /* comme la boucle de l'interpréteur */
     id = cacheId[(pc >> 20) & 0xFFF];
     cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
+    if (context->blockingMask & A_BUS_ACCESS) { SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
   }
   d->link = NULL;
   context->target_cycles = 0;

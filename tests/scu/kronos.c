@@ -45,6 +45,7 @@ void SH2IntcSetIrl(SH2_struct *sh, u8 irl, u8 vec) { (void)sh; attente_niveau = 
 void SH2WriteNotify(SH2_struct *sh, u32 a, u32 n) { (void)sh; (void)a; (void)n; }
 void SH2SetCPUConcurrency(SH2_struct *sh, u8 m) { (void)sh; (void)m; }
 void SH2ClearCPUConcurrency(SH2_struct *sh, u8 m) { (void)sh; (void)m; }
+void (*SH2CacheStateHook)(SH2_struct *) = NULL;
 void Vdp1SetDMAConcurrency(void) { }
 void Vdp1ClearDMAConcurrency(void) { }
 void MemStateWrite(void *p, size_t s, size_t n, void **st) { (void)p; (void)s; (void)n; (void)st; }

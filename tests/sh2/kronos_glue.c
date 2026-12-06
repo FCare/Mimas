@@ -64,6 +64,11 @@ u16 FASTCALL SH2MappedMemoryFetchWord(SH2_struct *context, u32 addr) { return SH
 int SH2CacheHasLine(SH2_struct *c, u32 a) { (void)c; (void)a; return 0; }
 int SH2CacheKeepLine(SH2_struct *c, u32 a) { (void)c; (void)a; return 0; }
 void SH2CacheFetch(SH2_struct *c, u32 pc) { (void)c; (void)pc; }
+/* Pas de SCU dans le banc : jamais de DMA en cours (SH2_DMA_STALL). */
+u8 g_scu_dma_busy = 0;
+u8 sh2MemKind[0x1000];
+void SH2DmaStall(SH2_struct *c, int k) { (void)c; (void)k; }
+void SH2UpdateBlockedState(SH2_struct *c) { c->isBlocked = 0; }
 u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr) { READ_EFFECT(context, addr); return tm_read(addr, 4); }
 
 /* Comme la vraie mémoire, une écriture prévient l'interpréteur que du code a pu changer. */
