@@ -20,6 +20,59 @@ static u32 ligne_du_drapeau(u32 bit) {
   return VCNT & 0x3FF;
 }
 
+// DMA de la SCU (niveaux 0 à 2, ST-097 chapitre DMA) : registres DnR, DnW, DnC, DnAD, DnEN, DnMD aux
+// adresses 25FE0000H + 20H x n ; départ par DnEN (facteur 7), fin vue sur IST (bits 11, 10, 9)
+#define DMA(n, o) REG32(0x25FE0000 + (n) * 0x20 + (o))
+static u32 dma_attend(int n) {
+  static const u32 bit[3] = {0x800, 0x400, 0x200};
+  u32 i;
+  for (i = 0; i < 4000000; i++) if (IST & bit[n]) break;
+  return (IST & bit[n]) ? 1 : 0;
+}
+static void dma_scu(void) {
+  volatile u32 *src = (volatile u32 *)0x060F0000;
+  volatile u32 *tab = (volatile u32 *)0x060F1000;
+  u32 i, ok, ims = IMS;
+  bm_ref("SCU ST-097 DMA");
+  IMS = ims | 0xE00;
+  for (i = 0; i < 64; i++) src[i] = 0xC0DE0000u | (i * 0x0101u);
+  // niveau 0 : mémoire de travail haute vers la VRAM du VDP2 (bus B), 256 octets, écriture +2 par mot
+  for (i = 0; i < 64; i++) REG32(0x25E70000 + i * 4) = 0;
+  IST = ~0x800u;
+  DMA(0, 0x00) = (u32)src; DMA(0, 0x04) = 0x25E70000; DMA(0, 0x08) = 256;
+  DMA(0, 0x0C) = 0x101;                       // lecture +4, écriture +2
+  DMA(0, 0x14) = 7;                           // mode direct, départ par D0EN
+  DMA(0, 0x10) = 0x101;
+  bm_verifie("DMA 0 FIN DANS IST", 1, dma_attend(0));
+  for (ok = 0, i = 0; i < 64; i++) ok += REG32(0x25E70000 + i * 4) == src[i];
+  bm_verifie("DMA 0 VERS LA VRAM DU VDP2", 64, ok);
+  DMA(0, 0x10) = 0;
+  // niveau 1 : vers la mémoire du son
+  for (i = 0; i < 64; i++) REG32(0x25A40000 + i * 4) = 0;
+  IST = ~0x400u;
+  DMA(1, 0x00) = (u32)src; DMA(1, 0x04) = 0x25A40000; DMA(1, 0x08) = 256;
+  DMA(1, 0x0C) = 0x101; DMA(1, 0x14) = 7; DMA(1, 0x10) = 0x101;
+  bm_verifie("DMA 1 FIN DANS IST", 1, dma_attend(1));
+  for (ok = 0, i = 0; i < 64; i++) ok += REG32(0x25A40000 + i * 4) == src[i];
+  bm_verifie("DMA 1 VERS LE SON", 64, ok);
+  DMA(1, 0x10) = 0;
+  // niveau 2 en mode indirect : table de deux transferts (nombre, destination, source ; bit 31 de la
+  // source du dernier) vers la VRAM du VDP2
+  for (i = 0; i < 64; i++) REG32(0x25E71000 + i * 4) = 0;
+  tab[0] = 64; tab[1] = 0x25E71000; tab[2] = (u32)src;
+  tab[3] = 32; tab[4] = 0x25E71100; tab[5] = 0x80000000u | (u32)&src[32];
+  IST = ~0x200u;
+  DMA(2, 0x04) = (u32)tab;                    // en indirect, DnW porte l'adresse de la table
+  DMA(2, 0x0C) = 0x101; DMA(2, 0x14) = 0x01000007; DMA(2, 0x10) = 0x101;
+  bm_verifie("DMA 2 INDIRECT FIN DANS IST", 1, dma_attend(2));
+  for (ok = 0, i = 0; i < 16; i++) ok += REG32(0x25E71000 + i * 4) == src[i];
+  for (i = 0; i < 8; i++) ok += REG32(0x25E71100 + i * 4) == src[32 + i];
+  bm_verifie("DMA 2 INDIRECT DEUX BLOCS", 24, ok);
+  DMA(2, 0x10) = 0;
+  IST = ~0xE00u;
+  IMS = ims;
+}
+
 void tests_scu(void) {
   u32 ims = IMS, v, k;
   static const u16 cibles[3] = {40, 100, 200};
@@ -70,4 +123,5 @@ void tests_scu(void) {
   }
   IST = ~0x07u;
   IMS = ims;
+  dma_scu();
 }

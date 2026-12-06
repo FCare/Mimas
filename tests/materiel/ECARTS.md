@@ -703,3 +703,9 @@ s'en écarte sur tout l'écran (62 000 à 69 000 points).
 Une quatrième, `K CRAM COULEUR DE LIGNE` (KLCE, coefficients de deux mots dont les bits 30-24 donnent le
 bas de l'adresse de la couleur de ligne, écran de couleur de ligne et calcul de couleur sous RBG0) :
 Kronos en écart sur tout l'écran.
+
+### SCU dans la machine : DMA (6 décembre)
+
+6 vérifications (`rom/scu.c`) : niveau 0 vers la VRAM du VDP2, niveau 1 vers la mémoire du son (mode
+direct, départ par DnEN, fin sur IST), niveau 2 en mode indirect avec une table de deux transferts.
+Kronos est conforme.

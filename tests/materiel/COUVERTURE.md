@@ -94,7 +94,7 @@ contenu, avec le même procédé.
 |---|---|---|
 | Interruptions : masque IMS, état IST, vecteurs et priorités, V-blank IN/OUT, H-blank IN | V, T | fait dans le banc à part `tests/scu` (avec timers et DMA) ; vu du disque : drapeaux V-blank IN/OUT et H-blank IN sur l'affichage (`rom/scu.c`, 4) |
 | Timers 0 et 1 (T0C, T1S, T1MD) | V, T | fait dans la machine (`rom/scu.c`, 5 : minuterie 0 aux lignes 40, 100, 200, minuterie 1 à chaque ligne ou seulement sur la ligne de T0C) ; le détail des registres est dans le banc à part `tests/scu` |
-| DMA niveaux 0 à 2 : direct, indirect, pas d'adresse, facteurs de départ, compte, registres après transfert | V | à faire (reprendre saturn-tests) |
+| DMA niveaux 0 à 2 : direct, indirect, pas d'adresse, facteurs de départ, compte, registres après transfert | V | registres dans le banc à part `tests/scu` ; dans la machine (`rom/scu.c`, 6) : niveaux 0 à 2 vers la VRAM et la mémoire du son, mode indirect |
 | DSP : chaque instruction, drapeaux, DMA du DSP, fin et interruption | hôte | fait dans le banc à part `tests/scu-dsp` |
 | Bus A et B : registres de configuration, version | V | à faire |
 
