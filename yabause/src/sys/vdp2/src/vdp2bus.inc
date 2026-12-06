@@ -4,7 +4,9 @@
    Verilator, son bus B piloté comme la SCU le pilote (outils/temps-sh7604/bbus, bbus.cpp ; mesures
    et méthode dans docs/BUS_CYCLE_ETAPE_D.md). Mednafen (vdp2.cpp, RecalcVRAMPenalty) n'ajoute aux
    accès du processeur qu'une pénalité moyenne (0 à 4 cycles selon le nombre de créneaux pris, et
-   seulement pour le DMA de la SCU) : il diffère de MiSTer, MiSTer est retenu.
+   seulement pour le DMA de la SCU) : il diffère. Le manuel du VDP2 corrigé (ST-058-R2 v1.0, « Read/Write
+   Access by the CPU ») dit la même chose que MiSTer : le processeur attend les créneaux choisis (E, F,
+   codes d'un plan non affiché) ; il ne donne pas la chronologie au point, prise de MiSTer.
    Mesures (320 points, NTSC ; un créneau d'accès par point = 4 cycles du SH-2) :
    - VRAM libre : demande (REQ) -> prêt (RDY) = 10 - p cycles, p = phase de la demande dans le
      point (0 à 3) ;
@@ -46,7 +48,7 @@ static int vdp2SlotBusy(int bank, int d, int line) {
     else if (code <= 7) { k = code & 3; win = (d >= 407 || d < 308); }          // caractères
     else if (code == 0xC || code == 0xD) { k = code - 0xC; win = (d >= 403 || d < 304); }   // défilement vertical
     else {
-      if (part && code == 0xF && (d >= 403 || d < 320)) return 1;               // banc séparé : F interdit
+      if (part && code == 0xF && (d >= 403 || d < 320)) return 2;               // banc séparé : F interdit (VCP_NA)
       continue;
     }
     if (win && ((r->BGON >> k) & 1)) return 1;
@@ -56,8 +58,11 @@ static int vdp2SlotBusy(int bank, int d, int line) {
 static int vdp2SlotFree(int bank, int d, int line) {
   if (vdp2SlotBusy(bank, d, line)) return 0;
   // banc séparé (RAMCTL VRAMD/VRBMD) : le créneau précédent doit être libre aussi (VRAMA_ALLOW)
+  /* banc séparé : le créneau précédent doit être libre ou « sans accès » (F) dans les deux bancs
+     (manuel du VDP2 corrigé, 3.x « Read/Write Access by the CPU » : la commande d'avant doit être
+     une commande qui n'accède pas ; MiSTer, VRAMA_ALLOW || VA_PIPE[1].AxNA : d'accord) */
   if (((Vdp2Regs->RAMCTL >> (8 + bank)) & 1) && (d >= 403 || d < 304))
-    return !(d > 0 ? vdp2SlotBusy(bank, d - 1, line) : vdp2SlotBusy(bank, 426, line - 1));
+    return (d > 0 ? vdp2SlotBusy(bank, d - 1, line) : vdp2SlotBusy(bank, 426, line - 1)) != 1;
   return 1;
 }
 /* Cycles entre la demande (REQ_N du bus B) et le prêt (RDY_N) d'une lecture de la VRAM du VDP2

@@ -44,7 +44,7 @@ void FASTCALL DMAMappedMemoryWriteByte(u32 a, u8 v) { if (en_ram_haute(a)) hwram
 void SH2IntcSetIrl(SH2_struct *sh, u8 irl, u8 vec) { (void)sh; attente_niveau = irl; attente_vecteur = vec; }
 void SH2WriteNotify(SH2_struct *sh, u32 a, u32 n) { (void)sh; (void)a; (void)n; }
 void SH2SetCPUConcurrency(SH2_struct *sh, u8 m) { (void)sh; (void)m; }
-u8 g_exact_mode = 0, g_exact_break = 0;   // mode exact de l'ordonnanceur (sh2core.c) : jamais dans le banc
+u8 g_exact_mode = 0, g_exact_break = 0, g_bus_arb = 0;   // mode exact de l'ordonnanceur (sh2core.c) : jamais dans le banc
 void SH2ExactBreak(void) { g_exact_break = 1; }
 void SH2ClearCPUConcurrency(SH2_struct *sh, u8 m) { (void)sh; (void)m; }
 void (*SH2CacheStateHook)(SH2_struct *) = NULL;

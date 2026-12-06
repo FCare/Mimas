@@ -29,7 +29,7 @@ def busy(bgon,ramctl,cyc,bank,d):
         elif c<=7: k=c&3; win=(d>=407 or d<308)
         elif c in (0xC,0xD): k=c-0xC; win=(d>=403 or d<304)
         else:
-            if part and c==0xF and (d>=403 or d<320): return True
+            if part and c==0xF and (d>=403 or d<320): return 2
             continue
         if win and (bgon>>k)&1: return True
     return False
@@ -38,7 +38,7 @@ def free(bgon,ramctl,cyc,bank,d):
     part=(ramctl>>(8+bank))&1
     if part and (d>=403 or d<304):
         p=d-1 if d>0 else 426
-        if busy(bgon,ramctl,cyc,bank,p): return False
+        if busy(bgon,ramctl,cyc,bank,p) is True: return False   # F (2) avant est permis
     return True
 def wait(sc,k):
     bgon,ramctl,cyc=scen[sc]

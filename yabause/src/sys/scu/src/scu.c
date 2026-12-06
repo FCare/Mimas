@@ -288,7 +288,8 @@ static u32 ScuDmaRead32(int bus, u32 a) {
    Mednafen (scu.inc, ABusRW_DB, BBusRW_DB, dma_time_thing) donne les mêmes valeurs pour le bus B
    (1 cycle par mot de 16 bits pour le VDP1 et le VDP2) et pour la lecture du bus A en CS0/CS1
    (5 + nombre d'attentes + bit 13 de ASR, par mot) ; il diffère sur l'écriture du bus A (5 + ...,
-   MiSTer 4 + ...) et sur le CD (8 par mot, MiSTer 10) : MiSTer est retenu.
+   MiSTer 4 + ...) et sur le CD (8 par mot, MiSTer 10) ; le manuel de la SCU (ST-097-R5, 3.x, ASR0)
+   donne le sens des bits (attentes, précharge) mais pas de cycles exploitables : MiSTer.
    Le SCSP impose sa propre attente (créneaux de sa mémoire, SCSP.sv : SCU_RRDY/SCU_WRDY), non
    simulée dans le banc : 13 cycles par mot de Mednafen, au-dessus du minimum de 5 côté SCU.
    VDP1 prêt tout de suite : le processeur et le DMA passent avant le tracé (VDP1.sv, VS_IDLE).
@@ -409,20 +410,24 @@ static INLINE void ScuDmaPut(scudmastate_struct *d, const u32 n, const u32 db) {
 }
 
 /* Moteur de DMA daté (docs/BUS_CYCLE_ETAPE_D.md).
-   La SCU n'a qu'un moteur : un niveau lancé pendant qu'un autre transfère attend (DSTA : DxWT)
-   et le moteur, libre, prend les niveaux en attente dans l'ordre 0, 1, 2, sans interrompre celui
-   en cours (SCU.sv du cœur MiSTer, DMA_IDLE : DMA_PEND[0], puis [1], puis [2] ; aucun D0BK/D1BK
-   n'est jamais posé). Le manuel de la SCU (3.2, « DMA Status Register ») et Mednafen
-   (UpdateDMA, du niveau 2 au niveau 0) donnent au contraire la priorité au niveau 2 avec
-   interruption du niveau plus bas : les deux diffèrent de MiSTer, MiSTer est retenu.
+   La SCU n'a qu'un moteur. Priorité : niveau 2, puis 1, puis 0 ; un niveau plus haut lancé pendant
+   qu'un plus bas transfère attend un moment (DxWT) puis l'interrompt (DxBK), et le plus bas reprend
+   quand il a fini ; un niveau plus bas lancé pendant un plus haut attend (manuel de la SCU ST-097-R5,
+   « DMA Status Register » et figure 3.15 ; Mednafen, UpdateDMA, du niveau 2 au niveau 0, d'accord).
+   MiSTer (SCU.sv, DMA_IDLE) prend les niveaux dans l'ordre 0, 1, 2 sans interrompre : règle de
+   Francois du 6 décembre 2026, le manuel clair l'emporte sur MiSTer seul. PROVISOIRE : l'interruption
+   se fait à la fin de l'unité en cours, et la reprise coûte SCU_DMA_NEXT (durées non mesurées,
+   MiSTer n'interrompant pas).
    Les registres d'un niveau sont lus quand il démarre réellement (MiSTer : DMA_RA <= DR[n] à la
    sortie de DMA_IDLE).
    Temps : en cycles du SH-2 depuis le début de l'image (scuNow = fin de la dernière tranche
    passée à ScuExec), le moteur en quarts de cycle (dmaTq). */
 u8 g_scu_dma_busy = 0;         // un DMA est en cours (lu par SH2_DMA_STALL)
 static u32 scuNow;             // fin de la dernière tranche, cycles depuis le début de l'image
+static u32 scuEvalAt;          // instant de l'accès d'un SH-2 qui a demandé de réévaluer les interruptions (ScuCpuEvaluate)
 static s32 dmaLevel = -1;      // niveau en cours, -1 : moteur libre
 static u8 dmaPend;             // niveaux lancés en attente (bit n : niveau n)
+static u8 dmaBk;               // niveaux interrompus par un plus haut (DSTA : DxBK)
 static u32 dmaTq;              // où en est le moteur, en quarts de cycle depuis le début de l'image
 static u32 dmaStartT;          // début du DMA en cours (cycles)
 static u32 dmaEnd;             // fin du DMA en cours (cycles), calculée au départ
@@ -474,9 +479,20 @@ static void ScuDmaConcurrency(void) {
 
 // Le moteur est libre à l'instant t (cycles) : démarre le premier niveau en attente.
 static void ScuDmaStartNext(u32 t) {
-  while (dmaLevel < 0 && dmaPend) {
-    const int level = (dmaPend & 1) ? 0 : ((dmaPend & 2) ? 1 : 2);
+  while (dmaLevel < 0 && (dmaPend | dmaBk)) {
+    const u8 all = dmaPend | dmaBk;
+    const int level = (all & 4) ? 2 : ((all & 2) ? 1 : 0);
     scudmainfo_struct *dma = ScuDmaInfo(level);
+    if (dmaBk & (1 << level)) {   // reprise d'un niveau interrompu, là où il en était
+      dmaBk &= (u8)~(1 << level);
+      dmaLevel = level;
+      dmaStartT = t;
+      dmaTq = t * 4 + SCU_DMA_NEXT * 4;
+      dmaEnd = (dmaTq + ScuDmaDurationQ(&dmastate[level]) + 3) / 4;
+      dmaCbus = dmastate[level].read_bus == 2 || dmastate[level].write_bus == 2 ||
+                (dmastate[level].indirect && dmastate[level].table_bus == 2);
+      break;
+    }
     dmaPend &= (u8)~(1 << level);
     dma->mode = level;
     dma->ReadAddress = level == 0 ? ScuRegs->D0R : (level == 1 ? ScuRegs->D1R : ScuRegs->D2R);
@@ -498,9 +514,20 @@ static void ScuDmaStartNext(u32 t) {
 }
 
 // Un niveau est lancé à l'instant t (écriture de DxEN par un SH-2, ou facteur de départ).
+static void ScuDmaAdvance(u32 t);
 static void ScuDmaLaunch(int level, u32 t) {
   if ((s32)(t - scuNow) < 0) t = scuNow;
   dmaPend |= (u8)(1 << level);
+  if (dmaLevel >= 0 && level > dmaLevel) {
+    ScuDmaAdvance(t);   // le niveau en cours transfère jusqu'à t (fin d'unité)
+    if (dmaLevel >= 0 && level > dmaLevel) {
+      const u32 tu = (dmaTq + 3) / 4;
+      dmaBk |= (u8)(1 << dmaLevel);
+      dmaLevel = -1;
+      ScuDmaStartNext((s32)(tu - t) > 0 ? tu : t);
+      return;
+    }
+  }
   if (dmaLevel < 0) ScuDmaStartNext(t);
 }
 
@@ -576,7 +603,7 @@ u32 ScuDmaBusWait(u32 t, int kind) {
 /* Remise à zéro du moteur (ScuReset). DSTP n'arrête rien : la SCU de MiSTer ne le câble pas
    (SCU.sv, écriture de DSTP en commentaire). */
 static void ScuDmaEngineReset(void) {
-  dmaLevel = -1; dmaPend = 0; dmaTq = scuNow * 4; dmaStartT = dmaEnd = scuNow; dmaCbus = 0;
+  dmaLevel = -1; dmaPend = 0; dmaBk = 0; dmaTq = scuNow * 4; dmaStartT = dmaEnd = scuNow; dmaCbus = 0;
   ScuDmaConcurrency();
 }
 
@@ -602,6 +629,8 @@ u32 ScuNextEvent(void) {
     if ((s32)(h - t) < 0) t = h;
   }
   if (ScuDsp->fEX | ScuDsp->fES | ScuDsp->fT0) t = scuNow + 1;
+  // réévaluation des interruptions en attente (ScuCpuEvaluate) : vue des instructions qui commencent après
+  if (needEvaluate && (s32)(scuEvalAt + 1 - t) < 0) t = ((s32)(scuEvalAt - scuNow) > 0) ? scuEvalAt + 1 : scuNow + 1;
   return t;
 }
 
@@ -610,14 +639,26 @@ void ScuFrameStart(void) {
   dmaTq -= scuNow * 4;
   dmaStartT -= scuNow;
   dmaEnd -= scuNow;
+  scuEvalAt -= scuNow;
   scuNow = 0;
 }
 u32 ScuNow(void) { return scuNow; }
 
 //////////////////////////////////////////////////////////////////////////////
+static void ScuExecBody(u32 timing);
 void ScuExec(u32 timing) {
-
-  if (needEvaluate != 0) ScuTestAllInterrupt();
+  if (needEvaluate != 0) {
+    if (g_bus_arb && (s32)(scuEvalAt - scuNow) > 0) {
+      const u32 avant = scuEvalAt - scuNow;   // réévaluation au pas qui commence à scuEvalAt
+      if (avant >= timing) { ScuExecBody(timing); return; }
+      ScuExecBody(avant);
+      timing -= avant;
+    }
+    ScuTestAllInterrupt();
+  }
+  ScuExecBody(timing);
+}
+static void ScuExecBody(u32 timing) {
   scuNow += timing;
   if (dmaLevel >= 0) ScuDmaAdvance(scuNow);
 
@@ -1363,10 +1404,11 @@ u32 FASTCALL ScuReadLong(SH2_struct *sh, u8* mem, u32 addr) {
         // DSTA à l'instant de la lecture : DxMV en cours, DxWT en attente (disposition de SCU_PKG.sv)
         int l;
         if (dmaLevel >= 0 && sh != NULL) ScuDmaAdvance(sh->cycles + (u32)sh->frameOff);
-        ScuRegs->DSTA &= ~0x3333u;
+        ScuRegs->DSTA &= ~0x33333u;
         for (l = 0; l < 3; l++) {
           if (dmaLevel == l) ScuRegs->DSTA |= 0x10u << (4 * l);
           if (dmaPend & (1 << l)) ScuRegs->DSTA |= 0x20u << (4 * l);
+          if (dmaBk & (1 << l)) ScuRegs->DSTA |= 0x10000u << l;   // DxBK (bits 16, 17)
         }
         return ScuRegs->DSTA;
       }
@@ -1461,13 +1503,25 @@ struct intCtrl ScuInterrupt[30] = {
 
 };
 
+/* Un SH-2 écrit un registre qui fera réévaluer les interruptions (masque, état, acquittement) ou en
+   accepte une. Avec le bus partagé (g_bus_arb : référence à un cycle et mode exact), la réévaluation
+   a lieu au pas de la SCU qui commence à l'instant de l'accès (scuEvalAt) : dans la référence, c'est
+   le ScuExec(1) qui suit le tour où l'instruction s'exécute ; le mode exact, qui avance la SCU par
+   morceaux, coupe le morceau à cet instant (ScuExec) et borne les fenêtres juste après
+   (ScuNextEvent). Sans cela Sega Rally divergeait à l'image 684 : le maître démasque HBLANK-IN (IMS)
+   et l'esclave, qui reçoit aussi cette interruption, la prenait une instruction trop tôt. */
+static void ScuCpuEvaluate(SH2_struct *sh) {
+  needEvaluate = 1;
+  scuEvalAt = sh ? sh->cycles + (u32)sh->frameOff : scuNow;
+  if (g_exact_mode) SH2ExactBreak();
+}
 void FASTCALL ScuWriteByte(SH2_struct *sh, u8* mem, u32 addr, u8 val) {
    addr &= 0xFF;
    switch(addr) {
       case 0xA7:
          ScuRegs->IST &= (0xFFFFFF00 | val);
          ScuRegs->ITEdge = ScuRegs->IST;
-         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
+         ScuCpuEvaluate(sh);
          return;
       default:
          LOG("Unhandled SCU Register byte write %08X\n", addr);
@@ -1577,7 +1631,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->T1MD = val & 0x101;
          ScuTimer0Check();
          ScuTimer1Allow();
-         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
+         ScuCpuEvaluate(sh);
          break;
       case 0xA0:
          //remove Interrupt which were not maked but masked now
@@ -1586,7 +1640,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          }
          ScuRegs->IMS = val & 0xBFFF;
          ScuTimer1Allow();
-         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
+         ScuCpuEvaluate(sh);
          break;
       case 0xA4:
          //remove Interrupt which occured and for which status has been cleared
@@ -1595,11 +1649,11 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          }
          ScuRegs->IST &= val;
          ScuRegs->ITEdge = ScuRegs->IST;
-         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
+         ScuCpuEvaluate(sh);
          break;
       case 0xA8:
          ScuRegs->AIACK = val & 1;
-         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
+         ScuCpuEvaluate(sh);
          break;
       case 0xB0:
          ScuRegs->ASR0 = val;
@@ -1630,7 +1684,7 @@ void ScuAcceptInterrupt(SH2_struct *sh) {
   ScuRegs->IMS = 0xBFFF;
   ScuTimer1Allow();
   currentInterrupt = 0xFF;
-  needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
+  ScuCpuEvaluate(sh);
 }
 
 static void ScuTestAllInterrupt()
@@ -1969,6 +2023,8 @@ void ScuStateSync(StateIO *io)
       for (i = 0; i < 3; i++) ST32(io, dmastate[i].qpb);
       ST32(io, scuNow); STS32(io, dmaLevel); ST8(io, dmaPend);
       ST32(io, dmaTq); ST32(io, dmaStartT); ST32(io, dmaEnd); ST8(io, dmaCbus);
+      ST32(io, scuEvalAt);   // réévaluation des interruptions en attente (ScuCpuEvaluate)
+      ST8(io, dmaBk);        // niveaux interrompus
    } else if (io->loading) {
       // ancienne sauvegarde : niveaux actifs repris tels quels, le premier devient le niveau en cours
       dmaLevel = -1; dmaPend = 0;

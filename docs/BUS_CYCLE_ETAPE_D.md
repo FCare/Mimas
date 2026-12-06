@@ -4,10 +4,31 @@ Demande (6 décembre 2026) : étape 5 « bus au cycle » (attentes des bus A et 
 cibles du bus B, durée des DMA de la SCU et du DMAC, arrêt du SH-2 pendant un DMA), arbitrage du
 bus entre les deux SH-2, la SCU et le DMAC, étape D de l'ordonnanceur (deux SH-2 exacts avec une
 référence à un cycle comme oracle), boucles d'attente non reconnues et vitesse du recompilateur
-avec le cache émulé. Sources : MiSTer (cœur simulé par Verilator) d'abord, Mednafen ensuite, la
-documentation Sega corrigée ; chaque valeur porte sa source en commentaire dans le code.
+avec le cache émulé. Sources : voir le tableau ci-dessous (règle du 6 décembre au soir) ; chaque valeur porte sa
+source en commentaire dans le code.
 
 Rien n'est fusionné dans `modernisation` ni poussé.
+
+## Sources : valeur, manuel, MiSTer, Mednafen, choix
+
+Règle de Francois (6 décembre 2026, soir) : le manuel (doc Saturn corrigée ; SH7604 pour le SH-2)
+est la référence ; s'il n'est pas clair, MiSTer ; s'il est clair mais que MiSTer et Mednafen sont
+précisément d'accord contre lui, MiSTer et Mednafen. MiSTer seul ne l'emporte plus sur un manuel
+clair. Les manuels lus : `saturnVulkan-refs/sega-docs` (SCU ST-097-R5, SCSP ST-077-R2, VDP2 corrigé
+ST-058-R2 v1.0) et `sh7604-docs`.
+
+| Valeur | Manuel | MiSTer | Mednafen | Choix |
+|---|---|---|---|---|
+| Priorité des niveaux de DMA de la SCU | clair : niveau 2 le plus haut ; un niveau plus haut interrompt le plus bas (DxBK), qui reprend ensuite (3.2, figure 3.15) | un seul moteur, ordre 0, 1, 2, jamais d'interruption | comme le manuel (UpdateDMA du niveau 2 au 0) | **manuel** (changé ici ; MiSTer avait été retenu avant). Interruption à la fin de l'unité, reprise au coût SCU_DMA_NEXT : PROVISOIRE |
+| Durée des DMA de la SCU par bus | pas de chiffres (chronogrammes non exploitables) | mesuré (prog_dma.S) | bus B et lecture du bus A identiques à MiSTer ; écriture du bus A 5 + attentes (MiSTer 4), CD 8 par mot (MiSTer 10) | MiSTer (manuel pas clair) |
+| Attentes du bus A selon ASR0 | sens des bits clair (attentes, précharge après lecture A0RPC bit 29, après écriture A0WPC bit 30), cycles de base non chiffrés | 5 + attentes (+ précharge) en lecture, 4 + … en écriture | lecture identique, écriture 5 + … | MiSTer pour l'écriture (manuel pas clair) ; bits pris comme le manuel |
+| VRAM du VDP2 : créneaux du processeur | clair : banc non séparé, le processeur accède aux créneaux E ou F, et aux codes d'un plan non affiché ; banc séparé, E dans les deux bancs et la commande d'avant « sans accès » ; sinon il attend | même règle, mesurée créneau par créneau ; un créneau F d'avant est permis (VA_PIPE[1].AxNA) | pénalité moyenne de 0 à 4 cycles, DMA seulement | **manuel**, chronologie de MiSTer (le manuel ne donne pas les points) ; le créneau « F avant E » corrigé ici selon le manuel |
+| VRAM du VDP2 : latence d'une lecture libre | non chiffrée | 10 - p cycles | 20 cycles fixes (accès du SH-2) | MiSTer |
+| Mémoire du SCSP vue de la SCU | clair : 128 créneaux par échantillon (4 fronts), priorité son/DSP > rafraîchissement > DMA > SCU > 68000 ; deux créneaux de rafraîchissement par échantillon | même structure (SCSP.sv) | durée fixe (lecture 24, écriture 13 à 17) | manuel et MiSTer d'accord ; voix, DSP et rafraîchissement non pris en compte : À FAIRE |
+| Arbitrage du bus entre les deux SH-2 | clair sur le principe (SH7604, 7.10 : l'esclave demande, le maître rend le bus à la fin de son cycle), pas de durée exploitable | mesuré (banc_2sh) : esclave +1,6 cycle par accès ; l'esclave garde le bus sur des accès enchaînés | non modélisé (chaque SH-2 a son temps) | MiSTer (le manuel ne contredit pas) |
+| DMAC du SH-2 : durée d'une unité | chronogrammes (section 9), pas de cycles par cas | mesuré (essais 50 à 57) | BSC_BusRead puis BSC_BusWrite | MiSTer |
+| VDP1 : le processeur pendant le tracé | le tracé ralentit quand le processeur accède | le processeur passe d'abord (VS_IDLE) | le tracé ralentit (CheckDrawSlowdown) | les trois d'accord : pas d'attente du processeur |
+| Lecture d'instruction en RAM basse, table du mode indirect | non chiffrées | mesurées | – | MiSTer |
 
 ## Ce qui est fait
 
@@ -34,6 +55,22 @@ Rien n'est fusionné dans `modernisation` ni poussé.
   (`SH2ExactBreak` lève son `exitFlag`) ; ses lectures directes de la RAM haute sont coupées
   (`SH2DynMem.hwKey`), pour que chaque accès passe par le bus partagé. `KRONOS_SCHED_INTERP=1`
   garde l'interpréteur.
+
+Divergences trouvées en validant (outil : `KRONOS_ITRACE=<fichier> KRONOS_ITRACE_FRAME=<image>`,
+une ligne par instruction de l'interpréteur ; on compare la référence et le mode exact sur
+l'image où les traces par image divergent) :
+
+- **Burning Rangers, image 344** : le jeu scrute le PC du DSP de la SCU (`PPAF`, 0x25FE0080) ; la
+  SCU avancée par morceaux ne redonnait pas le pas du DSP au cycle près (demi-cycle laissé par une
+  tranche qui contient l'arrêt du programme, `ScuDspRun`, corrigé ; et avance par morceaux pendant
+  que le DSP tourne). Le mode exact avance maintenant la SCU cycle par cycle tant que le DSP
+  tourne (`scuAdvanceTo`), comme la référence.
+- **Sega Rally, image 684** : le maître démasque HBLANK-IN (`IMS`) ; l'esclave reçoit aussi cette
+  interruption (`ScuTestAllInterrupt`) et la prenait une instruction trop tôt, parce que la
+  réévaluation demandée par l'écriture se faisait au début du morceau suivant de la SCU. Elle a
+  maintenant lieu au pas qui commence à l'instant de l'accès (`ScuCpuEvaluate`, `scuEvalAt`, avec le
+  bus partagé seulement : référence et mode exact), et les fenêtres sont bornées juste après
+  (`ScuNextEvent`). `scuEvalAt` est dans la sauvegarde (section SCU).
 
 Choix motivé (rendez-vous plutôt que spéculation) : avec l'arbitrage du bus modélisé, deux accès
 externes des deux processeurs se gênent ; une fenêtre spéculative serait défaite dès que les deux
@@ -128,7 +165,10 @@ qui ralentit). Pas d'attente ajoutée.
   des RAM de travail à chaque image) : voir le tableau de vitesse.
 - Sauvegardes d'état (`frontend/test/savestate.sh`, Sega Rally, 600 + 200 images) : mode par défaut,
   recompilateur et interpréteur : identique (suite et aller-retour) ; mode exact : RESULTAT_SS_EXACT.
-- Banc matériel (`tests/materiel/lancer.sh`) : RESULTAT_BANC.
+- Banc matériel (`tests/materiel/lancer.sh`) : 1384 vérifications, 1272 conformes : aucune vérification ne passe de conforme à écart par rapport
+  à la référence enregistrée ; 31 passent d'écart à conforme (DIVU 64 bits, SMPC, CRAM en mode 0,
+  code de fin VDP1 : la référence du worktree date d'avant des corrections de `modernisation`).
+  La référence n'est pas réenregistrée ici.
 - Huit jeux (Sega Rally, Virtua Fighter 2, Burning Rangers, Astal, Mass Destruction, Doom, Quake,
   Grandia), mode par défaut, 3000 images, avant (d75bd894e, base de la branche) et après : mêmes
   scènes aux images 1500 et 3000 (planche regardée) ; les traces diffèrent par des décalages dans
@@ -145,7 +185,9 @@ Temps « SH-2+SCU » (`KRONOS_TIMING=1`), machine partagée avec d'autres fils (
 | TABLEAU_SUITE
 
 Mode par défaut, huit jeux, 3000 images, somme des temps SH-2+SCU : 111,7 s avant, 114,7 s après
-(dans le bruit de la machine chargée). Chemin court des succès de cache : CHEMIN_COURT.
+(dans le bruit de la machine chargée). Chemin court des succès de cache (`SH2CacheReadFast`), Sega Rally, 1500 images, deux passes :
+SH-2+SCU 9,45 et 10,01 s sans, 7,41 et 5,76 s avec (25 à 40 % de moins ; machine bruitée),
+traces du recompilateur identiques à celles de l'interpréteur (Astal, 2400 images).
 
 ### Longueur des fenêtres (`KRONOS_SCHED_STATS=1`)
 
@@ -161,6 +203,27 @@ premier accès partagé demande la reprise d'instruction d'`ExecSave` (interpré
 l'intervalle oblige à revenir en arrière (copie de l'état de l'esclave au début de l'avance,
 réexécution jusqu'à l'instant de l'écriture). Ce n'est pas fait.
 
+## Fusion avec la branche `son-68k` (SCSP au cycle)
+
+Le fil son borne la tranche de `sh2RunSpan` par `ScspExactNextEvent` puis la fait suivre de
+`ScspExactSyncTo`, appelle `ScspExactFrameBegin`/`ScspExactFrameEnd` dans `YabauseEmulate`, et
+`scsp.c` date les accès par `context->cycles`. À la fusion, dans `sh2RunSpanExact` (`yabause.c`) :
+
+1. borner chaque fenêtre aussi par le prochain événement du SCSP, comme par celui de la SCU :
+   `h = ScspExactNextEvent(); if ((s32)(h - limit) < 0) limit = h;` à côté de `ScuNextEvent()`,
+   converti dans le temps de l'image du mode exact (`sh2Now` = `cycles + frameOff`) ;
+2. amener le SCSP à l'instant du SH-2 choisi avant sa fenêtre (`ScspExactSyncTo(t)` à côté de
+   `ScuExec(t - ScuNow())`), et à `end` en fin de tranche ;
+3. une écriture d'un SH-2 vers le SCSP ferme déjà la fenêtre (`SH2BusWrite`, genre 10 :
+   `SH2ExactBreak`) ; une interruption du SCSP vers la SCU passe par `SH2EvaluateInterrupt`, qui la
+   ferme aussi ;
+4. les dates des accès du SCSP doivent être prises en `cycles + frameOff` (pas `cycles` seul) dès que
+   le mode exact est actif, sinon l'esclave démarré en cours d'image a un décalage ;
+5. attente du bus B : le modèle de créneaux (`scspSlotWait`, `sh2core.c`) ne double pas le
+   rattrapage du fil son, mais l'ancien `SyncSh2And68k` (+50 cycles par accès à la mémoire du son)
+   s'y ajouterait : à retirer en mode exact (`g_bus_arb`) ;
+6. `savestate.c` : conflit de lignes seulement dans la table (SYS v2 et SCU v2 ici, SCSP v2 là-bas).
+
 ## Reste à faire
 
 - Esclave qui garde le bus sur des accès enchaînés (écart au banc à deux SH-2).
@@ -169,3 +232,9 @@ réexécution jusqu'à l'instant de l'écriture). Ce n'est pas fait.
 - SCSP simulé (neuf mémoires d'Altera à remplacer) ; créneaux pris par les voix et le DSP.
 - Mode rafale du bus A, écriture en CS2 (Mednafen, aucun jeu connu).
 - Tampon d'écriture de la SCU partagé entre les deux SH-2.
+- Durée du DMA du DSP de la SCU (`scudsp.c`, PROVISOIRE) et son effet sur le bus : à mesurer sur la
+  SCU de MiSTer (banc `banc_scu.sv`, programme DSP à écrire).
+- Avance « privée » d'un SH-2 au-delà de l'instant de l'autre (voir « Longueur des fenêtres ») :
+  le gain attendu du mode exact avec les deux SH-2 actifs.
+- Défauts en BIOS, écritures en BIOS et quelques cas de mot du tableau des temps d'accès : encore
+  déduits par proportion (`sh2core.c`).

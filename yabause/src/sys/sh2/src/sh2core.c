@@ -239,7 +239,9 @@ void SH2UpdateBlockedState(SH2_struct *context){
      registre du VDP2 : fin du DMA) ; les registres de la SCU répondent (REG_RD, SCU.sv) et la
      mémoire du processeur reste à lui.
    Mednafen arrête au contraire les deux SH-2 pendant tout DMA qui touche le bus C (SetExtHalt,
-   scu.inc, RecalcDMAHalt) : les deux diffèrent, MiSTer est retenu. */
+   scu.inc, RecalcDMAHalt). Le manuel de la SCU (ST-097-R5, 1.x) est clair pour le DMA entre bus A et
+   bus B : « the CPU can access the work area while executing the DMA of the A-Bus and B-Bus », comme
+   MiSTer ; il ne dit rien du DMA qui prend le bus C : MiSTer. */
 void SH2DmaStall(SH2_struct *sh, int kind) {
   const u32 t = sh->cycles + (u32)sh->frameOff;
   const u32 w = ScuDmaBusWait(t, kind);
@@ -573,7 +575,9 @@ void SH2BusSetASR0(u32 asr0) {
 }
 #define BUS_HIT 2                                                            // succès : conflit lecture d'instruction / accès
 
-/* Bus partagé entre le maître, l'esclave et la SCU (arbitrage de DCC.sv du cœur MiSTer : le maître
+/* Bus partagé entre le maître, l'esclave et la SCU. Manuel SH7604 (7.10, modes maître et esclave) :
+   l'esclave demande le bus (BREQ), le maître le rend à la fin de son cycle de bus ; pas de durée
+   exploitable ; Mednafen ne le modélise pas : durées de MiSTer (arbitrage de DCC.sv du cœur MiSTer : le maître
    tient le bus, l'esclave le demande par BREQ et l'obtient à la fin du cycle de bus en cours, la
    SCU passe après l'esclave). Mesuré sur banc_2sh (outils/temps-sh7604/scu, prog_2sh.S : deux
    SH7604 et la SCU de MiSTer simulés), code en cache, données en RAM haute sans cache, 256 accès :
@@ -612,7 +616,9 @@ void SH2BusClaim(SH2_struct *sh, u32 occQ) {
    (MEM_DEV_LATCH = 4 au CYCLE0_CE suivant, puis SCU_RRDY au CYCLE0_CE d'après). Une écriture est
    faite au créneau suivant (MS_SCU_WAIT jusqu'au CYCLE1_CE) ; la seconde moitié d'une écriture longue
    attend la première (BBUS_WRITE8_LH attend BRDYS). Mednafen (scu.inc, BBusRW_DB) compte une durée
-   fixe (lecture 24 cycles, écriture 13 à 17) : il diffère, MiSTer est retenu.
+   fixe (lecture 24 cycles, écriture 13 à 17). Le manuel du SCSP (ST-077-R2, figure 3.2 et suivantes)
+   décrit les mêmes créneaux que MiSTer : 128 par échantillon, priorité son et DSP, puis
+   rafraîchissement (deux par échantillon), DMA, SCU, 68000 : manuel et MiSTer retenus.
    À FAIRE : voix et DSP qui prennent des créneaux (état du fil son, non lu ici) ; phase de l'horloge
    du SCSP prise nulle au début de l'émulation. */
 static u64 busFrameBase;   // début de l'image, en cycles depuis le début de l'émulation (section SYS)

@@ -1070,6 +1070,15 @@ static void exactWindow(SH2_struct *sh, u32 limit) {
     if (g_exact_break) return;
   }
 }
+/* La SCU jusqu'à t : d'un coup, sauf DSP en marche, avancé cycle par cycle comme dans la référence
+   (Burning Rangers scrute le PC du DSP, PPAF : l'avance par morceaux du DSP ne redonnait pas le même
+   pas au cycle près, image 344). */
+static void scuAdvanceTo(u32 t) {
+  while ((s32)(t - ScuNow()) > 0) {
+    if (ScuDsp->fEX | ScuDsp->fES | ScuDsp->fT0) ScuExec(1);
+    else { ScuExec(t - ScuNow()); break; }
+  }
+}
 static void sh2RunSpanExact(int nb_cycles) {
   const u32 end = ScuNow() + (u32)nb_cycles;
   for (;;) {
@@ -1077,7 +1086,7 @@ static void sh2RunSpanExact(int nb_cycles) {
     u32 t = sh2Now(MSH2), limit = end, h;
     if (other) { const u32 ts = sh2Now(SSH2); if ((s32)(ts - t) < 0) { sh = SSH2; other = MSH2; t = ts; } }
     if ((s32)(t - end) >= 0) break;
-    if ((s32)(t - ScuNow()) > 0) ScuExec(t - ScuNow());
+    scuAdvanceTo(t);
     /* l'autre SH-2 n'a encore rien fait à partir de son instant : celui-ci peut exécuter ce qui
        commence avant (à égalité, le maître passe d'abord) */
     if (other) { const u32 lo = sh2Now(other) + (sh == MSH2 ? 1 : 0); if ((s32)(lo - limit) < 0) limit = lo; }
@@ -1085,7 +1094,7 @@ static void sh2RunSpanExact(int nb_cycles) {
     if ((s32)(h - limit) < 0) limit = h;
     exactWindow(sh, limit);
   }
-  if ((s32)(end - ScuNow()) > 0) ScuExec(end - ScuNow());
+  scuAdvanceTo(end);
   /* écart à la fin de la tranche, comme sh2ExecuteSync le laisse (temps de l'image suivante) */
   MSH2->cdiff = (int)(s32)(end - sh2Now(MSH2));
   if (yabsys.IsSSH2Running) SSH2->cdiff = (int)(s32)(end - sh2Now(SSH2));
