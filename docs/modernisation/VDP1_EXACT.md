@@ -542,6 +542,8 @@ Banc matériel après ces choix : 1331 conformes sur 1384.
 
 ### Mesures
 
+Script : `frontend/test/vdp1-mesure.sh <sortie> [images] [jeux]` (deux lancements par jeu sous `kronos-verrou`, tableau en sortie).
+
 Temps GPU des lots VDP1 et RBG (le travail RBG est le même des deux côtés), 4000 images, RTX 2060
 SUPER, ancien tracé → tracé exact, après la résolution linéaire (coupe à la dernière écriture qui
 ne lit pas le fond, tri local jusqu'à 32 écritures, passe de groupe au-delà) :
