@@ -116,7 +116,7 @@ contenu, avec le même procédé.
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Registres communs, timers A, B, C, interruptions vers le 68000 et le SH-2 | V, T | à faire |
+| Registres communs, timers A, B, C, interruptions vers le 68000 et le SH-2 | V, T | commencé (`rom/scsp.c`, 13 vérifications : mémoire du son en 8, 16 et 32 bits, minuteries A et B, MCIRE, demande d'interruption vers le SCU, intervalle d'un échantillon ; attendus du manuel) ; restent timer C, interruptions vers le 68000, DMA du SCSP |
 | Tranches : enveloppe, LFO, boucles, FM, relecture par CA et EG | V | à faire |
 | DSP du SCSP, MIDI, DMA du SCSP | V | DSP fait dans le banc à part `tests/scsp-dsp` ; MIDI et DMA à faire |
 | 68000 : le jeu SingleStepTests de saturnVulkan est à porter comme `tests/sh2` | hôte | fait dans le banc à part `tests/m68k` (FX68K de MiSTer simulé) |
@@ -125,7 +125,7 @@ contenu, avec le même procédé.
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Commandes d'état, lecture, filtres, tampons, système de fichiers ; HIRQ ; durées | V, T | à faire (le disque de test portera des secteurs connus) |
+| Commandes d'état, lecture, filtres, tampons, système de fichiers ; HIRQ ; durées | V, T | commencé (`rom/cd.c`, 23 vérifications : informations matérielles, sessions, table des matières en 16 et 32 bits, lecture de secteurs connus ; attendus du manuel et de Mednafen) ; restent filtres, tampons, système de fichiers, durées |
 
 ## Feuille de route vers 100 %
 

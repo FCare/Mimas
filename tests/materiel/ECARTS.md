@@ -491,6 +491,17 @@ Coefficients en CRAM et couleur de ligne tirée des coefficients : en attente. S
 simulation de MiSTer s'écarte du modèle dès la première image (pas seulement par l'accumulateur KAy
 jamais remis à zéro), et entièrement sur les lectures par point : il faut comprendre ce que fait le cœur
 avant d'en tirer des attendus.
+Suite (6 décembre) : remettre KAy à zéro en fin d'image dans la simulation (essai, non gardé) ne change
+rien. En lecture par point, MiSTer ne prend la donnée de la table que si l'adresse calculée tombe dans
+la banque réservée (`RBG_CT_EN`) ; sinon il prend 0, et kx = ky = 0 donne l'écran uni observé. Le modèle
+et Kronos, écrits indépendamment, s'accordent entre eux : la piste reste un réglage du banc que MiSTer
+lit autrement (adresse de table, temps d'accès), à suivre avec les sorties de débogage du cœur.
+Sondes posées dans la simulation (6 décembre, essai non gardé) sur `K POINT 2 MOTS` : l'adresse de la
+table calculée par le cœur est la bonne (octet 60068H à la ligne 0, +8 par ligne, +4 par point), la
+banque B1 est demandée pour les coefficients 1312 fois par ligne et la VRAM y contient bien les données,
+mais `RBG_CT_EN` n'est jamais mis à 1 : la donnée lue est remplacée par 0 et RBG0 s'affiche d'une seule
+couleur. Probable défaut du cœur MiSTer en lecture par point ; à confirmer sur un vrai MiSTer avant de
+trancher. Les scènes `K ...` gardent l'attendu du modèle.
 
 ### Plusieurs changements par image (5 décembre, nuit)
 
@@ -499,25 +510,26 @@ défilement X en quatre bandes et priorité avec défilement Y, conformes ; NBG1
 puis rallumé à la ligne 150, écart de 1731 points entre ces lignes ; huit couleurs de CRAM changées
 toutes les 24 lignes, 2 points en écart (même petit retard que `T CRAM LIGNE 112`).
 
-### VDP1 en double entrelacement (5 décembre, nuit)
+### VDP1 en double entrelacement (5 décembre, nuit ; revu le 6 décembre)
 
 Cinq scènes `V1 ENTRELACE ...` (polygones, déformés, lignes ; FBCR avec DIE, DIL à 0 ou 1), attendu
-du VDP1 de MiSTer simulé : la ligne y n'est tracée que si sa parité est celle de DIL, et elle va à la
-ligne y / 2 du tampon (le tampon ne garde que 112 lignes utiles). Kronos rend un tampon entièrement
-vide à la relecture. PROVISOIRE : la relecture du tampon par le processeur en double entrelacement
-reste à confirmer dans Kronos avant d'en conclure que le tracé lui-même est faux.
+du VDP1 de MiSTer simulé : seules les lignes de la parité de DIL sont tracées, rangées une ligne de
+tampon sur deux. Kronos trace toutes les lignes comme sans double entrelacement : écart sur presque tout
+le tampon. (Les premiers relevés, qui donnaient un tampon vide, venaient d'un défaut du banc : la scène
+écrivait FBCR = 0, et le tampon changeait pendant la relecture ; corrigé, commit adaee28c6.)
 
 Moniteur exclusif (HRESO 4 à 7, 480 lignes) : MiSTer a ces temps, mais ni le modèle ni la capture de
 la simulation ne les gèrent encore ; Kronos ne les annonce pas au frontal. Bordure (BDCLMD) : hors de la
 zone capturée par kronos-run et par la simulation, non testable par capture.
 
-### VDP1 en mode rotation et 8 bits (5 décembre, nuit)
+### VDP1 en mode rotation et 8 bits (5 décembre, nuit ; revu le 6 décembre)
 
 Quatre scènes (`V1 ROTATION ...` avec TVMR = 3, tampon de 512 x 512 points de 8 bits ; `V1 8 BITS
 DEFORMES 256C` avec TVMR = 1), attendu du VDP1 de MiSTer simulé, comparaison sur les mots bruts du
-tampon relu par le processeur. Kronos en écart sur les quatre (tampon vide sur une grande partie en
-rotation, contenu hors de la zone de MiSTer en 8 bits). PROVISOIRE : la disposition du tampon de 8 bits
-vue par le processeur n'est pas décrite en détail par le manuel ; à revoir avant de corriger Kronos.
+tampon relu par le processeur. Kronos s'en approche en rotation (1472 mots en écart sur les lignes,
+de 18 000 à 25 000 sur les polygones et les déformés) et s'en écarte en 8 bits (contenu hors de la zone
+de MiSTer passé l'octet 512 de la ligne). PROVISOIRE : la disposition du tampon de 8 bits vue par le
+processeur n'est pas décrite en détail par le manuel ; à revoir avant de corriger Kronos.
 
 ## SMPC (6 décembre, nuit)
 
@@ -526,6 +538,10 @@ microcontrôleur HMCS400 qui exécute le vrai programme du SMPC (`smpc.mif` de l
 dans le dépôt). Les scripts de `rom/smpc_scripts.h` sont joués à l'identique par la simulation, qui
 produit les attendus à la construction (`smpc_attendus.h`), et par le disque. Il faut au programme du
 SMPC plus de 0,2 s après le reset avant de servir vite les commandes : la simulation attend 1 s.
+
+Manettes (INTBACK des périphériques, 8 vérifications) : attendu du manuel (manette numérique au repos,
+F1H, 02H, FFH, FFH par port), Kronos conforme. À FAIRE : le programme du SMPC simulé ne reconnaît pas
+encore la manette que la simulation lui présente (ports lus F0H, aucun périphérique).
 
 33 vérifications, 12 conformes. Écarts de Kronos (confirmés dans `smpc.c`) :
 - SETTIME (16H) n'est pas traité : l'horloge relue par INTBACK reste l'heure de l'hôte (ces lignes,
@@ -546,6 +562,38 @@ par colonne, scènes `T ... LIGNE n`). Les onze scènes de réduction instables 
 image à chaque lancement : leur marqueur `~` est retiré (8 deviennent conformes). Restent marqués `~` :
 le relevé du FRT, l'heure relue par INTBACK et les durées du SMPC.
 
+## Bloc CD (6 décembre)
+
+`rom/cd.c`, 23 vérifications. Attendus du manuel ST-038 et, pour les valeurs que le manuel ne donne pas,
+de Mednafen (le bloc CD de MiSTer est un SH-1 qui exécute son propre programme, non simulé ici). Le
+disque de test est porté à 4096 secteurs pour que la fin de disque soit connue (FAD 4246).
+Conformes : sessions (Get Session Info), table des matières lue en 16 bits (piste 1 au FAD 150, A0, A1,
+fin de disque), nombre de mots rendu par End Data Transfer, lecture des secteurs de la zone système
+(« SEGA SEGASATURN ») et du descripteur de volume ISO 9660 par Play, Get Sector Number et Get Then
+Delete Sector Data. Écarts de Kronos :
+- la table des matières lue en 32 bits (registre 25818000H) rend 0 ; Mednafen sert la même file
+  d'attente en 16 et en 32 bits, Kronos ne sert ce registre que pour les secteurs ;
+- Get Hardware Info : CR2 = 1 (le manuel : bit 0 = relié à un émulateur de CD) et CR4 = 0400H ;
+  Mednafen rend 2 et 0600H.
+
+## Chantiers gardés pour la suite (6 décembre)
+
+- Sprites en double densité : le VDP1 trace une trame sur deux (DIE, DIL alterné à chaque trame) et le
+  VDP2 les entrelace ; il faut une scène sur deux trames, côté modèle et côté simulation.
+- Manette dans le SMPC simulé : le programme du SMPC ne reconnaît pas la manette présentée par
+  `smpcsim` (ports lus F0H) ; il faut trouver ce qu'il attend des lignes TH, TR, TL au démarrage. En
+  attendant, les manettes sont vérifiées d'après le manuel.
+
+## SCSP vu du SH-2 (6 décembre)
+
+`rom/scsp.c`, 13 vérifications, le 68000 arrêté par SNDOFF. Attendus du manuel ST-077 : durée d'une
+minuterie = (FFH - TIM) x cycle de comptage, cycle = 22,6757 µs x 2^TxCTL (table 4.36).
+Conformes : mémoire du son en 32, 16 et 8 bits (octet voisin intact), MCIRE qui efface le drapeau,
+demande d'interruption vers le SCU (bit 6 de IST, seulement avec MCIEB), drapeau d'un échantillon (bit 10).
+Écarts de Kronos : les drapeaux des minuteries A et B (MCIPD bits 6 et 7) montent bien trop tard et sans
+rapport régulier avec la durée attendue : 340 µs attendus, 39,5 ms mesurées (TIMA = F0H) ; 2,9 ms
+attendues, 63 ms mesurées (TIMA = 80H). Le SCSP de Kronos avance par paquets (fil du son), pas au
+rythme des échantillons. Ces lignes changent d'un lancement à l'autre : marquées `~`.
 ## Corrections de l'émulateur (branche `ecarts-banc`, 6 décembre 2026)
 
 Fil chargé de corriger Kronos sur les écarts relevés ici. Banc complet avant : 955 conformes sur

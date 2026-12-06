@@ -141,7 +141,8 @@ du cœur MiSTer simulés ensemble par Verilator, à partir d'un état de scène 
 en 256 lignes et les comptes de lignes PAL ne s'y exécutent que si TVSTAT dit PAL.
 
 Une ligne de référence terminée par `~` est une scène instable (Kronos n'y rend pas deux fois la même
-image, voir `ECARTS.md`) : seul son statut est comparé, et `--enregistrer` garde ce marqueur.
+image, voir `ECARTS.md`) : seul son statut est comparé, et `--enregistrer` garde ce marqueur. Avec
+`~*`, même le statut est ignoré (minuteries du SCSP, dont le verdict change d'un lancement à l'autre).
 
 ## SMPC
 
