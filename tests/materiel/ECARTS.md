@@ -491,6 +491,11 @@ Coefficients en CRAM et couleur de ligne tirée des coefficients : en attente. S
 simulation de MiSTer s'écarte du modèle dès la première image (pas seulement par l'accumulateur KAy
 jamais remis à zéro), et entièrement sur les lectures par point : il faut comprendre ce que fait le cœur
 avant d'en tirer des attendus.
+Suite (6 décembre) : remettre KAy à zéro en fin d'image dans la simulation (essai, non gardé) ne change
+rien. En lecture par point, MiSTer ne prend la donnée de la table que si l'adresse calculée tombe dans
+la banque réservée (`RBG_CT_EN`) ; sinon il prend 0, et kx = ky = 0 donne l'écran uni observé. Le modèle
+et Kronos, écrits indépendamment, s'accordent entre eux : la piste reste un réglage du banc que MiSTer
+lit autrement (adresse de table, temps d'accès), à suivre avec les sorties de débogage du cœur.
 
 ### Plusieurs changements par image (5 décembre, nuit)
 
