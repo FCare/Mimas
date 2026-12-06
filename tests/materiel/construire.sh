@@ -17,7 +17,10 @@ BLOBS="${BLOBS:-$HOME/workspace/libyaul/libyaul/ip/blobs}"
 [ -f "$BLOBS/sys_sec.bin" ] || { echo "blocs de démarrage introuvables dans $BLOBS"; exit 2; }
 mkdir -p "$sortie/cd"
 
-CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Wno-missing-field-initializers -fno-strict-aliasing"
+# Attendus du SMPC : scripts de rom/smpc_scripts.h joués sur le SMPC du cœur MiSTer simulé (Docker) ;
+# sans lui, la section SMPC est sautée
+"$ici/modele/smpc_mister/construire.sh" "$sortie" >/dev/null || { echo "attention : simulation du SMPC non construite (Docker, copie du cœur MiSTer)"; echo "#define SMPC_SANS_ATTENDU" > "$sortie/smpc_attendus.h"; }
+CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Wno-missing-field-initializers -fno-strict-aliasing -I$sortie"
 objets=()
 for s in "$ici"/rom/*.c; do
   o="$sortie/$(basename "$s" .c).o"
