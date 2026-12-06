@@ -60,6 +60,10 @@ static uint32_t gouraud_add(uint32_t co, uint32_t cg) {
 }
 static inline uint32_t half(uint32_t c) { return RGB(R5(c) >> 1, G5(c) >> 1, B5(c) >> 1); }
 static inline uint32_t add5(uint32_t a, uint32_t b) { return RGB(R5(a) + R5(b), G5(a) + G5(b), B5(a) + B5(b)); }
+/* Demi-transparence : (a + b) / 2 par composante, d'après le manuel corrigé (« one half (average)
+   the sum ») et Mednafen ; MiSTer prend a/2 + b/2. Règle de Francois : un manuel clair l'emporte
+   sur MiSTer seul (tests/materiel/modele/vdp1_mister/adapte.py fait de même pour le banc). */
+static inline uint32_t avg5(uint32_t a, uint32_t b) { return RGB((R5(a) + R5(b)) >> 1, (G5(a) + G5(b)) >> 1, (B5(a) + B5(b)) >> 1); }
 
 static uint16_t color_calc(uint16_t orig, uint16_t back, uint32_t cg, int ccb) {
   uint32_t gour = gouraud_add(orig & 0x7FFF, cg);
@@ -69,11 +73,11 @@ static uint16_t color_calc(uint16_t orig, uint16_t back, uint32_t cg, int ccb) {
     case 0: a = o; b = 0; msb = om; break;
     case 1: a = 0; b = bm ? half(bk) : bk; msb = bm; break;
     case 2: a = half(o); b = 0; msb = om; break;
-    case 3: a = bm ? half(o) : o; b = bm ? half(bk) : 0; msb = bm | om; break;
+    case 3: a = bm ? avg5(o, bk) : o; b = 0; msb = bm | om; break;
     case 4: a = gour; b = 0; msb = om; break;
     case 5: a = 0; b = bk; msb = bm; break;
     case 6: a = half(gour); b = 0; msb = om; break;
-    case 7: a = bm ? half(gour) : gour; b = bm ? half(bk) : 0; msb = bm | om; break;
+    case 7: a = bm ? avg5(gour, bk) : gour; b = 0; msb = bm | om; break;
   }
   return (uint16_t)((msb << 15) | add5(a, b));
 }

@@ -52,6 +52,7 @@
 "}\n" \
 "uint half5(uint c) { return RGB(R5(c) >> 1, G5(c) >> 1, B5(c) >> 1); }\n" \
 "uint add5(uint a, uint b) { return RGB(R5(a) + R5(b), G5(a) + G5(b), B5(a) + B5(b)); }\n" \
+"uint avg5(uint a, uint b) { return RGB((R5(a) + R5(b)) >> 1, (G5(a) + G5(b)) >> 1, (B5(a) + B5(b)) >> 1); }\n" \
 "uint color_calc(uint orig, uint back, uint cg, uint ccb) {\n" \
 "  uint gour = gouraud_add(orig & 0x7FFFu, cg);\n" \
 "  uint o = orig & 0x7FFFu, bk = back & 0x7FFFu, a = 0u, b = 0u, msb = 0u;\n" \
@@ -60,11 +61,11 @@
 "    case 0u: a = o; msb = om; break;\n" \
 "    case 1u: b = bm != 0u ? half5(bk) : bk; msb = bm; break;\n" \
 "    case 2u: a = half5(o); msb = om; break;\n" \
-"    case 3u: a = bm != 0u ? half5(o) : o; b = bm != 0u ? half5(bk) : 0u; msb = bm | om; break;\n" \
+"    case 3u: a = bm != 0u ? avg5(o, bk) : o; msb = bm | om; break;\n" \
 "    case 4u: a = gour; msb = om; break;\n" \
 "    case 5u: b = bk; msb = bm; break;\n" \
 "    case 6u: a = half5(gour); msb = om; break;\n" \
-"    default: a = bm != 0u ? half5(gour) : gour; b = bm != 0u ? half5(bk) : 0u; msb = bm | om; break;\n" \
+"    default: a = bm != 0u ? avg5(gour, bk) : gour; msb = bm | om; break;\n" \
 "  }\n" \
 "  return (msb << 15) | add5(a, b);\n" \
 "}\n"
