@@ -154,6 +154,6 @@ dans le dossier de sortie avant la compilation du disque. Sans Docker, la sectio
 ## Cache des attendus
 
 Les attendus des modèles (vdp2ref, simulations du VDP1 et du VDP2 de MiSTer) sont rangés dans
-`banc-materiel-build/<copie>/cache-attendus`, sous l'empreinte du modèle et de l'état de la scène : ils
+`~/.cache/kronos-banc-attendus` (variable BANC_CACHE), commun à toutes les copies du dépôt, sous l'empreinte du modèle et de l'état de la scène : ils
 ne se recalculent que si la scène ou le modèle changent. Une passe ne fait alors plus tourner que
 l'émulateur et la comparaison. Le dossier peut être effacé sans risque.

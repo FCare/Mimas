@@ -70,7 +70,8 @@ def lance_modele(prog, etat, sortie):
     if prog not in _empreintes:
         _empreintes[prog] = hashlib.sha256(open(prog, "rb").read()).hexdigest()
     cle = hashlib.sha256((_empreintes[prog] + hashlib.sha256(open(etat, "rb").read()).hexdigest()).encode()).hexdigest()
-    cache = os.path.join(os.path.dirname(prog), "cache-attendus")
+    # cache commun à toutes les copies du dépôt (les clés sont des empreintes de contenu)
+    cache = os.environ.get("BANC_CACHE") or os.path.expanduser("~/.cache/kronos-banc-attendus")
     ppm, txt = os.path.join(cache, cle + ".ppm"), os.path.join(cache, cle + ".txt")
     if os.path.exists(ppm) and os.path.exists(txt):
         shutil.copyfile(ppm, sortie)
