@@ -56,6 +56,7 @@ tests/scu-dsp/lancer.sh [--mister] [copie]           # banc du DSP de la SCU (3 
 tests/scu/lancer.sh [--mister] [copie]               # banc de la SCU (2 s) : registres, interruptions, minuteries, DMA contre la SCU de MiSTer simulée ; à relancer après tout changement de scu.c
 tests/scsp-dsp/lancer.sh [copie]                     # banc du DSP du SCSP (20 s) : Kronos contre le DSP de Mednafen
 tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 s, 3 min la première fois) : Musashi contre FX68K de MiSTer simulé ; à relancer après tout changement de Musashi
+tests/vdp1/lancer.sh [n] [graine] [famille]          # tracé exact du VDP1 (1 min pour 1000 états) : port C de l'automate contre le VDP1 de MiSTer simulé, écriture par écriture ; à relancer après tout changement de vdp1_exact.c (pour le shader vdp1x_glsl.h : banc matériel et jeux)
 tests/materiel/lancer.sh [--pal] [copie]   # banc matériel (2 min, --tout pour NTSC et PAL) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
@@ -79,4 +80,5 @@ make -C yabause/src/libretro
 | `tests/scu` | banc de la SCU hors DSP : scripts joués sur le SH7604 et la SCU de MiSTer simulés et sur Kronos ; moteur de DMA de Mednafen en second avis, voir son `LISEZMOI.md` |
 | `tests/scsp-dsp` | banc du DSP du SCSP contre celui de Mednafen, voir son `LISEZMOI.md` |
 | `tests/m68k` | banc du 68000 : Musashi contre FX68K de MiSTer simulé, sur SingleStepTests/680x0, voir son `LISEZMOI.md` |
+| `tests/vdp1` | banc du tracé exact du VDP1 (port C de l'automate de MiSTer contre MiSTer simulé), voir son `LISEZMOI.md` et `docs/modernisation/VDP1_EXACT.md` |
 | `tests/sh2` | banc de test du jeu d'instructions SH-2 (modèle de référence, programme à part, voir son `LISEZMOI.md`) |

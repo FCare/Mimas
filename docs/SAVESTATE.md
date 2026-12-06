@@ -97,7 +97,7 @@ zstd ni LZ4 n'y sont. Fin de fichier : `KSSE` + CRC32 de tout ce qui précède.
 | `SCSP` | 68000 (état du cœur Musashi), voix, registres, DSP, RAM son, son du CD en attente, avancement dans l'image |
 | `SCU ` | registres, minuteries, interruptions, moteur de DMA, DSP |
 | `SMPC` | registres, INTBACK en cours, ports, horloge |
-| `VDP1` | registres, VRAM, avancement du tracé, les deux tampons d'image (16 bits, 512 x 256) et leurs drapeaux ; version 2 : les textures du rendu telles quelles (tampons et maillages) ; version 3 : EDSR déjà décalé par une demande de tracé tombée dans les deux dernières lignes ; version 4 : DIE et DIL pris au départ du tracé (double entrelacement) |
+| `VDP1` | registres, VRAM, avancement du tracé, les deux tampons d'image (16 bits, 512 x 256) et leurs drapeaux ; version 2 : les textures du rendu telles quelles (tampons et maillages) ; version 3 : EDSR déjà décalé par une demande de tracé tombée dans les deux dernières lignes ; version 4 : DIE et DIL pris au départ du tracé (double entrelacement) ; version 5 : registres de l’automate du tracé exact gardés d’une commande à l’autre (`g_v1x_etat` : découpes et coordonnée locale vues par MiSTer, tables, mémoire de la file de motifs, HSS_EN, CLIP_H) |
 | `VDP2` | les 131 registres, VRAM, CRAM, cycles d'accès, parité de trame |
 | `AFFI` | image affichée (RGBA), seulement en entrelacé double densité ; hors de l'empreinte de l'état |
 

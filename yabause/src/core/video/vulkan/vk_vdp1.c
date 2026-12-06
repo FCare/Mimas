@@ -308,9 +308,12 @@ static void destroy_images(void) {
   }
 }
 
+static void vk1x_deinit(void);
+static void vk1x_images_changees(void);
 void vk1_deinit(void) {
   if (!V.ready) return;
   vk1_report();
+  vk1x_deinit();
   vk1_flush(1);
   vkDeviceWaitIdle(g_vk.device);
   VkDevice d = g_vk.device;
@@ -433,6 +436,7 @@ int vdp1_backend_init(int w, int h) {
   }
   V.w = (unsigned)w;
   V.h = (unsigned)h;
+  vk1x_images_changees();
   Vk1Batch* b = begin();
   VkClearColorValue zero = {{0.0f, 0.0f, 0.0f, 0.0f}};
   VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
@@ -711,3 +715,6 @@ int vk1_state_write(int frame, int kind, const u8* data, unsigned w, unsigned h)
   if (!V.ready || w != V.w || h != V.h) return 0;
   return vk1_state_copy(frame, kind, (u8*)data, 1);
 }
+
+/* Tracé exact (docs/modernisation/VDP1_EXACT.md) */
+#include "vk_vdp1x.inc"

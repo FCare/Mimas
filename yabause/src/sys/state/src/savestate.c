@@ -72,7 +72,7 @@ static const Unit units[] = {
   {"SCSP", 1, SoundStateSync, 1},
   {"SCU ", 1, ScuStateSync, 1},
   {"SMPC", 1, SmpcStateSync, 1},
-  {"VDP1", 4, Vdp1StateSync, 1},
+  {"VDP1", 5, Vdp1StateSync, 1},
   {"VDP2", 1, Vdp2StateSync, 1},
   {"AFFI", 1, DisplayStateSync, 0},
 };

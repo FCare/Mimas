@@ -645,6 +645,26 @@ Résultats :
 - L'affichage de l'interface tient le verrou de la file Vulkan partagée avec le cœur.
 - `kronos-run --fps-from N` et `--readback` pour mesurer.
 
+## Tracé exact du VDP1 (branche `vdp1-exact`, 6 décembre 2026)
+
+Demande de Francois : un tracé du VDP1 identique au VDP1 de MiSTer au point près, écritures
+multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Proposition et état :
+`docs/modernisation/VDP1_EXACT.md` (section 9) ; banc : `tests/vdp1` (LISEZMOI.md).
+
+- Port C de l'automate de MiSTer (`sys/vdp1/src/vdp1_exact.c`) : 10 000 états aléatoires sur
+  10 000 identiques à MiSTer simulé, écriture par écriture. Le marcheur tourne dans le fil des
+  SH-2 et envoie les lignes au fil VDP1 ; le GPU trace chaque ligne et applique les écritures de
+  chaque mot du tampon dans l'ordre (`vdp1x_glsl.h`, `vk_vdp1x.inc`).
+- Fusionné dans `modernisation` le 6 décembre 2026 sur accord de Francois. Banc matériel : 1323 conformes sur 1384 (1278 avec l'ancien tracé), aucun recul hors quatre
+  relevés tirés du manuel que MiSTer contredit (arrondi de la demi-transparence, anticrénelage de
+  la ligne à 45°) : attendus changés.
+- PROVISOIRE : durées des commandes calées sur MiSTer simulé (écart médian 1 à 6 %), la simulation
+  servant les mémoires sans attente ; coupure du lot à une écriture en VRAM sur une texture en lecture ; mémoire de la file
+  de motifs estimée pour les rangées d'un motif.
+- Section VDP1 des sauvegardes d'état en version 5.
+- Restent en écart (comme avant) : tampon du VDP1 en 8 bits et en rotation, scènes de double
+  entrelacement du banc.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
