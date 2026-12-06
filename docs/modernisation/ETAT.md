@@ -192,8 +192,9 @@ change n'est pas forcément une régression : comparer les planches.
   s'applique qu'en mode entrelacé.
   - Vérifié : VF2 (704x448 entrelacé), filtres adaptatif et bob, même empreinte qu'OpenGL ;
     options maillage amélioré et bandes améliorées sur Sega Rally, même empreinte qu'OpenGL.
-  - À FAIRE : filtres bilinéaire, bicubique, lignes de balayage et agrandisseurs (hq4x...),
-    inaccessibles depuis les options libretro actuelles.
+  - Lignes de balayage et agrandisseurs (hq4x, 4xBRZ, 6xBRZ) : faits ensuite (9faa781f6, voir
+    « Filtres de l'ancienne interface » plus bas) ; bilinéaire et bicubique : faits le 6 décembre
+    (branche `filtres-reductions`, voir le même paragraphe).
 
 - **Étape 5, déterminisme.** Deux causes trouvées :
   - le 68000 et le SCSP tournaient dans leur propre fil (`ScspAsynMainCpu`), une image entière
@@ -225,6 +226,15 @@ change n'est pas forcément une régression : comparer les planches.
   s'enchaînent avec des dépendances de sous-passe explicites.
   - Vérifié (sur llvmpipe, voir ci-dessous) : 4xBRZ et 6xBRZ lissent comme attendu, lignes de
     balayage visibles, interface autonome en 4xBRZ.
+  - **Bilinéaire et bicubique** (6 décembre 2026, branche `filtres-reductions`) : valeurs 1 et 2
+    de `kronos_video_filter_type` (anciens `AA_BILINEAR_FILTER`, `AA_BICUBIC_FILTER` d'OpenGL),
+    menu Affichage > Filtre de sortie de l'interface. Interpolation faite dans le shader
+    (`output_glsl.c` : 4 ou 16 points lus par texelFetch, l'échantillonneur reste au plus
+    proche) ; bicubique = noyau de Mitchell-Netravali B = 0, C = 0,75 de l'ancien filtre
+    OpenGL. Sortie de 4 fois l'image (2 fois au-delà de 300 lignes), 1 fois derrière un
+    agrandisseur. Vérifié sur la carte : Guardian Heroes image 1500, 1280x896, lissage visible,
+    orientation juste (écart moyen 1,6 au centre des points) ; sans filtre, empreinte inchangée.
+    Captures : `~/workspace/kronos-claude-filtres-captures/filtres-bilineaire-bicubique-planche.png`.
   - À VÉRIFIER : hq4x donne des bords proches d'un simple agrandissement ; à comparer à
     OpenGL. En OpenGL (libretro), ces filtres restent sans effet visible : l'image est
     ramenée à la taille du jeu.

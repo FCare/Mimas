@@ -19,7 +19,8 @@ struct Settings {
   bool smooth = false;
   bool show_fps = false;
   // Options du cœur : agrandissement (kronos_upscale_filter : none, hq4x, 4xbrz, 6xbrz) et
-  // filtre de sortie (kronos_video_filter_type : 0 aucun, 3 adaptatif, 5 bob, 6 lignes de balayage).
+  // filtre de sortie (kronos_video_filter_type : 0 aucun, 1 bilinéaire, 2 bicubique, 3 adaptatif, 5 bob,
+  // 6 lignes de balayage).
   std::string upscale_filter = "none";
   std::string output_filter = "0";
   InputConfig input;  // manettes et clavier (clés « input.* »)

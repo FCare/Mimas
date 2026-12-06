@@ -177,9 +177,11 @@ struct retro_core_option_definition option_defs_us[] = {
    {
       "kronos_video_filter_type",
       "Output Filter",
-      "Deinterlace filter (adaptative, bob) or scanlines.",
+      "Smoothing (bilinear, bicubic), deinterlace filter (adaptative, bob) or scanlines.",
       {
          { "0", "None" },
+         { "1", "Bilinear" },
+         { "2", "Bicubic" },
          { "3", "Adaptative" },
          { "5", "Bob" },
          { "6", "Scanlines" },

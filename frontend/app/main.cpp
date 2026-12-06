@@ -228,7 +228,8 @@ struct App {
   void filter_menu() {
     static const char* const kUp[][2] = {{"none", "Aucun"}, {"hq4x", "hq4x"}, {"4xbrz", "4xBRZ"}, {"6xbrz", "6xBRZ"}};
     static const char* const kOut[][2] = {
-        {"0", "Aucun"}, {"6", "Lignes de balayage"}, {"3", "Désentrelacement adaptatif"}, {"5", "Désentrelacement bob"}};
+        {"0", "Aucun"}, {"1", "Bilinéaire"}, {"2", "Bicubique"}, {"6", "Lignes de balayage"},
+        {"3", "Désentrelacement adaptatif"}, {"5", "Désentrelacement bob"}};
     if (ImGui::BeginMenu("Agrandissement")) {
       for (const auto& e : kUp)
         if (ImGui::MenuItem(e[1], nullptr, settings.upscale_filter == e[0])) {
