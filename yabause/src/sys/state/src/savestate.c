@@ -143,7 +143,7 @@ static void Vdp1StateSync(StateIO *io) { StateSyncLegacy(io, "VDP1", Vdp1SaveSta
 static void Vdp2StateSync(StateIO *io) { StateSyncLegacy(io, "VDP2", Vdp2SaveState, Vdp2LoadState); }
 static void CartStateSync(StateIO *io) { StateSyncLegacy(io, "CART", CartSaveState, CartLoadState); }
 static void Cs2StateSync(StateIO *io) { StateSyncLegacy(io, "CS2 ", Cs2SaveState, Cs2LoadState); }
-static void SoundStateSync(StateIO *io) { StateSyncLegacy(io, "SCSP", SoundSaveState, SoundLoadState); }
+void SoundStateSync(StateIO *io);            /* scsp.c */
 int YabauseStateQuantum(int *signal_on);
 
 static void msh2_sync(StateIO *io) { SH2StateSync(MSH2, io); }

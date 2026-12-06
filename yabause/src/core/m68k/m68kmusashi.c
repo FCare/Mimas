@@ -21,6 +21,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
 \brief Musashi 68000 interface.
 */
 
+#include "savestate.h"
 #include "m68kmusashi.h"
 #include "musashi/m68k.h"
 #include "m68kcore.h"
@@ -325,6 +326,24 @@ void m68k_load_context(const void * stream){
 	CPU_STOPPED = m68k_substate.stopped ? STOP_LEVEL_STOP : 0
 						| m68k_substate.halted  ? STOP_LEVEL_HALT : 0;
 	m68ki_jump(REG_PC);
+}
+
+/* Sauvegarde d'état (docs/SAVESTATE.md) : l'état du cœur Musashi tel quel, champ par
+   champ, sans repasser par les fonctions qui recalculent SR ou les piles. */
+void M68KMusashiStateSync(StateIO *io) {
+	int i;
+	for (i = 0; i < 16; i++) ST32(io, m68ki_cpu.dar[i]);
+	ST32(io, m68ki_cpu.ppc); ST32(io, m68ki_cpu.pc);
+	for (i = 0; i < 7; i++) ST32(io, m68ki_cpu.sp[i]);
+	ST32(io, m68ki_cpu.vbr); ST32(io, m68ki_cpu.sfc); ST32(io, m68ki_cpu.dfc);
+	ST32(io, m68ki_cpu.cacr); ST32(io, m68ki_cpu.caar); ST32(io, m68ki_cpu.ir);
+	ST32(io, m68ki_cpu.t1_flag); ST32(io, m68ki_cpu.t0_flag); ST32(io, m68ki_cpu.s_flag); ST32(io, m68ki_cpu.m_flag);
+	ST32(io, m68ki_cpu.x_flag); ST32(io, m68ki_cpu.n_flag); ST32(io, m68ki_cpu.not_z_flag);
+	ST32(io, m68ki_cpu.v_flag); ST32(io, m68ki_cpu.c_flag);
+	ST32(io, m68ki_cpu.int_mask); ST32(io, m68ki_cpu.int_level); ST32(io, m68ki_cpu.int_cycles);
+	ST32(io, m68ki_cpu.stopped);
+	ST32(io, m68ki_cpu.pref_addr); ST32(io, m68ki_cpu.pref_data);
+	ST32(io, m68ki_cpu.instr_mode); ST32(io, m68ki_cpu.run_mode);
 }
 
 static void M68KMusashiSaveState(void ** stream) {
