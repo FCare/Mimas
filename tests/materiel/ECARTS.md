@@ -650,3 +650,9 @@ Information de 0BANC.BIN (taille = celle du programme chargé), lecture de son p
 son FAD et par Read File, égal au début du programme en mémoire. Écarts de Kronos : Get Filter Range et
 Get Filter Subheader Conditions ne rendent pas le numéro du filtre dans l'octet haut de CR3 (Mednafen
 le rend).
+
+### INTC du SH7604 (6 décembre)
+
+5 vérifications (`rom/sh2.c`) : interruption du diviseur par le vecteur de VCRDIV, retenue par un masque
+du SR égal ou supérieur à son niveau, et, les deux en attente, le diviseur (niveau 10) servi avant la
+comparaison du FRT (niveau 6). Kronos est conforme.
