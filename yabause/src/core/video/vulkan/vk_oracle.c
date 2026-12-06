@@ -80,7 +80,7 @@ static struct {
   long numero;              /* numéro de l'image composée */
   long images, identiques, differentes, ignorees;
   long mode_a;              /* rangées dont les points du VDP1 viennent du rendu (mode A) */
-  long v1_ecart, v1_px, v1_py, v1_images;   /* tracé du VDP1 comparé directement (mode B, 16 bits) */
+  long v1_ecart, v1_px, v1_py, v1_images, v1_comparees;   /* tracé du VDP1 comparé directement (mode B, 16 bits) */
 } O = {-1};
 
 #define O_MAX_MSG (1u << 22)
@@ -396,6 +396,7 @@ void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
     }
   }
   if (O.log && (O.images % 60) == 0) fflush(O.log);
+  if (O.v1_ecart >= 0) O.v1_comparees++;
   if (O.v1_ecart > 0) {
     O.v1_images++;
     if (O.log) fprintf(O.log, "image %ld : tampon du VDP1 : %ld mots en écart (oracle contre GPU), premier en x %ld, y %ld\n", numero, O.v1_ecart, O.v1_px, O.v1_py);
@@ -447,7 +448,7 @@ void vk_oracle_bilan(void) {
   fprintf(O.log, "# bilan : %ld images comparées, %ld identiques, %ld en écart, %ld impossibles\n", O.images, O.identiques,
           O.differentes, O.ignorees);
   if (vk_oracle_v1_mode() == 'B')
-    fprintf(O.log, "# tampon du VDP1 en écart (oracle contre GPU) sur %ld images ; rangées lues en mode A : %ld\n", O.v1_images, O.mode_a);
+    fprintf(O.log, "# tampon du VDP1 : %ld images comparées, %ld en écart (oracle contre GPU) ; rangées lues en mode A : %ld\n", O.v1_comparees, O.v1_images, O.mode_a);
   vk_oracle_v1_bilan(O.log);
   fflush(O.log);
 }
