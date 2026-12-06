@@ -12,7 +12,7 @@ Le SH-2 a son propre banc (`tests/sh2`), qui n'a pas besoin de l'émulateur enti
 ```bash
 tests/materiel/lancer.sh                 # construit le disque, le lance (2 min 30), compare à la référence
 tests/materiel/lancer.sh --enregistrer   # après une correction voulue de l'émulateur
-tests/materiel/lancer.sh --tout [--enregistrer]   # passes NTSC et PAL en parallèle (2 min 30), hors du verrou commun
+tests/materiel/lancer.sh --tout [--enregistrer]   # passes NTSC et PAL en parallèle (2 min 30), deux emplacements de kronos-verrou
 tests/materiel/lancer.sh <copie>         # sur une autre copie des sources (elle doit avoir kronos-run --banc)
 ```
 
