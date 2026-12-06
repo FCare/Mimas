@@ -73,6 +73,23 @@ static const struct smpc_op smpc_script[] = {
   {S_ECRIT, 0x01, 0x01, 0}, {S_ECRIT, 0x03, 0x00, 0}, {S_ECRIT, 0x05, 0xF0, 0},
   COM(0x10), FIN_COM(0),
   {S_LIT, 0x37, 0, "CDON OREG11 ETAT 2"},
+  // NMIREQ (18H) : NMI vers le maître (gestionnaire posé par rom/smpc.c)
+  COM(0x18), FIN_COM("NMIREQ DUREE"),
+  {S_LIT, 0x5F, 0, "NMIREQ OREG31"},
+  // CKCHG352 (0EH) puis CKCHG320 (0FH), en tout dernier : l'horloge du système change (le manuel en
+  // réserve l'usage au BIOS) ; attendre 300 µs avant la commande suivante (figure 2.6)
+  COM(0x0E), FIN_COM("CKCHG352 DUREE"),
+  {S_LIT, 0x5F, 0, "CKCHG352 OREG31"},
+  {S_ATTEND, 0, 20, 0},
+  {S_ECRIT, 0x01, 0x01, 0}, {S_ECRIT, 0x03, 0x00, 0}, {S_ECRIT, 0x05, 0xF0, 0},
+  COM(0x10), FIN_COM(0),
+  {S_LIT, 0x35, 0, "CKCHG352 OREG10 DOTSEL"},
+  COM(0x0F), FIN_COM("CKCHG320 DUREE"),
+  {S_LIT, 0x5F, 0, "CKCHG320 OREG31"},
+  {S_ATTEND, 0, 20, 0},
+  {S_ECRIT, 0x01, 0x01, 0}, {S_ECRIT, 0x03, 0x00, 0}, {S_ECRIT, 0x05, 0xF0, 0},
+  COM(0x10), FIN_COM(0),
+  {S_LIT, 0x35, 0, "CKCHG320 OREG10 DOTSEL"},
   {S_FIN, 0, 0, 0},
 };
 

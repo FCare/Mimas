@@ -750,3 +750,12 @@ données du port 1 sont retirées, OREG0 commence par le port 2 ; SR = C3H), et 
 Kronos est conforme partout. SR en mode 0 octet était faux (C0H) : Kronos tirait les modes des ports
 d'IREG0 au lieu d'IREG1, et ne les prenait pas pour un INTBACK des périphériques seuls ; corrigé dans
 `smpc.c` (demande de Francois). L'essai du mode 0 octet écrivait d'abord un IREG1 faux (0BH), corrigé (3AH).
+
+### SMPC : NMIREQ et CKCHG en fin de banc (6 décembre)
+
+NMIREQ, CKCHG352 puis CKCHG320 sont joués en tout dernier (attendus du SMPC simulé). CKCHG remet à zéro
+VDP1, VDP2, SCU et son et envoie une NMI au maître (Mednafen) : le programme compte trois NMI (conforme
+dans Kronos) et remet l'affichage en place. Écarts de Kronos : CKCHG352 et CKCHG320 n'écrivent pas
+OREG31 (0EH et 0FH attendus), OREG10 ne reflète pas le changement d'horloge (66H puis 26H attendus,
+74H et 34H rendus), et les commandes durent bien moins que les 100 ms du SMPC (durées marquées `~`).
+SYSRES reste hors du banc : il relance toute la machine.

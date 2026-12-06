@@ -56,9 +56,23 @@ static void joue(void) {
 }
 #endif
 
+static volatile u32 nmi_recue;
+static void __attribute__((interrupt_handler)) gest_nmi(void) { nmi_recue++; }
+static u32 lit_vbr(void) { u32 v; __asm__ volatile("stc vbr,%0" : "=r"(v)); return v; }
+
 void tests_smpc_fin(void) {
 #ifndef SMPC_SANS_ATTENDU
+  volatile u32 *vbr = (volatile u32 *)lit_vbr();
+  u32 anc = vbr[11];                              // vecteur 11 : NMI
+  vbr[11] = (u32)gest_nmi;
+  nmi_recue = 0;
   joue();
+  // CKCHG remet à zéro VDP1, VDP2, SCU et son, puis envoie une NMI au maître (Mednafen, smpc.cpp) : trois
+  // NMI en tout avec NMIREQ ; l'affichage est remis en place (VDP2 remis à zéro : écran éteint)
+  bm_affichage();
+  bm_ref("SMPC NMI");
+  bm_verifie("NMI : NMIREQ ET DEUX CKCHG", 3, nmi_recue);
+  vbr[11] = anc;
 #endif
 }
 
