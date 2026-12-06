@@ -683,4 +683,5 @@ vers mémoire (DDIR = 1), rien n'est écrit en mémoire du son, ni la copie ni l
 
 5 vérifications (`rom/scu.c`, tranche 2048) : drapeau de la minuterie 0 (IST bit 3) à la ligne T0C (40,
 100, 200, à une ligne près), drapeau de la minuterie 1 à chaque ligne, et seulement sur la ligne de T0C
-avec T1MD bit 8. Kronos est conforme.
+avec T1MD bit 8 ; et drapeaux V-blank IN (ligne 224, VBLANK à 1), V-blank OUT (VBLANK à 0), H-blank IN
+(HBLANK à 1). Kronos est conforme sur les 9.

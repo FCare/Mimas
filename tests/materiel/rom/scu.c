@@ -51,5 +51,23 @@ void tests_scu(void) {
   bm_verifie("T1 SUR LA LIGNE DE T0", 120, (v + 1 >= 120 && v <= 121) ? 120 : v);
   T1MD = 0;
   IST = ~0x18u;
+  // drapeaux V-blank IN (bit 0), V-blank OUT (bit 1), H-blank IN (bit 2) : V-blank IN à l'entrée du retour
+  // vertical (ligne 224, VBLANK de TVSTAT à 1), V-blank OUT à sa fin (VBLANK à 0), H-blank IN avec HBLANK
+  bm_ref("SCU ST-097 IST");
+  IMS = ims | 0x07;
+  attente_vblank();
+  v = ligne_du_drapeau(0x01);
+  bm_verifie("VBI A LA LIGNE 224", 224, (v + 1 >= 224 && v <= 225) ? 224 : v);
+  bm_verifie("VBI AVEC VBLANK", 8, TVSTAT & 8);
+  ligne_du_drapeau(0x02);
+  bm_verifie("VBO SANS VBLANK", 0, TVSTAT & 8);
+  IST = ~0x04u;
+  {
+    u32 i, h = 0;
+    for (i = 0; i < 4000000; i++) if (IST & 0x04) break;
+    h = TVSTAT & 4;
+    bm_verifie("HBI AVEC HBLANK", 4, h);
+  }
+  IST = ~0x07u;
   IMS = ims;
 }
