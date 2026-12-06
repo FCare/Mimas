@@ -937,9 +937,11 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - CD (6 décembre, demande de Francois) : temps de recherche du bloc CD selon le modèle de Mednafen
   (`cs2_duree_recherche_us` dans `cs2.c`, pour Seek Disc par adresse et le départ de Play Disc ;
   Seek rend PAUSE à la fin, plus instantané). Banc matériel : `CD RECHERCHE` conformes (borne de
-  500 ms du manuel respectée). Empreintes de référence changées et réenregistrées pour NiGHTS
-  (B270450B38D1416D → C78203C3CE6D1557), Virtua Fighter 2 (E6AD76098C5EA9E7 → 254D7282BAD3929A) et
-  3D Baseball (4B053D179D44FFFB → CEDA1C729B80EBCE) : chargements décalés, images vérifiées.
+  500 ms du manuel respectée). Empreintes de référence changées et réenregistrées pour NiGHTS,
+  Virtua Fighter 2 et 3D Baseball (chargements décalés, images vérifiées) ; après la fusion de
+  `modernisation` (3e2d12d88) : NiGHTS 02342BE29D5E7676, Virtua Fighter 2 BAB42EF9804B149F,
+  3D Baseball E9D10A27A29AE0C7, les cinq autres identiques à `modernisation`. Banc matériel sur la
+  fusion : NTSC 1433 conformes sur 1522, PAL 1433 sur 1531.
 - SMPC (6 décembre, demande de Francois) : SR après INTBACK reporte les modes des ports P2MD et P1MD
   d'IREG1 (Kronos les prenait d'IREG0, et pas du tout pour un INTBACK des périphériques seuls) ;
   vérifié par le banc matériel (`MANETTES 0 OCTET SR`).
