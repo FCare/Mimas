@@ -41,7 +41,7 @@ RUN="$OUT/bin/kronos-run"
 
 # Verrou commun aux campagnes (~/.cache/kronos-campagne.lock) : pris pour chaque essai et
 # relâché aussitôt, pour laisser passer les autres fils entre deux essais.
-VERROU=(flock "$HOME/.cache/kronos-campagne.lock")
+VERROU=(kronos-verrou)   # un emplacement de campagne par essai (~/.local/bin/kronos-verrou)
 [ -n "${KRONOS_SANS_VERROU:-}" ] && VERROU=()
 mkdir -p "$HOME/.cache"
 
