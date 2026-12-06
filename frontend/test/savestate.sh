@@ -10,8 +10,8 @@
 # celle de l'exécution qui a continué) et si le fichier réécrit est identique au premier.
 #
 # usage : frontend/test/savestate.sh <dossier de travail> [N, défaut 900] [K, défaut 300] [jeu...]
-#   jeu : nom d'archive redump sans .zip ; par défaut BIOS (écran du lecteur CD, sans disque
-#   lisible : le banc matériel) et deux jeux de la campagne.
+#   jeu : nom d'archive redump sans .zip ; par défaut trois jeux de la campagne.
+#   Pour le BIOS : N = 200 (l'animation de démarrage), sur n'importe quel disque.
 #   COEURS="dynarec interp" (défaut), KRONOS_BIN=<dossier> pour des binaires déjà compilés.
 set -uo pipefail
 cd "$(dirname "$0")/../.."

@@ -70,7 +70,7 @@ def info(chemin):
     print(f"instant  : image {e['image']}, cycle maître {e['cycles']}")
     print(f"empreinte: {e['empreinte']:08X}")
     for nom, ver, drapeaux, stocke, charge in sections:
-        print(f"  {nom} v{ver:<2} {stocke:8d} octets ({len(charge):8d} décompressés)" + (" [héritée]" if drapeaux & 2 else ""))
+        print(f"  {nom} v{ver:<2} {stocke:8d} octets ({len(charge):8d} décompressés)")
     print(f"pour reproduire : git checkout {e['commit']}" + ("  (puis réappliquer les modifications non commitées : arbre sale)" if e["sale"] else ""))
 
 
@@ -101,7 +101,7 @@ def diff(a, b):
                 n += 1
                 if debut is None:
                     debut = i
-            elif debut is not None and (i - fin_plage(plages, debut)) >= 0:
+            elif debut is not None:
                 plages.append((debut, i))
                 debut = None
         if debut is not None:
@@ -112,10 +112,6 @@ def diff(a, b):
     if identique:
         print("états identiques")
     return 0 if identique else 1
-
-
-def fin_plage(_plages, debut):
-    return debut
 
 
 if __name__ == "__main__":
