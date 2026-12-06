@@ -63,6 +63,18 @@ manuel, ils l'emportent ; s'ils divergent, MiSTer prime. Chaque entrée porte un
 - **Sources** : cœur MiSTer, `VDP2.sv`, `W0_HIT` et `W1_HIT`. Mednafen a la même idée avec un
   seuil de 380H (marqué « kludge » dans son code) : MiSTer prime.
 
+### VDP2 : réduction au quart des NBG en 16 couleurs
+
+- **Manuel** (5.2) : coordonnée = incrément × compteur + défilement, rien d'autre. Mednafen fait de même.
+- **Implémenté** (`vk_nbg.c`, shader NBG, `qj`) : dans chaque groupe de 8 points d'écran, la cellule
+  j = 2 (comptée depuis la cellule du premier point du groupe) prend la palette, le retournement
+  horizontal, la priorité et le calcul de couleur du nom de motif de la cellule j = 1 ; sur NBG1, la
+  cellule j = 3 n'est pas affichée.
+- **Sources** : cœur MiSTer, `VDP2.sv` 2336 (places 0, 4, 2, 6 des noms de motif) et 2501-2504 / 2401-2405
+  (attributs pris à la place 4). Probablement une erreur d'indice de MiSTer (code partagé avec la
+  réduction à la moitié en 256 couleurs) ; Mednafen suit le manuel. Aligné sur MiSTer (Francois, 6 décembre 2026 : « ok aligne sur mister »).
+  Banc : 8 scènes `Z Nx 016C X400 Y400` et `X2AB Y7FF`.
+
 ### SMPC : valeur de OREG8 d'INTBACK
 
 - **Manuel** : code de cartouche. **Implémenté** : 1, valeur du SMPC du cœur MiSTer simulé

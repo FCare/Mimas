@@ -888,8 +888,10 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
     diverge, la 3e cellule de chaque groupe de 8 points prend la palette et le retournement de la 2e
     (et sur NBG1 la 4e cellule n'est pas affichée). Règle retrouvée au point près sur les 8 scènes ;
     dans le code de MiSTer elle vient d'un indice de place partagé avec la réduction à la moitié en
-    256 couleurs, ce qui ressemble à une erreur du cœur : Kronos n'a pas été aligné, DÉCISION DE
-    FRANCOIS ATTENDUE (`tests/materiel/MISTER.md`). Planche :
+    256 couleurs, ce qui ressemble à une erreur du cœur. Kronos aligné sur MiSTer ensuite (Francois, 6 décembre 2026 : « ok aligne sur mister ») :
+    fonction `pnadr` et variable `qj` du shader NBG de `vk_nbg.c`, entrée dans `ECARTS_A_LA_DOC.md`.
+    Tranche « plans » rejouée : les 8 scènes donnent l'image de MiSTer au point près, les 607 autres
+    captures sont identiques à celles d'avant (`tests/materiel/MISTER.md`). Planche :
     `~/workspace/kronos-claude-filtres-captures/reduction-quart-kronos-mister.png`.
 
 ## Écarts du banc matériel corrigés (branche `ecarts-banc`, 6 décembre 2026)

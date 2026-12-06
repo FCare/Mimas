@@ -377,7 +377,8 @@ lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
   j = 2 (comptée depuis la cellule du premier point) prend la palette et le retournement horizontal de la
   cellule j = 1 ; sur NBG1, la cellule j = 3 n'est pas affichée. Origine dans le cœur (`MISTER.md`) :
   indice de place du nom de motif partagé avec la réduction à la moitié en 256 couleurs. Mednafen suit
-  le manuel comme Kronos : écart laissé ouvert, décision de Francois attendue.
+  le manuel. Kronos aligné sur MiSTer ensuite (Francois, 6 décembre 2026 : « ok aligne sur mister », `vk_nbg.c`) :
+  les 8 scènes donnent l'image de MiSTer au point près.
 - Défilement vertical par colonne : la simulation tranche, une entrée par cellule du plan, la première pour
   la cellule en partie visible au bord gauche. Le modèle est aligné (plus de scène provisoire) ; l'écart de
   Kronos (entrée c + 1) est confirmé.
@@ -659,7 +660,7 @@ contre 6,8 s sans (moins d'attente du fil son en fin d'image), SH-2 et SCU incha
 |---|---|---|
 | Tracé du VDP1 (`V1`), y compris double entrelacement, rotation et 8 bits | 43 | tracé de Kronos (calcul sur GPU par figure) différent du matériel (lignes de Bresenham, anticrénelage) ; tampon de 512 x 256 agrandi au lieu des dispositions du matériel : réécriture du tracé |
 | `H8` (10), `8 BITS POINT` (3), `T908` | 14 | même cause (tampon du VDP1 en 8 bits) |
-| Réduction au quart (`Z`) | 8 | MiSTer prend pour la 3e cellule de chaque groupe de 8 points les attributs de la 2e (erreur d'indice probable du cœur, voir `MISTER.md`) ; Mednafen et le manuel donnent l'image de Kronos |
+| Réduction au quart (`Z`) | 0 (8 avant) | réglé le 6 décembre 2026 : Kronos aligné sur MiSTer (3e cellule de chaque groupe de 8 points avec les attributs de la 2e, voir `MISTER.md`) |
 | Durées de tracé du VDP1 (`D`) | 7 | modèle de temps du VDP1 (marquées `~*`, non comparées) |
 | Compteurs (`VCNT` 6, `LIGNES` 4, `HBLANK` 2, `HCNT` 1) | 13 | 225 lignes affichées, pas de HBLANK pendant VBLANK ; convention « rangée r = ligne r + 1 » du rendu par ligne à revoir en même temps |
 | `FRT TICS PAR IMAGE A 1 %` | 1 | le FRT est juste ; la ligne NTSC de Kronos dure 1817 cycles (horloge de 352 points) au lieu de 1708 en 320 points : changement global de l'ordonnanceur (CKCHG320/352), non fait |

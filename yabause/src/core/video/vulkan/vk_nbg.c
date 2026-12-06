@@ -310,6 +310,30 @@ static const char kNbgBody[] =
     "layout(location = 1) out vec4 o1;\n"
     "layout(location = 2) out vec4 o2;\n"
     "layout(location = 3) out vec4 o3;\n"
+    /* 4.7, 4.8 : adresse du nom de motif du point (X, Y) du plan n (carte de 2 x 2 plans, plans de 1, 2
+       ou 4 pages de 512 points) */
+    "uint pnadr(uint n, uint X, uint Y, uint big, uint pncn) {\n"
+    "  uint plsz = (R(0x3Au) >> (n * 2u)) & 3u;\n"
+    "  if (plsz == 2u) plsz = 0u;\n"
+    "  uint w = (plsz & 1u) != 0u ? 1024u : 512u, h = (plsz & 2u) != 0u ? 1024u : 512u;\n"
+    "  X %= w * 2u; Y %= h * 2u;\n"
+    "  uint plane = (X >= w ? 1u : 0u) + (Y >= h ? 2u : 0u);\n"
+    "  uint mp = R(0x40u + n * 4u + (plane & 2u));\n"
+    "  mp = (plane & 1u) != 0u ? (mp >> 8) & 0x3Fu : mp & 0x3Fu;\n"
+    "  mp |= ((R(0x3Cu) >> (n * 4u)) & 7u) << 6;\n"
+    "  X %= w; Y %= h;\n"
+    "  bool one = (pncn & 0x8000u) != 0u;\n"
+    "  uint psize = one ? (big != 0u ? 0x800u : 0x2000u) : (big != 0u ? 0x1000u : 0x4000u);\n"
+    "  if ((plsz & 1u) != 0u) mp &= ~1u;\n"
+    "  if ((plsz & 2u) != 0u) mp &= ~3u;\n"
+    "  uint pn = mp * psize;\n"
+    "  pn += ((X >= 512u ? 1u : 0u) + (Y >= 512u ? ((plsz & 1u) != 0u ? 2u : 1u) : 0u)) * psize;\n"
+    "  X &= 511u; Y &= 511u;\n"
+    "  if (big != 0u) pn += ((Y >> 4) * 32u + (X >> 4)) * (one ? 2u : 4u);\n"
+    "  else pn += ((Y >> 3) * 64u + (X >> 3)) * (one ? 2u : 4u);\n"
+    "  pn &= g_vmask;\n"
+    "  return pn;\n"
+    "}\n"
     "vec4 nbg(uint n, uint x, uint y) {\n"
     "  uint bgon = R(0x20u);\n"
     /* 4.1 : plan éteint ; R0ON et R1ON ensemble : plus de plan normal */
@@ -337,6 +361,7 @@ static const char kNbgBody[] =
     "  bool mosaic = ((mz >> n) & 1u) != 0u;\n"
     "  if (mosaic) { x -= x % (((mz >> 8) & 15u) + 1u); y -= y % (((mz >> 12) & 15u) + 1u); }\n"
     "  uint X, Y, hpx = x, sxi;\n"
+    "  uint qj = 8u;\n"
     "  bool lscroll = false;\n"
     "  if (n < 2u) {\n"
     /* 5.2 : coordonnée affichée = incrément x compteur + défilement (8 bits de fraction) */
@@ -369,6 +394,20 @@ static const char kNbgBody[] =
     "    hpx = (zx * x) >> 8;\n"
     "    X = (sx + zx * x) >> 8;\n"
     "    Y = (sy + zy * since) >> 8;\n"
+    /* ÉCART À LA DOC, aligné sur le cœur MiSTer par décision de Francois (6 décembre 2026) : en
+       réduction au quart (ZMCTL), 16 couleurs, chaque groupe de 8 points d'écran lit les noms de
+       motif des cellules j = 0 à 3 comptées depuis la cellule du premier point, rangés aux places 0,
+       4, 2, 6 (VDP2.sv 2336) ; les données de la cellule j = 2 prennent la palette, le retournement
+       horizontal, la priorité et le calcul de couleur de la place 4, soit de la cellule j = 1 (VDP2.sv
+       2501-2504 pour NBG0, 2401-2405 pour NBG1). C'est probablement une erreur d'indice de MiSTer
+       (code partagé avec la réduction à la moitié en 256 couleurs, où la place 4 est juste) ; le
+       manuel et Mednafen afficheraient la cellule lue. Sur NBG1, avec les accès aux motifs en T0, T1,
+       T2, T7 (scènes du banc), la cellule j = 3 n'est pas affichée. Vérifié au point près sur les 8
+       scènes Z ... X400 et X2AB du banc matériel. */
+    "    if (((R(0x98u) >> (n * 8u)) & 2u) != 0u && colors == 0u && bitmap == 0u) {\n"
+    "      qj = (X >> 3) - (((sx + zx * (x & ~7u)) >> 8) >> 3);\n"
+    "      if (n == 1u && qj == 3u) return vec4(0.0);\n"
+    "    }\n"
     "  } else {\n"
     "    sxi = R(n == 2u ? 0x90u : 0x94u) & 0x7FFu;\n"
     "    X = sxi + x;\n"
@@ -397,31 +436,18 @@ static const char kNbgBody[] =
     "      X -= 8u;\n"
     "    }\n"
     /* 4.7, 4.8 : carte de 2 x 2 plans, plan de 1, 2 ou 4 pages de 512 points */
-    "    uint plsz = (R(0x3Au) >> (n * 2u)) & 3u;\n"
-    "    if (plsz == 2u) plsz = 0u;\n"
     "    uint pncn = R(0x30u + n * 2u);\n"
-    "    uint w = (plsz & 1u) != 0u ? 1024u : 512u, h = (plsz & 2u) != 0u ? 1024u : 512u;\n"
-    "    X %= w * 2u; Y %= h * 2u;\n"
-    "    uint plane = (X >= w ? 1u : 0u) + (Y >= h ? 2u : 0u);\n"
-    "    uint mp = R(0x40u + n * 4u + (plane & 2u));\n"
-    "    mp = (plane & 1u) != 0u ? (mp >> 8) & 0x3Fu : mp & 0x3Fu;\n"
-    "    mp |= ((R(0x3Cu) >> (n * 4u)) & 7u) << 6;\n"
-    "    X %= w; Y %= h;\n"
     "    bool one = (pncn & 0x8000u) != 0u;\n"
-    "    uint psize = one ? (big != 0u ? 0x800u : 0x2000u) : (big != 0u ? 0x1000u : 0x4000u);\n"
-    "    if ((plsz & 1u) != 0u) mp &= ~1u;\n"
-    "    if ((plsz & 2u) != 0u) mp &= ~3u;\n"
-    "    uint pn = mp * psize;\n"
-    "    pn += ((X >= 512u ? 1u : 0u) + (Y >= 512u ? ((plsz & 1u) != 0u ? 2u : 1u) : 0u)) * psize;\n"
-    "    X &= 511u; Y &= 511u;\n"
-    "    if (big != 0u) pn += ((Y >> 4) * 32u + (X >> 4)) * (one ? 2u : 4u);\n"
-    "    else pn += ((Y >> 3) * 64u + (X >> 3)) * (one ? 2u : 4u);\n"
-    "    pn &= g_vmask;\n"
+    "    uint pn = pnadr(n, X, Y, big, pncn);\n"
     /* Kronos : banque sans cycle d'accès aux noms de motif */
     "    if (((fl >> (4u + ((((pn >> 16) & 0xFu) >> vr8) >> 1))) & 1u) == 0u) return vec4(0.0);\n"
     "    uint mot = v16(pn), mot2 = 0u, car, hf, vf;\n"
     "    if (!one) mot2 = v16(pn + 2u);\n"
     "    pname(pncn, big, colors, one, mot, mot2, car, pal, hf, vf, spr, scc);\n"
+    "    if (qj == 2u) {\n"
+    "      uint pa = pnadr(n, X - 8u, Y, big, pncn), ca, va;\n"
+    "      pname(pncn, big, colors, one, v16(pa), one ? 0u : v16(pa + 2u), ca, pal, hf, va, spr, scc);\n"
+    "    }\n"
     "    uint pm = pw - 1u;\n"
     "    X &= pm; Y &= pm;\n"
     "    if (hf != 0u) X = pm - X;\n"
