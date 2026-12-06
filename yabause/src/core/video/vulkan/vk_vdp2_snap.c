@@ -139,6 +139,7 @@ static int process(const V2Msg* m) {
     }
     case M_END: {
       const int display = (int)(m->val & 1), redo = (int)((m->val >> 1) & 1);
+      if (c_in_frame) { extern void vknbg_fin_image(int nl); vknbg_fin_image(max_lines()); }
       memcpy(&snap_regs, &end_regs, sizeof(Vdp2));
       memcpy(&vk_Vdp2ExternalSnap, &ext_end, sizeof(ext_end));
       vk_snap_vdp1_tvmr = end_tvmr;
@@ -227,7 +228,17 @@ static void push(u8 type, u8 size, u16 line, u32 addr, u32 val) {
   __atomic_store_n(&ring_head, head + 1, __ATOMIC_RELEASE);
 }
 
+/* Rendu oracle (vk_oracle.c, KRONOS_ORACLE) : il reçoit les mêmes commandes, relevées ici. */
+extern int vk_oracle_actif(void);
+extern void vk_oracle_ecriture(int cram, int size, u32 addr, u32 val);
+extern int vk_oracle_veut_resync(void);
+extern void vk_oracle_resync(const u8* vram, const u8* cram_t2);
+extern void vk_oracle_ligne(int line, const Vdp2* r);
+extern void vk_oracle_fin_image(void);
+static int oracle_on = 0;
+
 static void v2_msg_write(int cram, int size, u32 addr, u32 val) {
+  if (oracle_on) vk_oracle_ecriture(cram, size, addr, val);
   push(cram ? M_CRAM : M_VRAM, (u8)size, 0, addr, val);
 }
 
@@ -253,6 +264,7 @@ static void v2_line(int line) {
   if (line == 0) {
     wait_stops();  /* fil VDP2 arrêté depuis la fin d'image */
     if (cb_prologue) cb_prologue();
+    if (oracle_on && (g_vdp2_msg_resync || ring_overflow || vk_oracle_veut_resync())) vk_oracle_resync(Vdp2Ram, Vdp2ColorRam);
     if (g_vdp2_msg_resync || ring_overflow) {
       /* tout ce qui est en file est déjà dans la mémoire vivante */
       ring_tail = ring_head = 0;
@@ -268,12 +280,14 @@ static void v2_line(int line) {
   }
   memcpy(&line_regs[line], &Vdp2Lines[line], sizeof(Vdp2));
   memcpy(&line_cs[line], &cell_scroll_data[line], sizeof(struct CellScrollData));
+  if (oracle_on) vk_oracle_ligne(line, &Vdp2Lines[line]);
   push(M_LINE, 0, (u16)line, 0, 0);
   wake();
 }
 
 static void ensure_started(void) {
   read_env();
+  oracle_on = vk_oracle_actif();
   if (!vk_Vdp2RamSnap) vk_Vdp2RamSnap = (u8*)calloc(1, 0x100000);
   if (!vk_Vdp2ColorRamSnap) vk_Vdp2ColorRamSnap = (u8*)calloc(1, 0x1000);
   if (!ring) ring = (V2Msg*)malloc(sizeof(V2Msg) * V2_RING);
@@ -303,6 +317,7 @@ void vk_vdp2_frame_end(int display, int redo) {
   end_tvmr = Vdp1Regs->TVMR;
   Vdp2Ram_Updated = 0;
   resume();  /* après vk_vdp2_sync */
+  if (oracle_on) vk_oracle_fin_image();
   push(M_END, 0, 0, 0, (u32)(display | (redo << 1)));
   ++stops_pending;
   main_paused = 1;

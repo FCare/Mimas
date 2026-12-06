@@ -132,6 +132,9 @@ list(APPEND SOURCES
   ${SRC}/core/video/vulkan/vk_vdp1.c
   ${SRC}/core/video/vulkan/vk_nbg.c
   ${SRC}/core/video/vulkan/vk_vdp2_snap.c
+  ${SRC}/core/video/vulkan/vk_oracle.c
+  ${SRC}/core/video/vulkan/vk_oracle_vdp1.c
+  ${SRC}/core/video/oracle/vdp2_oracle.c
   ${SRC}/core/video/vulkan/vk_vdp1_fil.c
   ${SRC}/core/video/vulkan/vidcs.c
   ${SRC}/core/video/vulkan/vdp1_compute.c

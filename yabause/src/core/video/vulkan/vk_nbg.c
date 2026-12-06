@@ -45,7 +45,7 @@ extern Ygl* _Ygl;
 extern u8* vk_Vdp2RamSnap;          /* VRAM du fil VDP2 (vk_vdp2_snap.c) */
 extern Vdp2 vk_Vdp2LinesSnap[270];  /* registres par ligne du fil VDP2 */
 extern int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);  /* vidcs.c */
-extern u32 vk_cap_win[2][512], vk_cap_lcraw[512];  /* vidcs.c : fenêtres et mot de couleur de ligne relevés par rangée */
+extern u32 vk_cap_win[2][512], vk_cap_lcraw[512], vk_cap_bkraw[512];  /* vidcs.c : fenêtres et mot de couleur de ligne relevés par rangée */
 
 #define NBG_ROW 192u                 /* mots par ligne : 144 registres, 4 de drapeaux, 32 de rotation, fenêtres, couleur de ligne */
 #define NBG_LINES 270u
@@ -55,6 +55,18 @@ extern u32 vk_cap_win[2][512], vk_cap_lcraw[512];  /* vidcs.c : fenêtres et mot
 #define NBG_VRAM_SIZE 0x100000u
 #define NBG_MAX_FRAMES 8
 
+
+/* Composition exacte (vk_compose_exacte.inc, d'après le cœur MiSTer) : 1 par défaut ;
+   KRONOS_VDP2_COMPOSE=ancienne garde l'ancienne composition et l'ancien format des cibles des
+   plans. */
+int vk_compo_exacte(void) {
+  static int on = -1;
+  if (on < 0) {
+    const char* e = getenv("KRONOS_VDP2_COMPOSE");
+    on = !(e && !strcmp(e, "ancienne"));
+  }
+  return on;
+}
 
 /* ------------------------------------------------------------------------- */
 /* Relevé des écritures en VRAM (fil VDP2)                                    */
@@ -164,11 +176,34 @@ static inline int32_t rc_coord(uint32_t w16) { return (int32_t)((uint32_t)sext(w
 static inline int32_t mult_rc(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * (int64_t)b) >> 16); }
 static struct { int32_t xst, yst; int64_t kay; } rot_acc[2];
 
+static void rot_row(int row, const Vdp2* r);
+static int rot_disp;   /* affichage en service (MiSTer DISP_INT : pas de lecture des paramètres sinon) */
 void vknbg_rot_line(int L) {
   if (L <= 0 || L >= (int)NBG_LINES || !vk_Vdp2RamSnap) return;
-  const int row = L - 1;  /* la ligne L de l'émulation affiche la rangée L - 1 */
   const Vdp2* r = &vk_Vdp2LinesSnap[L];
+  if (L == 1) rot_disp = (vk_Vdp2LinesSnap[0].TVMD & 0x8000) != 0;
+  if (!(r->TVMD & 0x8000)) rot_disp = 0;
+  if (!rot_disp) return;
   if (!(r->BGON & 0x30)) return;
+  rot_row(L - 1, r);  /* la ligne L de l'émulation affiche la rangée L - 1 */
+}
+/* Fin d'image (VBlankIN) : dernière rangée, avec les registres de la dernière ligne et la VRAM de
+   ce moment, accumulateurs avancés d'une ligne de plus (elle gardait les paramètres d'une image
+   précédente ; écart relevé par l'oracle). */
+void vknbg_fin_image(int nl) {
+  if (nl <= 0 || nl > (int)NBG_LINES) return;
+  vknbg_rec_line(nl);   /* écritures de la dernière ligne : bande de la dernière rangée */
+  if (!vk_Vdp2RamSnap) return;
+  const Vdp2* r = &vk_Vdp2LinesSnap[nl - 1];
+  /* seulement si la rangée est affichée : en NTSC 224 lignes (VBlankLineCount = 225), la ligne 224
+     a déjà rendu la rangée 223 ; calculer la rangée 224 avançait les accumulateurs d'une ligne de
+     trop, faux si RBG0 s'allume en cours d'image suivante (écart relevé par l'oracle au banc) */
+  const unsigned vres = (vk_Vdp2LinesSnap[0].TVMD >> 4) & 3;
+  const int rangees = vres == 2 ? 256 : vres ? 240 : 224;
+  if (nl - 1 >= rangees) return;
+  if (rot_disp && (r->BGON & 0x30)) rot_row(nl - 1, r);
+}
+static void rot_row(int row, const Vdp2* r) {
   for (int s = 0; s < 2; ++s) {
     const uint32_t t = ((((uint32_t)(r->RPTA.part.U & 7) << 16) | r->RPTA.part.L) << 1 & 0x7FF7C) + (s ? 0x80 : 0);
     const int32_t Xst = rc_int_frac(snap32(t), 13), Yst = rc_int_frac(snap32(t + 4), 13), Zst = rc_int_frac(snap32(t + 8), 13);
@@ -183,15 +218,13 @@ void vknbg_rot_line(int L) {
     const int32_t kx = sext(snap32(t + 0x4C) & 0xFFFFFF, 24), ky = sext(snap32(t + 0x50) & 0xFFFFFF, 24);
     const uint32_t KAst = snap32(t + 0x54) & 0xFFFFFFC0;
     const int32_t DKAst = rc_int_frac(snap32(t + 0x58), 10), DKAx = rc_int_frac(snap32(t + 0x5C), 10);
-    if (row == 0) {
-      rot_acc[s].xst = Xst;
-      rot_acc[s].yst = Yst;
-      rot_acc[s].kay = 0;
-    } else {
-      rot_acc[s].xst = (int32_t)((uint32_t)rot_acc[s].xst + (uint32_t)DXst);
-      rot_acc[s].yst = (int32_t)((uint32_t)rot_acc[s].yst + (uint32_t)DYst);
-      rot_acc[s].kay += DKAst;
-    }
+    /* première rangée : table ; ensuite accumulateurs, sauf si RPRCTL demande la relecture
+       (manuel corrigé, RxXSTRE, RxYSTRE, RxKASTRE ; Mednafen ; vdp2.c remet le registre à 0) */
+    const unsigned rprctl = (unsigned)r->RPRCTL >> (s ? 8 : 0);
+    rot_acc[s].xst = (row == 0 || (rprctl & 1)) ? Xst : (int32_t)((uint32_t)rot_acc[s].xst + (uint32_t)DXst);
+    rot_acc[s].yst = (row == 0 || (rprctl & 2)) ? Yst : (int32_t)((uint32_t)rot_acc[s].yst + (uint32_t)DYst);
+    if (row == 0 || (rprctl & 4)) rot_acc[s].kay = 0;
+    else rot_acc[s].kay += DKAst;
     const int32_t xs = rot_acc[s].xst, ys = rot_acc[s].yst;
     int32_t* o = &vk_rot_rows[row][s * 16];
 #define ADD3(a, b, c) ((int32_t)((uint32_t)(a) + (uint32_t)(b) + (uint32_t)(c)))
@@ -266,16 +299,20 @@ static const char kPlaneCommon[] =
     "  }\n"
     "}\n"
     /* 4.3 : point du motif ou du bitmap, fonctions spéciales (11.2, 12.3), puis format de la
-       composition. n : écran pour SFSEL, SFPRMD et SFCCMD (0 à 3 NBG, 4 RBG0) ; craof : décalage
-       d'adresse de CRAM. */
+       composition exacte (vk_compose_exacte.inc) : rouge, vert, bleu = couleur sur 24 bits (point
+       RVB) ou indice de CRAM sur 11 bits, décalage compris (point en palette) ; alpha = priorité
+       (bits 7-5), calcul de couleur permis par les fonctions spéciales (bit 4), palette (bit 3),
+       point présent (bit 0). n : écran pour SFSEL, SFPRMD et SFCCMD (0 à 3 NBG, 4 RBG0) ;
+       craof : décalage d'adresse de CRAM. MiSTer : MakeDotData, SFCMatch (bits 3 à 1 du point, la
+       couleur sur 24 bits pour un point RVB), priorité et calcul de couleur spéciaux. */
     "vec4 finish(uint n, uint colors, uint adr, uint idx, uint pal, uint spr, uint scc, uint prio, uint a8, uint tpoff, uint craof) {\n"
     "  uint v, col, dot;\n"
     "  bool rgb = false, vis;\n"
     "  if (colors == 0u) { v = v8(adr + (idx >> 1)); v = (idx & 1u) != 0u ? v & 15u : v >> 4; vis = (v != 0u || tpoff != 0u); col = (pal << 4) | v; dot = v; }\n"
     "  else if (colors == 1u) { v = v8(adr + idx); vis = (v != 0u || tpoff != 0u); col = ((pal >> 4) << 8) | v; dot = v; }\n"
     "  else if (colors == 2u) { v = v16(adr + idx * 2u) & 0x7FFu; vis = (v != 0u || tpoff != 0u); col = v; dot = v; }\n"
-    "  else if (colors == 3u) { v = v16(adr + idx * 2u); vis = ((v & 0x8000u) != 0u || tpoff != 0u); col = ((v & 0x1Fu) << 3) | ((v & 0x3E0u) << 6) | ((v & 0x7C00u) << 9); rgb = true; dot = v; }\n"
-    "  else { v = v32(adr + idx * 4u); vis = ((v & 0x80000000u) != 0u || tpoff != 0u); col = v & 0xFFFFFFu; rgb = true; dot = v; }\n"
+    "  else if (colors == 3u) { v = v16(adr + idx * 2u); vis = ((v & 0x8000u) != 0u || tpoff != 0u); col = ((v & 0x1Fu) << 3) | ((v & 0x3E0u) << 6) | ((v & 0x7C00u) << 9); rgb = true; dot = col; }\n"
+    "  else { v = v32(adr + idx * 4u); vis = ((v & 0x80000000u) != 0u || tpoff != 0u); col = v & 0xFFFFFFu; rgb = true; dot = col; }\n"
     "  if (!vis) return vec4(0.0);\n"
     "  if (!rgb) col = (col + (craof << 8)) & 0x7FFu;\n"
     "  uint code = (R(0x26u) >> (((R(0x24u) >> n) & 1u) != 0u ? 8u : 0u)) & 0xFFu;\n"
@@ -284,17 +321,26 @@ static const char kPlaneCommon[] =
     "  if (mpr == 1u) prio = (prio & 6u) | spr;\n"
     "  else if (mpr == 2u) prio = (prio & 6u) | (spr & match);\n"
     "  if (prio == 0u) return vec4(0.0);\n"
+    "#ifdef COMPO_ANCIENNE\n"
+    /* ancien format (KRONOS_VDP2_COMPOSE=ancienne) : couleur résolue par la CRAM de la ligne, bit de
+       calcul dans le bit bas du bleu, rapport et priorité dans l'alpha */
     "  uint cc = 1u;\n"
     "  vec4 cram = vec4(0.0);\n"
     "  if (!rgb) cram = texelFetch(s_color, ivec2(int(col), g_row), 0);\n"
     "  if (mcc == 1u) cc = scc;\n"
     "  else if (mcc == 2u) cc = scc & match;\n"
-    "  else if (mcc == 3u) cc = rgb ? ((dot >> (colors == 4u ? 31u : 15u)) & 1u) : (cram.a > 0.0 ? 1u : 0u);\n"
+    "  else if (mcc == 3u) cc = rgb ? ((v >> (colors == 4u ? 31u : 15u)) & 1u) : (cram.a > 0.0 ? 1u : 0u);\n"
     "  uint a = (a8 & 0xF8u) | prio;\n"
     "  if (rgb) return enc((a << 24) | (cc << 16) | (col & 0xFEFFFFu));\n"
-    /* palette : couleur de la CRAM de la ligne, bit de calcul dans le bit bas du bleu */
     "  uint blue = uint(cram.b * 255.0 + 0.5) & 0xFEu;\n"
     "  return vec4(cram.r, cram.g, float(blue | cc) / 255.0, float(a) / 255.0);\n"
+    "#else\n"
+    "  uint cc = 1u;\n"
+    "  if (mcc == 1u) cc = scc;\n"
+    "  else if (mcc == 2u) cc = scc & match;\n"
+    "  uint a = (prio << 5) | (cc << 4) | (rgb ? 0u : 8u) | 1u;\n"
+    "  return vec4(float(col & 0xFFu), float((col >> 8) & 0xFFu), float((col >> 16) & 0xFFu), float(a)) / 255.0;\n"
+    "#endif\n"
     "}\n";
 
 static const char kNbgBody[] =
@@ -337,11 +383,13 @@ static const char kNbgBody[] =
     "  else if (n == 1u) { big = (chctla >> 8) & 1u; colors = (chctla >> 12) & 3u; bitmap = (chctla >> 9) & 1u; bmsz = (chctla >> 10) & 3u; }\n"
     "  else if (n == 2u) { big = chctlb & 1u; colors = (chctlb >> 1) & 1u; }\n"
     "  else { big = (chctlb >> 4) & 1u; colors = (chctlb >> 5) & 1u; }\n"
-    /* table 4.x : plans qui ne peuvent plus s'afficher selon les couleurs de NBG0 et NBG1 */
-    "  uint c0 = (chctla >> 4) & 7u, c1 = (chctla >> 12) & 3u;\n"
-    "  if (n == 1u && (bgon & 1u) != 0u && c0 == 4u) return vec4(0.0);\n"
-    "  if (n == 2u && (bgon & 1u) != 0u && c0 >= 2u) return vec4(0.0);\n"
-    "  if (n == 3u && (((bgon & 1u) != 0u && c0 == 4u) || ((bgon & 2u) != 0u && c1 >= 2u))) return vec4(0.0);\n"
+    /* table 4.x : plans qui ne peuvent plus s'afficher selon les couleurs et la réduction de NBG0 et
+       NBG1, en service ou non (MiSTer, N1ON à N3ON, N0_REDUCE, N1_REDUCE) */
+    "  uint c0 = (chctla >> 4) & 7u, c1 = (chctla >> 12) & 3u, zm = R(0x98u);\n"
+    "  bool red0 = ((c0 & 1u) != 0u && (zm & 1u) != 0u) || (zm & 2u) != 0u, red1 = ((c1 & 1u) != 0u && (zm & 0x100u) != 0u) || (zm & 0x200u) != 0u;\n"
+    "  if (n == 1u && (c0 & 4u) != 0u) return vec4(0.0);\n"
+    "  if (n == 2u && ((c0 & 6u) != 0u || red0)) return vec4(0.0);\n"
+    "  if (n == 3u && ((c0 & 4u) != 0u || (c1 & 2u) != 0u || red1)) return vec4(0.0);\n"
     "  if (colors > 4u) return vec4(0.0);\n"
     /* cycles d'accès à la VRAM (règles de Kronos) : aucun accès aux motifs, ou aux noms de motif */
     "  if ((fl & 1u) == 0u) return vec4(0.0);\n"
@@ -544,18 +592,26 @@ static const char kRbgBody[] =
     "  int X, Y;\n"
     "  Coef c = rot(s, x, xf, X, Y);\n"
     "  uint kte = (R(0xB4u) >> (s * 8u)) & 1u;\n"
+    /* couleur de ligne tirée du coefficient (KLCE) : jeu choisi pour le point (A en mode 2), que le
+       point soit affiché ou non (MiSTer, RPxKLCE et RPxLCSD de R0_RP) ; la composition remplace les
+       7 bits bas de la couleur de ligne */
+    "#ifndef COMPO_ANCIENNE\n"
+    "  if (un == 0u && ((R(0xB4u) >> (s * 8u)) & 0x11u) == 0x11u) g_lncl = vec4(float(c.lcsd), 0.0, 0.0, 1.0) / 255.0;\n"
+    "#endif\n"
     "  if (un == 0u && rpmd == 2u && c.tp != 0u) {\n"
     "    s = 1u;\n"
     "    c = rot(1u, x, xf, X, Y);\n"
     "    kte = (R(0xB4u) >> 8) & 1u;\n"
     "  }\n"
     "  if ((c.tp & kte) != 0u) return vec4(0.0);\n"
-    /* couleur de ligne tirée du coefficient (KLCE) */
+    "#ifdef COMPO_ANCIENNE\n"
     "  if (kte != 0u && ((R(0xB4u) >> (s * 8u)) & 0x10u) != 0u) {\n"
     "    uint flag = ((R(0x0Eu) >> 12) & 3u) == 1u ? 0x780u : 0x380u;\n"
     "    uint w = cramw((regs[g_base + 186u] & flag) | c.lcsd);\n"
     "    g_lncl = vec4(float(w & 0x1Fu) / 31.0, float((w >> 5) & 0x1Fu) / 31.0, float((w >> 10) & 0x1Fu) / 31.0, 0.0);\n"
     "  }\n"
+    "#endif\n"
+
     "  uint ux = uint(X) & 0xFFFFu, uy = uint(Y) & 0xFFFFu;\n"
     "  uint plszr = R(0x3Au) >> (8u + s * 4u);\n"
     "  uint plsz = plszr & 3u, over = (plszr >> 2) & 3u;\n"
@@ -662,6 +718,8 @@ static struct {
 } N;
 
 VkImageView vknbg_lncl_view(int k) { return N.lncl[k & 1].view; }
+/* Tampon des registres par rangée de l'image `frame` (lu aussi par la composition exacte). */
+VkBuffer vknbg_regs_buffer(unsigned frame) { return frame < NBG_MAX_FRAMES ? N.stage[frame].buffer : VK_NULL_HANDLE; }
 
 static int nbg_buffer(NbgBuffer* b, VkDeviceSize size, VkBufferUsageFlags usage, int host) {
   memset(b, 0, sizeof(*b));
@@ -794,14 +852,18 @@ static int nbg_init(unsigned nframes) {
   VkShaderModule vs = kvk_compile_glsl(kNbgVert, VK_SHADER_STAGE_VERTEX_BIT, "plans NBG (sommets)");
   VkShaderModule rfs = VK_NULL_HANDLE;
   {
-    char* rsrc = (char*)malloc(sizeof(kPlaneCommon) + sizeof(kRbgBody));
-    strcpy(rsrc, kPlaneCommon);
+    char* rsrc = (char*)malloc(sizeof(kPlaneCommon) + sizeof(kRbgBody) + 64);
+    strcpy(rsrc, "#version 450\n");
+    if (!vk_compo_exacte()) strcat(rsrc, "#define COMPO_ANCIENNE\n");
+    strcat(rsrc, kPlaneCommon + 13);
     strcat(rsrc, kRbgBody);
     rfs = kvk_compile_glsl(rsrc, VK_SHADER_STAGE_FRAGMENT_BIT, "plans RBG");
     free(rsrc);
   }
-  char* src = (char*)malloc(sizeof(kPlaneCommon) + sizeof(kNbgBody));
-  strcpy(src, kPlaneCommon);
+  char* src = (char*)malloc(sizeof(kPlaneCommon) + sizeof(kNbgBody) + 64);
+  strcpy(src, "#version 450\n");
+  if (!vk_compo_exacte()) strcat(src, "#define COMPO_ANCIENNE\n");
+  strcat(src, kPlaneCommon + 13);
   strcat(src, kNbgBody);
   VkShaderModule fs = kvk_compile_glsl(src, VK_SHADER_STAGE_FRAGMENT_BIT, "plans NBG");
   free(src);
@@ -985,9 +1047,15 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
      précède l'image : 225 lignes relevées pour 224 affichées) : elle prend les registres
      relevés à la fin de la ligne r + 1. Vérifié au banc matériel (changements en cours
      d'image, attendus du cœur MiSTer). */
+  /* Affichage (TVMD.DISP) : coupé aussitôt, rétabli seulement au retour vertical suivant (MiSTer
+     DISP_INT, Mednafen InternalVB) : l'état d'entrée est celui de la ligne 0 (après le retour
+     vertical), puis une rangée dont la ligne coupe l'affichage le coupe jusqu'à la fin de l'image.
+     Écart relevé par l'oracle au banc matériel (scènes mises en place affichage coupé). */
+  int disp_int = (vk_Vdp2LinesSnap[0].TVMD & 0x8000) != 0;
   for (int i = 0; i < nl; ++i) {
     uint32_t* row = rows + (size_t)i * NBG_ROW;
     const Vdp2* r = &vk_Vdp2LinesSnap[i + 1 < nl ? i + 1 : nl - 1];
+    if (!(r->TVMD & 0x8000)) disp_int = 0;
     if (i > 0 && i + 1 < nl && vk_regs_same(r, r - 1)) {
       memcpy(row, row - NBG_ROW, NBG_ROW * 4);
     } else {
@@ -997,14 +1065,21 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
       if ((r->BGON & 0x30) != 0x30) mask |= r->BGON & 0xF;
       rbg_mask |= r->BGON & 0x30;
     }
-    if (rbg_on && (r->BGON & 0x30)) {
-      /* paramètres de rotation, fenêtres et mot de l'écran de couleur de ligne de la rangée */
-      const int p = (i << rsh) < 512 ? (i << rsh) : 511;
-      memcpy(row + 152, vk_rot_rows[i], 32 * 4);
+    {
+      /* fenêtres, mot de l'écran de couleur de ligne et du fond de la rangée (de ses deux rangées
+         d'image en double densité : 184 à 187, puis 188 à 191) */
+      const int p = (i << rsh) < 512 ? (i << rsh) : 511, q = p + rsh < 512 ? p + rsh : 511;
       row[184] = vk_cap_win[0][p];
       row[185] = vk_cap_win[1][p];
       row[186] = vk_cap_lcraw[p];
+      row[187] = vk_cap_bkraw[p];
+      row[188] = vk_cap_win[0][q];
+      row[189] = vk_cap_win[1][q];
+      row[190] = vk_cap_lcraw[q];
+      row[191] = vk_cap_bkraw[q];
     }
+    if (rbg_on && (r->BGON & 0x30)) memcpy(row + 152, vk_rot_rows[i], 32 * 4);   /* paramètres de rotation */
+    row[0] = disp_int ? (row[0] | 0x8000u) : (row[0] & ~0x8000u);
   }
   if (!rbg_on) rbg_mask = 0;
 

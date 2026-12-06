@@ -291,6 +291,7 @@ SpriteMode setupBlend(Vdp2 *varVdp2Regs, int layer) {
   return ret;
 }
 
+extern int vk_compo_exacte(void);
 u32 * YglGetColorRamPointer(int line) {
   return &_Ygl->cram_tex_buf[2048*line];
 }
@@ -326,7 +327,11 @@ void syncVDP2ColorLine(int line) {
         if (tmp1 & 0x8000) alpha = 0xF8;
         // 1024 couleurs : l'indice est replié sur 10 bits, les deux moitiés de la table portent
         // les mêmes couleurs (MiSTer et Mednafen, ColorCache en mode RGB888)
-        buf[(addr >> 2) & 0x3FF] = buf[((addr >> 2) & 0x3FF) | 0x400] = SAT2YAB2(alpha, tmp1, tmp2);
+        /* composition exacte : bleu sur 8 bits (SAT2YAB2 perd son bit bas, dont l'ancienne
+           composition se servait ; écart relevé par l'oracle en CRAM mode 2) */
+        u32 c = SAT2YAB2(alpha, tmp1, tmp2);
+        if (vk_compo_exacte()) c = (c & ~0x00FF0000u) | ((tmp1 & 0xFF) << 16);
+        buf[(addr >> 2) & 0x3FF] = buf[((addr >> 2) & 0x3FF) | 0x400] = c;
         break;
       }
       default:

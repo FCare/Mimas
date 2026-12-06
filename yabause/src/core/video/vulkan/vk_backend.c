@@ -377,6 +377,10 @@ static VkPipeline make_graphics(const KvkGraphicsDesc* d) {
 }
 
 
+extern int vk_compo_exacte(void);
+extern VkBuffer vknbg_regs_buffer(unsigned frame);
+#include "vk_compose_exacte.inc"
+
 static VkPipeline compose_pipeline(int index) {
   for (int i = 0; i < R.ncompose; ++i)
     if (R.compose[i].index == index) return R.compose[i].pipeline;
@@ -883,6 +887,45 @@ int VIDCSStateDisplayRead(u8** pix, unsigned* w, unsigned* h) {
   return *pix != NULL;
 }
 
+/* Rendu oracle (vk_oracle.c) : la sortie de la composition d'une image à comparer est recopiée
+   dans un tampon visible du processeur par la commande de l'image elle-même, et lue quand son
+   emplacement de trame revient (le GPU l'a alors exécutée). Pas de soumission à part ni
+   d'attente de tout le GPU : la relecture suit l'ordre des commandes de l'hôte (une relecture
+   hors de la commande de l'image, avec vkDeviceWaitIdle, lisait parfois une sortie pas encore
+   composée — sortie noire de Sega Rally — et se bloquait de temps en temps). */
+static struct { KvkBuffer buf; size_t taille; long numero; unsigned w, h; } ox[KVK_MAX_FRAMES];
+extern int vk_oracle_veut(long numero);
+
+static void ox_enregistrer(VkCommandBuffer cmd, unsigned slot, long numero) {
+  const size_t bytes = (size_t)R.out.width * R.out.height * 4;
+  if (ox[slot].taille != bytes) {
+    if (ox[slot].taille) buffer_destroy(&ox[slot].buf);
+    ox[slot].taille = 0;
+    if (!buffer_create(&ox[slot].buf, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return;
+    ox[slot].taille = bytes;
+  }
+  kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  VkBufferImageCopy region = {0};
+  region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  region.imageSubresource.layerCount = 1;
+  region.imageExtent.width = R.out.width;
+  region.imageExtent.height = R.out.height;
+  region.imageExtent.depth = 1;
+  vkCmdCopyImageToBuffer(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, ox[slot].buf.buffer, 1, &region);
+  kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+  mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+  vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+  ox[slot].numero = numero;
+  ox[slot].w = R.out.width;
+  ox[slot].h = R.out.height;
+}
+
 /* Chargement : la sortie reprendra ces pixels à sa prochaine image (si sa taille est la
    même ; sinon elle part du noir). w = h = 0 : rien à reprendre. */
 void VIDCSStateDisplayRestore(const u8* pix, unsigned w, unsigned h) {
@@ -923,6 +966,9 @@ static int disp_restore(VkCommandBuffer cmd) {
 }
 
 static void vk_render_deinit(void) {
+  cx_deinit();
+  for (int i = 0; i < KVK_MAX_FRAMES; ++i)
+    if (ox[i].taille) { buffer_destroy(&ox[i].buf); ox[i].taille = 0; ox[i].numero = 0; }
   buffer_destroy(&disp_stage);
   disp_pending = 0;
   if (!g_vk.device || !R.ready) return;
@@ -1360,6 +1406,11 @@ static void compose_state(ComposeState* st, Vdp2* regs, const int* drawScreen, i
    données par ligne, 3 enregistrement des plans et de la composition. */
 unsigned long long g_tm_render_ns[4];
 static unsigned long long rnd_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
+extern int vk_oracle_actif(void);
+extern void vk_oracle_rendre(long numero);
+extern void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero);
+extern void vk_oracle_bilan(void);
+static long g_compose_numero = 0;   /* images composées (rendu oracle) */
 void VIDCSRender(Vdp2* varVdp2Regs) {
   unsigned long long rt0 = rnd_now(), rt1 = rt0, rt2 = rt0, rt3 = rt0;
   if (!R.ready || !g_vk.iface) return;
@@ -1371,10 +1422,19 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   /* Le tracé VDP1 en attente part avant la composition, qui le lit. */
   vk_vdp1_sync();
   vk1_flush(0);
+  if (vk_oracle_actif()) vk_oracle_rendre(g_compose_numero + 1);
   rt1 = rnd_now();
   g_vk.iface->wait_sync_index(g_vk.iface->handle);
   rt2 = rnd_now();
   KvkFrame* fr = &R.frame[g_vk.iface->get_sync_index(g_vk.iface->handle) % R.nframes];
+  {
+    /* rendu oracle : la commande précédente de cet emplacement est exécutée, sa sortie recopiée */
+    const unsigned slot = (unsigned)(fr - R.frame);
+    if (ox[slot].numero > 0 && ox[slot].taille) {
+      vk_oracle_comparer((const u8*)ox[slot].buf.mapped, ox[slot].w, ox[slot].h, ox[slot].numero);
+      ox[slot].numero = 0;
+    }
+  }
   VkCommandBuffer cmd = fr->cmd;
   vkResetCommandBuffer(cmd, 0);
   VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -1413,7 +1473,8 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   }
 
   int composed = 0;
-  if ((varVdp2Regs->TVMD & 0x8000) != 0) {
+  /* composition exacte : aussi affichage coupé (le fond si BDCLMD, MiSTer et Mednafen ; l'ancienne rendait du noir) */
+  if ((varVdp2Regs->TVMD & 0x8000) != 0 || vk_compo_exacte()) {
     upload_frame(cmd, fr, varVdp2Regs);
     rt3 = rnd_now();
 
@@ -1476,7 +1537,16 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
       write_image_desc_layout(fr->comp_set, 12, vk1_mesh_view(_Ygl->readframe), VK_IMAGE_LAYOUT_GENERAL);
     }
 
-    {
+    if (vk_compo_exacte() && nbg_mask >= 0 && ncs > 0) {
+      /* composition exacte (vk_compose_exacte.inc) : une passe, registres de chaque rangée */
+      int on = 0;
+      for (int i = 0; i < 6; ++i) if (drawScreen[i]) on |= 1 << i;
+      if (Vdp2External.disptoggle & (1 << SPRITE)) on |= 0x40;
+      const VkImageView l6[6] = {R.layer[NBG0].view, R.layer[NBG1].view, R.layer[NBG2].view, R.layer[NBG3].view,
+                                 R.layer[RBG0].view, R.layer[RBG1].view};
+      composed = cx_render(cmd, (unsigned)(fr - R.frame), ow, oh, on, l6, vknbg_lncl_view(0),
+                           vk1_ready() ? vk1_fb_view(_Ygl->readframe) : VK_NULL_HANDLE, &cst[0].u);
+    } else {
       const int nl = cstart[ncs];
       int began = 0;
       for (int k = 0; k < ncs; ++k) {
@@ -1588,6 +1658,9 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   }
   R.shown_w = shown->width;
   R.shown_h = shown->height;
+  g_compose_numero++;
+  if (vk_oracle_actif() && vk_oracle_veut(g_compose_numero) && R.out.image)
+    ox_enregistrer(cmd, (unsigned)(fr - R.frame), g_compose_numero);
   kvk_timer_end(&frame_timer[fr - R.frame], cmd);
   vkEndCommandBuffer(cmd);
 
@@ -1629,8 +1702,10 @@ static void vdp1_ensure(void) {
 GLuint GetCSVDP1fb(int id) { return (GLuint)(id == 0 ? get_vdp1_tex(_Ygl->readframe) : get_vdp1_mesh(_Ygl->readframe)); }
 
 /* Même logique que yglcs.c. */
+extern void vk_oracle_v1_effacer(int id);
 int VIDCSEraseWriteVdp1(int id) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
+  vk_oracle_v1_effacer(id);  /* rendu oracle, mode B (sans effet sinon) */
   float col[4] = {0.0f};
   if (!vk1_ready()) return 0;
   _Ygl->vdp1_stencil_mode = 0;
