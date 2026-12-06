@@ -724,3 +724,15 @@ serait vers 160 ; la simulation de MiSTer ne joue pas encore les changements en 
 2 vérifications (`rom/trace.c`) : 40 polygones plein écran puis un petit polygone ; juste après l'ordre de
 tracé, son point n'est pas encore dans le tampon relu par le processeur, il y est après CEF (le VDP1 du
 cœur MiSTer met plus d'une image pour les 40 premiers). Kronos est conforme.
+
+### Sprites en entrelacé (6 décembre)
+
+Trois scènes (`E SPRITES 320X224`, `E ENTRELACE DOUBLE SPRITES`, `E ENTRELACE SIMPLE SPRITES`) : un tampon
+de sprites tracé une fois, sans double entrelacement du VDP1, affiché en 224 lignes, en double densité
+(448 lignes) et en entrelacé simple ; attendu du VDP2 de MiSTer simulé, qui en double densité montre
+chaque ligne du tampon deux fois. Kronos n'affiche aucun sprite en double densité (écart de 92 000
+points) et s'écarte de 1520 points en entrelacé simple ; il est conforme en 224 lignes.
+
+Contrôle ajouté dans `barres()` (« BARRES DANS LE TAMPON ») : le tampon de tracé relu doit porter la
+première barre. Il a montré qu'une passe partielle sans la tranche 1 laisse le VDP1 sans tracé (ses
+sprites restent ceux d'avant) ; en passe complète, les 20 contrôles sont conformes.

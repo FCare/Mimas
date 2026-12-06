@@ -32,6 +32,9 @@ static void vide_sprites(void) {
   c[16] = 4; c[18] = 0x00C0; c[24] = 511; c[26] = 511; c[27] = 255; c[29] = 255;   // polygone 0000 sur tout le tampon
   c[32] = 0x8000;
   REG16(0x25D00004) = 1;
+  // CEF peut encore montrer la fin du tracé précédent : attendre qu'il retombe, puis qu'il remonte
+  for (i = 0; i < 20000; i++)
+    if (!(REG16(0x25D00010) & 2)) break;
   for (i = 0; i < 2000000; i++)
     if (REG16(0x25D00010) & 2) break;
   bm_etat_tampon();
@@ -63,8 +66,18 @@ static void barres(const u16 *v, int y0, int y1) {
   }
   c[n * 16] = 0x8000;
   REG16(0x25D00004) = 1;
+  // CEF peut encore montrer la fin du tracé précédent : attendre qu'il retombe, puis qu'il remonte
+  for (i = 0; i < 20000; i++)
+    if (!(REG16(0x25D00010) & 2)) break;
   for (i = 0; i < 2000000; i++)
     if (REG16(0x25D00010) & 2) break;
+  // contrôle : le tampon de tracé relu par le processeur porte bien la première barre (en mode manuel,
+  // le processeur lit le tampon où le VDP1 trace, manuel VDP1 chapitre 4)
+  for (k = 0; k < 8; k++)
+    if (v && v[k]) {
+      bm_verifie("BARRES DANS LE TAMPON", v[k], REG16(0x25C80000 + ((u32)((y0 + y1) / 2) * 512 + (u32)(k * 40 + 20)) * 2));
+      break;
+    }
   bm_etat_tampon();
   attente_vblank();
   REG16(0x25D00002) = 3;
@@ -102,6 +115,9 @@ static void trace8(int x0, int y0, int x1, int y1, u16 c) {
   q[26] = (u16)x1; q[27] = (u16)y1; q[28] = (u16)x0; q[29] = (u16)y1;
   q[32] = 0x8000;
   REG16(0x25D00004) = 1;
+  // CEF peut encore montrer la fin du tracé précédent : attendre qu'il retombe, puis qu'il remonte
+  for (i = 0; i < 20000; i++)
+    if (!(REG16(0x25D00010) & 2)) break;
   for (i = 0; i < 2000000; i++)
     if (REG16(0x25D00010) & 2) break;
 }
@@ -1074,7 +1090,10 @@ void tests_plans(void) {
   // accès VRAM aux temps T0 et T1 seulement (les seuls avec T2 et T3 en haute résolution), sprites
   // vides ; fenêtre W0 dont les coordonnées horizontales comptent en points de haute résolution (8.1).
   {
-    static const struct { const char *nom; u16 tvmd; u8 fen; } m[] = {
+    static const struct { const char *nom; u16 tvmd; u8 fen, spr; } m[] = {
+      // sprites en double densité : tampon du VDP1 tracé une fois, sans double entrelacement, et laissé tel
+      // quel (pas de changement de tampon) ; attendu du VDP2 de MiSTer simulé
+      {"E SPRITES 320X224", 0x8000, 0, 1}, {"E ENTRELACE DOUBLE SPRITES", 0x80C0, 0, 1}, {"E ENTRELACE SIMPLE SPRITES", 0x8080, 0, 1},
       {"E 352X224", 0x8001, 0}, {"E 320X240", 0x8010, 0}, {"E 352X240", 0x8011, 0},
       {"E 640X224", 0x8002, 0}, {"E 704X224", 0x8003, 0}, {"E 704X240", 0x8013, 0},
       {"E 352X240 FENETRE", 0x8011, 1}, {"E 704X224 FENETRE", 0x8003, 1}, {"E 640X240 FENETRE", 0x8012, 1},
@@ -1091,6 +1110,10 @@ void tests_plans(void) {
       int haute = (m[k].tvmd & 2) != 0;
       if (((m[k].tvmd >> 4) & 3) == 2 && !(REG16(0x25F80004) & 1)) continue;   // 256 lignes hors PAL : interdit
       v2w(0x20, 0);
+      if (m[k].spr) {
+        static const u16 spr[8] = {0x0200, 0x4A01, 0x9202, 0xDA03, 0x2204, 0x6A05, 0xB206, 0xFA07};
+        barres(spr, 40, 183);
+      }
       pose_cram(0);
       remplit_plan(PLAN_A, 0, 0, 0, 1);
       remplit_plan(PLAN_B, 0, 0, 0, 1);
@@ -1114,11 +1137,13 @@ void tests_plans(void) {
       // haute résolution : types de sprites de 8 bits (le VDP1 envoie un octet haut à FFH, qu'un type de 16 bits
       // prendrait pour un sprite opaque sur tout l'écran)
       v2w(0xE0, haute ? 0x0008 : 0x0000);
+      if (m[k].spr) { v2w(0xF0, 0x0606); v2w(0xF2, 0x0606); }
       v2w(0x00, m[k].tvmd);
       v2w(0x20, 0x0003);
       for (i = 0; m[k].nom[i]; i++) nom[i] = m[k].nom[i];
       nom[i] = 0;
-      sc_modele(nom, "VDP2 3.1");
+      if (m[k].spr) { sc_modele_sim(nom, "VDP2 3.1"); vide_sprites(); v2w(0xF0, 0); v2w(0xF2, 0); }
+      else sc_modele(nom, "VDP2 3.1");
       scene++;
       v2w(0x00, 0x8000);
       v2w(0xD0, 0);
