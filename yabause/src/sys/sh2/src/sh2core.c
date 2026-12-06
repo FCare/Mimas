@@ -59,6 +59,7 @@ int DMAProc(SH2_struct *context, int cycles );
 
 SH2_struct *g_ahead_cpu = NULL;
 u8 g_ahead_stop = 0;
+u32 g_ahead_chain = 0;
 int (*SH2AheadHook)(SH2_struct *target, int what, u32 lim, u8 irl, u8 vec) = NULL;
 void (*SH2AheadExecHook)(SH2_struct *sh, u32 cycles) = NULL;
 void SH2IntcSetIrlNow(SH2_struct *sh, u8 irl, u8 d)

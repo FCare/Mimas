@@ -597,6 +597,7 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
       context->timersEnd = context->cycles;
       units++;
     }
+    const u8 dni0 = context->doNotInterrupt;   // avance privée défaite : la chaîne non interruptible reste à finir
     context->doNotInterrupt = 0;
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
@@ -621,6 +622,8 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
         context->busQ = busQ0; context->busUntil = busUntil0; context->scuUntil = scuUntil0;
         context->fetchNext = fetchNext0;
         context->cycles = context->instrStart;
+        context->doNotInterrupt = dni0;
+        if (dni0) g_ahead_chain = context->timersEnd + (u32)context->frameOff;   // début de la chaîne (yabause.c)
         context->isBlocked = 0;
         context->target_cycles = 0;
         return;

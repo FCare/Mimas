@@ -643,6 +643,9 @@ void SH2BusFrameStart(u32 frame_cycles);                 // début d'image : le 
    d'interruption : what 1) : il revient en arrière et diffère l'effet (rend 1) ou rend 0. */
 extern SH2_struct *g_ahead_cpu;
 extern u8 g_ahead_stop;
+/* instruction défaite par l'avance alors qu'elle suivait sans interruption possible la précédente
+   (doNotInterrupt resté posé) : instant du début de cette chaîne, où la référence l'aurait exécutée */
+extern u32 g_ahead_chain;
 extern int (*SH2AheadHook)(SH2_struct *target, int what, u32 lim, u8 irl, u8 vec);
 extern void (*SH2AheadExecHook)(SH2_struct *sh, u32 cycles);   // interpréteur, exécution rejouable (sh2int.c)
 static INLINE int SH2AheadBlock(SH2_struct *c) {
