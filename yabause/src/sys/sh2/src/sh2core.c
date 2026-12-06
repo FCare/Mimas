@@ -737,9 +737,11 @@ void SH2BusWrite(SH2_struct *sh, int kind, int size) {
   }
 }
 
+#define DMAC_ACTIVE(c) (!((c)->onchip.DMAOR & 0x6) && ((((c)->onchip.CHCR0 & 0x3) == 0x01) || (((c)->onchip.CHCR1 & 0x3) == 0x01)))
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
 {
    int sh2start = context->cycles;
+   const int dmacWas = DMAC_ACTIVE(context);
    context->SH2InterruptibleExec(context, cycles);
    if ((context->cycles - context->frtcycles) >= context->frtWake) FRTExec(context);
    if (WDTIsStopped(context)) {
@@ -752,8 +754,13 @@ void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
       WDTExec(context);
    }
    context->timersEnd = context->cycles;
-   if (!(context->onchip.DMAOR & 0x6) && (((context->onchip.CHCR0 & 0x3)==0x01) || ((context->onchip.CHCR1 & 0x3)==0x01)))
+   if (DMAC_ACTIVE(context)) {
+      /* DMAC mis en marche pendant la tranche : seuls comptent les cycles depuis l'écriture qui l'a
+         mis en marche (la référence à un cycle appelle SH2Exec instruction par instruction ; le mode
+         exact, par fenêtres : Sega Rally, image 882, avec l'avance de l'esclave) */
+      if (!dmacWas && (s32)(context->dmacArm - (u32)sh2start) > 0 && (s32)(context->cycles - context->dmacArm) >= 0) sh2start = (int)context->dmacArm;
       DMAProc(context, context->cycles-sh2start);
+   }
 }
 
 /* SH2Exec pour l'avance privée : même travail, l'instruction passe par l'interpréteur rejouable. */
@@ -1364,6 +1371,7 @@ u32 FASTCALL OnchipReadLong(SH2_struct *context, u32 addr) {
 
 void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
   if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
+  context->dmacArm = context->cycles;
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
   if (g_exact_mode) SH2ExactBreak();   // mode exact : la fin de tranche est celle de cette instruction
@@ -1551,6 +1559,7 @@ void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
 
 void FASTCALL OnchipWriteWord(SH2_struct *context, u32 addr, u16 val) {
   if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
+  context->dmacArm = context->cycles;
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
   if (g_exact_mode) SH2ExactBreak();   // mode exact : la fin de tranche est celle de cette instruction
@@ -1759,6 +1768,7 @@ static void SH2Divide(SH2_struct *context, int div64, u32 val)
 
 void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
   if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
+  context->dmacArm = context->cycles;
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
   if (g_exact_mode) SH2ExactBreak();   // mode exact : la fin de tranche est celle de cette instruction

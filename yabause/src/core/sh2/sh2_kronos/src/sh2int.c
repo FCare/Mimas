@@ -537,11 +537,20 @@ static INLINE void SH2UBCInterrupt(SH2_struct *context, u32 flag)
    l'interpréteur pendant cette image (temps de l'image, processeur, PC, R0-R15, SR), pour trouver
    la première instruction où deux ordonnancements divergent (mode exact contre référence). */
 static FILE *itraceFile; static int itraceOn = -1; static u32 itraceFrame;
+static char itraceAhead[1 << 20]; static int itraceAheadLen;
 static void itrace(SH2_struct *c) {
   if (itraceOn < 0) { const char *f = getenv("KRONOS_ITRACE"); itraceOn = f && (itraceFile = fopen(f, "w")); itraceFrame = getenv("KRONOS_ITRACE_FRAME") ? (u32)atoi(getenv("KRONOS_ITRACE_FRAME")) : 0; }
   if (!itraceOn || yabsys.frame_count != itraceFrame) return;
   { int i; u32 h = 0; for (i = 0; i < 16; i++) h = h * 31 + c->regs.R[i];
+    if (c == g_ahead_cpu) {   // avance privée : gardé jusqu'à ce qu'elle soit acquise (ou défaite)
+      char line[64]; const int n = snprintf(line, sizeof line, "%u %d %08x %08x %03x %08x\n", c->cycles + (u32)c->frameOff, c->isslave, c->regs.PC, h, c->regs.SR.all, c->regs.R[0]);
+      if (itraceAheadLen + n < (int)sizeof itraceAhead) { memcpy(itraceAhead + itraceAheadLen, line, n); itraceAheadLen += n; }
+    } else
     fprintf(itraceFile, "%u %d %08x %08x %03x %08x\n", c->cycles + (u32)c->frameOff, c->isslave, c->regs.PC, h, c->regs.SR.all, c->regs.R[0]); }
+}
+void SH2ItraceAhead(int keep) {   // yabause.c : avance acquise (1) ou défaite (0)
+  if (keep && itraceOn > 0 && itraceAheadLen) fwrite(itraceAhead, 1, itraceAheadLen, itraceFile);
+  itraceAheadLen = 0;
 }
 #define ITRACE(c) do { if (itraceOn) itrace(c); } while (0)
 FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
