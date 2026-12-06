@@ -93,11 +93,13 @@ static int dans_fenetre(const Ln* ln, int n, int x) {
 
 /* WinTest (MiSTer) sur l'octet de commande `r` d'un écran (W0A b0, W0E b1, W1A b2, W1E b3,
    SWA b4, SWE b5, LOG b7). La fenêtre de sprites ne compte que si SPCTL.SPWINEN est à 1. Aucune
-   fenêtre en service : jamais actif, en ET comme en OU (MiSTer ; Mednafen rend « actif » en ET,
-   MiSTer l'emporte). Rend 1 si le point est dans la zone active (l'écran y est masqué). */
+   fenêtre en service : tout actif en ET, rien en OU (manuel, Mednafen). Rend 1 si le point est dans la zone active (l'écran y est masqué). */
 static int fenetre_active(const Ln* ln, unsigned r, int x, int wn) {
   const int w0e = (r >> 1) & 1, w1e = (r >> 3) & 1, swe = ((r >> 5) & 1) && ((R(0xE0) >> 4) & 1);
-  if (!w0e && !w1e && !swe) return 0;
+  /* aucune fenêtre en service : en ET tout l'écran est zone active, en OU aucun point (manuel
+     corrigé 8.x, bit xxLOG ; Mednafen d'accord ; MiSTer : jamais actif). Le manuel est clair et
+     Mednafen le suit : règle de Francois du 6 décembre 2026, le manuel fait foi. */
+  if (!w0e && !w1e && !swe) return (r & 0x80) != 0;
   int et = 1, ou = 0, v;
   if (w0e) { v = dans_fenetre(ln, 0, x) ^ (r & 1); et &= v; ou |= v; }
   if (w1e) { v = dans_fenetre(ln, 1, x) ^ ((r >> 2) & 1); et &= v; ou |= v; }
@@ -378,7 +380,8 @@ static inline int64_t ra_inc(uint32_t w) { return (int64_t)sext((w >> 6) & 0xFFF
 
 /* Paramètres de rotation de la ligne, accumulateurs Xst, Yst et KAy comme MiSTer : valeur de la
    table à la première ligne, puis + DXst, DYst, DKAst (de la table de la ligne) à chaque ligne ;
-   RPRCTL n'y joue aucun rôle (MiSTer ; Mednafen recharge selon RPRCTL : MiSTer l'emporte). */
+   RPRCTL fait relire la table (manuel corrigé et Mednafen ; MiSTer l'ignore : le manuel fait foi,
+   règle de Francois du 6 décembre 2026). */
 static void rotation_ligne(Vdp2oContexte* c, Ln* ln) {
   const unsigned rpta = ((((unsigned)R(0xBC) & 7) << 16) | R(0xBE)) << 1;
   for (int s = 0; s < 2; ++s) {
@@ -391,15 +394,14 @@ static void rotation_ligne(Vdp2oContexte* c, Ln* ln) {
     const int32_t Px = rc_coord(v16(ln, t + 0x34)), Py = rc_coord(v16(ln, t + 0x36)), Pz = rc_coord(v16(ln, t + 0x38));
     const int32_t Cx = rc_coord(v16(ln, t + 0x3C)), Cy = rc_coord(v16(ln, t + 0x3E)), Cz = rc_coord(v16(ln, t + 0x40));
     const int32_t Mx = rc_if(v32(ln, t + 0x44), 14), My = rc_if(v32(ln, t + 0x48), 14);
-    if (ln->e->ligne == 0) {
-      c->xst[s] = Xst;
-      c->yst[s] = Yst;
-      c->kay[s] = 0;
-    } else {
-      c->xst[s] = (int32_t)((uint32_t)c->xst[s] + (uint32_t)DXst);
-      c->yst[s] = (int32_t)((uint32_t)c->yst[s] + (uint32_t)DYst);
-      c->kay[s] += ra_inc(v32(ln, t + 0x58));
-    }
+    /* première rangée : table ; ensuite accumulateurs, sauf si RPRCTL demande la relecture
+       (manuel corrigé, RxXSTRE, RxYSTRE, RxKASTRE ; Mednafen) */
+    const unsigned rprctl = (unsigned)R(0xB2) >> (s ? 8 : 0);
+    const int premiere = ln->e->ligne == 0;
+    c->xst[s] = (premiere || (rprctl & 1)) ? Xst : (int32_t)((uint32_t)c->xst[s] + (uint32_t)DXst);
+    c->yst[s] = (premiere || (rprctl & 2)) ? Yst : (int32_t)((uint32_t)c->yst[s] + (uint32_t)DYst);
+    if (premiere || (rprctl & 4)) c->kay[s] = 0;
+    else c->kay[s] += ra_inc(v32(ln, t + 0x58));
 #define SUB(a, b) ((int32_t)((uint32_t)(a) - (uint32_t)(b)))
 #define ADD(a, b) ((int32_t)((uint32_t)(a) + (uint32_t)(b)))
     Rot* r = &ln->rp[s];

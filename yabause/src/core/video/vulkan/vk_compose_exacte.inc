@@ -49,7 +49,9 @@ static const char kComposeExacte[] =
     "bool inwin(uint w, uint x) { return x >= (w & 0xFFFFu) && x <= (w >> 16); }\n"
     "bool fenetre(uint r, uint x, bool wn) {\n"
     "  bool w0e = (r & 2u) != 0u, w1e = (r & 8u) != 0u, swe = (r & 0x20u) != 0u && (R(0xE0u) & 0x10u) != 0u;\n"
-    "  if (!w0e && !w1e && !swe) return false;\n"
+    /* aucune fenêtre en service : tout actif en ET, rien en OU (manuel corrigé, bit xxLOG ;
+       Mednafen d'accord ; MiSTer : jamais actif ; le manuel fait foi, règle du 6 décembre 2026) */
+    "  if (!w0e && !w1e && !swe) return (r & 0x80u) != 0u;\n"
     "  bool et = true, ou = false, v;\n"
     "  if (w0e) { v = inwin(regs[g_word], x) != ((r & 1u) != 0u); et = et && v; ou = ou || v; }\n"
     "  if (w1e) { v = inwin(regs[g_word + 1u], x) != ((r & 4u) != 0u); et = et && v; ou = ou || v; }\n"

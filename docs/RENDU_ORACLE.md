@@ -16,10 +16,11 @@ Activation : `KRONOS_ORACLE=<dossier>` (aucun coût sinon, hors un test par écr
 
 ## Sources de vérité
 
-Ordre fixé par Francois : le cœur MiSTer Saturn d'abord (`VDP2.sv`, `VDP2_pkg.sv`), puis Mednafen
-(`src/ss/vdp2_render.cpp`), puis le manuel corrigé. Si MiSTer et Mednafen concordent ils
-l'emportent sur le manuel ; s'ils divergent, MiSTer gagne. Le modèle du banc (`vdp2ref.c`, manuel
-puis aligné sur MiSTer, voir `tests/materiel/MISTER.md`) a servi de point de départ.
+Règle de Francois (6 décembre 2026, 19:31 UTC) : **le manuel (corrigé) est la référence**. S'il n'est
+pas clair, le cœur MiSTer Saturn (`VDP2.sv`, `VDP2_pkg.sv`, `VDP1.sv`) tranche. Si le manuel est clair
+mais que MiSTer et Mednafen (`src/ss`) sont précisément d'accord entre eux contre lui, on prend leur
+comportement. (Avant cette règle, l'oracle donnait la priorité à MiSTer ; les lignes du tableau
+ci-dessous où MiSTer l'emporte seul contre un manuel clair sont à revoir : voir « À revoir ».)
 
 Ce que l'oracle prend à chacun :
 
@@ -27,19 +28,23 @@ Ce que l'oracle prend à chacun :
 |---|---|---|
 | Composition : pile de trois images, ordre à priorité égale, insertion de la couleur de ligne, gradation, calcul étendu, calcul de couleur, décalage, ombre | MiSTer (`Priority`, `Dots color`, `ExtColorCalc`, `ColorCalc`, `ColorOffset`, `Shadow`) | arrondis entiers de MiSTer, sur 8 bits par composante |
 | Données des sprites (types 0 à F, RVB mêlé, ombres normale, MSB, MSB transparente, fenêtre) | MiSTer `SpriteData` | |
-| Fenêtres : `WinTest`, fenêtre de sprites active seulement avec SPCTL.SPWINEN, aucune fenêtre en service = jamais actif | MiSTer | Mednafen rend « actif » en ET sans fenêtre : MiSTer l'emporte |
+| Fenêtres : `WinTest`, fenêtre de sprites active seulement avec SPCTL.SPWINEN | MiSTer | |
+| Fenêtres, aucune fenêtre en service : tout l'écran actif en ET, rien en OU | manuel corrigé (bit xxLOG), Mednafen | MiSTer : jamais actif ; le manuel est clair : il fait foi (règle du 6 décembre). Oracle et composition Vulkan |
 | Fenêtres hors écran | MiSTer (`W0_HIT`) | repris de `vdp2ref` |
 | Écrans éteints selon les couleurs et la réduction de NBG0/NBG1 | MiSTer (`N1ON` à `N3ON`, `N0_REDUCE`) | |
 | PLSZ = 2 | MiSTer (comme 3) | |
 | Calcul de couleur spécial mode 3 sur un point RVB | MiSTer et Mednafen (toujours permis) | Kronos lisait le bit de poids fort du point |
 | Haute résolution : pas de calcul étendu ni de gradation, pas de calcul si la deuxième image est en palette en CRAM 1 et 2 | MiSTer | |
 | Affichage coupé : fond si BDCLMD, sinon noir | MiSTer et Mednafen | |
-| RBG : virgule fixe 16.16, produits tronqués, accumulateurs Xst/Yst/KAy par ligne, RPRCTL sans effet | MiSTer | Mednafen : 10 bits de fraction, RPRCTL ; MiSTer l'emporte |
+| RBG : virgule fixe 16.16, produits tronqués, accumulateurs Xst/Yst/KAy par ligne | MiSTer | manuel peu précis sur l'arithmétique : MiSTer |
+| RBG : RPRCTL (RxXSTRE, RxYSTRE, RxKASTRE) fait relire Xst, Yst, KAst à la lecture suivante, puis retombe à 0 ; première rangée toujours relue | manuel corrigé (registre de commande de lecture), Mednafen | MiSTer l'ignore ; le manuel est clair. Remise à 0 faite par `vdp2.c` après chaque ligne relevée (RBG en service, affichage en service) ; oracle et Vulkan relisent si le bit de la ligne est à 1 |
+| Paramètres de rotation lus seulement RBG en service et affichage en service (DISP_INT) | MiSTer (`RPA_FETCH`), Mednafen (`BGON & 0x30`, `InternalVB`) | |
+| TVMD.DISP : affichage coupé aussitôt, rétabli seulement au retour vertical suivant | MiSTer (`DISP_INT`), Mednafen (`InternalVB`) | le manuel ne le précise pas |
+| Fenêtres en haute résolution : coordonnées horizontales en points de 640/704 | MiSTer (`W0_HIT`), manuel | Vulkan prenait la résolution de l'image précédente : corrigé |
 | Coefficients : lecture par point ou par ligne, banque non réservée = 0, CRAM, mode 2, couleur de ligne | MiSTer `CTData`, Mednafen `SetupRotVars` (concordants) | |
 | Coefficient mode 3 (Xp) | manuel et Mednafen | MiSTer décode sans brancher : PROVISOIRE |
 | Motif de dépassement (OVPNR) | MiSTer et Mednafen (nom de motif d’un mot complété par PNCNR ; sans effet en bitmap) | |
 | Cycles d'accès à la VRAM des NBG et RBG | Mednafen (`TileFetcher::Start`) : banques permises selon CYCxx et RDBS ; motif d'une banque sans accès lu à 0 | banque de noms de motif sans accès : rien d'affiché (MiSTer simulé, scènes « CY » du banc ; Mednafen affiche le motif 0) ; quatrième accès aux motifs en T7 en réduction au quart : non modélisé (MiSTer prend un autre motif) |
-| Fenêtres, aucune fenêtre en service en logique ET | MiSTer (jamais actif) | le manuel corrigé et Mednafen disent « tout l'écran actif » : MiSTer l'emporte selon la règle, point à faire trancher par Francois |
 | Gradation, colonnes 0 et 1 | non modélisé | MiSTer y mêle des points calculés avant le bord gauche |
 | Défilement par colonne | MiSTer (une entrée par cellule, première pour la cellule en partie visible) | repris de `vdp2ref` |
 
@@ -95,8 +100,9 @@ tient deux tampons de 131 072 mots sur le processeur, en disposition matérielle
    ajouté à `vdp1.c` (`g_vdp1_fb_hook(addr, val, taille)`, appelé par les six
    `Vdp1FrameBuffer*Write*`) et les applique comme une mémoire (octet, mot, long ; un octet n'écrit
    que sa moitié du mot, contrairement à Kronos qui remplace le mot) ;
-3. efface au moment où Kronos efface (`VIDCSEraseWriteVdp1`), sur la zone de MiSTer (`ERASE_HIT` :
-   X de X1 × 8 inclus à X3 × 8 exclu, en mots ; Y de Y1 à Y3 inclus), et suit l'échange de Kronos
+3. efface au moment où Kronos efface (`VIDCSEraseWriteVdp1`), sur la zone du manuel VDP1 corrigé
+   (4.4 : X1 = réglage × 8, X3 = réglage × 8 − 1 en mots, Y1 à Y3 ; un point en (X1, Y1) si X1 >= X3 ou
+   Y1 > Y3 — le manuel est clair, MiSTer n'efface rien, Mednafen 2 ou 8 points), et suit l'échange de Kronos
    (`_Ygl->drawframe` / `readframe`) ;
 4. reprend les deux tampons du rendu (`VIDCSStateVdp1FB`, vue de la machine) à chaque
    resynchronisation (démarrage, chargement d'état, file pleine) ;
@@ -171,3 +177,22 @@ avant de recomposer, la sortie de la composition Vulkan (avant agrandissement et
 
 La sortie Vulkan doit être à la taille de l'image Saturn (pas de rendu agrandi) ; sinon l'image est
 notée « comparaison impossible ».
+
+## À revoir avec la règle du 6 décembre (manuel d'abord)
+
+Lignes du tableau des sources où MiSTer seul l'emportait sur Mednafen et peut-être sur un manuel
+clair ; à relire contre le manuel corrigé :
+
+- fenêtres : aucune fenêtre en service en logique ET : passé au manuel (fait, oracle et Vulkan) ;
+- RBG : RPRCTL : passé au manuel (fait, oracle, Vulkan et `vdp2.c`) ; l'arithmétique 16.16 reste
+  celle de MiSTer (le manuel ne la fixe pas) ;
+- banque de noms de motif sans accès : rien d'affiché (MiSTer) contre motif 0 (Mednafen) : le manuel
+  ne le décrit pas, MiSTer reste.
+- effacement du VDP1 réduit à un point : passé au manuel (fait).
+- relus sans changement (manuel muet ou peu clair, ou MiSTer et Mednafen d'accord) : données des
+  sprites, fenêtres hors écran, PLSZ = 2, défilement par colonne, gradation, écrans éteints selon les
+  couleurs et la réduction, calcul spécial mode 3 sur un point RVB, affichage coupé, coefficients,
+  motif de dépassement, cycles d'accès (banque sans accès : le manuel interdit le réglage sans dire
+  ce qui s'affiche) ; écriture d'un octet dans le tampon du VDP1 (mode B) : mémoire ordinaire, un
+  octet seul écrit (manuel : le tampon est une mémoire adressable à l'octet ; Kronos remplace le mot,
+  écart de Kronos hors du rendu).

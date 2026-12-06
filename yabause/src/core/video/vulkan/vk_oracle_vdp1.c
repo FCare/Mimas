@@ -12,8 +12,8 @@
         du VDP1 de cet instant ;
       - écritures du processeur dans le tampon (vdp1.c, Vdp1FrameBuffer*Write*) : appliquées
         comme une mémoire (octet, mot, long à l'adresse en octets), au moment où elles ont lieu ;
-      - effacement : au moment où Kronos le fait (VIDCSEraseWriteVdp1), sur la zone de MiSTer
-        (VDP1.sv, ERASE_HIT : X de X1 × 8 inclus à X3 × 8 exclu, en mots ; Y de Y1 à Y3 inclus) ;
+      - effacement : au moment où Kronos le fait (VIDCSEraseWriteVdp1), sur la zone du manuel
+        corrigé (4.4 ; un point si X1 >= X3 ou Y1 > Y3) ;
       - échange des tampons : celui de Kronos (_Ygl->drawframe / readframe), lu à chaque usage.
 
     Le moment de l'effacement et de l'échange reste celui de Kronos : l'oracle juge le tracé,
@@ -130,16 +130,25 @@ void vk_oracle_v1_resync(void) {
   B.valide = 1;
 }
 
-/* VIDCSEraseWriteVdp1(id) : zone d'effacement de MiSTer, valeur EWDR. */
+/* VIDCSEraseWriteVdp1(id) : zone du manuel VDP1 corrigé (4.4), règle de Francois (6 décembre
+   2026 : le manuel fait foi quand il est clair ; MiSTer s'il ne l'est pas ; MiSTer et Mednafen
+   s'ils sont précisément d'accord contre lui). En mots du tampon : X1 = réglage × 8, X3 = réglage
+   × 8 − 1, Y1 à Y3, bornes comprises. Si X1 >= X3 ou Y1 > Y3, l'effacement porte sur un point en
+   (X1, Y1) (huit points de 8 bits, quatre mots, en 8 bits par point) : le manuel est clair, MiSTer
+   (rien) et Mednafen (2 ou 8 points) divergent. */
 void vk_oracle_v1_effacer(int id) {
   if (B.etat != 1 || !B.valide) return;
-  const u32 x1 = ((Vdp1Regs->EWLR >> 9) & 0x3F) * 8, y1 = Vdp1Regs->EWLR & 0x1FF;
-  u32 x3 = ((Vdp1Regs->EWRR >> 9) & 0x7F) * 8;
-  const u32 y3 = Vdp1Regs->EWRR & 0x1FF;
-  if (x3 > 512) x3 = 512;
+  u32 x1 = ((Vdp1Regs->EWLR >> 9) & 0x3F) * 8, y1 = Vdp1Regs->EWLR & 0x1FF;
+  int x3 = (int)((Vdp1Regs->EWRR >> 9) & 0x7F) * 8 - 1;
+  u32 y3 = Vdp1Regs->EWRR & 0x1FF;
+  if ((int)x1 >= x3 || y1 > y3) {
+    x3 = (int)x1 + ((Vdp1Regs->TVMR & 1) ? 4 : 1) - 1;
+    y3 = y1;
+  }
+  if (x3 > 511) x3 = 511;
   B.effacements++;
   for (u32 y = y1; y <= y3 && y < 256; ++y)
-    for (u32 x = x1; x < x3; ++x) B.fb[id & 1][y * 512 + x] = Vdp1Regs->EWDR;
+    for (int x = (int)x1; x <= x3; ++x) B.fb[id & 1][y * 512 + (u32)x] = Vdp1Regs->EWDR;
 }
 
 /* Points de la rangée y lus par le VDP2 dans le tampon affiché ; NULL si le mode B ne sait pas

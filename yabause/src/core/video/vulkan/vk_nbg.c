@@ -227,15 +227,13 @@ static void rot_row(int row, const Vdp2* r) {
     const int32_t kx = sext(snap32(t + 0x4C) & 0xFFFFFF, 24), ky = sext(snap32(t + 0x50) & 0xFFFFFF, 24);
     const uint32_t KAst = snap32(t + 0x54) & 0xFFFFFFC0;
     const int32_t DKAst = rc_int_frac(snap32(t + 0x58), 10), DKAx = rc_int_frac(snap32(t + 0x5C), 10);
-    if (row == 0) {
-      rot_acc[s].xst = Xst;
-      rot_acc[s].yst = Yst;
-      rot_acc[s].kay = 0;
-    } else {
-      rot_acc[s].xst = (int32_t)((uint32_t)rot_acc[s].xst + (uint32_t)DXst);
-      rot_acc[s].yst = (int32_t)((uint32_t)rot_acc[s].yst + (uint32_t)DYst);
-      rot_acc[s].kay += DKAst;
-    }
+    /* première rangée : table ; ensuite accumulateurs, sauf si RPRCTL demande la relecture
+       (manuel corrigé, RxXSTRE, RxYSTRE, RxKASTRE ; Mednafen ; vdp2.c remet le registre à 0) */
+    const unsigned rprctl = (unsigned)r->RPRCTL >> (s ? 8 : 0);
+    rot_acc[s].xst = (row == 0 || (rprctl & 1)) ? Xst : (int32_t)((uint32_t)rot_acc[s].xst + (uint32_t)DXst);
+    rot_acc[s].yst = (row == 0 || (rprctl & 2)) ? Yst : (int32_t)((uint32_t)rot_acc[s].yst + (uint32_t)DYst);
+    if (row == 0 || (rprctl & 4)) rot_acc[s].kay = 0;
+    else rot_acc[s].kay += DKAst;
     const int32_t xs = rot_acc[s].xst, ys = rot_acc[s].yst;
     int32_t* o = &vk_rot_rows[row][s * 16];
 #define ADD3(a, b, c) ((int32_t)((uint32_t)(a) + (uint32_t)(b) + (uint32_t)(c)))
