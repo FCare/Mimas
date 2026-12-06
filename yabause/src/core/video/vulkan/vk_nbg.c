@@ -54,14 +54,7 @@ extern u32 vk_cap_win[2][512], vk_cap_lcraw[512];  /* vidcs.c : fenêtres et mot
 #define NBG_VRAM_SIZE 0x100000u
 #define NBG_MAX_FRAMES 8
 
-int vknbg_active(void) {
-  static int on = -1;
-  if (on < 0) {
-    const char* e = getenv("KRONOS_VDP2_NBG");
-    on = !(e && !strcmp(e, "cpu"));
-  }
-  return on;
-}
+int vknbg_active(void) { return 1; }
 
 /* ------------------------------------------------------------------------- */
 /* Relevé des écritures en VRAM (fil VDP2)                                    */

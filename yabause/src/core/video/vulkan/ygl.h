@@ -114,8 +114,6 @@ void YglTmPull(YglTextureManager * tm, u32 flg);
 
 void YglCacheInit(YglTextureManager * tm);
 void YglCacheDeInit(YglTextureManager * tm);
-int YglIsCached(YglTextureManager * tm, u64, YglCache *);
-void YglCacheAdd(YglTextureManager * tm, u64, YglCache *);
 void YglCacheReset(YglTextureManager * tm);
 void setupMaxSize();
 
@@ -528,11 +526,7 @@ typedef struct {
 
 int YglInit(int, int, unsigned int);
 void YglDeInit(void);
-float * YglQuad(vdp2draw_struct *, YglTexture *, YglCache * c, YglTextureManager *tm);
 int YglQuadRbg0(RBGDrawInfo * rbg, YglTexture * output, YglCache * c, int rbg_type, YglTextureManager *tm, Vdp2 *varVdp2Regs);
-void YglQuadOffset(vdp2draw_struct * input, YglTexture * output, YglCache * c, int cx, int cy, float sx, float sy, YglTextureManager *tm);
-void YglCachedQuadOffset(vdp2draw_struct * input, YglCache * cache, int cx, int cy, float sx, float sy, YglTextureManager *tm);
-void YglCachedQuad(vdp2draw_struct *, YglCache *, YglTextureManager *tm);
 void YglReset(YglLevel level);
 void YglShowTexture(void);
 void YglChangeResolution(int, int);
