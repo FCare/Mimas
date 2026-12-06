@@ -633,6 +633,23 @@ extern u8 g_bus_arb;
 extern u32 g_bus_free_q;
 void SH2BusClaim(SH2_struct *sh, u32 occQ);              // attend le bus partagé, le tient occQ quarts
 void SH2BusFrameStart(u32 frame_cycles);                 // début d'image : le temps repart de zéro
+/* Avance privée d'un SH-2 en mode exact (yabause.c, docs/BUS_CYCLE_ETAPE_D.md) : pendant qu'elle
+   tourne, g_ahead_cpu est ce processeur ; tout accès qui n'est pas privé (écriture, lecture qui ne
+   trouve pas sa ligne dans le cache, accès hors du cache) arrête l'instruction avant tout effet
+   (SH2AheadBlock) et elle sera rejouée. SH2AheadHook (posé par yabause.c) est prévenu quand
+   l'autre processeur agit sur celui qui est en avance (capture d'entrée du FRT : what 0 ; niveau
+   d'interruption : what 1) : il revient en arrière et diffère l'effet (rend 1) ou rend 0. */
+extern SH2_struct *g_ahead_cpu;
+extern u8 g_ahead_stop;
+extern int (*SH2AheadHook)(SH2_struct *target, int what, u32 lim, u8 irl, u8 vec);
+extern void (*SH2AheadExecHook)(SH2_struct *sh, u32 cycles);   // interpréteur, exécution rejouable (sh2int.c)
+static INLINE int SH2AheadBlock(SH2_struct *c) {
+  if (c != NULL && c == g_ahead_cpu) { c->isBlocked = 1; g_ahead_stop = 1; return 1; }
+  return 0;
+}
+void SH2ExecAhead(SH2_struct *context, u32 cycles);
+void SH2InputCapture(SH2_struct *target);               // effet d'une écriture en 0x21000000 / 0x21800000
+void SH2IntcSetIrlNow(SH2_struct *sh, u8 irl, u8 d);     // SH2IntcSetIrl sans le crochet d'avance
 u64 *SH2BusFrameBase(void);                              // début de l'image depuis le début de l'émulation (phase du SCSP)
 void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur le bus
 void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr);   // id., adresse connue (attentes de la VRAM du VDP2)

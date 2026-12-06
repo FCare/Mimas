@@ -57,8 +57,22 @@ int DMAProc(SH2_struct *context, int cycles );
 
 //////////////////////////////////////////////////////////////////////////////
 
+SH2_struct *g_ahead_cpu = NULL;
+u8 g_ahead_stop = 0;
+int (*SH2AheadHook)(SH2_struct *target, int what, u32 lim, u8 irl, u8 vec) = NULL;
+void (*SH2AheadExecHook)(SH2_struct *sh, u32 cycles) = NULL;
+void SH2IntcSetIrlNow(SH2_struct *sh, u8 irl, u8 d)
+{
+  if (sh->intc.irl != irl) {
+    sh->intc.d = d;
+    sh->intc.irl = irl;
+    SH2EvaluateInterrupt(sh);
+  }
+}
 void SH2IntcSetIrl(SH2_struct *sh, u8 irl, u8 d)
 {
+  /* avance privée : niveau rendu visible à partir du pas de la SCU suivant (ScuNow() + 1) */
+  if (sh->intc.irl != irl && SH2AheadHook && SH2AheadHook(sh, 1, ScuNow() + 1, irl, d)) return;
   if (sh->intc.irl != irl) {
     sh->intc.d = d;
     sh->intc.irl = irl;
@@ -479,10 +493,10 @@ static INLINE int WDTIsStopped(SH2_struct *context) {
 
 void SH2TimersCatchUp(SH2_struct *context)
 {
-   /* Bus partagé (g_bus_arb : mode exact et référence à un cycle) : les minuteries sont amenées à
-      l'instant de l'accès. Le mode exact peut alors exécuter une fenêtre par le recompilateur, qui ne
+   /* Les minuteries sont amenées à l'instant de l'accès (tous modes, comme le mode exact qui est la
+      référence ; avant, à la fin de la dernière tranche). Le mode exact peut alors exécuter une fenêtre par le recompilateur, qui ne
       tient pas timersEnd instruction par instruction, et donner les mêmes lectures que la référence. */
-   const u32 upto = g_bus_arb ? context->cycles : context->timersEnd;
+   const u32 upto = context->cycles;
    if ((s32)(upto - context->frtcycles) > 0) {
       // FRTExec tel qu'il aurait tourné à la fin de la dernière tranche
       const u32 now = context->cycles;
@@ -589,10 +603,10 @@ void SH2BusSetASR0(u32 asr0) {
    d'occupation : 7 quarts ; passage par le port externe du maître et poignée de main BREQ/BACK) ;
    le bus est servi dans l'ordre des demandes, sans coût de passage d'un processeur à l'autre
    (l'alternance mesurée vaut la somme des deux accès, à 0,5 cycle près).
-   Seulement quand g_bus_arb (mode exact, référence à un cycle) : le mode par défaut (quantum)
-   n'exécute pas les accès des deux processeurs dans l'ordre du temps et garde le modèle par
-   processeur (et le recompilateur, qui calcule en ligne l'écriture en RAM haute, reste identique
-   à l'interpréteur).
+   Les durées (esclave +1,6 cycle, créneaux du VDP2 et du SCSP) valent dans tous les modes ; le
+   partage du bus (SH2BusClaim, dmacReserve) seulement quand g_bus_arb (mode exact, référence à un
+   cycle) : le mode par défaut (quantum) n'exécute pas les accès des deux processeurs dans l'ordre du
+   temps. Décision de Francois (6 décembre, soir) : le mode exact est la référence de comportement.
    Écart connu (À FAIRE) : quand l'esclave enchaîne des accès sans instruction entre eux, MiSTer lui
    laisse le bus (le maître attend : 21,3 cycles par lecture contre 13,1 pour l'esclave, essais 3, 7,
    14) ; ici ils alternent. Le reproduire demande de savoir, au moment où le maître demande le bus,
@@ -662,7 +676,7 @@ void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr) {
     if (sh->cacheCE) q = size == 4 ? busReadOnL[kind] : busReadOnW[kind];
     else q = size == 4 ? busReadOffL[kind] : busReadOffW[kind];
   }
-  if (g_bus_arb) {   // le bus est tenu pendant toute la lecture
+  {
     if (sh->isslave) q += SLAVE_READ_Q;
     /* VRAM du VDP2 : le bus B attend un créneau libre (vdp2.c, Vdp2VramReadWait) ; scuReadL a été
        mesuré avec une cible prête tout de suite. La demande part sur le bus B environ deux cycles
@@ -680,7 +694,7 @@ void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr) {
       if (size == 4) w += scspSlotWait(t + w + 4, 6);
       q += 4 * w;
     }
-    SH2BusClaim(sh, q);
+    if (g_bus_arb) SH2BusClaim(sh, q);   // le bus est tenu pendant toute la lecture
   }
   SH2BusQuarters(sh, q);
 }
@@ -690,7 +704,7 @@ void SH2BusHit(SH2_struct *sh) { SH2BusQuarters(sh, BUS_HIT); }
 // Cache allumé, l'écriture occupe le bus quelques cycles pendant que le processeur continue ;
 // l'accès au bus suivant l'attend. Cache éteint, coût direct.
 void SH2BusWrite(SH2_struct *sh, int kind, int size) {
-  const u32 sq = (g_bus_arb && sh->isslave) ? SLAVE_WRITE_Q : 0;
+  const u32 sq = sh->isslave ? SLAVE_WRITE_Q : 0;
   if (kind >= 4) {   // tampon d'écriture du SCU
     /* mode exact : une écriture derrière le SCU peut lancer un DMA, changer une interruption ou
        l'état d'un périphérique que ScuNextEvent n'a pas vu : la fenêtre finit avec l'instruction */
@@ -699,8 +713,8 @@ void SH2BusWrite(SH2_struct *sh, int kind, int size) {
     {
       // le cycle de bus vers la SCU dure jusqu'à la prise de l'écriture dans son tampon (3 cycles, MiSTer)
       u32 extra = 0;
-      if (g_bus_arb) {
-        SH2BusClaim(sh, 12 + sq);
+      {
+        if (g_bus_arb) SH2BusClaim(sh, 12 + sq);
         if (kind == 10) {   // SCSP : écriture faite au créneau suivant (scspSlotWait) ; mot long : deux
           const u32 t = sh->cycles + (u32)sh->frameOff + 6;
           extra = scspSlotWait(t, 4);
@@ -740,6 +754,25 @@ void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
    context->timersEnd = context->cycles;
    if (!(context->onchip.DMAOR & 0x6) && (((context->onchip.CHCR0 & 0x3)==0x01) || ((context->onchip.CHCR1 & 0x3)==0x01)))
       DMAProc(context, context->cycles-sh2start);
+}
+
+/* SH2Exec pour l'avance privée : même travail, l'instruction passe par l'interpréteur rejouable. */
+void SH2ExecAhead(SH2_struct *context, u32 cycles)
+{
+   int sh2start = context->cycles;
+   SH2AheadExecHook(context, cycles);
+   if ((context->cycles - context->frtcycles) >= context->frtWake) FRTExec(context);
+   if (WDTIsStopped(context)) {
+      context->wdtStale = 1;
+   } else {
+      if (context->wdtStale) {
+         context->wdtcycles = context->timersEnd;
+         context->wdtStale = 0;
+      }
+      WDTExec(context);
+   }
+   context->timersEnd = context->cycles;
+   (void)sh2start;
 }
 
 void FASTCALL SH2OnFrame(SH2_struct *context) {
@@ -1330,6 +1363,7 @@ u32 FASTCALL OnchipReadLong(SH2_struct *context, u32 addr) {
 //////////////////////////////////////////////////////////////////////////////
 
 void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
+  if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
   if (g_exact_mode) SH2ExactBreak();   // mode exact : la fin de tranche est celle de cette instruction
@@ -1516,6 +1550,7 @@ void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
 //////////////////////////////////////////////////////////////////////////////
 
 void FASTCALL OnchipWriteWord(SH2_struct *context, u32 addr, u16 val) {
+  if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
   if (g_exact_mode) SH2ExactBreak();   // mode exact : la fin de tranche est celle de cette instruction
@@ -1723,6 +1758,7 @@ static void SH2Divide(SH2_struct *context, int div64, u32 val)
 }
 
 void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
+  if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
   if (g_exact_mode) SH2ExactBreak();   // mode exact : la fin de tranche est celle de cette instruction
@@ -1969,7 +2005,7 @@ static int cacheFill(SH2_struct *context, u8 *memory, u32 addr) {
   int way, i;
   SH2BusWait(context);
   {
-    const u32 q = busMiss[sh2MemKind[(addr >> 16) & 0xFFF]] + ((g_bus_arb && context->isslave) ? 4 * SLAVE_READ_Q : 0);   // quatre lectures
+    const u32 q = busMiss[sh2MemKind[(addr >> 16) & 0xFFF]] + (context->isslave ? 4 * SLAVE_READ_Q : 0);   // quatre lectures
     if (g_bus_arb) SH2BusClaim(context, q);
     SH2BusQuarters(context, q);
   }
@@ -2030,6 +2066,7 @@ void SH2CacheFetch(SH2_struct *context, u32 pc) {
       }
     }
     else {
+      if (SH2AheadBlock(context)) return;   // avance privée : défaut, instruction rejouée plus tard
       SH2_DMA_STALL(context, pc);   // défaut : la lecture sort sur le bus
       if (context->dmaStall) return;
       if (context->onchip.CCR & 0x02) SH2BusRead(context, sh2MemKind[(pc >> 16) & 0xFFF], 4);
@@ -2541,16 +2578,24 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
 // Input Capture Specific
 //////////////////////////////////////////////////////////////////////////////
 
-void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, UNUSED u32 addr, UNUSED u16 data)
+/* Effet d'une écriture vers la capture d'entrée du FRT d'un SH-2 (FTCSR.ICF, FICR = FRC). */
+void SH2InputCapture(SH2_struct *t)
 {
-   { extern unsigned long long g_sched_ici[2]; g_sched_ici[0]++; }
-   FRTExec(MSH2);
+   FRTExec(t);
    // Set Input Capture Flag
-   MSH2->onchip.FTCSR |= 0x80;
-   MSH2->onchip.FTCSRM |= 0x80;
-
+   t->onchip.FTCSR |= 0x80;
+   t->onchip.FTCSRM |= 0x80;
    // Copy FRC register to FICR
-   MSH2->onchip.FICR = MSH2->onchip.FRC.all;
+   t->onchip.FICR = t->onchip.FRC.all;
+   SH2EvaluateInterrupt(t);
+}
+
+static void InputCaptureWrite(SH2_struct *context, SH2_struct *t)
+{
+   /* Avance privée de t (mode exact) : retour en arrière, capture différée jusqu'à ce que t arrive à
+      l'instant de l'écriture ; la fenêtre de celui qui écrit s'arrête après cette instruction. */
+   if (SH2AheadHook && context && SH2AheadHook(t, 0, context->cycles + (u32)context->frameOff, 0, 0)) { SH2ExactBreak(); return; }
+   SH2InputCapture(t);
    //Ensure there is some delay between input capture flag and effective interrupt handling
    //Docs says it takes around 4 instructions to accept an interrupt
    //And some games like Scorcher are using this delay to write some usefull values for the slave
@@ -2558,9 +2603,12 @@ void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, 
       écrit ; l'ordre des instructions des deux SH-2 reste celui de leurs instants de départ (sinon le
       mode exact, dont la tranche est plus longue que celle de la référence, divergeait : Sega Rally,
       image 1177, où le maître écrit en 0x21000000 juste avant un défaut de cache). */
-   if (!g_bus_arb && (context->target_cycles - context->cycles)<10) context->target_cycles += 10;
-   SH2EvaluateInterrupt(MSH2);
+}
 
+void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, UNUSED u32 addr, UNUSED u16 data)
+{
+   { extern unsigned long long g_sched_ici[2]; g_sched_ici[0]++; }
+   InputCaptureWrite(context, MSH2);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2568,23 +2616,7 @@ void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, 
 void FASTCALL SSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, UNUSED u32 addr, UNUSED u16 data)
 {
    { extern unsigned long long g_sched_ici[2]; g_sched_ici[1]++; }
-   FRTExec(SSH2);
-   // Set Input Capture Flag
-   SSH2->onchip.FTCSR |= 0x80;
-   SSH2->onchip.FTCSRM |= 0x80;
-
-   // Copy FRC register to FICR
-   SSH2->onchip.FICR = SSH2->onchip.FRC.all;
-
-   //Ensure there is some delay between input capture flag and effective interrupt handling
-   //Docs says it takes around 4 instructions to accept an interrupt
-   //And some games like Scorcher are using this delay to write some usefull values for the slave
-   /* Bus partagé (référence à un cycle, mode exact) : pas d'allongement de la tranche de celui qui
-      écrit ; l'ordre des instructions des deux SH-2 reste celui de leurs instants de départ (sinon le
-      mode exact, dont la tranche est plus longue que celle de la référence, divergeait : Sega Rally,
-      image 1177, où le maître écrit en 0x21000000 juste avant un défaut de cache). */
-   if (!g_bus_arb && (context->target_cycles - context->cycles)<10) context->target_cycles += 10;
-   SH2EvaluateInterrupt(SSH2);
+   InputCaptureWrite(context, SSH2);
 }
 
 //////////////////////////////////////////////////////////////////////////////

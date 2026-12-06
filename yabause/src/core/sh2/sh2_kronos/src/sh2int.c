@@ -386,8 +386,12 @@ int SH2KronosIsHook(opcode_func f)
   return 0;
 }
 
+FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs);
+static sh2regs_struct aheadRegs;
+static void interpAhead(SH2_struct *context, u32 cycles) { SH2KronosInterpreterExecSave(context, cycles, &aheadRegs); }
 int SH2KronosInterpreterInit(void)
 {
+   SH2AheadExecHook = interpAhead;
 
    int i,j;
    SH2SetExecSet(0);
@@ -599,6 +603,15 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
     context->inReplayable = 0;
     if(context->isBlocked != 0) {
       memcpy(&context->regs, oldRegs, sizeof(sh2regs_struct));
+      if (g_ahead_stop) {
+        /* avance privée (yabause.c) : l'instruction voulait sortir ; elle est défaite et attendra que
+           l'autre processeur ait rattrapé son instant */
+        context->busQ = busQ0; context->busUntil = busUntil0; context->scuUntil = scuUntil0;
+        context->cycles = context->instrStart;
+        context->isBlocked = 0;
+        context->target_cycles = 0;
+        return;
+      }
       if (context->dmaStall) {
         /* Attente de la fin d'un DMA du SCU (SH2DmaStall) : l'instruction est reprise de façon que
            son accès au bus tombe à l'instant où le DMA rend le bus ; ce qu'elle avait compté

@@ -648,7 +648,7 @@ u32 ScuNow(void) { return scuNow; }
 static void ScuExecBody(u32 timing);
 void ScuExec(u32 timing) {
   if (needEvaluate != 0) {
-    if (g_bus_arb && (s32)(scuEvalAt - scuNow) > 0) {
+    if ((s32)(scuEvalAt - scuNow) > 0) {
       const u32 avant = scuEvalAt - scuNow;   // réévaluation au pas qui commence à scuEvalAt
       if (avant >= timing) { ScuExecBody(timing); return; }
       ScuExecBody(avant);

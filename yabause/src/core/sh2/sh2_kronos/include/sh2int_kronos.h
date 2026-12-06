@@ -22,11 +22,13 @@ extern u8 sh2FetchQ[0x1000];
 static INLINE void SH2FetchCost(SH2_struct *sh, u32 pc) {
   const u32 q = sh2FetchQ[(pc >> 16) & 0xFFF];
   if (q) {
+    if (SH2AheadBlock(sh)) return;   // avance privée : la lecture sortirait sur le bus
     SH2_DMA_STALL(sh, pc);   // la lecture sort sur le bus : attend un DMA du SCU qui le tient
     if (sh->dmaStall) return;
     SH2BusWait(sh);
     { u32 qq = q;
-      if (g_bus_arb) { if (sh->isslave) qq += 6; SH2BusClaim(sh, qq); }   // esclave : SLAVE_READ_Q (sh2core.c)
+      if (sh->isslave) qq += 6;   // esclave : SLAVE_READ_Q (sh2core.c)
+      if (g_bus_arb) SH2BusClaim(sh, qq);
       SH2BusQuarters(sh, qq); }
   }
 }

@@ -73,6 +73,8 @@ u8 g_exact_mode = 0, g_exact_break = 0;   // mode exact de l'ordonnanceur (sh2co
 void SH2ExactBreak(void) { g_exact_break = 1; }
 u8 g_bus_arb = 0;                          // bus partagé (sh2core.c) : jamais dans le banc
 void SH2BusClaim(SH2_struct *sh, u32 q) { (void)sh; (void)q; }
+SH2_struct *g_ahead_cpu = NULL; u8 g_ahead_stop = 0;   // avance privée (sh2core.c) : jamais dans le banc
+void (*SH2AheadExecHook)(SH2_struct *, u32) = NULL;
 void SH2UpdateBlockedState(SH2_struct *c) { c->isBlocked = 0; }
 u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr) { READ_EFFECT(context, addr); return tm_read(addr, 4); }
 

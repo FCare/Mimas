@@ -878,6 +878,9 @@ u8 FASTCALL DMAMappedMemoryReadByte(u32 addr) {
 }
 
 u8 FASTCALL SH2MappedMemoryReadByte(SH2_struct *context, u32 addr) {
+  /* avance privée (mode exact) : seuls les succès de cache et les registres internes ne sortent pas */
+  if (context != NULL && context == g_ahead_cpu && (addr >> 29) != 7 && (addr >> 29) != 3 && (addr >> 29) != 6
+      && !((addr >> 29) == 0 && context->cacheOn && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
 CACHE_LOG("rb %x %x\n", addr, addr >> 29);
    switch (addr >> 29)
    {
@@ -962,6 +965,9 @@ u16 FASTCALL SH2MappedMemoryFetchWord(SH2_struct *context, u32 addr)
 
 u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
 {
+  /* avance privée (mode exact) : seuls les succès de cache et les registres internes ne sortent pas */
+  if (context != NULL && context == g_ahead_cpu && (addr >> 29) != 7 && (addr >> 29) != 3 && (addr >> 29) != 6
+      && !((addr >> 29) == 0 && context->cacheOn && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
     int id = addr >> 29;
     if (context == NULL) id =1;
     switch (id)
@@ -1022,6 +1028,9 @@ u32 FASTCALL DMAMappedMemoryReadLong(u32 addr)
 
 u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
 {
+  /* avance privée (mode exact) : seuls les succès de cache et les registres internes ne sortent pas */
+  if (context != NULL && context == g_ahead_cpu && (addr >> 29) != 7 && (addr >> 29) != 3 && (addr >> 29) != 6
+      && !((addr >> 29) == 0 && context->cacheOn && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
   int id = addr >> 29;
   if (context == NULL) id =1;
   switch (id)
@@ -1103,6 +1112,7 @@ static void watch_hit(SH2_struct *context, u32 addr, u32 val)
 
 void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
 {
+   if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
    if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);
    int id = addr >> 29;
    if (context == NULL) id =1;
@@ -1176,6 +1186,7 @@ void FASTCALL DMAMappedMemoryWriteWord(u32 addr, u16 val)
 
 void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
 {
+   if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
    if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);
    int id = addr >> 29;
    if (context == NULL) id =1;
@@ -1251,6 +1262,7 @@ void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val)
 
 void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
 {
+   if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
    int id = addr >> 29;
    if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);
    if (context == NULL) id =1;
