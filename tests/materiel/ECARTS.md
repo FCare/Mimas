@@ -561,3 +561,25 @@ aucune vérification perdue, 127 gagnées (zoom et réduction des NBG, mosaïque
 par colonne, scènes `T ... LIGNE n`). Les onze scènes de réduction instables rendent maintenant la même
 image à chaque lancement : leur marqueur `~` est retiré (8 deviennent conformes). Restent marqués `~` :
 le relevé du FRT, l'heure relue par INTBACK et les durées du SMPC.
+
+## Bloc CD (6 décembre)
+
+`rom/cd.c`, 23 vérifications. Attendus du manuel ST-038 et, pour les valeurs que le manuel ne donne pas,
+de Mednafen (le bloc CD de MiSTer est un SH-1 qui exécute son propre programme, non simulé ici). Le
+disque de test est porté à 4096 secteurs pour que la fin de disque soit connue (FAD 4246).
+Conformes : sessions (Get Session Info), table des matières lue en 16 bits (piste 1 au FAD 150, A0, A1,
+fin de disque), nombre de mots rendu par End Data Transfer, lecture des secteurs de la zone système
+(« SEGA SEGASATURN ») et du descripteur de volume ISO 9660 par Play, Get Sector Number et Get Then
+Delete Sector Data. Écarts de Kronos :
+- la table des matières lue en 32 bits (registre 25818000H) rend 0 ; Mednafen sert la même file
+  d'attente en 16 et en 32 bits, Kronos ne sert ce registre que pour les secteurs ;
+- Get Hardware Info : CR2 = 1 (le manuel : bit 0 = relié à un émulateur de CD) et CR4 = 0400H ;
+  Mednafen rend 2 et 0600H.
+
+## Chantiers gardés pour la suite (6 décembre)
+
+- Sprites en double densité : le VDP1 trace une trame sur deux (DIE, DIL alterné à chaque trame) et le
+  VDP2 les entrelace ; il faut une scène sur deux trames, côté modèle et côté simulation.
+- Manette dans le SMPC simulé : le programme du SMPC ne reconnaît pas la manette présentée par
+  `smpcsim` (ports lus F0H) ; il faut trouver ce qu'il attend des lignes TH, TR, TL au démarrage. En
+  attendant, les manettes sont vérifiées d'après le manuel.

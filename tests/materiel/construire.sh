@@ -48,6 +48,9 @@ xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "BANC_MATERIEL" -vols
   -publisher "KRONOS" -preparer "KRONOS" -appid "BANC_MATERIEL" \
   -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
   -G "$sortie/IP.BIN" -o "$sortie/banc.iso" "$sortie/cd"
+# 4096 secteurs exactement : fin de disque connue du programme (rom/cd.c)
+[ "$(stat -c %s "$sortie/banc.iso")" -le $((4096 * 2048)) ] || { echo "disque de test trop grand pour 4096 secteurs"; exit 2; }
+truncate -s $((4096 * 2048)) "$sortie/banc.iso"
 # Disque PAL : même programme, zone E seule (Kronos et le BIOS choisissent la norme d'après la zone)
 sed -e 's/"JTUE      "/"E         "/' -e '/sys_arej.bin\|sys_aret.bin\|sys_areu.bin/d' "$ici/ip/ip.s" > "$sortie/ip_pal.s"
 "${SH_ELF}as" --big -I "$BLOBS" "$sortie/ip_pal.s" -o "$sortie/ip_pal.o"
@@ -57,4 +60,5 @@ xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "BANC_MATERIEL" -vols
   -publisher "KRONOS" -preparer "KRONOS" -appid "BANC_MATERIEL" \
   -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
   -G "$sortie/IP_PAL.BIN" -o "$sortie/banc-pal.iso" "$sortie/cd"
+truncate -s $((4096 * 2048)) "$sortie/banc-pal.iso"
 echo "Disque de test : $sortie/banc.iso ($(stat -c %s "$sortie/cd/0BANC.BIN") octets de programme)"
