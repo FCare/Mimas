@@ -520,7 +520,7 @@ static const GLchar Yglprg_vdp2_common_start[] =
 "  return (int(val.g*255.0)<<8)|int(val.r*255.0);\n"
 "}\n"
 "vec4 getColoredPixel(int idx, int line){ \n"
-"  return texelFetch( s_color,  ivec2( idx , getColorLine(int(float(line)/u_vdp2_h_density)) )  , 0 );\n"
+"  return texelFetch( s_color,  ivec2( idx & 0x7FF, getColorLine(int(float(line)/u_vdp2_h_density)) )  , 0 );\n"
 "}\n"
 
 "vec2 getVec2(int colindex) {\n"
