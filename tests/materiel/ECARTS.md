@@ -560,7 +560,7 @@ seul »). Sur le banc : 838 → 965 conformes en NTSC (1226 vérifications), 843
 aucune vérification perdue, 127 gagnées (zoom et réduction des NBG, mosaïque, défilement par ligne et
 par colonne, scènes `T ... LIGNE n`). Les onze scènes de réduction instables rendent maintenant la même
 image à chaque lancement : leur marqueur `~` est retiré (8 deviennent conformes). Restent marqués `~` :
-le relevé du FRT, l'heure relue par INTBACK et les durées du SMPC.
+le relevé du FRT, l'heure relue par INTBACK (`~*` : Kronos y rend l'heure de l'hôte, qui peut tomber juste) et les durées du SMPC.
 
 ## Bloc CD (6 décembre)
 
