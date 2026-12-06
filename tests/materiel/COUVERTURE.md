@@ -102,7 +102,7 @@ contenu, avec le même procédé.
 
 | Sujet | Méthode | État |
 |---|---|---|
-| DIVU (dépassement, interruption), FRT, WDT, DMAC, INTC, cache (purge, modes) | V, T | cache (`rom/cache.c`, 38), DIVU 32/32 et 64/32 avec dépassements (95, attendus de Mednafen), DMAC mémoire à mémoire (5), comparaison du FRT (4), WDT en minuterie d'intervalle (3), INTC (5 : masque, vecteurs, priorités entre diviseur et FRT, interruption du diviseur) faits (`rom/sh2.c`) ; restent DMAC sur périphérique, NMI, interruptions externes |
+| DIVU (dépassement, interruption), FRT, WDT, DMAC, INTC, cache (purge, modes) | V, T | cache (`rom/cache.c`, 38), DIVU 32/32 et 64/32 avec dépassements (95, attendus de Mednafen), DMAC mémoire à mémoire (5), comparaison du FRT (4), WDT en minuterie d'intervalle (3), INTC (5 : masque, vecteurs, priorités entre diviseur et FRT, interruption du diviseur) faits (`rom/sh2.c`) ; DMAC sur demande de la SCI (4), NMI par le SMPC ; restent les interruptions externes (IRL, venues de la SCU : vues dans la tranche SCU) |
 | Esclave : démarrage et arrêt par le SMPC, FRT d'entrée comme signal entre processeurs | V | à faire |
 
 ## SMPC (ST-169-R1)

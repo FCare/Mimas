@@ -145,6 +145,37 @@ static void dmac(void) {
   DMAOR = 0;
 }
 
+// DMAC sur demande d'un périphérique interne : voie 1 vers le registre d'émission de la SCI (TDR), à la
+// demande TXI (DRCR1 : RS = 10), octet par octet, source croissante, destination fixe ; SCI en asynchrone,
+// émetteur en marche, TIE = 1 (manuel SH7604, chapitres DMAC et SCI)
+#define SAR1  REG32(0xFFFFFF90)
+#define DAR1  REG32(0xFFFFFF94)
+#define TCR1  REG32(0xFFFFFF98)
+#define CHCR1 REG32(0xFFFFFF9C)
+#define DRCR1 REG8(0xFFFFFE72)
+static void dmac_sci(void) {
+  volatile u8 *src = (volatile u8 *)0x26072000;
+  u32 i;
+  bm_ref("SH7604 DMAC SCI");
+  for (i = 0; i < 8; i++) src[i] = (u8)(0x41 + i);
+  DMAOR = 0; CHCR1 = 0;
+  REG8(0xFFFFFE02) = 0;                          // SCR
+  REG8(0xFFFFFE00) = 0;                          // SMR : asynchrone, 8 bits, φ/4
+  REG8(0xFFFFFE01) = 0;                          // BRR : le plus rapide
+  SAR1 = (u32)src; DAR1 = 0xFFFFFE03; TCR1 = 8;
+  DRCR1 = 2;                                     // TXI
+  CHCR1 = (1u << 12) | 1u;                       // DM = 00, SM = 01, TS = 00 (octet), AR = 0, DE = 1
+  DMAOR = 1;
+  REG8(0xFFFFFE02) = 0xA0;                       // SCR : TIE, TE
+  for (i = 0; i < 2000000; i++) if (CHCR1 & 2) break;
+  bm_verifie("DMAC SCI TE", 2, CHCR1 & 2);
+  bm_verifie("DMAC SCI TCR A ZERO", 0, TCR1 & 0xFFFFFF);
+  bm_verifie("DMAC SCI SAR APRES", (u32)src + 8, SAR1);
+  bm_verifie("DMAC SCI DAR FIXE", 0xFFFFFE03, DAR1);
+  REG8(0xFFFFFE02) = 0;
+  CHCR1 = 0; DMAOR = 0; DRCR1 = 0;
+}
+
 // FRT : OCFA (FTCSR bit 3) passe à 1 quand FRC atteint OCRA
 #define FTCSR REG8(0xFFFFFE11)
 #define FRC_H REG8(0xFFFFFE12)
@@ -270,6 +301,7 @@ void tests_sh2(void) {
   bm_section("SH7604 PERIPHERIQUES");
   frt();
   dmac();
+  dmac_sci();
   divu();
   wdt();
   intc();

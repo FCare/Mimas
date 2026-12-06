@@ -768,3 +768,9 @@ jour (piste 2 au FAD 4246, A1 = piste 2, fin au FAD 4254). 9 vérifications de p
 de Mednafen (`TestFilterCond`, copie et déplacement vers un filtre) : un filtre « fichier = 1 » envoie
 4 secteurs vers sa connexion vraie et 4 vers la fausse, le premier faux est le secteur de rang 1, la copie
 garde la source, le déplacement la vide. Kronos est conforme sur les 9.
+
+### DMAC sur demande de la SCI (6 décembre)
+
+4 vérifications (`rom/sh2.c`) : voie 1 vers le registre d'émission de la SCI, à la demande TXI, octet par
+octet ; TE, TCR, SAR et DAR après la fin. Kronos est conforme. Les demandes externes (DREQ) ne sont pas
+reliées sur la Saturn ; la NMI est couverte par le SMPC (NMIREQ, CKCHG).
