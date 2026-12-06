@@ -641,3 +641,12 @@ TME = 0) est en écart et varie d'un lancement à l'autre (marqué `~*`).
   corrigé, deux cas limites passent en écart (80000000H / 1 en dépassement, et un quotient
   de 32 bits déclaré en dépassement par Kronos).
 - WDT : WTCNT s'écrit maintenant compteur en marche.
+
+### Bloc CD : tampons, filtres, système de fichiers (6 décembre)
+
+18 vérifications de plus (`rom/cd.c`). Conformes : Get Buffer Size (200 blocs, 24 filtres), plage, mode,
+sous-en-tête et connexions d'un filtre relus à l'identique, Change Directory vers la racine, Get File
+Information de 0BANC.BIN (taille = celle du programme chargé), lecture de son premier secteur par Play à
+son FAD et par Read File, égal au début du programme en mémoire. Écarts de Kronos : Get Filter Range et
+Get Filter Subheader Conditions ne rendent pas le numéro du filtre dans l'octet haut de CR3 (Mednafen
+le rend).

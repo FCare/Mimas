@@ -107,4 +107,67 @@ void tests_cd(void) {
     for (i = 0; i < 13 && o[40 + i] == (u8)vol[i]; i++) {}
     bm_verifie("CD FAD 166 NOM DU VOLUME", 13, ok ? i : 0);
   }
+  // tampons (Get Buffer Size, 50H) après Reset Selector : 200 blocs libres sur 200, 24 filtres
+  commande(0x48FC, 0, 0, 0);
+  commande(0x5000, 0, 0, 0);
+  bm_verifie("CD TAMPONS LIBRES", 200, r[1]);
+  bm_verifie("CD TAMPONS FILTRES", 0x1800, r[2]);
+  bm_verifie("CD TAMPONS TOTAL", 200, r[3]);
+  // filtre 5 : chaque réglage relu à l'identique (formats de Mednafen)
+  commande(0x4012, 0x3456, 0x0500 | 0x00, 0x0078);            // Set Filter Range : FAD 123456H, 78H secteurs
+  commande(0x4100, 0, 0x0500, 0);                             // Get Filter Range
+  bm_verifie("CD FILTRE PLAGE FAD", 0x123456, ((u32)(r[0] & 0xFF) << 16) | r[1]);
+  bm_verifie("CD FILTRE PLAGE CR3", 0x0500, r[2]);
+  bm_verifie("CD FILTRE PLAGE NOMBRE", 0x0078, r[3]);
+  commande(0x4203, 0x7F0F, 0x0502, 0x4408);                   // Set Filter Subheader Conditions
+  commande(0x4300, 0, 0x0500, 0);
+  bm_verifie("CD SOUS-EN-TETE CANAL", 3, r[0] & 0xFF);
+  bm_verifie("CD SOUS-EN-TETE MASQUES", 0x7F0F, r[1]);
+  bm_verifie("CD SOUS-EN-TETE FICHIER", 0x0502, r[2]);
+  bm_verifie("CD SOUS-EN-TETE VALEURS", 0x4408, r[3]);
+  commande(0x4412, 0, 0x0500, 0);                             // Set Filter Mode 12H
+  commande(0x4500, 0, 0x0500, 0);
+  bm_verifie("CD FILTRE MODE", 0x12, r[0] & 0xFF);
+  commande(0x4603, 0x0407, 0x0500, 0);                        // Set Filter Connection : vrai 4, faux 7
+  commande(0x4700, 0, 0x0500, 0);
+  bm_verifie("CD FILTRE CONNEXIONS", 0x0407, r[1]);
+  commande(0x48FC, 0, 0, 0);
+  // système de fichiers : Change Directory (70H) vers la racine, Get File Information (73H) du fichier 2,
+  // le premier après « . » et « .. » : 0BANC.BIN (ordre ISO 9660), Read File (74H) de ce fichier
+  {
+    extern char bss_debut[] __asm__("__bss_debut");   // fin du fichier chargé (rom/lien.ld)
+    u32 info[3], taille = (u32)bss_debut - 0x06004000u, egaux;
+    const u16 *prog = (const u16 *)0x06004000;
+    HIRQ = (u16)~0x0200;
+    commande(0x7000, 0, 0x00FF, 0xFFFF);
+    for (i = 0; i < 2000; i++) { if (HIRQ & 0x0200) break; attente_vblank(); }
+    bm_verifie("CD REPERTOIRE RACINE", 0x0200, HIRQ & 0x0200);
+    commande(0x7300, 0, 0x0000, 0x0002);
+    bm_verifie("CD INFO FICHIER MOTS", 6, r[1]);
+    for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+    for (i = 0; i < 3; i++) { u32 h = DONNEE16; info[i] = (h << 16) | DONNEE16; }
+    commande(0x0600, 0, 0, 0);
+    bm_verifie("CD INFO FICHIER TAILLE", taille, info[1]);
+    bm_verifie("CD INFO FICHIER ATTRIBUT", 0, info[2] & 0xFF);
+    // le premier secteur du fichier, lu par Play à son FAD, est le début du programme en mémoire
+    egaux = 0;
+    if (lit_secteur(info[0])) for (i = 0; i < 1024; i++) egaux += secteur[i] == prog[i];
+    bm_verifie("CD FICHIER PAR SON FAD", 1024, egaux);
+    // Read File : le fichier passe par le filtre 0 dans la partition 0
+    commande(0x48FC, 0, 0, 0);
+    commande(0x4603, 0x00FF, 0x0000, 0);
+    HIRQ = (u16)~0x0200;
+    commande(0x7400, 0, 0x0000, 0x0002);
+    for (i = 0; i < 2000; i++) { commande(0x5100, 0, 0x0000, 0); if (r[3] >= 1) break; attente_vblank(); }
+    egaux = 0;
+    if (i < 2000) {
+      commande(0x6300, 0, 0x0000, 1);
+      for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+      for (i = 0; i < 1024; i++) egaux += DONNEE16 == prog[i];
+      commande(0x0600, 0, 0, 0);
+    }
+    bm_verifie("CD LECTURE DE FICHIER", 1024, egaux);
+    commande(0x7500, 0, 0, 0);                                  // Abort File
+    commande(0x48FC, 0, 0, 0);
+  }
 }
