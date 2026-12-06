@@ -882,10 +882,15 @@ u8 FASTCALL OnchipReadByte(SH2_struct *context, u32 addr) {
         context->onchip.FTCSRM = 0x00;
         return context->onchip.FTCSR;
       }
+      /* FRC et FICR passent par le registre TEMP du FRT (bus de 8 bits) : lire l'octet haut
+         range l'octet bas dans TEMP, que la lecture de l'octet bas rend ; la valeur lue est donc
+         celle d'un même instant (manuel SH7604, FRT ; MiSTer, FRT.sv ; Mednafen, sh7095.inc,
+         RW_Temp). Sans TEMP, une retenue entre les deux lectures faussait la valeur de 256. */
       case 0x012:
+         context->frtTemp = context->onchip.FRC.part.L;
          return context->onchip.FRC.part.H;
       case 0x013:
-         return context->onchip.FRC.part.L;
+         return context->frtTemp;
       case 0x014:
          if (!(context->onchip.TOCR & 0x10))
             return context->onchip.OCRA >> 8;
@@ -901,9 +906,10 @@ u8 FASTCALL OnchipReadByte(SH2_struct *context, u32 addr) {
       case 0x017:
          return context->onchip.TOCR;
       case 0x018:
+         context->frtTemp = context->onchip.FICR & 0xFF;
          return context->onchip.FICR >> 8;
       case 0x019:
-         return context->onchip.FICR & 0xFF;
+         return context->frtTemp;
       case 0x060:
          return context->onchip.IPRB >> 8;
       case 0x062:
@@ -1178,25 +1184,21 @@ void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
          context->onchip.FTCSR = (context->onchip.FTCSR & ((val|context->onchip.FTCSRM) & 0x8E)) | (val & 0x1);
          SH2EvaluateInterrupt(context);
          return;
+      /* écriture par TEMP : l'octet haut attend dans TEMP, l'écriture de l'octet bas range les
+         seize bits d'un coup (manuel SH7604, FRT ; MiSTer, FRT.sv ; Mednafen, sh7095.inc) */
       case 0x012:
-         context->onchip.FRC.part.H = val;
-         context->frtcycles = context->cycles;
+      case 0x014:
+         context->frtTemp = val;
          return;
       case 0x013:
-         context->onchip.FRC.part.L = val;
+         context->onchip.FRC.all = (u16)((context->frtTemp << 8) | val);
          context->frtcycles = context->cycles;
-         return;
-      case 0x014:
-         if (!(context->onchip.TOCR & 0x10))
-            context->onchip.OCRA = (val << 8) | (context->onchip.OCRA & 0xFF);
-         else
-            context->onchip.OCRB = (val << 8) | (context->onchip.OCRB & 0xFF);
          return;
       case 0x015:
          if (!(context->onchip.TOCR & 0x10))
-            context->onchip.OCRA = (context->onchip.OCRA & 0xFF00) | val;
+            context->onchip.OCRA = (u16)((context->frtTemp << 8) | val);
          else
-            context->onchip.OCRB = (context->onchip.OCRB & 0xFF00) | val;
+            context->onchip.OCRB = (u16)((context->frtTemp << 8) | val);
          return;
       case 0x016:
          context->onchip.TCR = val & 0x83;

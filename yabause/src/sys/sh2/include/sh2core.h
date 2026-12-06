@@ -445,6 +445,7 @@ typedef struct SH2_struct_s
       u32 leftover;
       u32 shift;
    } frc;
+   u8 frtTemp;  // registre TEMP du FRT (accès octet à FRC, OCRA/B, FICR) ; pas dans les sauvegardes (vit entre deux accès)
 
    struct
    {
