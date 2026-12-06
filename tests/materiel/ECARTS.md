@@ -583,3 +583,13 @@ Delete Sector Data. Écarts de Kronos :
 - Manette dans le SMPC simulé : le programme du SMPC ne reconnaît pas la manette présentée par
   `smpcsim` (ports lus F0H) ; il faut trouver ce qu'il attend des lignes TH, TR, TL au démarrage. En
   attendant, les manettes sont vérifiées d'après le manuel.
+
+## SCSP vu du SH-2 (6 décembre)
+
+`rom/scsp.c`, 10 vérifications, le 68000 arrêté par SNDOFF. Attendus du manuel ST-077 : durée d'une
+minuterie = (FFH - TIM) x cycle de comptage, cycle = 22,6757 µs x 2^TxCTL (table 4.36).
+Conformes : mémoire du son en 32, 16 et 8 bits (octet voisin intact), MCIRE qui efface le drapeau.
+Écarts de Kronos : les drapeaux des minuteries A et B (MCIPD bits 6 et 7) montent bien trop tard et sans
+rapport régulier avec la durée attendue : 340 µs attendus, 39,5 ms mesurées (TIMA = F0H) ; 2,9 ms
+attendues, 63 ms mesurées (TIMA = 80H). Le SCSP de Kronos avance par paquets (fil du son), pas au
+rythme des échantillons. Ces lignes changent d'un lancement à l'autre : marquées `~`.
