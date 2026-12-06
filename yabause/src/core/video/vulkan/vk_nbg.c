@@ -505,7 +505,8 @@ static const char kRbgBody[] =
     "  c.tp = dw >> 31;\n"
     "  c.lcsd = one ? 0u : (dw >> 24) & 0x7Fu;\n"
     "  if (!m3) c.v = one ? ((int(dw << 1) >> 17) << 6) : (int(dw << 8) >> 8);\n"
-    "  else c.v = one ? ((int(dw << 1) >> 17) << 12) : int(dw << 8);\n"
+    /* mode 3 sur un mot : 1.12.2 d'après le manuel (le cœur MiSTer range autrement les deux bits de fraction) */
+    "  else c.v = one ? ((int(dw << 1) >> 17) << 14) : int(dw << 8);\n"
     "  return c;\n"
     "}\n"
     /* coordonnées affichées (16 bits de partie entière) du jeu s ; renvoie la donnée de coefficient */
