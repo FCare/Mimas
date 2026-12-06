@@ -4254,6 +4254,8 @@ scsp_w_b (SH2_struct *context, UNUSED u8* m, u32 a, u8 d)
     default:
       break;
     }
+    /* MiSTer (DSP_MPRO_SET) : le pas n'exécute son instruction qu'une fois son dernier mot écrit */
+    if ((a & 6) == 6) scsp_dsp.mpro_set[address] = 1;
     return;
   }
   else if (a > 0xC00 && a <= 0xee2)
@@ -4331,6 +4333,7 @@ scsp_w_w (SH2_struct *context, UNUSED u8* m, u32 a, u16 d)
      case 6:
      case 0xe:
         scsp_dsp.mpro[address] = (current_val & 0xffffffffffff0000) | d;
+        scsp_dsp.mpro_set[address] = 1;   /* MiSTer : instruction armée par son dernier mot */
         break;
      default:
         break;
@@ -6244,6 +6247,16 @@ static void ScspDspStateSync(ScspDsp *d, StateIO *io)
   ST32(io, d->read_value); ST32(io, d->write_value);
   STS32(io, d->read_pending); STS32(io, d->write_pending);
   ST32(io, d->shift_reg);
+  if (io->version >= 2) {
+    /* Version 2 : accès mémoire et instructions armées d'après MiSTer */
+    ST16(io, d->inp_reg);
+    ST8(io, d->nofl1); ST8(io, d->nofl2);
+    ST8(io, d->latch_cnt); ST32(io, d->latch_addr);
+    STBYTES(io, d->mpro_set, 128);
+  } else if (io->loading) {
+    memset(d->mpro_set, 1, sizeof(d->mpro_set));   /* avant : toutes les instructions s'exécutaient */
+    d->inp_reg = 0; d->nofl1 = d->nofl2 = 0; d->latch_cnt = 0; d->latch_addr = 0;
+  }
 }
 
 void SoundStateSync(StateIO *io)

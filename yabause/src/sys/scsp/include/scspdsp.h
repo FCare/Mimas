@@ -70,6 +70,13 @@ typedef struct
    int write_pending;
    u32 shift_reg;
 
+   /* Accès à la mémoire du son au cycle près (d'après SCSP.sv de MiSTer, décembre 2026) */
+   u16 inp_reg;        /* DSP_INP_REG : mot lu, brut (converti au moment de IWT) */
+   u8 nofl1, nofl2;    /* NOFL des deux pas précédents */
+   u8 latch_cnt;       /* pas restants avant que le mot de l'accès en cours arrive dans inp_reg */
+   u32 latch_addr;
+   u8 mpro_set[128];   /* DSP_MPRO_SET de MiSTer : pas dont le dernier mot de l'instruction a été écrit */
+
 }ScspDsp;
 
 //dsp instruction format

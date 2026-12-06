@@ -65,7 +65,7 @@ l'en-tête sans l'émulateur).
 | 80 | 4 | numéro d'image |
 | 84 | 4 | nombre de sections |
 | 88 | 8 | cycles maître demandés depuis le démarrage du cœur |
-| 96 | 4 | cache du SH-2 émulé (toujours 1), type de cartouche, mode du fil son, ST-V |
+| 96 | 4 | cache du SH-2 émulé (toujours 1), type de cartouche, mode du fil son (0 fil libre, 1 ligne, 2 horizons, 3 exact), ST-V |
 | 100 | 4 | quantum des SH-2 (16 bits), fenêtre de dialogue maître/esclave, zone |
 | 104 | 4 | date de départ de l'horloge de la console |
 | 108 | 4 | taille du fichier |
@@ -94,7 +94,7 @@ zstd ni LZ4 n'y sont. Fin de fichier : `KSSE` + CRC32 de tout ce qui précède.
 | `CART` | type de cartouche, RAM d'extension, RAM de sauvegarde, flash de l'Action Replay |
 | `CS2 ` | bloc CD entier : registres, minuteries, filtres, partitions, 200 secteurs, répertoire, MPEG |
 | `MSH2`, `SSH2` | registres, modules internes, cache du SH7604 (données, étiquettes, validité, LRU, lignes gardées), compteurs, temps de bus, crochets de la table de code décodé ; version 2 : registre TEMP du FRT |
-| `SCSP` | 68000 (état du cœur Musashi), voix, registres, DSP, RAM son, son du CD en attente, avancement dans l'image |
+| `SCSP` | 68000 (état du cœur Musashi), voix, registres, DSP, RAM son, son du CD en attente, avancement dans l'image ; version 2 (son exact, décembre 2026) : horloge du 68000 et prise des interruptions au cycle près (date d'apparition du niveau, attente, NMI, fin du dernier STOP, dernière instruction), lignes d'interruption du SCSP (niveau vers le 68000, ligne vers la SCU), temps du son dans l'image (mode exact), DSP : mot lu brut, NOFL des deux pas précédents, accès en cours, instructions armées (DSP_MPRO_SET). Une sauvegarde v1 se charge : niveaux recalculés depuis les registres, toutes les instructions du DSP armées |
 | `SCU ` | registres, minuteries, interruptions, moteur de DMA, DSP |
 | `SMPC` | registres, INTBACK en cours, ports, horloge |
 | `VDP1` | registres, VRAM, avancement du tracé, les deux tampons d'image (16 bits, 512 x 256) et leurs drapeaux ; version 2 : les textures du rendu telles quelles (tampons et maillages) ; version 3 : EDSR déjà décalé par une demande de tracé tombée dans les deux dernières lignes ; version 4 : DIE et DIL pris au départ du tracé (double entrelacement) |
