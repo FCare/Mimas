@@ -20,11 +20,11 @@ typedef signed int s32;
 //   +0x0C  scène demandée à la capture (0 : aucune) ; change à chaque nouvelle scène
 //   +0x10  nombre de relevés de zone
 //   +0x40  entrées de 64 octets (struct bm_entree)
-//   +0x10000  relevés de zone (struct bm_releve), pour les premiers écarts de zone
+//   +0x1DF00  relevés de zone (struct bm_releve), pour les premiers écarts de zone (8 au plus)
 #define BM_BLOC 0x06080000
 #define BM_SCENE (BM_BLOC + 0x24000)   // image attendue de la scène en cours (rom/scenes.c)
-#define BM_MAX_ENTREES 1023
-#define BM_MAX_RELEVES 24
+#define BM_MAX_ENTREES 1915   // (0x1DF00 - 0x40) / 64
+#define BM_MAX_RELEVES 8
 
 #define BM_CONFORME 1
 #define BM_ECART 2
@@ -99,6 +99,7 @@ void bm_etat_scene(int avec);              // avec = 1 : copie registres, CRAM e
 void tests_cache(void);
 void tests_smpc(void);
 void tests_cd(void);
-void tests_scsp(void);   // rom/scsp.c : SCSP vu du SH-2 (mémoire du son, minuteries)     // rom/cd.c : bloc CD (commandes et réponses)   // rom/smpc.c : commandes du SMPC contre le SMPC de MiSTer simulé
+void tests_scsp(void);
+void tests_sh2(void);    // rom/sh2.c : DIVU, DMAC, FRT du SH7604   // rom/scsp.c : SCSP vu du SH-2 (mémoire du son, minuteries)     // rom/cd.c : bloc CD (commandes et réponses)   // rom/smpc.c : commandes du SMPC contre le SMPC de MiSTer simulé
 
 #endif

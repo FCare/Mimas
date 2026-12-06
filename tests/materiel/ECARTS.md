@@ -644,3 +644,21 @@ Deux défauts du banc trouvés au passage :
   sont marquées `~*` (rien de comparé) dans les références.
 - Passe partielle : `BANC_TRANCHES=<masque>` (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé, 32 cache,
   64 SMPC, 128 CD, 256 SCSP) ; ses verdicts ne se comparent pas aux références.
+
+## Périphériques du SH7604 (6 décembre)
+
+`rom/sh2.c` : diviseur (95 vérifications), DMAC voie 0 mémoire à mémoire (5), comparaison OCRA du FRT
+(4). Cas normaux d'après le manuel du SH7604, dépassements du diviseur d'après Mednafen (relevés sur
+console ; le SH7604 de MiSTer n'est pas encore branché sur ces essais).
+- Kronos s'arrête net sur 80000000H / FFFFFFFFH (32/32, et 64/32 avec 8000000000000000H) : la division
+  entière de l'hôte lève SIGFPE (`sh2core.c`, cas 0x104 et 0x114). Un jeu qui fait cette division ferait
+  quitter l'émulateur. Ces deux cas ne sont joués qu'avec `BANC_TRANCHES` contenant 1024, sinon la passe
+  entière serait perdue.
+- Dépassements en 64/32 : quotient, reste et OVF différents de Mednafen sur 4 vérifications (Kronos met
+  FFFFFFFEH dans le reste, « fix me » dans son code ; et -2^31 / -1, qui tient en 32 bits signés une fois
+  le reste nul, est déclaré en dépassement).
+- DMAC et FRT : conformes.
+
+Le banc a aussi gagné : un bloc de résultats de 1915 entrées (1023 avant, au bord de la limite) et, dans
+`lancer.sh`, un arrêt explicite quand kronos-run n'écrit pas de résultats, au lieu de relire ceux de la
+passe précédente.
