@@ -316,7 +316,8 @@ static void capture(long n, const u8* vk, unsigned vw) {
       uint8_t* c = row + (2 * O.w + x) * 3;
       a[0] = (uint8_t)o; a[1] = (uint8_t)(o >> 8); a[2] = (uint8_t)(o >> 16);
       b[0] = v[0]; b[1] = v[1]; b[2] = v[2];
-      const int diff = a[0] != b[0] || a[1] != b[1] || a[2] != b[2];
+      /* entrelacé : les rangées de l'autre trame ne sont pas comparées */
+      const int diff = !(O.dbl && (y & 1) != O.trame) && (a[0] != b[0] || a[1] != b[1] || a[2] != b[2]);
       const int lum = (a[0] + a[1] + a[2]) / 9;
       c[0] = diff ? 255 : (uint8_t)lum; c[1] = diff ? 0 : (uint8_t)lum; c[2] = diff ? 0 : (uint8_t)lum;
     }
