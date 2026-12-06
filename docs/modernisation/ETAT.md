@@ -737,8 +737,20 @@ multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Prop
   de ligne les registres, les blocs de VRAM écrits, les paramètres de rotation, le fond, la
   couleur de ligne et les fenêtres, et le GPU calcule tout le reste. `KRONOS_VDP2_RBG`,
   `KRONOS_VDP2_BANDES` et `KRONOS_VDP2_MAX_CUTS` n'existent plus.
-  - Vérifié : banc matériel identique avant/après (1323 conformes sur 1384) ; jeux, voir
-    ci-dessous.
+  - Vérifié : images identiques avant/après sur les 8 jeux de référence (6000 images) et les
+    36 jeux de `JEUX_DE_TEST.md` (4000 images) ; banc matériel identique (1323 conformes sur
+    1384) ; déterminisme stable.
+
+## Bus au cycle et étape D (branche `bus-cycle-exact`, 6 décembre 2026)
+
+Détail, mesures et sources : `docs/BUS_CYCLE_ETAPE_D.md`. Mode exact de l'ordonnanceur
+(`KRONOS_SCHED=exact`) : mêmes traces que la référence à un cycle, par fenêtres, recompilateur
+compris ; bus partagé des deux SH-2 et du DMAC, créneaux de la VRAM du VDP2 (VDP2 de MiSTer
+simulé) et de la mémoire du SCSP, en mode exact seulement. Lecture d'instruction en RAM basse et
+mode indirect de la SCU mesurés (tous modes).
+- PROVISOIRE : esclave qui garde le bus sur des accès enchaînés (MiSTer) non reproduit ; DMA de la
+  SCU vers la VRAM du VDP2 sans créneaux ; SCSP d'après lecture de `SCSP.sv` (voix et DSP non pris
+  en compte) ; durée du DMA du DSP de la SCU (`scudsp.c`).
 
 ## En cours
 

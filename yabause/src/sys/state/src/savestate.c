@@ -63,14 +63,14 @@ typedef struct {
 } Unit;
 
 static const Unit units[] = {
-  {"SYS ", 1, YabauseStateSync, 1},
+  {"SYS ", 2, YabauseStateSync, 1},   /* 2 : bus partagé des SH-2 (bus-cycle-exact) */
   {"MEM ", 1, MemoryStateSync, 1},
   {"CART", 1, CartStateSync, 1},
   {"CS2 ", 1, Cs2StateSync, 1},
   {"MSH2", 2, msh2_sync, 1},
   {"SSH2", 2, ssh2_sync, 1},
-  {"SCSP", 2, SoundStateSync, 1},
-  {"SCU ", 1, ScuStateSync, 1},
+  {"SCSP", 2, SoundStateSync, 1},   /* 2 : SCSP au cycle (son-68k) */
+  {"SCU ", 2, ScuStateSync, 1},   /* 2 : moteur de DMA daté (bus-cycle-exact) */
   {"SMPC", 1, SmpcStateSync, 1},
   {"VDP1", 5, Vdp1StateSync, 1},
   {"VDP2", 1, Vdp2StateSync, 1},

@@ -4981,7 +4981,9 @@ void SyncSh2And68k(SH2_struct *context){
   if (IsM68KRunning) {
     // Memory Access cycle = 128 times per 44.1Khz
     // 28437500 / 4410 / 128 = 50
-    SH2Core->AddCycle(context, 50);
+    /* bus partagé (g_bus_arb : mode exact, référence à un cycle) : l'attente de la mémoire du son
+       est comptée par les créneaux du SCSP (scspSlotWait, sh2core.c) */
+    (void)0;   /* plus de +50 cycles par accès : créneaux du SCSP comptés par scspSlotWait (sh2core.c), tous modes */
 
     if (!g_scsp_horizon && mem_access_counter++ >= 128) {
       YabThreadYield();
@@ -5725,7 +5727,12 @@ void ScspExactSyncTo(u32 sh2_cycles)
 static INLINE void ScspExactSync(SH2_struct *context)
 {
   if (!g_scsp_exact || ex_in_sound) return;
-  ex_run_to(ex_sh2_to_snd(context ? context->cycles : MSH2->cycles));
+  {
+    /* bus partagé (mode exact et référence à un cycle, bus-cycle-exact) : temps de l'image =
+       cycles + frameOff, le même pour les deux SH-2 (l'esclave démarré en cours d'image a un frameOff) */
+    const SH2_struct *c = context ? context : MSH2;
+    ex_run_to(ex_sh2_to_snd(c->cycles + (u32)c->frameOff));
+  }
 }
 
 /* Cycles SH-2 entre sh2_now et la prochaine interruption prévisible du SCSP vers la SCU

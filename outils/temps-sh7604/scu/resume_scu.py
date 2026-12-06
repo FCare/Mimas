@@ -17,7 +17,7 @@ noms = {1: (16, "16 NOP (référence)"), 2: (16, "lecture longue RAM haute sans 
         25: (16, "écriture de mot registre du SCSP")}
 debut, res = {}, {}
 for l in sys.stdin:
-    c, m = (int(x) for x in l.split())
+    c, m = (int(x) for x in l.split()[:2])
     if m == 127: break
     if m < 64: debut[m] = c
     else: res[m - 64] = c - debut[m - 64]
