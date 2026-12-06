@@ -594,3 +594,13 @@ demande d'interruption vers le SCU (bit 6 de IST, seulement avec MCIEB), drapeau
 rapport régulier avec la durée attendue : 340 µs attendus, 39,5 ms mesurées (TIMA = F0H) ; 2,9 ms
 attendues, 63 ms mesurées (TIMA = 80H). Le SCSP de Kronos avance par paquets (fil du son), pas au
 rythme des échantillons. Ces lignes changent d'un lancement à l'autre : marquées `~`.
+
+## Reprises du fil des écarts (6 décembre, matin)
+
+- `CODE DE FIN RVB ECD 1` : le manuel trace 7FFFH quand ECD = 1, mais MiSTer (`VDP1.sv` : un point RVB
+  au bit 15 à 0 est transparent sans SPD) et Mednafen ne le tracent pas, et la ligne continue. Ils font
+  foi : l'attendu suit, et Kronos (qui trace 7FFFH, d'après le manuel) passe en écart sur cette ligne.
+- Scènes de durée du VDP1 (`D ...`) : leur verdict, à 10 % près, change d'un lancement à l'autre ; elles
+  sont marquées `~*` (rien de comparé) dans les références.
+- Passe partielle : `BANC_TRANCHES=<masque>` (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé, 32 cache,
+  64 SMPC, 128 CD, 256 SCSP) ; ses verdicts ne se comparent pas aux références.
