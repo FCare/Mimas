@@ -729,6 +729,17 @@ multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Prop
 - Restent en écart (comme avant) : tampon du VDP1 en 8 bits et en rotation, scènes de double
   entrelacement du banc.
 
+- **Ancien calcul des RBG et tracé processeur retirés** (6 décembre 2026, accord de Francois
+  après l'essai de 3D Baseball). Retirés : `rbg_compute.cpp`, `vk_rbg.c`, la partie RBG de
+  `vidcs.c`, l'atlas des motifs, les quadrilatères (`ygl_quads.c`), le cache de motifs
+  (`yglcache.c`), les pipelines de tracé des plans, les coupures de bandes et le suivi des
+  pages lues du fil VDP2. Le processeur ne prépare plus aucun plan : il relève à chaque fin
+  de ligne les registres, les blocs de VRAM écrits, les paramètres de rotation, le fond, la
+  couleur de ligne et les fenêtres, et le GPU calcule tout le reste. `KRONOS_VDP2_RBG`,
+  `KRONOS_VDP2_BANDES` et `KRONOS_VDP2_MAX_CUTS` n'existent plus.
+  - Vérifié : banc matériel identique avant/après (1323 conformes sur 1384) ; jeux, voir
+    ci-dessous.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
