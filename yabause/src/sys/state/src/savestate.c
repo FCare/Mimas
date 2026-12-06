@@ -334,7 +334,11 @@ int YabStateLoad(const void *buffer, size_t size) {
     StateIO io = {0};
     for (i = 0; i < h.nb_sections; i++)
       if (raw[i] != NULL && memcmp(units[k].tag, sec[i].tag, 4) == 0) break;
-    if (i == h.nb_sections) { YuiMsg("ATTENTION : la sauvegarde n'a pas de section « %s », cette unité garde son état courant\n", units[k].tag); continue; }
+    if (i == h.nb_sections) {
+      if (units[k].machine)  /* section d'affichage absente : normal hors entrelacé, fichiers anciens */
+        YuiMsg("ATTENTION : la sauvegarde n'a pas de section « %s », cette unité garde son état courant\n", units[k].tag);
+      continue;
+    }
     io.buf = raw[i];
     io.size = sec[i].raw_size;
     io.loading = 1;

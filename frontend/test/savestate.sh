@@ -30,11 +30,6 @@ COEURS="${COEURS:-dynarec interp}"
 PARALLELE="${PARALLELE:-2}"
 mkdir -p "$OUT/bin"
 ulimit -v 8000000
-if [ -z "${KRONOS_SANS_VERROU:-}" ]; then
-  mkdir -p "$HOME/.cache"
-  exec 9>"$HOME/.cache/kronos-campagne.lock"
-  flock 9
-fi
 if [ -n "${KRONOS_BIN:-}" ]; then
   cp "$KRONOS_BIN/kronos-run" "$KRONOS_BIN/kronos_libretro.so" "$OUT/bin/"
 else
@@ -44,12 +39,18 @@ fi
 CORE="$OUT/bin/kronos_libretro.so"
 RUN="$OUT/bin/kronos-run"
 
+# Verrou commun aux campagnes (~/.cache/kronos-campagne.lock) : pris pour chaque essai et
+# relâché aussitôt, pour laisser passer les autres fils entre deux essais.
+VERROU=(flock "$HOME/.cache/kronos-campagne.lock")
+[ -n "${KRONOS_SANS_VERROU:-}" ] && VERROU=()
+mkdir -p "$HOME/.cache"
+
 un_essai() {  # $1 jeu, $2 cœur, $3 préfixe
   local g="$1" c="$2" p="$3"
-  KRONOS_SH2="$c" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
+  KRONOS_SH2="$c" "${VERROU[@]}" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
     --frames $((N + K)) --tap-start 300 --state-save "$p.kss" --state-save-at "$N" \
     --state-trace "$p.a.trace" --state-trace-from $((N + 1)) > "$p.a.log" 2>&1
-  KRONOS_SH2="$c" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
+  KRONOS_SH2="$c" "${VERROU[@]}" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
     --state-load "$p.kss" --frame-base "$N" --frames "$K" --tap-start 300 --state-resave "$p.resave.kss" \
     --state-trace "$p.b.trace" > "$p.b.log" 2>&1
 }
