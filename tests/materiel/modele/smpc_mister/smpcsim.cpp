@@ -71,7 +71,7 @@ int main(int argc, char **argv) {
   if (argc < 2) { std::fprintf(stderr, "usage : smpcsim <smpc_attendus.h>\n"); return 1; }
   t = new VSMPC;
   t->EN = 1; t->CS_N = 1; t->RW_N = 1; t->A = 0; t->DBI = 0;
-  t->D1 = 1; t->D2 = 0; t->D13_INT0 = 1; t->R01_INT2 = 1;
+  t->D1 = 1; t->D2 = 0; t->D3 = 1; t->D13_INT0 = 1; t->R01_INT2 = 1;   // D3 : SRES_N, bouton de reset relâché
   if (std::getenv("SMPCSIM_PORTS")) manettes = std::atoi(std::getenv("SMPCSIM_PORTS"));
   t->PIOA_I = 0x7F; t->PIOB_I = 0x7F;
   t->R5 = 1;                              // zone : Japon

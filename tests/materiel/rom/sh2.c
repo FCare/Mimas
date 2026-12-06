@@ -84,8 +84,8 @@ static void divu(void) {
     u32 d, n;
     int ovfie = (int)(i & 1);
     if (i < sizeof bords / sizeof bords[0]) { d = bords[i][0]; n = bords[i][1]; }
-    if (d == 0xFFFFFFFF && n == 0x80000000 && !PLANTAGES) continue;
     else { d = hasard() >> (hasard() & 31); n = hasard(); }
+    if (d == 0xFFFFFFFF && n == 0x80000000 && !PLANTAGES) continue;
     DVCR = (u32)(ovfie << 1);
     DVSR = d; DVDNT = n;
     attendu32(d, n, ovfie, &q, &rr, &o);
@@ -187,9 +187,10 @@ static void wdt(void) {
     u16 av, tt;
     u8 depart = 0xC0;
     REG16(0xFFFFFE80) = 0xA500;                               // arrêt, mode intervalle
-    REG16(0xFFFFFE80) = 0x5A00 | depart;                      // WTCNT
     (void)REG8(0xFFFFFE80);
-    REG16(0xFFFFFE80) = (u16)(0xA500 | 0x20 | cks[k]);        // TME = 1, WT/IT = 0, OVF effacé
+    // TME = 1, WT/IT = 0, OVF effacé ; WTCNT ne s'écrit que compteur en marche (MiSTer, Mednafen)
+    REG16(0xFFFFFE80) = (u16)(0xA500 | 0x20 | cks[k]);
+    REG16(0xFFFFFE80) = 0x5A00 | depart;
     av = (u16)((FRC_H << 8) | FRC_L);
     while (!(REG8(0xFFFFFE80) & 0x80)) { tt = (u16)((FRC_H << 8) | FRC_L); t += (u16)(tt - av); av = tt; if (t > 50000000u) break; }
     // en tics du FRT (φ / 8)

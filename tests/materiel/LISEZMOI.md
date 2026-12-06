@@ -150,3 +150,10 @@ image, voir `ECARTS.md`) : seul son statut est comparé, et `--enregistrer` gard
 cœur MiSTer simulé (`modele/smpc_mister/construire.sh`, Docker et copie du cœur, variable MISTER) : le
 microcontrôleur HMCS400 y exécute le vrai programme du SMPC, et la simulation écrit `smpc_attendus.h`
 dans le dossier de sortie avant la compilation du disque. Sans Docker, la section SMPC est sautée.
+
+## Cache des attendus
+
+Les attendus des modèles (vdp2ref, simulations du VDP1 et du VDP2 de MiSTer) sont rangés dans
+`banc-materiel-build/<copie>/cache-attendus`, sous l'empreinte du modèle et de l'état de la scène : ils
+ne se recalculent que si la scène ou le modèle changent. Une passe ne fait alors plus tourner que
+l'émulateur et la comparaison. Le dossier peut être effacé sans risque.
