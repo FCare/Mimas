@@ -143,6 +143,8 @@ void YabauseTimingReport(void) {
                         g_tm_prep_part_ns[0] / 1e9, g_tm_prep_part_ns[1] / 1e9, g_tm_prep_part_ns[2] / 1e9);
   if (tm_on > 0) YuiMsg("[temps] dont VDP1 (commandes) %.2f s, VDP2 (préparation des plans) %.2f s, fin de tracé VDP2 + composition %.2f s\n",
                         g_tm_vdp1_ns / 1e9, g_tm_vdp2_ns / 1e9, g_tm_compose_ns / 1e9);
+  { extern unsigned long long g_tm_vdp1_file_pleine_ns;
+    if (tm_on > 0) YuiMsg("[temps] dont attente du fil VDP1 (file de messages pleine) %.2f s\n", g_tm_vdp1_file_pleine_ns / 1e9); }
   if (tm_on > 0) YuiMsg("[temps] événements VDP %.2f s, SH-2+SCU %.2f s, son %.2f s, SMPC+CD %.2f s, fin d'image %.2f s\n",
                         tm_ns[0] / 1e9, tm_ns[1] / 1e9, tm_ns[2] / 1e9, tm_ns[3] / 1e9, tm_ns[4] / 1e9);
   if (tm_on > 1) YuiMsg("[temps] processeur du fil principal : événements VDP %.2f s, SH-2+SCU %.2f s, son %.2f s, SMPC+CD %.2f s, fin d'image %.2f s\n",

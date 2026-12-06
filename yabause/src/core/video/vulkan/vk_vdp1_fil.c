@@ -17,6 +17,7 @@
     VRAM à envoyer sont renvoyés vers l'état propre au fil VDP1 (vk_vdp1_fil.h).
     KRONOS_VDP1_FIL=0 : tracé dans le fil principal (comportement d'avant). */
 #include <stdlib.h>
+#include <time.h>
 #include <string.h>
 
 #include "core.h"
@@ -47,10 +48,12 @@ typedef struct {
   int type, clip;
   u32 addr, val;
   int size;
-  vdp1cmd_struct cmd;
-  Vdp1 regs;
   u16 spctl;
-  union { V1xCmd xc; V1xLigne xl; } x;   /* tracé exact : commande ou ligne du marcheur */
+  union {
+    struct { vdp1cmd_struct cmd; Vdp1 regs; } a;   /* ancien tracé, début et fin de liste */
+    V1xCmd xc;                                    /* tracé exact : commande du marcheur */
+    V1xLigne xl;                                  /* tracé exact : ligne du marcheur */
+  } x;
 } V1Msg;
 
 /* Tracé exact (vk_vdp1x.inc, docs/modernisation/VDP1_EXACT.md) */
@@ -101,11 +104,11 @@ static void apply(const V1Msg* m) {
     default:
       break;
   }
-  memcpy(&vk1_regs_cur, &m->regs, sizeof(Vdp1));
+  memcpy(&vk1_regs_cur, &m->x.a.regs, sizeof(Vdp1));
   vk1_vdp2_cur.SPCTL = m->spctl;
   switch (m->type) {
-    case V1_ADD: { vdp1cmd_struct c = m->cmd; vdp1_add(&c, m->clip); break; }
-    case V1_ADD_UP: { vdp1cmd_struct c = m->cmd; vdp1_add_upscale(&c, m->clip); break; }
+    case V1_ADD: { vdp1cmd_struct c = m->x.a.cmd; vdp1_add(&c, m->clip); break; }
+    case V1_ADD_UP: { vdp1cmd_struct c = m->x.a.cmd; vdp1_add_upscale(&c, m->clip); break; }
     case V1_START: startVdp1Render(); break;
     case V1_END: vk1x_flush_lot(); endVdp1Render(); early_flush(); break;
     case V1_START_UP: startVdp1RenderUpscale(); break;
@@ -179,10 +182,17 @@ static void ensure(void) {
 
 /* Fil principal : réserve une place (attend si la file est pleine). */
 static void v1_wake(void);
+unsigned long long g_tm_vdp1_file_pleine_ns;   /* mesure (KRONOS_TIMING) : fil principal bloqué, file pleine */
 static V1Msg* reserve(void) {
-  while (ring_head - __atomic_load_n(&ring_tail, __ATOMIC_ACQUIRE) >= V1_RING) {
-    v1_wake();
-    YabThreadYield();
+  if (ring_head - __atomic_load_n(&ring_tail, __ATOMIC_ACQUIRE) >= V1_RING) {
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    while (ring_head - __atomic_load_n(&ring_tail, __ATOMIC_ACQUIRE) >= V1_RING) {
+      v1_wake();
+      YabThreadYield();
+    }
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    g_tm_vdp1_file_pleine_ns += (unsigned long long)(b.tv_sec - a.tv_sec) * 1000000000ull + (b.tv_nsec - a.tv_nsec);
   }
   return &ring[ring_head % V1_RING];
 }
@@ -201,18 +211,18 @@ static void post(int type, vdp1cmd_struct* cmd, int clip) {
     V1Msg m;
     m.type = type;
     m.clip = clip;
-    if (cmd) m.cmd = *cmd;
-    if (in_worker) { m.regs = vk1_regs_cur; m.spctl = vk1_vdp2_cur.SPCTL; }
-    else { memcpy(&m.regs, Vdp1Regs, sizeof(Vdp1)); m.spctl = Vdp2Regs->SPCTL; }
+    if (cmd) m.x.a.cmd = *cmd;
+    if (in_worker) { m.x.a.regs = vk1_regs_cur; m.spctl = vk1_vdp2_cur.SPCTL; }
+    else { memcpy(&m.x.a.regs, Vdp1Regs, sizeof(Vdp1)); m.spctl = Vdp2Regs->SPCTL; }
     apply(&m);
-    if (cmd) *cmd = m.cmd;
+    if (cmd) *cmd = m.x.a.cmd;
     return;
   }
   V1Msg* m = reserve();
   m->type = type;
   m->clip = clip;
-  if (cmd) m->cmd = *cmd;
-  memcpy(&m->regs, Vdp1Regs, sizeof(Vdp1));
+  if (cmd) m->x.a.cmd = *cmd;
+  memcpy(&m->x.a.regs, Vdp1Regs, sizeof(Vdp1));
   m->spctl = Vdp2Regs->SPCTL;
   commit();
 }
