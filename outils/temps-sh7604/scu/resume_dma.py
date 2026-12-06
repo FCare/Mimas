@@ -15,7 +15,11 @@ noms = {
   32: "boucle 2000 tours, sans DMA", 33: "boucle 2000 tours, DMA B -> C 2048",
   40: "16 lectures reg. VDP2, sans DMA", 41: "16 lectures reg. VDP2, DMA A -> B",
   42: "16 lectures RAM haute sans cache, sans DMA", 43: "16 lectures RAM haute sans cache, DMA B -> C",
-  44: "16 lectures reg. VDP2, DMA B -> C"}
+  44: "16 lectures reg. VDP2, DMA B -> C",
+  50: "DMAC RAM haute -> RAM haute, 64 longs", 51: "DMAC id., rafale",
+  52: "DMAC RAM haute -> VDP2, 64 longs", 53: "DMAC VDP2 -> RAM haute, 64 longs",
+  54: "DMAC RAM basse -> RAM haute, 64 longs", 55: "DMAC RAM haute -> RAM haute, 256 longs",
+  56: "DMAC RAM haute -> RAM haute, 64 mots", 57: "DMAC RAM haute -> RAM haute, 16 x 16 octets"}
 debut, res, bus = {}, {}, {}
 for l in sys.stdin:
     f = [int(x) for x in l.split()]

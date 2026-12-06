@@ -506,8 +506,8 @@ static const u8 busWriteOffL[4] =         {   0,   66,     58,       14 };   // 
 static const u8 busWriteOffW[4] =         {   0,   33,     29,       14 };
 static const u8 busWriteOccL[4] =         {   0,   16,     14,        4 };   // cache allumé : occupation du bus en cycles
 static const u8 busWriteOccW[4] =         {   0,    8,      7,        4 };
-static const u16 busMiss[SH2_MEMKINDS] =  {   0,  263,    229,       29,      // défaut de cache (quatre mots longs)
-                                            120,  268,    452,      824,  300,  316,  448 };
+static u16 busMiss[SH2_MEMKINDS] =  {   0,  263,    229,       29,      // défaut de cache (quatre mots longs)
+                                            120,  268,    452,      824,  300,  316,  448,  824 };
 
 // Zones derrière le SCU (genres 4 et plus, sh2core.h), mesurées en simulant le SH7604 et le
 // SCU de MiSTer (outils/temps-sh7604/scu), code en cache, registres d'attente du bus A posés
@@ -517,11 +517,37 @@ static const u16 busMiss[SH2_MEMKINDS] =  {   0,  263,    229,       29,      //
 // PROVISOIRE : cibles du bus B prêtes tout de suite (créneaux de la VRAM du VDP2, VDP1 occupé,
 // SCSP non modélisés) ; bloc CD : attente de YGR019.sv avec la FIFO prête ; mêmes valeurs
 // cache allumé ou éteint ; un seul tampon par processeur (le SCU est en fait partagé).
-//                                         SCU   CD    CD port  bus A  VDP1  VDP2  SCSP
-static const u8 scuReadL[SH2_MEMKINDS - 4] = { 30,   67,   113,    206,   75,   79,   112 };  // quarts de cycle
-static const u8 scuReadW[SH2_MEMKINDS - 4] = { 30,   67,   113,    206,   76,   80,   112 };
-static const u8 scuWriteL[SH2_MEMKINDS - 4] = { 3,   36,    36,     88,    7,    5,    12 };  // cycles
-static const u8 scuWriteW[SH2_MEMKINDS - 4] = { 3,   18,    18,     22,    4,    4,    10 };
+// Bus A, CS0 (genre 7) et CS1 avec la zone vide (genre 11) : valeurs du tableau pour les attentes
+// du BIOS (ASR0 = 1FF01FF0H), recalculées à chaque écriture de ASR0 (SH2BusSetASR0).
+//                                         SCU   CD    CD port  CS0   VDP1  VDP2  SCSP  CS1
+static u8 scuReadL[SH2_MEMKINDS - 4] = {     30,   67,   113,    206,   75,   79,   112,  206 };  // quarts de cycle
+static u8 scuReadW[SH2_MEMKINDS - 4] = {     30,   67,   113,    206,   76,   80,   112,  206 };
+static u8 scuWriteL[SH2_MEMKINDS - 4] = {     3,   36,    36,     41,    7,    5,    12,   41 };  // cycles
+static u8 scuWriteW[SH2_MEMKINDS - 4] = {     3,   18,    18,     22,    4,    4,    10,   22 };
+
+/* Attentes du bus A en CS0 et CS1 selon ASR0 (registre de la SCU : moitié haute CS0, basse CS1 ;
+   bits 4-7 nombre d'attentes, 13 et 14 attente de plus en lecture et en écriture, 2-3 rafale).
+   Par mot de 16 bits, d'après Mednafen (scu.inc, ABusRW_DB) : lecture 5 + attentes + bit 13 ;
+   écriture : 4 + attentes + bit 14, valeur du SCU de MiSTer (DMA RAM haute -> cartouche : 19
+   cycles par mot avec les réglages du BIOS, Mednafen 20) ; seconde moitié d'une lecture longue en
+   rafale : 2 + bits 8-11. Une lecture sort toujours deux mots (Mednafen ; MiSTer : 51,6 cycles en
+   lecture de mot comme de mot long), plus 11,5 cycles de traversée du SCU (MiSTer : 51,6 - 2 x 20).
+   Écriture : tampon de la SCU occupé 3 cycles de plus que le ou les mots (MiSTer : 21,9 pour un mot).
+   PROVISOIRE : la zone vide (05000000H-057FFFFFH) prend les attentes de CS1. */
+static void abusCosts(u32 cfg, int kind) {
+  const u32 nw = (cfg >> 4) & 0xF, burst = (cfg >> 2) & 3;
+  const u32 r1 = 5 + nw + ((cfg >> 13) & 1), r2 = burst ? 2 + ((cfg >> 8) & 0xF) : r1;
+  const u32 w = 4 + nw + ((cfg >> 14) & 1);
+  const u32 rq = 46 + 4 * (r1 + r2);
+  scuReadL[kind - 4] = scuReadW[kind - 4] = (u8)(rq > 255 ? 255 : rq);
+  scuWriteW[kind - 4] = (u8)(3 + w);
+  scuWriteL[kind - 4] = (u8)(3 + 2 * w);
+  busMiss[kind] = (u16)(4 * rq);
+}
+void SH2BusSetASR0(u32 asr0) {
+  abusCosts(asr0 >> 16, 7);
+  abusCosts(asr0 & 0xFFFF, 11);
+}
 #define BUS_HIT 2                                                            // succès : conflit lecture d'instruction / accès
 
 void SH2BusRead(SH2_struct *sh, int kind, int size) {
@@ -2176,99 +2202,31 @@ int DMAProc(SH2_struct *context, int cycles ){
    return 0;
 }
 
-int getEatClock(u32 src, u32 dst) {
-  switch (src & 0x0FF00000) {
-  case 0x05800000:
-    return 1;
-    break;
-  case 0x05E00000: // VDP2 RAM
-    switch (dst & 0x0FF00000) {
-    case 0x06000000: // High
-      return 44;
-      break;
-    case 0x00200000: // Low
-      return 50;
-      break;
-    case 0x05A00000: // SOUND RAM
-    case 0x05B00000: // SOUND REG
-      return 427;
-      break;
-    case 0x05C00000: // VDP1 RAM
-      return 427;
-    case 0x05D00000: // VDP1 REG
-      return 427;
-      break;
-    case 0x05E00000: // VDP2 RAM
-      return 1;
-      break;
-    case 0x05F00000: // VDP2 REG
-      return 50;
-      break;
-    default:
-      return 44;
-      break;
-    }
-    break;
-  case 0x05C00000: // VDP1 RAM
-    switch (dst & 0x0FF00000) {
-    case 0x06000000: // High
-      return 50;
-      break;
-    case 0x00200000: // Low
-      return 50;
-      break;
-    case 0x05A00000: // SOUND RAM
-    case 0x05B00000: // SOUND REG
-      return 50;
-      break;
-    case 0x05C00000: // VDP1 RAM
-      return 570;
-    case 0x05D00000: // VDP1 REG
-      return 570;
-      break;
-    case 0x05E00000: // VDP2 RAM
-      return 225;
-      break;
-    case 0x05F00000: // VDP2 REG
-      return 50;
-      break;
-    default:
-      return 44;
-      break;
-    }
-    break;
-  case 0x06000000: // High
-  case 0x00200000: // Low
-  default:
-    switch (dst & 0x0FF00000) {
-    case 0x06000000: // High
-    case 0x00200000: // Low
-      return 14;
-      break;
-    case 0x05A00000: // SOUND RAM
-    case 0x05B00000: // SOUND REG
-      return 20;
-      break;
-    case 0x05C00000: // VDP1 RAM
-      return 14;
-    case 0x05D00000: // VDP1 REG
-      return 30;
-      break;
-    case 0x05E00000: // VDP2 RAM
-      return 82;
-      break;
-    case 0x05F00000: // VDP2 REG
-      return 14;
-      break;
-    default:
-      return 14;
-      break;
-    }
-    break;
-  }
-
-  return 14;
-
+/* Durée d'une unité du DMAC du SH-2 (adressage double : une lecture puis une écriture sur le bus
+   du processeur, manuel SH7604 section 9 ; Mednafen : BSC_BusRead puis BSC_BusWrite, sh7095.inc),
+   en quarts de cycle, avec les temps d'accès du bus mesurés sur MiSTer (tables ci-dessus,
+   lecture hors cache et occupation par l'écriture). Contrôle sur le DMAC du SH7604 de MiSTer
+   simulé (prog_dma.S, essais 50 à 57), par unité : RAM haute -> RAM haute 11,3 cycles (modèle
+   11,25), RAM basse -> RAM haute 18,6 (19), VDP2 -> RAM haute 23,6 (23,8), RAM haute -> VDP2
+   12,2 (11,75), mot comme mot long ; unité de 16 octets : 6 cycles par mot long (rafale de la
+   SDRAM, comptée comme un défaut de cache plus quatre écritures).
+   PROVISOIRE : vol de cycle et rafale comptés pareil (rafale 5 % plus rapide sur MiSTer) ; le
+   processeur n'attend pas le DMAC sur ses propres accès au bus. */
+static u32 dmacReadQ(u32 a, int size) {
+  const int k = sh2MemKind[(a >> 16) & 0xFFF];
+  if (k >= 4) return size == 4 ? scuReadL[k - 4] : scuReadW[k - 4];
+  return size == 4 ? busReadOnL[k] : busReadOnW[k];
+}
+static u32 dmacWriteQ(u32 a, int size) {
+  const int k = sh2MemKind[(a >> 16) & 0xFFF];
+  if (k >= 4) return 4u * (size == 4 ? scuWriteL[k - 4] : scuWriteW[k - 4]);
+  return 4u * (size == 4 ? busWriteOccL[k] : busWriteOccW[k]);
+}
+static u32 dmacUnitQ(u32 src, u32 dst, int type) {
+  u32 q;
+  if (type == 3) q = busMiss[sh2MemKind[(src >> 16) & 0xFFF]] + 4 * dmacWriteQ(dst, 4);
+  else q = dmacReadQ(src, type == 2 ? 4 : 2) + dmacWriteQ(dst, type == 2 ? 4 : 2);
+  return q ? q : 4;
 }
 
 void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
@@ -2286,10 +2244,10 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
       int destInc;
 
       int type = ((*dmac->CHCR & 0x0C00) >> 10);
-      int eat = getEatClock(*dmac->SAR, *dmac->DAR);
+      const int eat = (int)dmacUnitQ(*dmac->SAR, *dmac->DAR, type);   // quarts de cycle
 
-      dmac->copy_clock += cycles;
-      if (dmac->copy_clock < eat) return;
+      dmac->copy_clock += cycles * 4;
+      if (dmac->copy_clock < (type == 3 ? (eat >> 2) : eat)) return;
 
       switch(*dmac->CHCR & 0x3000) {
          case 0x0000: srcInc = 0; break;
@@ -2307,7 +2265,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
 
       switch (type) {
          case 0:
-            while( dmac->copy_clock >= 0 )  {
+            while (dmac->copy_clock >= eat) {
                dmac->copy_clock -= eat;
 				       DMAMappedMemoryWriteByte(*dmac->DAR, DMAMappedMemoryReadByte(*dmac->SAR));
                *dmac->SAR += srcInc;
@@ -2328,7 +2286,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
          case 1:
             destInc *= 2;
             srcInc *= 2;
-            while (dmac->copy_clock >= 0) {
+            while (dmac->copy_clock >= eat) {
               dmac->copy_clock -= eat;
 				      DMAMappedMemoryWriteWord(*dmac->DAR, DMAMappedMemoryReadWord(*dmac->SAR));
                *dmac->SAR += srcInc;
@@ -2349,7 +2307,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
          case 2:
             destInc *= 4;
             srcInc *= 4;
-            while (dmac->copy_clock >= 0) {
+            while (dmac->copy_clock >= eat) {
               dmac->copy_clock -= eat;
                u32 val = DMAMappedMemoryReadLong(*dmac->SAR);
                //printf("CPU DMA src:%08X dst:%08X val:%08X\n", *SAR, *DAR, val);
@@ -2371,7 +2329,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
          case 3:
            destInc *= 4;
            srcInc *= 4;
-           while (dmac->copy_clock >= 0) {
+           while (dmac->copy_clock >= (eat>>2)) {   // un mot long à la fois : le quart de l'unité de 16 octets
              dmac->copy_clock -= (eat>>2);
              u32 val = DMAMappedMemoryReadLong(*dmac->SAR);
              //printf("CPU DMA src:%08X dst:%08X val:%08X\n", *SAR, *DAR, val);

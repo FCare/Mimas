@@ -117,6 +117,7 @@ void ScuReset(u8 powering_up) {
    ScuRegs->IST = 0x0;
    ScuRegs->AIACK = 0x0;
    ScuRegs->ASR0 = ScuRegs->ASR1 = 0x0;
+   SH2BusSetASR0(0);
    ScuRegs->AREF = 0x0;
    ScuRegs->RSEL = 0x0;
    ScuRegs->VER = 0x04; // Looks like all consumer saturn's used at least version 4
@@ -1570,6 +1571,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          break;
       case 0xB0:
          ScuRegs->ASR0 = val;
+         SH2BusSetASR0(val);   // attentes du bus A vues du SH-2 (sh2core.c)
          break;
       case 0xB4:
          ScuRegs->ASR1 = val;
@@ -1942,7 +1944,7 @@ void ScuStateSync(StateIO *io)
       if (dmaLevel >= 0) dmastate[dmaLevel].qpb = 2;
       dmaTq = scuNow * 4; dmaStartT = scuNow; dmaEnd = scuNow; dmaCbus = 1;
    }
-   if (io->loading) { g_scu_dma_busy = (u8)!(dmaLevel >= 0); ScuDmaConcurrency(); }
+   if (io->loading) { g_scu_dma_busy = (u8)!(dmaLevel >= 0); ScuDmaConcurrency(); SH2BusSetASR0(r->ASR0); }
 
    if (io->loading) ScuDspDecodeAll();
 }

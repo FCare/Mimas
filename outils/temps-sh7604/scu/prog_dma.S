@@ -215,6 +215,44 @@ constantes:
 6:
     .endm
 
+
+! DMAC du SH-2, canal 0, demande automatique : source, destination (adresses SH-2), unités, CHCR.
+! Scrute TE (bit 1 de CHCR0) ; durée entre les marques (le banc ne voit pas ce bus-là : colonne bus
+! sans objet sauf vers la SCU).
+    .macro  DMAC num, src, dst, n, chcr
+    mov.l   1f, r1                  ! SAR0
+    mov.l   2f, r0
+    mov.l   r0, @r1
+    mov.l   3f, r0
+    mov.l   r0, @(4, r1)            ! DAR0
+    mov.l   4f, r0
+    mov.l   r0, @(8, r1)            ! TCR0
+    mov.l   7f, r4                  ! DMAOR
+    mov     #1, r0
+    mov.l   r0, @r4                 ! DME = 1
+    mov.l   5f, r2
+    mov     #\num, r13
+    mov.l   r13, @r14
+    mov.l   r2, @(12, r1)           ! CHCR0 : départ
+8:  mov.l   @(12, r1), r0
+    tst     #2, r0
+    bt      8b
+    mov     #\num + 64, r13
+    mov.l   r13, @r14
+    mov     #0, r0
+    mov.l   r0, @(12, r1)           ! TE à zéro
+    bra     6f
+    nop
+    .align  2
+1:  .long   0xFFFFFF80
+2:  .long   \src
+3:  .long   \dst
+4:  .long   \n
+5:  .long   \chcr
+7:  .long   0xFFFFFFB0
+6:
+    .endm
+
     .align  4
 essais:
     ! bus B (VDP2) -> bus C (RAM haute), lecture +4, écriture +4
@@ -261,6 +299,15 @@ essais:
     LECT    42, 44, 0
     LECT    43, 44, 2
     LECT    44, 40, 2
+    ! DMAC du SH-2 (CHCR : SM, DM +, mot long, demande automatique ; 5A01 vol de cycle, 5A11 rafale)
+    DMAC    50, 0x26040000, 0x26050000, 64, 0x5A01
+    DMAC    51, 0x26040000, 0x26050000, 64, 0x5A11
+    DMAC    52, 0x26040000, 0x25E00000, 64, 0x5A01
+    DMAC    53, 0x25E00000, 0x26050000, 64, 0x5A01
+    DMAC    54, 0x20200000, 0x26050000, 64, 0x5A01
+    DMAC    55, 0x26040000, 0x26050000, 256, 0x5A01
+    DMAC    56, 0x26040000, 0x26050000, 64, 0x5601
+    DMAC    57, 0x26040000, 0x26050000, 16, 0x5E01
     mov     #127, r13
     mov.l   r13, @r14
 3:  bra     3b

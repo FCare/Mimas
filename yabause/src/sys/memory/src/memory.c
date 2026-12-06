@@ -653,7 +653,8 @@ void MappedMemoryInit()
      for (a = 0x20; a < 0x30; a++) { sh2MemKind[a] = 2; sh2FetchQ[a] = 33; }   // RAM basse : PROVISOIRE, proportion 7/8 du BIOS
      for (a = 0x600; a < 0x800; a++) { sh2MemKind[a] = 3; sh2FetchQ[a] = 17; }
      /* derrière le SCU (outils/temps-sh7604/scu) */
-     for (a = 0x200; a < 0x580; a++) sh2MemKind[a] = 7;   // bus A, CS0 et CS1 (cartouche)
+     for (a = 0x200; a < 0x400; a++) sh2MemKind[a] = 7;   // bus A, CS0 (cartouche)
+     for (a = 0x400; a < 0x580; a++) sh2MemKind[a] = 11;  // bus A, CS1 et zone vide
      for (a = 0x580; a < 0x590; a++) sh2MemKind[a] = 5;   // bus A, CS2 : bloc CD
      sh2MemKind[0x581] = 6;                               // port de données du bloc CD
      for (a = 0x5A0; a < 0x5C0; a++) sh2MemKind[a] = 10;  // SCSP

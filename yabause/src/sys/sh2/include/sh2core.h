@@ -615,8 +615,8 @@ void SH2TimersCatchUp(SH2_struct *context);
    (docs/modernisation/CACHE_SH2.md, outils/temps-sh7604). Genre de mémoire : 0 autre,
    1 BIOS, 2 RAM basse (bus de 16 bits), 3 RAM haute (SDRAM) ; derrière le SCU : 4 registres
    du SCU, 5 bloc CD, 6 port de données du bloc CD, 7 reste du bus A (cartouche), 8 VDP1,
-   9 VDP2, 10 SCSP. */
-#define SH2_MEMKINDS 11
+   9 VDP2, 10 SCSP, 11 reste du bus A (CS1, zone vide). */
+#define SH2_MEMKINDS 12   // 11 : bus A, CS1 et zone vide
 static INLINE void SH2BusQuarters(SH2_struct *sh, u32 q) {
   const u32 t = (u32)sh->busQ + q;
   sh->cycles += t >> 2;
@@ -628,6 +628,7 @@ static INLINE void SH2BusWait(SH2_struct *sh) {   // attend la fin de l'écritur
 void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur le bus
 void SH2BusWrite(SH2_struct *sh, int kind, int size);  // écriture (toujours sur le bus)
 void SH2BusHit(SH2_struct *sh);                         // lecture servie par le cache
+void SH2BusSetASR0(u32 asr0);                           // attentes du bus A (registre ASR0 de la SCU)
 /* Accès qui sort du processeur pendant un DMA du SCU (scu.c, g_scu_dma_busy) : attend que le
    DMA rende le bus. Sous ExecSave, l'instruction est rejouée à cet instant (SH2_BUS_STALLED) ;
    ailleurs, le processeur saute à cet instant et le DMA est fini sur-le-champ. */
