@@ -1066,6 +1066,7 @@ static void exact_report(void) {
    de l'avance (aheadSnap) et l'effet est différé jusqu'à ce qu'il rejoigne l'instant où il est
    arrivé (ce que ferait la référence : ses instructions qui commencent avant ne le voient pas).
    KRONOS_SCHED_AHEAD=1 pour l'activer (pas encore par défaut). */
+void SH2ItraceAhead(int keep);   // sh2int.c (KRONOS_ITRACE)
 static int ahead_on = -1;
 static SH2_struct *exact_running;            // SH-2 dont une fenêtre est en cours
 static SH2_struct aheadSnap;                 // esclave au début de son avance
@@ -1075,7 +1076,12 @@ static u8 pendIrl, irlLevel, irlVec; static u32 irlLim;   // niveau d'interrupti
 static int aheadHook(SH2_struct *t, int what, u32 lim, u8 irl, u8 vec) {
   if (t != SSH2 || !aheadValid) return 0;
   if (exact_running && exact_running != t && (s32)(sh2Now(exact_running) - lim) > 0) lim = sh2Now(exact_running);
+  { static int at = -1; static u32 af;   // KRONOS_AHEAD_TRACE=image : retours arrière de l'avance (étude)
+    if (at < 0) { const char *e = getenv("KRONOS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
+    if (at && yabsys.frame_count == af)
+      fprintf(stderr, "[avance] retour : %s lim %u, esclave %u -> %u, maître %u, scu %u, irl %u\n", what ? "irl" : "capture", lim, sh2Now(t), aheadSnap.cycles + (u32)aheadSnap.frameOff, sh2Now(MSH2), ScuNow(), irl); }
   *t = aheadSnap;          // retour arrière : l'esclave reprend au début de son avance
+  SH2ItraceAhead(0);
   aheadValid = 0;
   ahead_stats[1]++;
   if (what == 0) { pendCap = 1; capLim = lim; }
@@ -1084,8 +1090,18 @@ static int aheadHook(SH2_struct *t, int what, u32 lim, u8 irl, u8 vec) {
   return 1;
 }
 static void aheadApply(void) {
-  if (pendCap && (s32)(sh2Now(SSH2) - capLim) >= 0) { pendCap = 0; SH2InputCapture(SSH2); }
-  if (pendIrl && (s32)(sh2Now(SSH2) - irlLim) >= 0) { pendIrl = 0; SH2IntcSetIrlNow(SSH2, irlLevel, irlVec); }
+  if (pendCap && (s32)(sh2Now(SSH2) - capLim) >= 0) {
+    pendCap = 0; SH2InputCapture(SSH2);
+    { static int at = -1; static u32 af;
+      if (at < 0) { const char *e = getenv("KRONOS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
+      if (at && yabsys.frame_count == af) fprintf(stderr, "[avance] capture appliquée à %u (prio %u, SR.I %u, TIER %02x)\n", sh2Now(SSH2), SSH2->intPriority, SSH2->regs.SR.part.I, SSH2->onchip.TIER); }
+  }
+  if (pendIrl && (s32)(sh2Now(SSH2) - irlLim) >= 0) {
+    pendIrl = 0; SH2IntcSetIrlNow(SSH2, irlLevel, irlVec);
+    { static int at = -1; static u32 af;
+      if (at < 0) { const char *e = getenv("KRONOS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
+      if (at && yabsys.frame_count == af) fprintf(stderr, "[avance] irl %u appliqué à %u (prio %u, SR.I %u)\n", irlLevel, sh2Now(SSH2), SSH2->intPriority, SSH2->regs.SR.part.I); }
+  }
 }
 static void aheadWindow(SH2_struct *sh, u32 limit) {
   const u32 c0 = sh2Now(sh);
@@ -1103,7 +1119,7 @@ static void aheadWindow(SH2_struct *sh, u32 limit) {
   }
   g_ahead_cpu = NULL; g_ahead_stop = 0; g_exact_break = 0;
   ahead_stats[2] += sh2Now(sh) - c0;
-  if (sh2Now(sh) == c0) aheadValid = 0;   // rien d'avancé
+  if (sh2Now(sh) == c0) { aheadValid = 0; SH2ItraceAhead(1); }   // rien d'avancé
 }
 static void exactWindow(SH2_struct *sh, u32 limit) {
   while ((s32)(sh2Now(sh) - limit) < 0) {
@@ -1144,7 +1160,7 @@ static void sh2RunSpanExact(int nb_cycles) {
     u32 t, limit = end, h, sbound;
     int ahead_ok;
     if (other) {
-      if (aheadValid && (s32)(sh2Now(MSH2) - sh2Now(SSH2)) >= 0) aheadValid = 0;   // le maître a rattrapé : l'avance est acquise
+      if (aheadValid && (s32)(sh2Now(MSH2) - sh2Now(SSH2)) >= 0) { aheadValid = 0; SH2ItraceAhead(1); }   // le maître a rattrapé : l'avance est acquise
       aheadApply();
     }
     t = sh2Now(MSH2);
@@ -1186,6 +1202,7 @@ static void sh2RunSpanExact(int nb_cycles) {
       if (et2 && yabsys.frame_count == ef2 && t >= e02 && t <= e12)
         fprintf(stderr, "[exact]   -> %s fin %u\n", sh->isslave ? "esclave" : "maître", sh2Now(sh)); }
   }
+  if (aheadValid) SH2ItraceAhead(1);
   aheadValid = 0;
   if (pendCap || pendIrl) aheadApply();   // l'esclave est arrivé à la fin de la tranche
   pendCap = pendIrl = 0;
