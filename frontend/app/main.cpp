@@ -55,6 +55,15 @@ struct App {
   unsigned frames_counted = 0, total_frames = 0;
   uint64_t fps_ticks = 0;
   double fps = 0.0;
+  // Sans synchro : réglage (kronos.ini, menu Affichage) ou --no-vsync pour cette session.
+  bool no_vsync_cli = false;
+  bool no_vsync() const { return settings.no_vsync || no_vsync_cli; }
+  // Mesure : --fps-log (une ligne par seconde), --quit-after N (sortie après N images,
+  // moyenne depuis l'image --fps-from).
+  bool fps_log = false;
+  unsigned quit_after = 0, fps_from = 0;
+  uint64_t fps_from_ticks = 0;
+  double fps_win_min = 1e9, fps_win_max = 0;
   // Dialogue de fichier : le résultat arrive sur un autre fil, il est repris ici.
   SDL_Mutex* dialog_mutex = nullptr;
   std::string dialog_result;
@@ -119,7 +128,19 @@ struct App {
     paused = false;
     accumulator = 0.0;
     last_ticks = SDL_GetTicksNS();
-    SDL_SetWindowTitle(window, ("Kronos – " + fs::path(path).stem().string()).c_str());
+    update_title();
+  }
+
+  // Titre de la fenêtre ; sans synchro, il porte les images par seconde réelles.
+  void update_title() {
+    std::string t = "Kronos";
+    if (!game_path.empty()) t += " – " + fs::path(game_path).stem().string();
+    if (no_vsync() && host && host->game_loaded()) {
+      char buf[96];
+      std::snprintf(buf, sizeof buf, " – %.1f im/s (sans synchro, %s)", fps, vk->present_mode_name());
+      t += buf;
+    }
+    SDL_SetWindowTitle(window, t.c_str());
   }
 
   static void dialog_cb(void* user, const char* const* files, int) {
@@ -173,14 +194,15 @@ struct App {
   }
 
   // Fait avancer l'émulation au rythme du cœur (59,94 ou 50 images par seconde),
-  // indépendamment de la fréquence de l'écran.
+  // indépendamment de la fréquence de l'écran. Sans synchro : une image émulée par image
+  // affichée, aussi vite que possible.
   void step_emulation() {
     const uint64_t now = SDL_GetTicksNS();
     const double dt = static_cast<double>(now - last_ticks) / 1e9;
     last_ticks = now;
     if (!host || !host->game_loaded() || paused) return;
     const double frame = 1.0 / (host->av_info().timing.fps > 1 ? host->av_info().timing.fps : 60.0);
-    accumulator = std::min(accumulator + dt, frame * 4);
+    accumulator = no_vsync() ? frame : std::min(accumulator + dt, frame * 4);
     unsigned run = 0;
     while (accumulator >= frame && run < 3) {
       feed_input();
@@ -190,13 +212,32 @@ struct App {
       ++frames_counted;
       ++total_frames;
       if (std::getenv("KRONOS_TRACE") && total_frames % 300 == 0) std::fprintf(stderr, "[interface] %u images\n", total_frames);
+      if (fps_from && total_frames == fps_from) fps_from_ticks = SDL_GetTicksNS();
+      if (quit_after && total_frames >= quit_after) {
+        const uint64_t t1 = SDL_GetTicksNS();
+        const unsigned from = fps_from_ticks ? fps_from : 0;
+        const uint64_t t0 = fps_from_ticks ? fps_from_ticks : first_frame_ticks;
+        std::printf("fps : images %u à %u : %.1f im/s en moyenne (fenêtres d'1 s : %.1f à %.1f), présentation %s, %s\n", from,
+                    total_frames, (total_frames - from) * 1e9 / static_cast<double>(t1 - t0), fps_win_min, fps_win_max,
+                    vk->present_mode_name(), no_vsync() ? "sans synchro" : "avec synchro");
+        std::fflush(stdout);
+        quit = true;
+        break;
+      }
     }
     if (now - fps_ticks >= 1000000000ull) {
       fps = frames_counted * 1e9 / static_cast<double>(now - fps_ticks);
       frames_counted = 0;
       fps_ticks = now;
+      if (total_frames > fps_from && fps_from_ticks) fps_win_min = std::min(fps_win_min, fps), fps_win_max = std::max(fps_win_max, fps);
+      if (fps_log) {
+        std::printf("[fps] %.1f im/s (image %u)\n", fps, total_frames);
+        std::fflush(stdout);
+      }
+      if (no_vsync()) update_title();
     }
   }
+  uint64_t first_frame_ticks = 0;
 
   void draw_game() {
     if (!host || !host->game_loaded() || !host->frame_width()) return;
@@ -273,7 +314,7 @@ struct App {
       if (ImGui::MenuItem("Réinitialiser", "Ctrl+R", false, running)) host->reset();
       if (ImGui::MenuItem("Arrêter", nullptr, false, running)) {
         stop_game();
-        SDL_SetWindowTitle(window, "Kronos");
+        update_title();
       }
       ImGui::EndMenu();
     }
@@ -281,6 +322,15 @@ struct App {
       if (ImGui::MenuItem("Plein écran", "F11", fullscreen)) toggle_fullscreen();
       if (ImGui::MenuItem("Échelle entière", nullptr, &settings.integer_scale)) settings.save();
       if (ImGui::MenuItem("Images par seconde", nullptr, &settings.show_fps)) settings.save();
+      // Mesure : émulation non bornée, présentation sans attente de la synchronisation verticale.
+      if (ImGui::MenuItem("Sans synchro (vitesse maximale)", nullptr, no_vsync())) {
+        settings.no_vsync = !no_vsync();
+        no_vsync_cli = false;
+        settings.save();
+        accumulator = 0.0;
+        last_ticks = SDL_GetTicksNS();
+        update_title();
+      }
       ImGui::Separator();
       filter_menu();
       ImGui::EndMenu();
@@ -294,7 +344,7 @@ struct App {
       if (ImGui::MenuItem("Commandes et à propos...")) show_about = true;
       ImGui::EndMenu();
     }
-    if (settings.show_fps && running) ImGui::Text("   %.1f im/s", fps);
+    if ((settings.show_fps || no_vsync()) && running) ImGui::Text("   %.1f im/s%s", fps, no_vsync() ? " (sans synchro)" : "");
     if (!notice.empty() && SDL_GetTicksNS() < notice_until) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1), "   %s", notice.c_str());
     if (!status.empty()) ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "   %s", status.c_str());
     ImGui::EndMainMenuBar();
@@ -403,6 +453,10 @@ int main(int argc, char** argv) {
     if (a == "--bios" && i + 1 < argc) app.settings.bios_path = argv[++i];
     else if (a == "--core" && i + 1 < argc) app.settings.core_path = argv[++i];
     else if (a == "--vulkan") {}  // ancien choix du rendu : Vulkan est le seul
+    else if (a == "--no-vsync") app.no_vsync_cli = true;  // sans synchro pour cette session (non enregistré)
+    else if (a == "--fps-log") app.fps_log = true;
+    else if (a == "--quit-after" && i + 1 < argc) app.quit_after = static_cast<unsigned>(std::atoi(argv[++i]));
+    else if (a == "--fps-from" && i + 1 < argc) app.fps_from = static_cast<unsigned>(std::atoi(argv[++i]));
     else if (a == "--manettes") app.show_input = true;  // ouvre le réglage des manettes au démarrage
     else if (a == "--capture" && i + 2 < argc) capture_after = static_cast<unsigned>(std::atoi(argv[++i])), capture_path = argv[++i];
     else if (a[0] != '-') app.game_path = a;
@@ -457,7 +511,7 @@ int main(int argc, char** argv) {
     const std::string path = app.game_path;
     app.start_game(path);
   }
-  app.last_ticks = app.fps_ticks = SDL_GetTicksNS();
+  app.last_ticks = app.fps_ticks = app.first_frame_ticks = SDL_GetTicksNS();
 
   unsigned loops = 0;
   uint64_t next_present = SDL_GetTicksNS();
@@ -468,6 +522,7 @@ int main(int argc, char** argv) {
     while (SDL_PollEvent(&e)) app.handle_event(e);
     app.poll_dialog();
 
+    app.vk->set_no_vsync(app.no_vsync());
     app.vk->new_frame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -491,7 +546,12 @@ int main(int argc, char** argv) {
       app.quit = true;
     }
 
-    // Rythme : une image affichée par image émulée (ou 60 par seconde sans jeu).
+    // Rythme : une image affichée par image émulée (ou 60 par seconde sans jeu). Sans synchro,
+    // pas d'attente : la boucle repart aussitôt (ni cadence, ni synchronisation verticale).
+    if (app.no_vsync() && app.host && app.host->game_loaded() && !app.paused) {
+      next_present = SDL_GetTicksNS();
+      continue;
+    }
     const double fps = app.host && app.host->game_loaded() && app.host->av_info().timing.fps > 1 ? app.host->av_info().timing.fps : 60.0;
     const uint64_t period = static_cast<uint64_t>(1e9 / fps);
     const uint64_t now = SDL_GetTicksNS();

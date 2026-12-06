@@ -26,11 +26,24 @@ struct VkDisplay::Impl {
   unsigned cached_w = 0, cached_h = 0;
   VkDescriptorSet cached_set = VK_NULL_HANDLE;
   uint32_t last_index = 0;
+  bool no_vsync = false;
+
+  // Mode de présentation retenu pour le réglage courant.
+  // Avec synchro, l'interface ne bloque pas non plus sur la synchronisation verticale :
+  // c'est la boucle de main.cpp qui cadence l'émulation (MAILBOX d'abord, comme avant).
+  // Sans synchro : MAILBOX (pas de déchirure), sinon IMMEDIATE, repli FIFO.
+  VkPresentModeKHR pick_present_mode() const {
+    static const VkPresentModeKHR normal[] = {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR};
+    static const VkPresentModeKHR fast[] = {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR};
+    return ImGui_ImplVulkanH_SelectPresentMode(gpu, surface, no_vsync ? fast : normal, 3);
+  }
 
   void resize() {
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(window, &w, &h);
     if (w <= 0 || h <= 0) return;
+    // vkDeviceWaitIdle est fait par ImGui_ImplVulkanH_CreateOrResizeWindow (ancienne chaîne libérée).
+    std::lock_guard lock(LibretroHost::vulkan_queue_mutex());  // la recréation attend le GPU et soumet
     ImGui_ImplVulkan_SetMinImageCount(min_images);
     ImGui_ImplVulkanH_CreateOrResizeWindow(instance, gpu, device, &wd, family, nullptr, w, h, min_images,
                                            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
@@ -100,8 +113,7 @@ bool VkDisplay::init(SDL_Window* window, std::string* error) {
   d.wd.Surface = d.surface;
   const VkFormat formats[] = {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM};
   d.wd.SurfaceFormat = ImGui_ImplVulkanH_SelectSurfaceFormat(d.gpu, d.surface, formats, 2, VK_COLORSPACE_SRGB_NONLINEAR_KHR);
-  const VkPresentModeKHR modes[] = {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR};
-  d.wd.PresentMode = ImGui_ImplVulkanH_SelectPresentMode(d.gpu, d.surface, modes, 3);
+  d.wd.PresentMode = d.pick_present_mode();
   d.min_images = ImGui_ImplVulkanH_GetMinImageCountFromPresentMode(d.wd.PresentMode);
   d.wd.ClearEnable = true;
   int w = 0, h = 0;
@@ -145,6 +157,7 @@ ImTextureID VkDisplay::texture_for(const retro_vulkan_image* image, unsigned wid
   if (!image) return ImTextureID{};
   if (image->image_view != d.cached_view || width != d.cached_w || height != d.cached_h) {
     if (d.cached_set) {
+      std::lock_guard lock(LibretroHost::vulkan_queue_mutex());
       vkDeviceWaitIdle(d.device);  // l'ancien jeu de descripteurs peut encore servir à une image en vol
       ImGui_ImplVulkan_RemoveTexture(d.cached_set);
     }
@@ -154,6 +167,28 @@ ImTextureID VkDisplay::texture_for(const retro_vulkan_image* image, unsigned wid
     d.cached_h = height;
   }
   return reinterpret_cast<ImTextureID>(d.cached_set);
+}
+
+void VkDisplay::set_no_vsync(bool on) {
+  Impl& d = *impl_;
+  if (d.no_vsync == on) return;
+  d.no_vsync = on;
+  const VkPresentModeKHR mode = d.pick_present_mode();
+  if (mode == d.wd.PresentMode) return;
+  // Nouvelle chaîne d'images à la prochaine image (resize attend que le GPU ait fini).
+  d.wd.PresentMode = mode;
+  d.min_images = ImGui_ImplVulkanH_GetMinImageCountFromPresentMode(mode);
+  d.rebuild = true;
+}
+
+const char* VkDisplay::present_mode_name() const {
+  switch (impl_->wd.PresentMode) {
+    case VK_PRESENT_MODE_MAILBOX_KHR: return "MAILBOX";
+    case VK_PRESENT_MODE_IMMEDIATE_KHR: return "IMMEDIATE";
+    case VK_PRESENT_MODE_FIFO_KHR: return "FIFO";
+    case VK_PRESENT_MODE_FIFO_RELAXED_KHR: return "FIFO_RELAXED";
+    default: return "?";
+  }
 }
 
 void VkDisplay::new_frame() {
@@ -201,6 +236,8 @@ void VkDisplay::render(ImDrawData* draw_data) {
   si.pCommandBuffers = &fd->CommandBuffer;
   si.signalSemaphoreCount = 1;
   si.pSignalSemaphores = &done;
+  // File partagée avec le cœur, dont le fil VDP1 soumet de son côté.
+  std::unique_lock lock(LibretroHost::vulkan_queue_mutex());
   vkQueueSubmit(d.queue, 1, &si, fd->Fence);
   d.last_index = wd->FrameIndex;
   VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
@@ -210,12 +247,14 @@ void VkDisplay::render(ImDrawData* draw_data) {
   pi.pSwapchains = &wd->Swapchain;
   pi.pImageIndices = &wd->FrameIndex;
   err = vkQueuePresentKHR(d.queue, &pi);
+  lock.unlock();
   if (err == VK_ERROR_OUT_OF_DATE_KHR || err == VK_SUBOPTIMAL_KHR) d.rebuild = true;
   wd->SemaphoreIndex = (wd->SemaphoreIndex + 1) % wd->SemaphoreCount;
 }
 
 bool VkDisplay::capture(std::vector<uint8_t>* rgb, int* out_w, int* out_h) {
   Impl& d = *impl_;
+  std::lock_guard lock(LibretroHost::vulkan_queue_mutex());
   vkDeviceWaitIdle(d.device);
   const uint32_t w = static_cast<uint32_t>(d.wd.Width), h = static_cast<uint32_t>(d.wd.Height);
   VkImage image = d.wd.Frames[d.last_index].Backbuffer;
@@ -228,13 +267,14 @@ bool VkDisplay::capture(std::vector<uint8_t>* rgb, int* out_w, int* out_h) {
   vkGetBufferMemoryRequirements(d.device, buf, &req);
   VkPhysicalDeviceMemoryProperties mp;
   vkGetPhysicalDeviceMemoryProperties(d.gpu, &mp);
-  uint32_t type = 0;
-  for (uint32_t i = 0; i < mp.memoryTypeCount; ++i)
-    if ((req.memoryTypeBits & (1u << i)) && (mp.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
-        (mp.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
-      type = i;
-      break;
-    }
+  // Mémoire en cache de préférence : lire une mémoire combinée en écriture coûte ~17 ms par
+  // image de 352x224 (voir read_rgb_vulkan dans l'hôte).
+  uint32_t type = UINT32_MAX;
+  for (VkMemoryPropertyFlags f : {VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT})
+    for (uint32_t i = 0; i < mp.memoryTypeCount && type == UINT32_MAX; ++i)
+      if ((req.memoryTypeBits & (1u << i)) && (mp.memoryTypes[i].propertyFlags & f) == f) type = i;
+  if (type == UINT32_MAX) type = 0;
   VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
   mai.allocationSize = req.size;
   mai.memoryTypeIndex = type;
@@ -288,7 +328,10 @@ bool VkDisplay::capture(std::vector<uint8_t>* rgb, int* out_w, int* out_h) {
 void VkDisplay::shutdown() {
   if (!impl_) return;
   Impl& d = *impl_;
-  if (d.device) vkDeviceWaitIdle(d.device);
+  if (d.device) {
+    std::lock_guard lock(LibretroHost::vulkan_queue_mutex());
+    vkDeviceWaitIdle(d.device);
+  }
   ImGui_ImplVulkan_Shutdown();
   ImGui_ImplVulkanH_DestroyWindow(d.instance, d.device, &d.wd, nullptr);
   if (d.sampler) vkDestroySampler(d.device, d.sampler, nullptr);

@@ -623,6 +623,18 @@ Résultats :
   elle est maintenant entière) ; Astra Superstars (640 x 448) : seul le fond animé change de phase ;
 - sauvegardes d'état : VF2, True Pinball et Burning Rangers identiques sur 100 images après chargement.
 
+## Mode sans synchro et relecture rapide (branche `no-vsync`, 6 décembre 2026)
+
+- Interface autonome : `--no-vsync` ou menu Affichage > « Sans synchro (vitesse maximale) »
+  (`no_vsync=1` dans `kronos.ini`) : émulation non cadencée, présentation MAILBOX, sinon
+  IMMEDIATE, repli FIFO ; images par seconde réelles dans le titre. Intro de Sega Rally avec
+  affichage : 116 im/s (machine chargée). Le son n'est pas utilisable dans ce mode (mesure).
+- Relecture de l'image par l'hôte (`read_rgb`) : 21,5 ms → 0,46 ms ; kronos-run avec relecture
+  sur l'intro de Sega Rally 32,6 → 109 im/s. Cause : mémoire mappée non mise en cache. Détail
+  dans `VULKAN.md`, « Mode sans synchro et relecture de l'image ».
+- L'affichage de l'interface tient le verrou de la file Vulkan partagée avec le cœur.
+- `kronos-run --fps-from N` et `--readback` pour mesurer.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
