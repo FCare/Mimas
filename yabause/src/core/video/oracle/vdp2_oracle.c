@@ -529,6 +529,10 @@ static void rbg_point(const Ln* ln, int un, int x, int wn, Pt* p) {
   const unsigned rpmd = R(0xB0) & 3;
   uint32_t coef = (un || !ln->coef_par_point) ? ln->coef_ligne[jeu] : coef_mot(ln, jeu, x, 1);
   rot_coord(ln, jeu, x, coef, &X, &Y, &tp, &lcsd);
+  /* couleur de ligne tirée des coefficients (KLCE) : jeu choisi pour le point (A en mode 2), que le
+     point de RBG0 soit affiché ou non (MiSTer : RPxKLCE_PIPE et RPxLCSD de R0_RP remplacent les 7
+     bits bas de la couleur de ligne de chaque point) */
+  if (!un && ((R(0xB4) >> (jeu * 8)) & 0x11) == 0x11) { p->klce = 1; p->lcsd = lcsd; }
   if (!un && rpmd == 2 && (R(0xB4) & 1) && tp) {
     /* table 6.4, MiSTer RxCTTP : le coefficient de A est invalidé, B s'affiche avec son propre
        coefficient (celui de la ligne : MiSTer ne lit par point que le jeu choisi, ici A) */
@@ -536,17 +540,17 @@ static void rbg_point(const Ln* ln, int un, int x, int wn, Pt* p) {
     rot_coord(ln, 1, x, ln->coef_ligne[1], &X, &Y, &tp, &lcsd);
   }
   if (((R(0xB4) >> (jeu * 8)) & 1) && tp) return;   /* point rendu transparent par le coefficient */
-  if (((R(0xB4) >> (jeu * 8)) & 0x10) && !un) { p->klce = 1; p->lcsd = lcsd; }
   const unsigned plsz0 = (R(0x3A) >> (8 + jeu * 4)) & 3, plsz = plsz0 == 2 ? 3 : plsz0;
   const unsigned ovr = (R(0x3A) >> (10 + jeu * 4)) & 3;
   const int bitmap = !un && ((chctlb >> 9) & 1);
   const unsigned bmsz = (chctlb >> 10) & 1;
   const uint8_t* nt = ln->rnt_ok[un];
   const uint8_t* cg = ln->rcg_ok[un];
-  if (hors_zone(ovr, X, Y, plsz, bitmap, bmsz)) {
-    if (ovr != 1 || bitmap) return;   /* 2 et 3 : transparent hors de la zone */
+  if (!(bitmap && ovr == 1) && hors_zone(ovr, X, Y, plsz, bitmap, bmsz)) {
+    if (ovr != 1) return;   /* 2 et 3 : transparent hors de la zone */
     /* 1 : motif de dépassement (OVPNR) lu comme un nom de motif d'un mot complété par PNCNR
-       (Mednafen, OverCharCase) */
+       (MiSTer PNData sur OVPNR, Mednafen OverCharCase) ; en bitmap, sans effet (MiSTer : le
+       bitmap ne lit pas de nom de motif, le point n'est pas rendu transparent) */
     unsigned car, pal, hf, vf, pr, scc;
     nom_motif(s.pncn | 0x8000, s.chsz, s.chcn, R(jeu ? 0xBA : 0xB8), 0, &car, &pal, &hf, &vf, &pr, &scc);
     const uint32_t dcc = lire_motif(ln, car, s.chsz, s.chcn, (unsigned)X, (unsigned)Y, hf, vf, cg);
@@ -805,7 +809,7 @@ void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
       memset(&sec, 0, sizeof(sec));
       sec.pal = 1;
       sec.col = lc_pal;
-      if (fst.klce) sec.col = (lc_pal & ~0x7Fu) | fst.lcsd;
+      if (r0.klce) sec.col = (lc_pal & ~0x7Fu) | r0.lcsd;
       sec.cc = lcccen && !ccw;
       sec.ratio = R(0x10E) & 31;
       sec.couche = VDP2O_FOND;

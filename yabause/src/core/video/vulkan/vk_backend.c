@@ -449,6 +449,10 @@ static VkPipeline make_graphics(const KvkGraphicsDesc* d) {
   return p;
 }
 
+extern int vk_compo_exacte(void);
+extern VkBuffer vknbg_regs_buffer(unsigned frame);
+#include "vk_compose_exacte.inc"
+
 static VkPipeline make_layer_pipeline(const char* frag_src, const char* name) {
   VkShaderModule vs = kvk_compile_glsl(kLayerVert, VK_SHADER_STAGE_VERTEX_BIT, "plan (sommets)");
   VkShaderModule fs = kvk_compile_glsl(frag_src, VK_SHADER_STAGE_FRAGMENT_BIT, name);
@@ -1103,6 +1107,7 @@ static int disp_restore(VkCommandBuffer cmd) {
 }
 
 static void vk_render_deinit(void) {
+  cx_deinit();
   buffer_destroy(&disp_stage);
   disp_pending = 0;
   if (!g_vk.device || !R.ready) return;
@@ -1895,7 +1900,16 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
       write_image_desc_layout(fr->comp_set, 12, vk1_mesh_view(_Ygl->readframe), VK_IMAGE_LAYOUT_GENERAL);
     }
 
-    {
+    if (vk_compo_exacte() && nbg_mask >= 0 && vknbg_rbg_active() && ncs > 0) {
+      /* composition exacte (vk_compose_exacte.inc) : une passe, registres de chaque rangée */
+      int on = 0;
+      for (int i = 0; i < 6; ++i) if (drawScreen[i]) on |= 1 << i;
+      if (Vdp2External.disptoggle & (1 << SPRITE)) on |= 0x40;
+      const VkImageView l6[6] = {R.layer[NBG0].view, R.layer[NBG1].view, R.layer[NBG2].view, R.layer[NBG3].view,
+                                 R.layer[RBG0].view, R.layer[RBG1].view};
+      composed = cx_render(cmd, (unsigned)(fr - R.frame), ow, oh, on, l6, vknbg_lncl_view(0),
+                           vk1_ready() ? vk1_fb_view(_Ygl->readframe) : VK_NULL_HANDLE, &cst[0].u);
+    } else {
       const int nl = cstart[ncs];
       int began = 0;
       for (int k = 0; k < ncs; ++k) {

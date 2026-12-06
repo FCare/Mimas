@@ -25,7 +25,9 @@
     (<dossier>/ecart-NNNNNN.ppm : oracle | Vulkan | écarts en rouge).
 
     Variables : KRONOS_ORACLE=<dossier> (active), KRONOS_ORACLE_CAPTURES=<n> (10 par défaut),
-    KRONOS_ORACLE_DEPUIS=<image> (ne compare qu'à partir de cette image). */
+    KRONOS_ORACLE_DEPUIS=<image> (ne compare qu'à partir de cette image), KRONOS_ORACLE_PAS=<n>
+    (ne compare qu'une image sur n : la file est toujours rejouée, seules les rangées et les
+    relectures sont sautées). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,7 +50,7 @@ static struct {
   char dossier[1024];
   FILE* log;
   int captures_max, captures;
-  long depuis;
+  long depuis, pas;
   /* file relevée depuis le dernier rejeu */
   OMsg* msg;
   size_t nmsg, capmsg;
@@ -64,6 +66,7 @@ static struct {
   /* image de l'oracle en attente de comparaison */
   uint32_t* img;
   uint8_t* couche;
+  uint16_t regs_rangee[512][VDP2O_NREGS];   /* registres de chaque rangée rendue (diagnostic) */
   int w, h, dbl, trame, pret;
   long numero;              /* numéro de l'image composée */
   long images, identiques, differentes, ignorees;
@@ -86,6 +89,9 @@ int vk_oracle_actif(void) {
       O.captures_max = c ? atoi(c) : 10;
       c = getenv("KRONOS_ORACLE_DEPUIS");
       O.depuis = c ? atol(c) : 0;
+      c = getenv("KRONOS_ORACLE_PAS");
+      O.pas = c ? atol(c) : 1;
+      if (O.pas < 1) O.pas = 1;
       O.img = (uint32_t*)calloc(VDP2O_LMAX * 512, 4);
       O.couche = (uint8_t*)calloc(VDP2O_LMAX * 512, 1);
       vdp2o_init(&O.ctx);
@@ -206,8 +212,9 @@ void vk_oracle_rendre(long numero) {
   size_t fin = O.nmsg;
   while (fin > 0 && O.msg[fin - 1].type != O_FIN) --fin;
   if (fin == 0) return;
+  const int rendre = numero >= O.depuis && (numero % O.pas) == 0;
   unsigned fw = 0, fh = 0;
-  u8* fb = vk1_state_read(_Ygl->readframe, 0, &fw, &fh);
+  u8* fb = rendre ? vk1_state_read(_Ygl->readframe, 0, &fw, &fh) : NULL;
   const int huit = (Vdp1Regs->TVMR & 1) != 0;
   const uint16_t* regs0 = NULL;
   int nlignes = 224;
@@ -234,7 +241,7 @@ void vk_oracle_rendre(long numero) {
           O.trame = ((r[0x02] >> 1) & 1) ? 0 : 1;   /* bit ODD de TVSTAT : rangées paires si 1 */
           break;
         }
-        if (!regs0) break;
+        if (!regs0 || !rendre) break;
         for (int v = L - 1; v <= L && v < nlignes; ++v) {
           if (v == L && L != nlignes - 1) break;   /* dernière rangée : état de la dernière ligne */
           Vdp2oEntree e;
@@ -251,6 +258,7 @@ void vk_oracle_rendre(long numero) {
             const int w = s.w < O.w ? s.w : O.w;
             memcpy(&O.img[(size_t)e.y * VDP2O_LMAX], s.rgb, (size_t)w * 4);
             memcpy(&O.couche[(size_t)e.y * VDP2O_LMAX], s.couche, (size_t)w);
+            memcpy(O.regs_rangee[e.y], r, sizeof(O.regs_rangee[e.y]));
           }
         }
         break;
@@ -285,7 +293,7 @@ void vk_oracle_rendre(long numero) {
       if (O.msg[i].type == O_RESYNC) O.msg[i].val -= (uint32_t)s0;
     }
   }
-  O.pret = regs0 != NULL;
+  O.pret = regs0 != NULL && rendre;
   O.numero = numero;
 }
 
@@ -362,6 +370,15 @@ void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
   if (O.captures < O.captures_max) {
     O.captures++;
     capture(numero, vk, vw);
+    /* registres de la rangée du premier écart, par adresse */
+    char f[1100];
+    snprintf(f, sizeof(f), "%s/ecart-%06ld.regs.txt", O.dossier, numero);
+    FILE* t = fopen(f, "w");
+    if (t) {
+      fprintf(t, "# registres du VDP2 de la rangée %d (adresse : valeur)\n", py);
+      for (int i = 0; i < VDP2O_NREGS; ++i) fprintf(t, "%03X: %04X%s", i * 2, O.regs_rangee[py][i], (i % 8) == 7 ? "\n" : "  ");
+      fclose(t);
+    }
   }
 }
 

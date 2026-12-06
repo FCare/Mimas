@@ -2197,6 +2197,7 @@ static void Vdp2DrawLineColorScreen(Vdp2 *varVdp2Regs)
    Vdp2GenerateWindowInfo, qui lisent tout en fin d'image. */
 static u32 vk_cap_back[512], vk_cap_lncl[512];
 u32 vk_cap_win[2][512], vk_cap_lcraw[512];  /* aussi lus par vk_nbg.c (RBG) */
+u32 vk_cap_bkraw[512];                      /* mot du fond de chaque rangée (vk_nbg.c, composition exacte) */
 static int vk_cap_rows = 0;  /* rangées d'image relevées depuis la ligne 0 */
 int vk_back_captured = 0;    /* vk_backend.c : le fond de chaque rangée est dans backcolor_buf */
 
@@ -2232,6 +2233,7 @@ static void vk_line_capture(int L) {
       vk_cap_back[p] = ((u32)(((~r->CCRLB & 0x1F00) >> 5) | NONE) << 24) | ((u32)(((dot & 0x7C00) >> 10) << 3) << 16) |
                        ((u32)(((dot & 0x3E0) >> 5) << 3) << 8) | (u32)((dot & 0x1F) << 3);
     }
+    vk_cap_bkraw[p] = (u32)Vdp2RamReadWord(NULL, Vdp2Ram, scrAddr + ((r->BKTAU & 0x8000) ? 2 * p : 0));
     vk_cap_lcraw[p] = Vdp2RamReadWord(NULL, Vdp2Ram, lcAddr + ((r->LCTA.part.U & 0x8000) ? 2 * p : 0));
     vk_cap_lncl[p] = Vdp2ColorRamGetLineColor(vk_cap_lcraw[p], lcAlpha);
     vk_cap_win[0][p] = Vdp2WindowLine(r, p, HShift, r->LWTA0.part.U, r->LWTA0.part.L, r->WPSY0, r->WPEY0, r->WPSX0, r->WPEX0);

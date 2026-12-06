@@ -76,7 +76,8 @@ def main():
                 continue
             d = []
             if sim is not None:
-                if sim[0] == 0: stats["sim_ok"] += 1
+                if sim[0] == "refus": d.append("MiSTer simulé : échec (%s)" % sim[1])
+                elif sim[0] == 0: stats["sim_ok"] += 1
                 else:
                     stats["sim_ecart"] += 1
                     d.append("MiSTer : %d points (premier %s)" % (sim[0], sim[1]))

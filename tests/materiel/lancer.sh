@@ -13,6 +13,8 @@
 # Le rapport complet (avec les zones du tampon d'image en écart) est dans
 # banc-materiel-build/<copie>/rapport-<rendu>.txt.
 # Code de retour : 0 conforme à la référence, 1 différent, 2 construction, 3 le programme n'a pas fini.
+# ORACLE=1 : pendant la passe, chaque image composée est aussi rendue par l'oracle et comparée au
+# point près (KRONOS_ORACLE, docs/RENDU_ORACLE.md) ; journal dans <sortie>/oracle-<rendu>/oracle.log.
 set -uo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
@@ -42,7 +44,9 @@ BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multin
 verrou=(flock "$HOME/.cache/kronos-campagne.lock"); [ -n "${BANC_SANS_VERROU:-}" ] && verrou=()
 # Un seul kronos-run lourd à la fois sur la machine (verrou commun aux campagnes).
 rm -f "$sortie/$rendu".scene-* "$sortie/$rendu.bin"
-"${verrou[@]}" "$racine/build/frontend/kronos-run" --quiet $opt \
+oracle=()
+if [ -n "${ORACLE:-}" ]; then rm -rf "$sortie/oracle-$rendu"; oracle=(env KRONOS_ORACLE="$sortie/oracle-$rendu"); fi
+"${verrou[@]}" "${oracle[@]}" "$racine/build/frontend/kronos-run" --quiet $opt \
   --core "$racine/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" \
   --disc "$sortie/$disque" --frames 60000 --option kronos_usecache=enabled --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
 # pas de bloc de résultats : kronos-run s'est arrêté net (plantage de l'émulateur)
@@ -52,6 +56,7 @@ code=$?
 grep -E "ECART|relevé " "$sortie/rapport-$rendu.txt" | grep -v "^[A-Z0-9 ]* : zone"
 tail -n 1 "$sortie/rapport-$rendu.txt"
 echo "Rapport complet : $sortie/rapport-$rendu.txt"
+[ -n "${ORACLE:-}" ] && { echo "Oracle : $(tail -n 1 "$sortie/oracle-$rendu/oracle.log" 2>/dev/null)"; echo "Journal de l'oracle : $sortie/oracle-$rendu/oracle.log"; }
 [ $code -ne 0 ] && exit 3
 ref="$ici/reference/resultats-$rendu.tsv"
 if [ $enregistrer -eq 1 ]; then

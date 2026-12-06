@@ -37,7 +37,7 @@ Ce que l'oracle prend à chacun :
 | RBG : virgule fixe 16.16, produits tronqués, accumulateurs Xst/Yst/KAy par ligne, RPRCTL sans effet | MiSTer | Mednafen : 10 bits de fraction, RPRCTL ; MiSTer l'emporte |
 | Coefficients : lecture par point ou par ligne, banque non réservée = 0, CRAM, mode 2, couleur de ligne | MiSTer `CTData`, Mednafen `SetupRotVars` (concordants) | |
 | Coefficient mode 3 (Xp) | manuel et Mednafen | MiSTer décode sans brancher : PROVISOIRE |
-| Motif de dépassement (OVPNR) | Mednafen | MiSTer non relu sur ce point : PROVISOIRE |
+| Motif de dépassement (OVPNR) | MiSTer et Mednafen (nom de motif d’un mot complété par PNCNR ; sans effet en bitmap) | |
 | Cycles d'accès à la VRAM des NBG et RBG | Mednafen (`TileFetcher::Start`) | MiSTer lit au cycle : PROVISOIRE, à confronter à `vdp2sim` |
 | Défilement par colonne | MiSTer (une entrée par cellule, première pour la cellule en partie visible) | repris de `vdp2ref` |
 
