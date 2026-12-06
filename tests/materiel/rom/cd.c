@@ -59,6 +59,33 @@ static int lit_secteur(u32 fad) {
   return 1;
 }
 
+// Temps de recherche : Seek (11H) vers un FAD, mesuré jusqu'à ce que Get Status rende l'état PAUSE (01H).
+// Attendu : modèle de Mednafen (cdb.cpp, DRIVEPHASE_SEEK_START2/3, SEEK), en unités de 44 100 x 256 par
+// seconde : 255 500 de démarrage, 12 secteurs (12 x 75 264), |delta| x 26 (vers l'avant) ou x 28 (vers
+// l'arrière), un secteur de plus si le saut est vers l'arrière ou de 150 secteurs et plus, puis un secteur
+// pour relire le sous-code. Spécification de Sega : temps d'accès moyen sur un tiers de course de 500 ms
+// au plus pour le lecteur double vitesse (manuel matériel de la Saturn) : bornée ici à 500 ms.
+static u32 attend_pause_us(void) {
+  u32 t = 0, n;
+  u16 av = frc(), tt;
+  for (n = 0; n < 2000; n++) {
+    u32 w = bm_tics_vers_reels(t) + 6720;         // 2 ms de temps émulé (6720 tics nominaux) entre deux Get Status
+    while (bm_tics_vers_reels(t) < w) { tt = frc(); t += (u16)(tt - av); av = tt; }
+    commande(0x0000, 0, 0, 0);
+    if (((r[0] >> 8) & 0x0F) == 0x01) break;
+  }
+  return (u32)(((unsigned long long)bm_tics_vers_reels(t) * 8000000ull) / 26874000ull);
+}
+static u32 recherche_us(u32 fad) {
+  commande((u16)(0x1180 | ((fad >> 16) & 0x7F)), (u16)fad, 0, 0);
+  return attend_pause_us();
+}
+static u32 mednafen_us(int delta) {
+  unsigned long long u = 255500ull + 12ull * 75264ull + (unsigned long long)(delta < 0 ? -delta : delta) * (delta < 0 ? 28u : 26u)
+                         + ((delta < 0 || delta >= 150) ? 75264ull : 0) + 75264ull;
+  return (u32)(u * 1000000ull / 11289600ull);
+}
+
 void tests_cd(void) {
   u32 i, toc[102];
   bm_section("BLOC CD");
@@ -232,5 +259,21 @@ void tests_cd(void) {
     bm_verifie("CD DEBIT : 8 SECTEURS", 1, (u32)(tous && tous - premier >= 2 && tous - premier <= 5));
     bm_releve("CD DEBIT : IMAGES", tous - premier);
     commande(0x48FC, 0, 0, 0);
+  }
+  // temps de recherche, départ du FAD 150
+  {
+    static const struct { const char *nom; u32 de, vers; } c[] = {
+      {"CD RECHERCHE +10", 150, 160}, {"CD RECHERCHE +4096", 150, FIN_DISQUE - 8}, {"CD RECHERCHE -4096", FIN_DISQUE - 8, 150},
+    };
+    u32 k, us, att, marge;
+    TCR_ = 0;
+    for (k = 0; k < 3; k++) {
+      recherche_us(c[k].de);
+      us = recherche_us(c[k].vers);
+      att = mednafen_us((int)c[k].vers - (int)c[k].de);
+      marge = att / 4;
+      bm_verifie(c[k].nom, att, (us + marge >= att && us <= att + marge) ? att : us);
+      bm_verifie(k == 0 ? "CD RECHERCHE +10 SOUS 500 MS" : k == 1 ? "CD RECHERCHE +4096 SOUS 500 MS" : "CD RECHERCHE -4096 SOUS 500 MS", 1, (u32)(us <= 500000));
+    }
   }
 }

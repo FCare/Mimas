@@ -825,3 +825,14 @@ l'écran de fond si BDCLMD = 1 (`vidcs.c`, `vk_backend.c`). Les scènes de l'éc
 seule couleur de fond (MiSTer garde la dernière couleur lue : sûr seulement avec une couleur pour tout
 l'écran). Les deux scènes sont conformes ; jeux de référence identiques (reference.sh, 6000 images).
 kronos-run : si le cœur ne rend plus d'image pendant 6 images, la capture prend la dernière.
+
+### Bloc CD : temps de recherche (6 décembre)
+
+Demande de Francois (le temps de recherche compte). Sources : le manuel matériel de la Saturn donne pour
+le lecteur double vitesse un temps d'accès moyen sur un tiers de course de 500 ms au plus (borne vérifiée) ;
+pour la durée elle-même, le modèle de Mednafen (`cdb.cpp` : démarrage de 255 500 unités de 44 100 x 256 par
+seconde, 12 secteurs, 26 ou 28 unités par secteur parcouru, un secteur de plus vers l'arrière ou au-delà de
+150 secteurs, puis un secteur de sous-code) ; les lecteurs double vitesse des années 1990 annonçaient 250 à
+350 ms en moyenne, sur des courses bien plus longues que les 4096 secteurs du disque de test. Trois
+recherches (+10, +4096, -4096 secteurs), attendus 109 à 126 ms à 25 % près : Kronos rend l'état PAUSE dès
+le premier sondage (2 ms) : sa recherche est instantanée. Valeurs marquées `~` (sondage toutes les 2 ms).

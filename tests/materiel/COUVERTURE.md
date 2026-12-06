@@ -125,7 +125,7 @@ contenu, avec le même procédé.
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Commandes d'état, lecture, filtres, tampons, système de fichiers ; HIRQ ; durées | V, T | commencé (`rom/cd.c`, 23 vérifications : informations matérielles, sessions, table des matières en 16 et 32 bits, lecture de secteurs connus ; tampons, filtres, répertoire, informations de fichier, Read File : 41 au total ; attendus du manuel et de Mednafen) ; filtrage effectif sur les sous-en-têtes (piste 2 en mode 2), copie et déplacement de secteurs ; restent les durées |
+| Commandes d'état, lecture, filtres, tampons, système de fichiers ; HIRQ ; durées | V, T | commencé (`rom/cd.c`, 23 vérifications : informations matérielles, sessions, table des matières en 16 et 32 bits, lecture de secteurs connus ; tampons, filtres, répertoire, informations de fichier, Read File : 41 au total ; attendus du manuel et de Mednafen) ; filtrage effectif sur les sous-en-têtes (piste 2 en mode 2), copie et déplacement de secteurs, débit de lecture, temps de recherche (Mednafen, borne de Sega) |
 
 ## Feuille de route vers 100 %
 
