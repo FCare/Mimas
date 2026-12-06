@@ -24,6 +24,7 @@
 #include "vdp1.h"
 #include "vdp2.h"
 #include "yabause.h"
+#include "vdp1_exact.h"
 
 /* État vu par le tracé (vk_vdp1_fil.h) */
 Vdp1 vk1_regs_cur;
@@ -40,7 +41,8 @@ extern void endVdp1Render(void);
 extern void startVdp1RenderUpscale(void);
 extern void endVdp1RenderUpscale(void);
 
-enum { V1_RAM = 0, V1_ADD = 1, V1_ADD_UP = 2, V1_START = 3, V1_END = 4, V1_START_UP = 5, V1_END_UP = 6 };
+enum { V1_RAM = 0, V1_ADD = 1, V1_ADD_UP = 2, V1_START = 3, V1_END = 4, V1_START_UP = 5, V1_END_UP = 6,
+       V1_XCMD = 7, V1_XLIGNE = 8 };
 typedef struct {
   int type, clip;
   u32 addr, val;
@@ -48,7 +50,15 @@ typedef struct {
   vdp1cmd_struct cmd;
   Vdp1 regs;
   u16 spctl;
+  union { V1xCmd xc; V1xLigne xl; } x;   /* tracé exact : commande ou ligne du marcheur */
 } V1Msg;
+
+/* Tracé exact (vk_vdp1x.inc, docs/modernisation/VDP1_EXACT.md) */
+extern void vk1x_cmd(const V1xCmd* c);
+extern void vk1x_ligne(const V1xLigne* l);
+extern void vk1x_flush_lot(void);
+extern int vk1x_lot_vide(void);
+extern void vk1x_note_coupe_vram(void);
 
 #define V1_RING 8192
 static V1Msg* ring = NULL;
@@ -60,6 +70,7 @@ static YabSem* go = NULL;
 static YabSem* idle_sem = NULL;
 static volatile int sync_wanted = 0;
 static int sleeping = 0;  /* le fil VDP1 attend un réveil */
+static int dernier_depart_agrandi = 0;  /* tracé agrandi (2X, 4X) : ancien tracé */
 
 /* Fin de la liste de commandes du VDP1 : le lot part tout de suite vers le GPU, qui trace
    pendant que les SH-2 continuent, au lieu d'attendre la composition en fin d'image (la
@@ -73,7 +84,12 @@ static void early_flush(void) {
 
 static void apply(const V1Msg* m) {
   switch (m->type) {
+    case V1_XCMD: vk1x_cmd(&m->x.xc); return;
+    case V1_XLIGNE: vk1x_ligne(&m->x.xl); return;
     case V1_RAM:
+      /* PROVISOIRE : toute écriture en VRAM pendant un lot du tracé exact le clôt, pour que
+         les lignes déjà rangées lisent la VRAM d'avant (coupure plus fine : à faire) */
+      if (!vk1x_lot_vide()) { vk1x_note_coupe_vram(); vk1x_flush_lot(); }
       if (m->size == 1) T1WriteByte(vk1_ram, m->addr, (u8)m->val);
       else if (m->size == 2) T1WriteWord(vk1_ram, m->addr, (u16)m->val);
       else T1WriteLong(vk1_ram, m->addr, m->val);
@@ -90,7 +106,7 @@ static void apply(const V1Msg* m) {
     case V1_ADD: { vdp1cmd_struct c = m->cmd; vdp1_add(&c, m->clip); break; }
     case V1_ADD_UP: { vdp1cmd_struct c = m->cmd; vdp1_add_upscale(&c, m->clip); break; }
     case V1_START: startVdp1Render(); break;
-    case V1_END: endVdp1Render(); early_flush(); break;
+    case V1_END: vk1x_flush_lot(); endVdp1Render(); early_flush(); break;
     case V1_START_UP: startVdp1RenderUpscale(); break;
     case V1_END_UP: endVdp1RenderUpscale(); early_flush(); break;
   }
@@ -115,6 +131,7 @@ static void* worker(void* p) {
   in_worker = 1;
   for (;;) {
     drain();
+    if (__atomic_load_n(&sync_wanted, __ATOMIC_ACQUIRE)) vk1x_flush_lot();
     if (__atomic_exchange_n(&sync_wanted, 0, __ATOMIC_ACQ_REL)) YabSemPost(idle_sem);
     /* s'endormir, sauf si un message ou une demande est arrivé entre-temps */
     __atomic_store_n(&sleeping, 1, __ATOMIC_SEQ_CST);
@@ -201,7 +218,7 @@ static void post(int type, vdp1cmd_struct* cmd, int clip) {
 
 void vk_vdp1_post_add(vdp1cmd_struct* cmd, int clip) { post(V1_ADD, cmd, clip); }
 void vk_vdp1_post_add_upscale(vdp1cmd_struct* cmd, int clip) { post(V1_ADD_UP, cmd, clip); }
-void vk_vdp1_post_start(int upscale) { post(upscale ? V1_START_UP : V1_START, NULL, 0); }
+void vk_vdp1_post_start(int upscale) { dernier_depart_agrandi = upscale; post(upscale ? V1_START_UP : V1_START, NULL, 0); }
 void vk_vdp1_post_end(int upscale) { post(upscale ? V1_END_UP : V1_END, NULL, 0); }
 
 /* Écriture SH-2/DMA dans la VRAM du VDP1 (crochet de sys/vdp1/src/vdp1.c). */
@@ -239,6 +256,7 @@ void vk_vdp1_sync(void) {
     g_tm_vdp1_sync_ns += (unsigned long long)(b.tv_sec - a.tv_sec) * 1000000000ull + (b.tv_nsec - a.tv_nsec);
     g_vdp1_syncs_waited++;
   }
+  if (!started) vk1x_flush_lot();
   if (Vdp1Regs) memcpy(&vk1_regs_cur, Vdp1Regs, sizeof(Vdp1));
   if (Vdp2Regs) vk1_vdp2_cur.SPCTL = Vdp2Regs->SPCTL;
 }
@@ -254,3 +272,35 @@ void vk_vdp1_resync_ram(void) {
 }
 
 void vk_vdp1_fil_init(void) { ensure(); }
+
+/* Tracé exact : enregistrements du marcheur (fil des SH-2, sys/vdp1/src/vdp1.c), dans l'ordre
+   des écritures en VRAM. KRONOS_VDP1=ancien : ancien tracé (par commande, en flottants). */
+static void post_x(int type, const V1xCmd* c, const V1xLigne* l) {
+  ensure();
+  if (!started || in_worker) {
+    V1Msg m;
+    m.type = type;
+    if (c) m.x.xc = *c; else m.x.xl = *l;
+    apply(&m);
+    return;
+  }
+  V1Msg* m = reserve();
+  m->type = type;
+  if (c) m->x.xc = *c; else m->x.xl = *l;
+  commit();
+}
+static void hook_cmd(const V1xCmd* c) { post_x(V1_XCMD, c, NULL); }
+static void hook_ligne(const V1xLigne* l) { post_x(V1_XLIGNE, NULL, l); }
+static int exact_actif(void) {
+  static int on = -1;
+  if (on < 0) { const char* e = getenv("KRONOS_VDP1"); on = !(e && !strcmp(e, "ancien")); }
+  return on && !dernier_depart_agrandi;
+}
+extern void (*g_v1x_cmd_hook)(const V1xCmd*);
+extern void (*g_v1x_ligne_hook)(const V1xLigne*);
+extern int (*g_v1x_actif)(void);
+static void __attribute__((constructor)) v1x_hooks(void) {
+  g_v1x_cmd_hook = hook_cmd;
+  g_v1x_ligne_hook = hook_ligne;
+  g_v1x_actif = exact_actif;
+}

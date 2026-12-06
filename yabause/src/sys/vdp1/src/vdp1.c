@@ -31,6 +31,7 @@
 #include "renderer.h"
 #include "savestate.h"
 #include "vdp1.h"
+#include "vdp1_exact.h"
 #include "debug.h"
 #include "scu.h"
 #include "vdp2.h"
@@ -60,6 +61,7 @@ extern void YglGenerate();
 extern void syncVdp1FBBuffer(u32 addr);
 
 static int getVdp1CyclesPerLine(void);
+void Vdp1ExactReset(void);
 
 VideoInterface_struct *VIDCore=NULL;
 extern VideoInterface_struct *VIDCoreList[];
@@ -550,6 +552,7 @@ void Vdp1Reset(void) {
    VDP1_MASK = 0xFFFF;
    VIDCore->Vdp1Reset();
    vdp1_clock = 0;
+   Vdp1ExactReset();
 }
 
 int VideoSetSetting( int type, int value )
@@ -1441,6 +1444,36 @@ static int sameCmd(vdp1cmd_struct* a, vdp1cmd_struct* b) {
   return 0;
 }
 
+/* Tracé exact (docs/modernisation/VDP1_EXACT.md) : le marcheur suit l'automate de tracé du
+   VDP1 de MiSTer (vdp1_exact.c) et rend chaque ligne au rendu, qui la trace sur le GPU. Les
+   crochets sont posés par le rendu (vk_vdp1_fil.c) ; g_v1x_actif dit si le tracé exact sert pour
+   la liste qui commence (pas en tracé agrandi, ni avec KRONOS_VDP1=ancien). */
+void (*g_v1x_cmd_hook)(const V1xCmd*) = NULL;
+void (*g_v1x_ligne_hook)(const V1xLigne*) = NULL;
+int (*g_v1x_actif)(void) = NULL;
+V1xEtat g_v1x_etat;              /* registres de l'automate gardés d'une commande à l'autre */
+static int v1x_on = 0, v1x_cmd_envoyee = 0;
+static void v1x_ligne_cb(void* ctx, const V1xCmd* c, const V1xLigne* l) {
+  (void)ctx;
+  if (!v1x_cmd_envoyee) { g_v1x_cmd_hook(c); v1x_cmd_envoyee = 1; }
+  g_v1x_ligne_hook(l);
+}
+/* Exécute une commande (tracé, découpe, coordonnée locale) ; rend sa durée en cycles du VDP1
+   (PROVISOIRE : estimation, voir vdp1_exact.c). */
+static long v1x_exec(u8* ram, Vdp1* regs) {
+  V1xMemoire m;
+  long cyc;
+  memset(&m, 0, sizeof(m));
+  m.vram = ram;
+  m.ligne = v1x_ligne_cb;
+  g_v1x_etat.tvmr = regs->TVMR;
+  g_v1x_etat.fbcr = (u16)((regs->drawFBCR & 0xC) | (regs->FBCR & 0x10));
+  v1x_cmd_envoyee = 0;
+  cyc = v1x_commande(&g_v1x_etat, &m, regs->addr & 0x7FFE0);
+  return cyc < 0 ? 0 : (cyc + 1) / 2;
+}
+void Vdp1ExactReset(void) { v1x_etat_init(&g_v1x_etat); }
+
 static int lastHash = -1;
 void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
 {
@@ -1475,6 +1508,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
      Vdp1Regs->lCOPR = 0;
      Vdp1Regs->drawFBCR = Vdp1Regs->FBCR & 0xC;   // DIE et DIL pris au départ du tracé
      if (VIDCore->startVdp1Render) VIDCore->startVdp1Render();
+     v1x_on = g_v1x_actif && g_v1x_cmd_hook && g_v1x_ligne_hook && g_v1x_actif();
   }
 
    Vdp1External.status &= ~VDP1_STATUS_MASK;
@@ -1512,6 +1546,18 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
          }
          oldCmd = cmd;
          Vdp1ReadCommand(&cmd, regs->addr, ram);
+         if (v1x_on && (command & 0x000F) <= 0xB) {
+           /* tracé exact : toutes les commandes passent par l'automate (découpes comprises,
+              qui gardent aussi les registres de Kronos à jour) */
+           yabsys.vdp1cycles += v1x_exec(ram, regs);
+           switch (command & 0x000F) {
+             case 8: VIDCore->Vdp1UserClipping(&cmd, ram, regs); break;
+             case 9: VIDCore->Vdp1SystemClipping(&cmd, ram, regs); break;
+             case 10: VIDCore->Vdp1LocalCoordinate(&cmd, ram, regs); break;
+             case 11: break;
+             default: nbCmdToProcess++; break;
+           }
+         } else
          switch (command & 0x000F) {
            case 0: // normal sprite draw
            if (!sameCmd(&cmd, &oldCmd)) {

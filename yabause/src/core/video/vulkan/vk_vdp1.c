@@ -308,9 +308,11 @@ static void destroy_images(void) {
   }
 }
 
+static void vk1x_deinit(void);
 void vk1_deinit(void) {
   if (!V.ready) return;
   vk1_report();
+  vk1x_deinit();
   vk1_flush(1);
   vkDeviceWaitIdle(g_vk.device);
   VkDevice d = g_vk.device;
@@ -711,3 +713,6 @@ int vk1_state_write(int frame, int kind, const u8* data, unsigned w, unsigned h)
   if (!V.ready || w != V.w || h != V.h) return 0;
   return vk1_state_copy(frame, kind, (u8*)data, 1);
 }
+
+/* Tracé exact (docs/modernisation/VDP1_EXACT.md) */
+#include "vk_vdp1x.inc"

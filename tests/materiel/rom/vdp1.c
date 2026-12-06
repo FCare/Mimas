@@ -167,8 +167,12 @@ static void trace_verifie(const char *nom) { trace(); verifie(nom); }
 
 // ---- calculs de couleur du manuel (6.x « Color Calculation ») ---------------------------
 static u16 demi(u16 c) { return (u16)((c & 0x8000) | ((c & 0x7BDE) >> 1)); }
+// Demi-transparence : le manuel ne fixe pas l'arrondi. Le cœur MiSTer (référence prioritaire,
+// VDP1_pkg.sv, ColorCalc) additionne les deux moitiés tronquées (a/2 + b/2) ; Mednafen et
+// l'ancien attendu prenaient (a + b) / 2. Écart d'une unité quand les deux composantes sont impaires.
 static u16 moyenne(u16 a, u16 b) {
-  u32 r = ((a & 31) + (b & 31)) >> 1, v = (((a >> 5) & 31) + ((b >> 5) & 31)) >> 1, bl = (((a >> 10) & 31) + ((b >> 10) & 31)) >> 1;
+  u32 r = ((a & 31) >> 1) + ((b & 31) >> 1), v = (((a >> 5) & 31) >> 1) + (((b >> 5) & 31) >> 1);
+  u32 bl = (((a >> 10) & 31) >> 1) + (((b >> 10) & 31) >> 1);
   return (u16)((a & 0x8000) | (bl << 10) | (v << 5) | r);
 }
 static u16 gouraud(u16 c, u16 g) {
@@ -281,7 +285,10 @@ static void polygones(void) {
 
   debut(0);
   figure(LIGNE, ECD | SPD, 0xFFFF, 2, 2, 15, 15, 0, 0, 0, 0);
+  // le VDP1 de MiSTer (référence prioritaire) ajoute à chaque pas en diagonale un point
+  // d'anticrénelage (manuel 1, « Anti-aliasing ») : ici sous la diagonale, en (i, i - 1)
   for (i = 2; i <= 15; i++) att_point(i, i, 0xFFFF);
+  for (i = 3; i <= 15; i++) att_point(i, i - 1, 0xFFFF);
   trace_verifie("LIGNE DIAGONALE 45");
 
   bm_ref("VDP1 7.8");
