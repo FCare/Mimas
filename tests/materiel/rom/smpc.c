@@ -1,0 +1,73 @@
+// SMPC (ST-169-R1) : scripts de commandes de smpc_scripts.h, joués ici sur les registres du SMPC.
+// Les attendus viennent du SMPC du cœur MiSTer simulé (microcontrôleur HMCS400 et son programme),
+// rangés à la construction dans smpc_attendus.h (modele/smpc_mister/construire.sh).
+#include "banc.h"
+#include "smpc_scripts.h"
+#include "smpc_attendus.h"
+
+#define SMPC(r) REG8(0x20100000 + (r))
+#define FRC_H REG8(0xFFFFFE12)
+#define FRC_L REG8(0xFFFFFE13)
+#define TCR_ REG8(0xFFFFFE16)
+
+static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
+
+void tests_smpc(void) {
+#ifndef SMPC_SANS_ATTENDU
+  const struct smpc_op *o;
+  unsigned n = 0;
+  bm_section("SMPC");
+  bm_ref("SMPC");
+  TCR_ = 0;                                       // compteur libre à φ/8
+  // le programme de démarrage peut avoir laissé une commande en cours
+  while (SMPC(0x63) & 1) {}
+  for (o = smpc_script; o->op != S_FIN; o++) {
+    if (o->op == S_ECRIT) SMPC(o->reg) = o->val;
+    else if (o->op == S_ATTEND) {
+      // val x 100 cycles du SMPC (4 MHz) = val x 25 µs, soit val x 84 tics à φ/8 (26,87 MHz)
+      u32 t = 0, b = (u32)o->val * 84;
+      b = (u32)(((unsigned long long)b * b) / (bm_tics_vers_reels(b) ? bm_tics_vers_reels(b) : 1));   // en tics mesurés
+      u16 av = frc(), tt;
+      while (t < b) { tt = frc(); t += (u16)(tt - av); av = tt; }
+    } else if (o->op == S_LIT) {
+      u32 v = SMPC(o->reg);
+      bm_verifie(o->nom, smpc_attendu[n], v);
+      n++;
+    } else if (o->op == S_SF) {
+      // durée jusqu'à SF = 0, en cycles du SMPC : tics x 8 x 4 MHz / φ (φ = 26,874 MHz en 320 points NTSC)
+      u32 t = 0, c;
+      u16 av = frc(), tt;
+      while (SMPC(0x63) & 1) { tt = frc(); t += (u16)(tt - av); av = tt; if (t > 50000000u) break; }
+      tt = frc(); t += (u16)(tt - av);
+      c = (u32)(((unsigned long long)bm_tics_vers_reels(t) * 32000000ull) / 26874000ull);
+      if (o->nom) {
+        u32 a = smpc_attendu[n];
+        // à 25 % près (et au moins 40 cycles : la lecture de SF en boucle a son propre temps)
+        u32 marge = a / 4 > 40 ? a / 4 : 40;
+        bm_verifie(o->nom, a, (c + marge >= a && c <= a + marge) ? a : c);
+      }
+      n++;
+    }
+  }
+#endif
+  // INTBACK des périphériques seuls (IREG1 = 0AH : PEN, OPE, ports en mode 15 octets). Attendu tiré du
+  // manuel (ST-169, données des périphériques) pour une manette numérique au repos sur chaque port, ce que
+  // kronos-run branche : état du port F1H (direct, un périphérique), identifiant 02H (manette numérique,
+  // 2 octets), puis FFFFH. À FAIRE : la simulation de MiSTer ne reconnaît pas encore la manette simulée.
+  {
+    static const u8 attendu[8] = {0xF1, 0x02, 0xFF, 0xFF, 0xF1, 0x02, 0xFF, 0xFF};
+    static const char *noms[8] = {"MANETTES PORT 1 ETAT", "MANETTES PORT 1 ID", "MANETTES PORT 1 DONNEE 1",
+                                  "MANETTES PORT 1 DONNEE 2", "MANETTES PORT 2 ETAT", "MANETTES PORT 2 ID",
+                                  "MANETTES PORT 2 DONNEE 1", "MANETTES PORT 2 DONNEE 2"};
+    u32 i, k;
+    bm_ref("SMPC INTBACK");
+    while (SMPC(0x63) & 1) {}
+    SMPC(0x01) = 0x00; SMPC(0x03) = 0x0A; SMPC(0x05) = 0xF0;
+    SMPC(0x63) = 1; SMPC(0x1F) = 0x10;
+    for (k = 0; k < 4; k++) attente_vblank();
+    for (i = 0; i < 8; i++) bm_verifie(noms[i], attendu[i], SMPC(0x21 + i * 2));
+    // fin : arrêt de la demande (IREG0 bit 6)
+    SMPC(0x01) = 0x40;
+    for (k = 0; k < 2; k++) attente_vblank();
+  }
+}

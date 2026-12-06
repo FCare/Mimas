@@ -377,7 +377,9 @@ void syncVDP2ColorLine(int line) {
         u32 tmp2 = T2ReadWord(Vdp2ColorRam, (addr&0xFFC)+2);
         u32 alpha = 0;
         if (tmp1 & 0x8000) alpha = 0xF8;
-        buf[(addr >> 2) & 0x7FF] = SAT2YAB2(alpha, tmp1, tmp2);
+        // 1024 couleurs : l'indice est replié sur 10 bits, les deux moitiés de la table portent
+        // les mêmes couleurs (MiSTer et Mednafen, ColorCache en mode RGB888)
+        buf[(addr >> 2) & 0x3FF] = buf[((addr >> 2) & 0x3FF) | 0x400] = SAT2YAB2(alpha, tmp1, tmp2);
         break;
       }
       default:

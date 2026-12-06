@@ -318,6 +318,14 @@ u32 FASTCALL Vdp2ColorRamReadLong(SH2_struct *context, u8* mem, u32 addr) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+// CRAM en mode 0 (1024 couleurs sur 15 bits) : une écriture va dans les deux moitiés de la mémoire,
+// qui portent donc les mêmes couleurs (manuel VDP2, figure 3.10 ; cœur MiSTer, VDP2.sv, écriture de
+// la CRAM en mode 0 ; Mednafen, vdp2.cpp, CRAM_MODE_RGB555_1024). Un indice de couleur qui dépasse
+// 1024 (décalage CRAOFA/CRAOFB, 2048 couleurs, couleur de ligne) retombe ainsi sur la même couleur.
+static INLINE int Vdp2ColorRamMirror(u8* mem) {
+   return (Vdp2Internal.ColorMode == 0) && (mem == Vdp2ColorRam);
+}
+
 void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
    addr &= 0xFFF;
    // printf("[VDP2] Update Coloram Byte %08X:%08X\n", addr, val);
@@ -325,6 +333,11 @@ void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 v
      T2WriteByte(mem, addr, val);
      nbAddrToUpdate = 1;
      if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 1, addr, val);
+   }
+   if (Vdp2ColorRamMirror(mem) && (val != T2ReadByte(mem, addr ^ 0x800))) {
+     T2WriteByte(mem, addr ^ 0x800, val);
+     nbAddrToUpdate = 1;
+     if (g_vdp2_msg_write) g_vdp2_msg_write(1, 1, addr ^ 0x800, val);
    }
 }
 
@@ -338,6 +351,11 @@ void FASTCALL Vdp2ColorRamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 
      nbAddrToUpdate = 1;
      if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 2, addr, val);
    }
+   if (Vdp2ColorRamMirror(mem) && (val != T2ReadWord(mem, addr ^ 0x800))) {
+     T2WriteWord(mem, addr ^ 0x800, val);
+     nbAddrToUpdate = 1;
+     if (g_vdp2_msg_write) g_vdp2_msg_write(1, 2, addr ^ 0x800, val);
+   }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -347,12 +365,16 @@ void FASTCALL Vdp2ColorRamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 
    // printf("[VDP2] Update Coloram Long %08X:%08X\n", addr, val);
    T2WriteLong(mem, addr, val);
    if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 4, addr, val);
-   if (Vdp2Internal.ColorMode == 2) {
-     nbAddrToUpdate = 1;
+   if (Vdp2ColorRamMirror(mem)) {
+     const u32 m0 = addr ^ 0x800, m1 = ((addr + 2) & 0xFFF) ^ 0x800;
+     T2WriteWord(mem, m0, val >> 16);
+     T2WriteWord(mem, m1, val & 0xFFFF);
+     if (g_vdp2_msg_write) {
+       g_vdp2_msg_write(1, 2, m0, val >> 16);
+       g_vdp2_msg_write(1, 2, m1, val & 0xFFFF);
+     }
    }
-   else {
-     nbAddrToUpdate = 1;
-   }
+   nbAddrToUpdate = 1;
 }
 
 //////////////////////////////////////////////////////////////////////////////

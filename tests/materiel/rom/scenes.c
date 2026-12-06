@@ -76,8 +76,121 @@ static void sc_point(u16 c) {
 static void sc_capture(void) {
   int i;
   sc_vide();
+  bm_etat_scene(0);                              // scènes à image attendue calculée ici : pas d'état
   for (i = 0; i < 4; i++) attente_vblank();
   bm_scene(++numero);
+}
+
+static u32 modele_provisoire, modele_tolerance;
+void sc_provisoire(void) { modele_provisoire = 1; }
+void sc_tolerance(u32 t) { modele_tolerance = t; }      // écart admis sur 5 bits pour la prochaine scène à modèle   // la prochaine scène à modèle repose sur une lecture personnelle
+
+// Scène à modèle : pas d'image attendue ici, l'état complet est livré au modèle de l'hôte.
+// Scène à modèle dont l'attendu vient du VDP2 du cœur MiSTer simulé (modele/vdp2_mister) plutôt que
+// du modèle écrit d'après le manuel : pour ce que celui-ci ne rend pas (cycles d'accès à la VRAM).
+void sc_modele_sim(const char *nom, const char *ref) {
+  int i;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  bm_etat_scene(1);
+  REG32(BM_ETAT + 0x124) = 0x53494D32;            // "SIM2" : attendu à tirer de la simulation
+  for (i = 0; i < 4; i++) attente_vblank();
+  bm_scene(++numero);
+  REG32(BM_ETAT + 0x124) = 0;
+}
+
+void sc_modele(const char *nom, const char *ref) {
+  int i;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  bm_etat_scene(1);
+  for (i = 0; i < 4; i++) attente_vblank();
+  bm_scene(++numero);
+}
+
+static void ecrit_coupe(u32 adr, u16 v) {
+  if (adr < 0x200) v2w(adr, v);
+  else if (adr >= 0x100000) REG16(0x25F00000 + (adr - 0x100000)) = v;
+  else REG16(0x25E00000 + adr) = v;
+}
+
+// Scène de tracé du VDP1 : l'état « KBV1 » est déjà rangé (rom/trace.c) ; l'attendu vient du
+// VDP1 du cœur MiSTer simulé (modele/vdp1_mister).
+void sc_modele_vdp1(const char *nom, const char *ref) {
+  int i;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  for (i = 0; i < 2; i++) attente_vblank();
+  bm_scene(++numero);
+}
+
+#define TVSTAT_C REG16(0x25F80004)
+void sc_modele_coupe(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv) {
+  int i, f, l;
+  u16 avant, t;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+  bm_etat_scene(1);
+  // liste des changements pour le modèle (BM_ETAT + 0x130, voir modele/vdp2ref.c)
+  REG32(BM_ETAT + 0x130) = 0x4B424C31;           // "KBL1"
+  REG16(BM_ETAT + 0x134) = (u16)ligne;
+  REG16(BM_ETAT + 0x136) = (u16)n;
+  for (i = 0; i < n; i++) { REG32(BM_ETAT + 0x138 + i * 8) = adr[i]; REG32(BM_ETAT + 0x13C + i * 8) = nouv[i]; }
+  for (f = 0; f < 16; f++) {
+    while (!(TVSTAT_C & 8)) {}
+    for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+    while (TVSTAT_C & 8) {}
+    // la ligne `ligne` commence après le retour horizontal de la ligne précédente : `ligne` débuts
+    // de HBLANK depuis la fin du retour vertical (bords des drapeaux : cœur MiSTer)
+    avant = TVSTAT_C & 4;
+    for (l = 0; l < ligne;) { t = TVSTAT_C; if ((t & 4) && !avant) l++; avant = t & 4; }
+    for (i = 0; i < n; i++) ecrit_coupe(adr[i], nouv[i]);
+    if (f == 4) bm_scene_sans_attente(++numero);
+  }
+  while (!(TVSTAT_C & 8)) {}
+  for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
+  REG32(BM_ETAT + 0x130) = 0;
+}
+
+// Comme sc_modele_coupe, mais chaque changement a sa ligne (lignes[] croissantes) : plusieurs
+// changements par image. Liste « KBL2 » pour le modèle : adresse, ligne, nouvelle valeur.
+void sc_modele_coupes(const char *nom, const char *ref, int n, const u16 *lignes, const u32 *adr, const u16 *anc, const u16 *nouv) {
+  int i, f, l, j;
+  u16 avant, t;
+  sc_debut(nom, ref);
+  sc->provisoire = modele_provisoire;
+  sc->tolerance = modele_tolerance;
+  modele_provisoire = modele_tolerance = 0;
+  for (i = n - 1; i >= 0; i--) ecrit_coupe(adr[i], anc[i]);
+  bm_etat_scene(1);
+  REG32(BM_ETAT + 0x130) = 0x4B424C32;           // "KBL2"
+  REG16(BM_ETAT + 0x134) = 0;
+  REG16(BM_ETAT + 0x136) = (u16)n;
+  for (i = 0; i < n; i++) { REG32(BM_ETAT + 0x138 + i * 8) = adr[i]; REG16(BM_ETAT + 0x13C + i * 8) = lignes[i]; REG16(BM_ETAT + 0x13E + i * 8) = nouv[i]; }
+  for (f = 0; f < 16; f++) {
+    while (!(TVSTAT_C & 8)) {}
+    for (i = n - 1; i >= 0; i--) ecrit_coupe(adr[i], anc[i]);
+    while (TVSTAT_C & 8) {}
+    avant = TVSTAT_C & 4;
+    for (l = 0, j = 0; j < n;) {
+      while (j < n && lignes[j] == l) { ecrit_coupe(adr[j], nouv[j]); j++; }
+      if (j >= n) break;
+      t = TVSTAT_C; if ((t & 4) && !avant) l++; avant = t & 4;
+    }
+    if (f == 4) bm_scene_sans_attente(++numero);
+  }
+  while (!(TVSTAT_C & 8)) {}
+  for (i = n - 1; i >= 0; i--) ecrit_coupe(adr[i], anc[i]);
+  REG32(BM_ETAT + 0x130) = 0;
 }
 
 // ---- mise en place des plans unis ------------------------------------------------------
@@ -95,39 +208,39 @@ static void plans_unis(void) {
 
 static void scene_registres(void) {
   int i;
-  R2(0x20) = 0;
-  R2(0x10) = 0x0123;                             // CYCA0 : noms de motif de NBG0 à NBG3,
-  R2(0x12) = 0x4567;                             //         puis leurs motifs
+  v2w(0x20, 0);
+  v2w(0x10, 0x0123);                             // CYCA0 : noms de motif de NBG0 à NBG3,
+  v2w(0x12, 0x4567);                             //         puis leurs motifs
   for (i = 0; i < 4; i++) {
-    R2(0x30 + i * 2) = 0x8000;                   // PNCNn : un mot
-    R2(0x40 + i * 4) = (u16)((4 + i) * 0x0101);  // plans A et B
-    R2(0x42 + i * 4) = (u16)((4 + i) * 0x0101);  // plans C et D
+    v2w(0x30 + i * 2, 0x8000);                   // PNCNn : un mot
+    v2w(0x40 + i * 4, (u16)((4 + i) * 0x0101));  // plans A et B
+    v2w(0x42 + i * 4, (u16)((4 + i) * 0x0101));  // plans C et D
   }
-  for (i = 0xC0; i < 0xE0; i += 2) R2(i) = 0;    // fenêtres
-  R2(0xE0) = 0x0000;                             // SPCTL : type 0, palette seule
-  R2(0xE4) = 0; R2(0xE6) = 0;                    // décalages d'adresse CRAM
-  R2(0xEC) = 0;                                  // CCCTL
-  R2(0xF0) = 0x0505; R2(0xF2) = 0x0505; R2(0xF4) = 0x0505; R2(0xF6) = 0x0505;
-  R2(0xF8) = 0x0304;                             // NBG0 : 4, NBG1 : 3
-  R2(0xFA) = 0x0102;                             // NBG2 : 2, NBG3 : 1
-  for (i = 0x100; i < 0x120; i += 2) R2(i) = 0;  // rapports, décalage de couleur
-  R2(0x20) = 0x000F;
+  for (i = 0xC0; i < 0xE0; i += 2) v2w(i, 0);    // fenêtres
+  v2w(0xE0, 0x0000);                             // SPCTL : type 0, palette seule
+  v2w(0xE4, 0); v2w(0xE6, 0);                    // décalages d'adresse CRAM
+  v2w(0xEC, 0);                                  // CCCTL
+  v2w(0xF0, 0x0505); v2w(0xF2, 0x0505); v2w(0xF4, 0x0505); v2w(0xF6, 0x0505);
+  v2w(0xF8, 0x0304);                             // NBG0 : 4, NBG1 : 3
+  v2w(0xFA, 0x0102);                             // NBG2 : 2, NBG3 : 1
+  for (i = 0x100; i < 0x120; i += 2) v2w(i, 0);  // rapports, décalage de couleur
+  v2w(0x20, 0x000F);
 }
 
 static void console_registres(void) {
   int i;
-  R2(0x20) = 0;
-  R2(0x10) = 0x04FF;
-  R2(0x12) = 0xFFFF;
-  R2(0x40) = 0x0202; R2(0x42) = 0x0202;
-  for (i = 0xC0; i < 0xE0; i += 2) R2(i) = 0;
-  R2(0xE0) = 0x0020;
-  R2(0xE4) = 0; R2(0xE6) = 0; R2(0xEC) = 0;
-  R2(0xF0) = 0x0606; R2(0xF2) = 0x0606; R2(0xF4) = 0x0606; R2(0xF6) = 0x0606;
-  R2(0xF8) = 0x0007;
-  R2(0xFA) = 0;
-  for (i = 0x100; i < 0x120; i += 2) R2(i) = 0;
-  R2(0x20) = 0x0001;
+  v2w(0x20, 0);
+  v2w(0x10, 0x04FF);
+  v2w(0x12, 0xFFFF);
+  v2w(0x40, 0x0202); v2w(0x42, 0x0202);
+  for (i = 0xC0; i < 0xE0; i += 2) v2w(i, 0);
+  v2w(0xE0, 0x0020);
+  v2w(0xE4, 0); v2w(0xE6, 0); v2w(0xEC, 0);
+  v2w(0xF0, 0x0606); v2w(0xF2, 0x0606); v2w(0xF4, 0x0606); v2w(0xF6, 0x0606);
+  v2w(0xF8, 0x0007);
+  v2w(0xFA, 0);
+  for (i = 0x100; i < 0x120; i += 2) v2w(i, 0);
+  v2w(0x20, 0x0001);
 }
 
 // ---- sprites : liste de rectangles tracée puis présentée -------------------------------
@@ -183,16 +296,21 @@ static u16 table_lignes[2][H][2];
 static int sw_x0, sw_y0, sw_x1, sw_y1, sv_x0, sv_y0, sv_x1, sv_y1;
 
 static int dans(int n, int x, int y) {
-  // 8.1 : en mode normal le bit 0 de la coordonnée horizontale est sans effet ; les bords
-  // font partie de l'intérieur ; début > fin : tout l'écran est à l'extérieur.
-  int sx = w[n].sx >> 1, ex = w[n].ex >> 1, sy = w[n].sy, ey = w[n].ey;
-  if (sy > ey || y < sy || y > ey) return 0;
+  // 8.1 : en mode normal le bit 0 de la coordonnée horizontale est sans effet ; les bords font partie
+  // de l'intérieur. Coordonnées hors de l'écran : règles du cœur MiSTer, référence prioritaire
+  // (VDP2.sv, W0_HIT) : un début horizontal >= 360H vaut le bord gauche ; une fin >= 360H ou égale à
+  // 2ECH annule la fenêtre sur la ligne ; un début vertical à 1FEH ou une fin >= 1FEH : aucune ligne ;
+  // une fin verticale de F0H à 1EDH : toutes les lignes.
+  unsigned sx = w[n].sx & 0x3FF, ex = w[n].ex & 0x3FF, sy = w[n].sy & 0x1FF, ey = w[n].ey & 0x1FF;
+  int vy = ((unsigned)y >= sy && (unsigned)y <= ey && sy != 0x1FE && ey < 0x1FE) || (ey >= 0xF0 && ey <= 0x1ED);
+  if (!vy) return 0;
   if (w[n].par_ligne) {
-    sx = (table_lignes[n][y][0] & 0x3FF) >> 1;
-    ex = (table_lignes[n][y][1] & 0x3FF) >> 1;
+    sx = table_lignes[n][y][0] & 0x3FF;
+    ex = table_lignes[n][y][1] & 0x3FF;
   }
-  if (sx > ex) return 0;
-  return x >= sx && x <= ex;
+  ex &= 0x3FE;
+  if (ex >= 0x360 || ex == 0x2EC) return 0;
+  return (x >= (int)(sx >> 1) || sx >= 0x360) && x <= (int)(ex >> 1);
 }
 static int dans_sw(int x, int y) { return x >= sw_x0 && x <= sw_x1 && y >= sw_y0 && y <= sw_y1; }
 
@@ -208,10 +326,10 @@ static int transparent(u8 r, int x, int y) {
 static void pose_fenetres(void) {
   int n, y;
   for (n = 0; n < 2; n++) {
-    R2(0xC0 + n * 8) = w[n].sx;
-    R2(0xC2 + n * 8) = w[n].sy;
-    R2(0xC4 + n * 8) = w[n].ex;
-    R2(0xC6 + n * 8) = w[n].ey;
+    v2w(0xC0 + n * 8, w[n].sx);
+    v2w(0xC2 + n * 8, w[n].sy);
+    v2w(0xC4 + n * 8, w[n].ex);
+    v2w(0xC6 + n * 8, w[n].ey);
     if (w[n].par_ligne) {
       u32 adr = 0x10000 + (u32)n * 0x1000;
       for (y = 0; y < H; y++) {
@@ -220,11 +338,11 @@ static void pose_fenetres(void) {
       }
       // LWTAn : bits 18 à 1 d'une adresse comptée en mots, comme les autres tables du VDP2
       // (le bit 0 manque parce qu'une ligne occupe deux mots).
-      R2(0xD8 + n * 4) = (u16)(0x8000 | ((adr >> 17) & 7));
-      R2(0xDA + n * 4) = (u16)((adr >> 1) & 0xFFFE);
+      v2w(0xD8 + n * 4, (u16)(0x8000 | ((adr >> 17) & 7)));
+      v2w(0xDA + n * 4, (u16)((adr >> 1) & 0xFFFE));
     } else {
-      R2(0xD8 + n * 4) = 0;
-      R2(0xDA + n * 4) = 0;
+      v2w(0xD8 + n * 4, 0);
+      v2w(0xDA + n * 4, 0);
     }
   }
 }
@@ -256,9 +374,9 @@ static void attendu_fenetres(const u8 *r, u16 actifs) {
 
 static void pose_reglages(const u8 *r) {
   int i;
-  R2(0xD0) = (u16)(r[0] | (r[1] << 8));
-  R2(0xD2) = (u16)(r[2] | (r[3] << 8));
-  R2(0xD4) = (u16)(r[4] << 8);
+  v2w(0xD0, (u16)(r[0] | (r[1] << 8)));
+  v2w(0xD2, (u16)(r[2] | (r[3] << 8)));
+  v2w(0xD4, (u16)(r[4] << 8));
   for (i = 0; i < 5; i++) sc->aux[i] = r[i];
 }
 
@@ -277,7 +395,7 @@ static void fenetres(void) {
   sp_presente();
 
   scene_registres();
-  R2(0xE0) = 0x0013;                             // SPCTL : SPWINEN, type 3
+  v2w(0xE0, 0x0013);                             // SPCTL : SPWINEN, type 3
   w[0] = (struct fenetre){40 * 2, 30, 199 * 2, 149, 0};
   w[1] = (struct fenetre){120 * 2, 90, 279 * 2, 189, 0};
   pose_fenetres();
@@ -348,7 +466,7 @@ static void fenetres(void) {
     r[0] = (u8)(2 | n); r[1] = r[2] = r[3] = r[4] = 0;
     pose_reglages(r);
     attendu_fenetres(r, 15);
-    sc->provisoire = 1;   // je lis « 1st line » de la figure 8.4 comme la ligne 0 de l'écran
+    // « 1st line » de la figure 8.4 = ligne 0 de l'écran : confirmé par le cœur MiSTer (VDP2.sv 1463, 1314)
     sc_capture();
   }
   w[0].par_ligne = 0;
@@ -367,7 +485,7 @@ static const struct { u8 bits, decalage; } type_pr[8] = {{2, 14}, {3, 13}, {1, 1
 
 static void pose_priorites_sprites(const u8 *p) {
   int i;
-  for (i = 0; i < 4; i++) R2(0xF0 + i * 2) = (u16)(p[i * 2] | (p[i * 2 + 1] << 8));
+  for (i = 0; i < 4; i++) v2w(0xF0 + i * 2, (u16)(p[i * 2] | (p[i * 2 + 1] << 8)));
 }
 
 static void types_de_sprites(void) {
@@ -376,14 +494,14 @@ static void types_de_sprites(void) {
   int t, j, k, x, y;
   char nom[24] = "SPRITE TYPE 0 JEU 0";
   scene_registres();
-  R2(0x20) = 0x0001;                             // NBG0 seul
+  v2w(0x20, 0x0001);                             // NBG0 seul
   for (t = 0; t < 8; t++) {
     int bits = type_pr[t].bits;
     sp_debut();
     for (k = 0; k < 8; k++)
       sp_rect(0, (u16)(((k & ((1 << bits) - 1)) << type_pr[t].decalage) | 0x101), k * 40, 0, k * 40 + 39, H - 1);
     sp_presente();
-    R2(0xE0) = (u16)t;
+    v2w(0xE0, (u16)t);
     for (j = 0; j < 4; j++) {
       nom[12] = (char)('0' + t);
       nom[18] = (char)('0' + j);
@@ -421,9 +539,9 @@ static void priorites(void) {
   sp_presente();
   for (i = 0; i < sizeof cas / sizeof cas[0]; i++) {
     sc_debut(cas[i].nom, "VDP2 11.1");
-    R2(0x20) = cas[i].bgon;
-    R2(0xF8) = cas[i].prina;
-    R2(0xFA) = cas[i].prinb;
+    v2w(0x20, cas[i].bgon);
+    v2w(0xF8, cas[i].prina);
+    v2w(0xFA, cas[i].prinb);
     for (x = 0; x < 8; x++) p[x] = cas[i].sprite;
     pose_priorites_sprites(p);
     for (y = 0; y < H; y++)
@@ -437,7 +555,7 @@ static void priorites(void) {
 static void melange(void) {
   int x, y;
   scene_registres();
-  R2(0x20) = 0x0001;
+  v2w(0x20, 0x0001);
 
   sp_debut();
   sp_rect(0, 0x0101, 0, 0, 79, H - 1);           // palette
@@ -447,30 +565,30 @@ static void melange(void) {
   REG16(CRAM + 2) = 0;
 
   sc_debut("SPRITES RVB ET PALETTE", "VDP2 9.1");
-  R2(0xE0) = 0x0020;
+  v2w(0xE0, 0x0020);
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++) sc_point(x < 80 ? C_SPRITE : x < 160 ? (u16)((10 << 10) | (20 << 5) | 30) : x < 240 ? 0 : c_plan[0]);
   sc_capture();
 
   // CRAOFB, SPCAOS = 1 : l'indice de couleur des sprites est décalé de 0x100
   sc_debut("DECALAGE CRAM DES SPRITES", "VDP2 CRAOFB");
-  R2(0xE0) = 0x0000;
-  R2(0xE6) = 0x0010;
+  v2w(0xE0, 0x0000);
+  v2w(0xE6, 0x0010);
   REG16(CRAM + 0x201 * 2) = 0x03FF;
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++) sc_point(x < 80 ? 0x03FF : x < 160 ? c_plan[0] : x < 240 ? C_SPRITE : c_plan[0]);
   // La barre RVB, lue comme palette (indice 0x29E, priorité 4), prend la couleur de NBG0 : elle ne compte pas.
   REG16(CRAM + 0x39E * 2) = c_plan[0];
   sc_capture();
-  R2(0xE6) = 0;
+  v2w(0xE6, 0);
 
   // Décalage de couleur A sur les sprites : +8, -8 et 0 sur 5 bits (valeurs sur 8 bits : +64, -64)
   sc_debut("DECALAGE DE COULEUR SPRITES", "VDP2 13");
   REG16(CRAM + 0x101 * 2) = (16 << 10) | (16 << 5) | 16;
-  R2(0xE0) = 0x0020;
-  R2(0x110) = 0x0040;                            // CLOFEN : sprites
-  R2(0x112) = 0;                                 // CLOFSL : décalage A
-  R2(0x114) = 64; R2(0x116) = (u16)(-64) & 0x1FF; R2(0x118) = 0;
+  v2w(0xE0, 0x0020);
+  v2w(0x110, 0x0040);                            // CLOFEN : sprites
+  v2w(0x112, 0);                                 // CLOFSL : décalage A
+  v2w(0x114, 64); v2w(0x116, (u16)(-64) & 0x1FF); v2w(0x118, 0);
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++)
       sc_point(x < 80 ? (u16)((16 << 10) | (8 << 5) | 24) : x < 160 ? (u16)((10 << 10) | (12 << 5) | 31) : x < 240 ? (u16)(8 << 0) : c_plan[0]);
@@ -478,11 +596,11 @@ static void melange(void) {
 
   // Saturation : +255 et -256
   sc_debut("DECALAGE DE COULEUR LIMITES", "VDP2 13");
-  R2(0x114) = 255; R2(0x116) = 0x100; R2(0x118) = 255;
+  v2w(0x114, 255); v2w(0x116, 0x100); v2w(0x118, 255);
   for (y = 0; y < H; y++)
     for (x = 0; x < L; x++) sc_point(x < 240 ? 0x7C1F : c_plan[0]);
   sc_capture();
-  R2(0x110) = 0;
+  v2w(0x110, 0);
   REG16(CRAM + 0x101 * 2) = C_SPRITE;
   REG16(CRAM + 2) = 0x7FFF;
 }
@@ -494,17 +612,17 @@ static void calcul_sprites(void) {
   static const u8 rapport[8] = {0, 4, 8, 12, 16, 20, 27, 31};
   int k, x, y, cas;
   scene_registres();
-  R2(0x20) = 0x0001;
+  v2w(0x20, 0x0001);
   REG16(CRAM + 0x101 * 2) = 0x7FFF;
   sp_debut();
   for (k = 0; k < 8; k++) sp_rect(0, (u16)((k << 11) | 0x101), k * 40, 0, k * 40 + 39, H - 1);
   sp_presente();
-  for (k = 0; k < 4; k++) R2(0x100 + k * 2) = (u16)(rapport[k * 2] | (rapport[k * 2 + 1] << 8));
-  R2(0xEC) = 0x0040;                             // CCCTL : calcul sur les sprites, par rapport, côté dessus
+  for (k = 0; k < 4; k++) v2w(0x100 + k * 2, (u16)(rapport[k * 2] | (rapport[k * 2 + 1] << 8)));
+  v2w(0xEC, 0x0040);                             // CCCTL : calcul sur les sprites, par rapport, côté dessus
   // cas 0 : condition « priorité >= 0 » (toujours) ; cas 1 : « priorité = 3 » alors qu'elle vaut 5 (jamais)
   for (cas = 0; cas < 2; cas++) {
     sc_debut(cas ? "CALCUL SPRITE CONDITION NON" : "CALCUL SPRITE PAR RAPPORT", "VDP2 12 9.3");
-    R2(0xE0) = cas ? (u16)(0x1000 | (3 << 8)) : (u16)(0x2000 | (0 << 8));
+    v2w(0xE0, cas ? (u16)(0x1000 | (3 << 8)) : (u16)(0x2000 | (0 << 8)));
     sc->tolerance = 1;
     for (y = 0; y < H; y++)
       for (x = 0; x < L; x++) {
@@ -518,7 +636,7 @@ static void calcul_sprites(void) {
       }
     sc_capture();
   }
-  R2(0xEC) = 0;
+  v2w(0xEC, 0);
 }
 
 // ================== cas tirés des tickets de FCare/Kronos =================================
@@ -545,7 +663,7 @@ static void tickets_fenetres(void) {
   sp_presente();
   for (i = 0; i < sizeof tickets / sizeof tickets[0]; i++) {
     char nom[28] = "T0000 FENETRES 00";
-    int hors = 0, sw = 0;
+    int sw = 0;
     for (n = 0; n < 5; n++) sw |= tickets[i].r[n] & 0x20;
     if (tickets[i].spwinen != passe) continue;
     if (sw && !tickets[i].spwinen) continue;     // fenêtre de sprites demandée sans SPWINEN : indéfini
@@ -555,19 +673,17 @@ static void tickets_fenetres(void) {
     for (n = 0; n < 2; n++) {
       int t = tickets[i].table[n];
       w[n] = (struct fenetre){tickets[i].wp[n * 4], tickets[i].wp[n * 4 + 1], tickets[i].wp[n * 4 + 2], tickets[i].wp[n * 4 + 3], t >= 0};
-      if ((w[n].sx >> 1) >= 352 || (w[n].ex >> 1) >= 352 || w[n].sy >= 256 || w[n].ey >= 256) hors = 1;
+
       if (t >= 0)
         for (y = 0; y < H; y++) {
           table_lignes[n][y][0] = ticket_tables[t].lignes[y][0];
           table_lignes[n][y][1] = ticket_tables[t].lignes[y][1];
-          if (((table_lignes[n][y][0] & 0x3FF) >> 1) >= 352 || ((table_lignes[n][y][1] & 0x3FF) >> 1) >= 352) hors = 1;
         }
     }
     pose_fenetres();
-    R2(0xE0) = (u16)(0x0003 | (tickets[i].spwinen << 4));
+    v2w(0xE0, (u16)(0x0003 | (tickets[i].spwinen << 4)));
     pose_reglages(tickets[i].r);
     attendu_fenetres(tickets[i].r, 15);
-    sc->provisoire = (u32)hors;
     sc_capture();
   }
   }
@@ -584,7 +700,7 @@ static void ombres(void) {
     {"T902 OMBRE NORMALE SUR NBG0", 0x0000, 0x07FE, 0x0001, 1, 0x000F, 0},
     {"T701 OMBRE NORMALE SUR FOND", 0x0000, 0x07FE, 0x0020, 0, 0x1000, 0},
     {"T701 OMBRE MSB SUR FOND", 0x0003, 0x8000, 0x0120, 0, 0x1000, 0},
-    {"OMBRE NORMALE REFUSEE", 0x0000, 0x07FE, 0x0000, 1, 0x001F, 1},
+    {"OMBRE NORMALE REFUSEE", 0x0000, 0x07FE, 0x0000, 1, 0x001F, 0},   // MiSTer : VDP2.sv 3279
     // type 3 : bit 15 = ombre. Seul à 1 : ombre transparente (il faut TPSDSL) ; avec une couleur : ombre du sprite
     {"T614 OMBRE MSB TRANSPARENTE", 0x0003, 0x8000, 0x0101, 1, 0x000F, 0},
     {"OMBRE MSB SANS TPSDSL", 0x0003, 0x8000, 0x0001, 1, 0x001F, 0},
@@ -598,15 +714,15 @@ static void ombres(void) {
     sp_rect(0, cas[i].valeur, 0, 0, 159, H - 1);
     sp_presente();
     sc_debut(cas[i].nom, "VDP2 14");
-    R2(0x20) = cas[i].bgon;
-    R2(0xE0) = cas[i].spctl;
-    R2(0xE2) = cas[i].sdctl;
+    v2w(0x20, cas[i].bgon);
+    v2w(0xE0, cas[i].spctl);
+    v2w(0xE2, cas[i].sdctl);
     for (y = 0; y < H; y++)
       for (x = 0; x < L; x++) sc_point(x < 160 ? cas[i].attendu : cas[i].bgon ? c_plan[0] : C_FOND);
     sc->provisoire = (u32)cas[i].provisoire;
     sc_capture();
   }
-  R2(0xE2) = 0;
+  v2w(0xE2, 0);
 }
 
 // Ticket 690 : le décalage de couleur s'applique au résultat du calcul de couleur, avec le
@@ -614,18 +730,18 @@ static void ombres(void) {
 static void decalage_apres_calcul(void) {
   int x, y, c;
   scene_registres();
-  R2(0x20) = 0x0001;
+  v2w(0x20, 0x0001);
   sp_debut();
   sp_rect(0, 0x0101, 0, 0, 159, H - 1);          // type 0, bits CC à 0 : rapport du registre 0
   sp_presente();
   REG16(CRAM + 0x101 * 2) = (16 << 10) | (16 << 5) | 16;
-  R2(0xE0) = 0x2000;                             // condition « priorité >= 0 »
-  R2(0xEC) = 0x0040;                             // calcul de couleur sur les sprites
-  R2(0x100) = 15;                                // 16 parts du sprite pour 16 de NBG0
-  R2(0x110) = 0x0041;                            // décalage sur les sprites et sur NBG0
-  R2(0x112) = 0x0001;                            // sprites : décalage A ; NBG0 : décalage B
-  R2(0x114) = 0; R2(0x116) = 64; R2(0x118) = 0;              // A : vert + 8 (sur 5 bits)
-  R2(0x11A) = (u16)(-128) & 0x1FF; R2(0x11C) = 0; R2(0x11E) = 64;   // B : rouge - 16, bleu + 8
+  v2w(0xE0, 0x2000);                             // condition « priorité >= 0 »
+  v2w(0xEC, 0x0040);                             // calcul de couleur sur les sprites
+  v2w(0x100, 15);                                // 16 parts du sprite pour 16 de NBG0
+  v2w(0x110, 0x0041);                            // décalage sur les sprites et sur NBG0
+  v2w(0x112, 0x0001);                            // sprites : décalage A ; NBG0 : décalage B
+  v2w(0x114, 0); v2w(0x116, 64); v2w(0x118, 0);              // A : vert + 8 (sur 5 bits)
+  v2w(0x11A, (u16)(-128) & 0x1FF); v2w(0x11C, 0); v2w(0x11E, 64);   // B : rouge - 16, bleu + 8
   sc_debut("T690 DECALAGE APRES CALCUL", "VDP2 13");
   sc->tolerance = 1;
   for (y = 0; y < H; y++)
@@ -640,7 +756,7 @@ static void decalage_apres_calcul(void) {
       sc_point(v);
     }
   sc_capture();
-  R2(0xEC) = 0; R2(0x110) = 0;
+  v2w(0xEC, 0); v2w(0x110, 0);
   REG16(CRAM + 0x101 * 2) = C_SPRITE;
 }
 
@@ -649,21 +765,21 @@ static void decalage_apres_calcul(void) {
 static void fenetre_calcul(void) {
   int zone, cible, x, y, c;
   scene_registres();
-  R2(0x20) = 0x0003;                             // NBG0 devant NBG1
+  v2w(0x20, 0x0003);                             // NBG0 devant NBG1
   sp_debut();
   sp_rect(0, 0x0101, 200, 0, 299, H - 1);
   sp_presente();
   w[0] = (struct fenetre){60 * 2, 40, 239 * 2, 179, 0};
   pose_fenetres();
-  R2(0x108) = 15;                                // NBG0 : 16 pour 16
-  R2(0x100) = 15;                                // sprites, registre 0 : 16 pour 16
+  v2w(0x108, 15);                                // NBG0 : 16 pour 16
+  v2w(0x100, 15);                                // sprites, registre 0 : 16 pour 16
   for (cible = 0; cible < 2; cible++)
     for (zone = 0; zone < 2; zone++) {
       sc_debut(cible ? (zone ? "T568 FEN CALCUL SPRITE EXT" : "T568 FEN CALCUL SPRITE INT")
                      : (zone ? "T568 FEN CALCUL NBG0 EXT" : "T568 FEN CALCUL NBG0 INT"), "VDP2 8.2");
-      R2(0xEC) = cible ? 0x0040 : 0x0001;        // calcul de couleur sur les sprites ou sur NBG0
-      R2(0xE0) = 0x2000;                         // sprites : condition toujours vraie
-      R2(0xD6) = (u16)((2 | zone) << 8);         // fenêtre de calcul : W0, intérieur ou extérieur actif
+      v2w(0xEC, cible ? 0x0040 : 0x0001);        // calcul de couleur sur les sprites ou sur NBG0
+      v2w(0xE0, 0x2000);                         // sprites : condition toujours vraie
+      v2w(0xD6, (u16)((2 | zone) << 8));         // fenêtre de calcul : W0, intérieur ou extérieur actif
       sc->tolerance = 1;
       for (y = 0; y < H; y++)
         for (x = 0; x < L; x++) {
@@ -677,27 +793,76 @@ static void fenetre_calcul(void) {
         }
       sc_capture();
     }
-  R2(0xEC) = 0; R2(0xD6) = 0;
+  v2w(0xEC, 0); v2w(0xD6, 0);
   w[0] = (struct fenetre){0, 0, 0, 0, 0};
   pose_fenetres();
+}
+
+// Calcul de couleur étendu (12.1, table 12.2 ; CRAM en mode 0, sans écran de ligne) : la
+// deuxième image devient la moyenne des deuxième et troisième images si l'écran de la
+// deuxième a son bit de calcul de couleur ; puis le calcul ordinaire se fait avec l'image du dessus.
+// Tickets 771 (EXCCEN sans effet quand BOKEN = 1) et 812 (pour un sprite en deuxième image,
+// seul le bit SPCCEN compte, pas la condition de calcul des sprites).
+static u16 moitie(u16 a, u16 b) {
+  int c;
+  u16 v = 0;
+  for (c = 0; c < 15; c += 5) v |= (u16)(((((a >> c) & 31) + ((b >> c) & 31)) >> 1) << c);
+  return v;
+}
+
+static void calcul_etendu(void) {
+  static const struct { const char *nom; u16 ccctl; int sprite; } cas[] = {
+    {"ETENDU 2E SANS CALCUL", 0x0401, 0},        // EXCCEN, NBG0
+    {"ETENDU 2E AVEC CALCUL", 0x0403, 0},        // EXCCEN, NBG0, NBG1
+    {"T771 ETENDU ET GRADATION", 0x8403, 0},     // BOKEN (sur les sprites, absents) : EXCCEN ignoré
+    {"T812 ETENDU SPRITE EN 2E", 0x0441, 1},     // EXCCEN, sprites, NBG0
+  };
+  unsigned i;
+  int x, y;
+  u8 p[8] = {3, 3, 3, 3, 3, 3, 3, 3};
+  scene_registres();
+  v2w(0x20, 0x0007);                             // NBG0 (4), NBG1 (3), NBG2 (2)
+  v2w(0x108, 15);                                // NBG0 : 16 pour 16
+  for (i = 0; i < sizeof cas / sizeof cas[0]; i++) {
+    sp_debut();
+    if (cas[i].sprite) sp_rect(0, 0x0101, 0, 0, 159, H - 1);
+    sp_presente();
+    pose_priorites_sprites(p);                   // sprites en priorité 3 : derrière NBG0, devant NBG1 (11.1)
+    v2w(0xE0, 0x1700);                           // condition « priorité = 7 » : jamais vraie
+    v2w(0xEC, cas[i].ccctl);
+    sc_debut(cas[i].nom, "VDP2 12.1");
+    sc->tolerance = 1;
+    for (y = 0; y < H; y++)
+      for (x = 0; x < L; x++) {
+        u16 deuxieme = c_plan[1];
+        if (cas[i].sprite && x < 160) deuxieme = moitie(C_SPRITE, c_plan[1]);
+        else if (cas[i].ccctl == 0x0403) deuxieme = moitie(c_plan[1], c_plan[2]);
+        sc_point(moitie(c_plan[0], deuxieme));
+      }
+    sc_capture();
+  }
+  v2w(0xEC, 0);
 }
 
 // Comportements relevés sur console dans les tickets, que le manuel ne décrit pas : provisoires.
 static void observations_tickets(void) {
   int t, x, y;
   scene_registres();
-  R2(0x20) = 0x0001;
-  // #643 (Fire Pro Gaiden), #667, puis Mystaria : en tampon RVB et palette mêlés, un point
-  // 8000 (noir RVB) est transparent avec les types de sprites 2 à 7 et noir avec les types 0 et 1.
+  v2w(0x20, 0x0001);
+  // #643 (Fire Pro Gaiden), #667, puis Mystaria : en tampon RVB et palette mêlés, que devient un
+  // point 8000 (noir RVB) ? Le manuel ne le dit pas. Le cœur MiSTer le rend noir, sauf avec
+  // un type de sprite 2 à 7 ET la fenêtre de sprites en service, où il est transparent
+  // (réglage que le manuel déconseille). Attendus d'après MiSTer, référence prioritaire.
   sp_debut();
   sp_rect(0, 0x8000, 0, 0, 159, H - 1);
   sp_presente();
-  for (t = 1; t <= 3; t += 2) {
-    sc_debut(t == 1 ? "T643 8000 MELE TYPE 1" : "T643 8000 MELE TYPE 3", "TICKET 643");
-    R2(0xE0) = (u16)(0x0020 | t);
+  for (t = 0; t < 3; t++) {
+    static const struct { const char *nom; u16 spctl; int noir; } m[3] = {
+      {"T643 8000 MELE TYPE 1", 0x0021, 1}, {"T643 8000 MELE TYPE 3", 0x0023, 1}, {"T643 8000 MELE TYPE 3 SW", 0x0033, 0}};
+    sc_debut(m[t].nom, "TICKET 643");
+    v2w(0xE0, m[t].spctl);
     for (y = 0; y < H; y++)
-      for (x = 0; x < L; x++) sc_point(x < 160 && t == 1 ? 0 : c_plan[0]);
-    sc->provisoire = 1;
+      for (x = 0; x < L; x++) sc_point(x < 160 && m[t].noir ? 0 : c_plan[0]);
     sc_capture();
   }
   // #908 (Kunoichi Torimonochou) : type de sprite 8 bits avec un tampon de 16 bits, le VDP2
@@ -708,10 +873,9 @@ static void observations_tickets(void) {
   sp_presente();
   REG16(CRAM + 0x91 * 2) = 0x7FE0;
   sc_debut("T908 TYPE F TAMPON 16 BITS", "TICKET 908");
-  R2(0xE0) = 0x000F;
+  v2w(0xE0, 0x000F);
   for (y = 0; y < H; y++)
-    for (x = 0; x < L; x++) sc_point(x < 160 ? c_plan[0] : 0x7FE0);
-  sc->provisoire = 1;
+    for (x = 0; x < L; x++) sc_point(x < 160 ? c_plan[0] : 0x7FE0);   // confirmé par le cœur MiSTer
   sc_capture();
 }
 
@@ -729,6 +893,7 @@ void tests_scenes(void) {
   ombres();
   decalage_apres_calcul();
   fenetre_calcul();
+  calcul_etendu();
   observations_tickets();
   tickets_fenetres();
   sp_debut();

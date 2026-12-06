@@ -428,6 +428,14 @@ u32 FASTCALL Cs2ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr) {
                   return ((Cs2Area->reg.CR4 << 16) | Cs2Area->reg.CR4);
     case 0x28: return ((Cs2Area->reg.MPEGRGB << 16) | Cs2Area->reg.MPEGRGB);
     case 0x00:
+                  // Table des matières et informations de fichier lues en 32 bits : la même file que
+                  // la lecture en 16 bits, deux mots de suite (Mednafen sert une seule file pour les
+                  // deux largeurs ; Kronos rendait 0).
+                  if (Cs2Area->infotranstype >= 0 && Cs2Area->infotranstype <= 2)
+                  {
+                     u32 haut = Cs2ReadWord(context, memory, 0x00);
+                     return (haut << 16) | Cs2ReadWord(context, memory, 0x00);
+                  }
                   // transfer data
                   if (Cs2Area->datatranstype != CDB_DATATRANSTYPE_INVALID)
                   {
@@ -1421,7 +1429,8 @@ void Cs2GetHardwareInfo(void) {
   Cs2Area->reg.CR1 = Cs2Area->status << 8;
   // hardware flags/CD Version
   //Cs2Area->reg.CR2 = 0x0201; // mpeg card exists
-  Cs2Area->reg.CR2 = 0x0001; // No mpeg card exists
+  // Version du bloc CD : 02H (Mednafen, cdb.cpp, COMMAND_GET_HWINFO ; Kronos rendait 01H)
+  Cs2Area->reg.CR2 = 0x0002; // No mpeg card exists
   // mpeg version, it actually is required(at least by the bios)
 
   if (Cs2Area->mpgauth)
@@ -1430,7 +1439,10 @@ void Cs2GetHardwareInfo(void) {
      Cs2Area->reg.CR3 = 0;
 
   // drive info/revision
-  Cs2Area->reg.CR4 = 0x0400;
+  // 0600H : valeur de Mednafen (cdb.cpp, COMMAND_GET_HWINFO). Le manuel (ST-038, CDC_GetHwInfo)
+  // ne détaille pas ce mot ; Kronos rendait 0400H. PROVISOIRE : pas de lecture possible dans le
+  // cœur MiSTer, dont le bloc CD exécute le programme d'origine.
+  Cs2Area->reg.CR4 = 0x0600;
   Cs2SetIRQ(CDB_HIRQ_CMOK);
 }
 
@@ -1614,6 +1626,10 @@ void Cs2EndDataTransfer(void) {
      Cs2Area->reg.CR3 = 0;
      Cs2Area->reg.CR4 = 0;
   }
+
+  // fin du transfert d'informations aussi (table des matières, fichiers) : sinon un transfert
+  // laissé à moitié détournait les lectures 32 bits des données suivantes
+  Cs2Area->infotranstype = -1;
 
   // stop any transfers that may be going(this is still probably wrong), and
   // set/clear the appropriate flags
@@ -2449,6 +2465,7 @@ void Cs2GetSectorData(void)
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
    Cs2Area->datatranstype = CDB_DATATRANSTYPE_GETSECTOR;
+   Cs2Area->infotranstype = -1;  // un seul transfert à la fois (Mednafen : une seule file)
    Cs2Area->datatranspartition = Cs2Area->partition + gsdbufno;
    Cs2Area->datatranspartitionnum = (u8)gsdbufno;
    Cs2Area->datatransoffset = 0;
@@ -2544,6 +2561,7 @@ void Cs2GetThenDeleteSectorData(void)
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
    Cs2Area->datatranstype = CDB_DATATRANSTYPE_GETDELSECTOR;
+   Cs2Area->infotranstype = -1;  // un seul transfert à la fois (Mednafen : une seule file)
    Cs2Area->datatranspartition = Cs2Area->partition + gtdsdbufno;
    Cs2Area->datatransoffset = 0;
    Cs2Area->datanumsecttrans = 0;
@@ -2592,6 +2610,7 @@ void Cs2PutSectorData(void) {
          // Setup Data Transfer
          Cs2Area->cdwnum = 0;
          Cs2Area->datatranstype = CDB_DATATRANSTYPE_PUTSECTOR;
+   Cs2Area->infotranstype = -1;  // un seul transfert à la fois (Mednafen : une seule file)
          Cs2Area->datatranspartition = Cs2Area->partition + psdbufno;
          Cs2Area->datatranspartitionnum = (u8)psdbufno;
          Cs2Area->datatransoffset = 0;

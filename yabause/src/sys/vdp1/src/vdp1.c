@@ -666,11 +666,23 @@ static void updateFBCRVBE() {
   }
 }
 
+static int edsrShifted = 0;
 static void Vdp1TryDraw(void) {
-  if ((yabsys.LineCount >= yabsys.MaxLineCount-2) && (yabsys.LineCount <= yabsys.MaxLineCount-1)) return;
+  if ((yabsys.LineCount >= yabsys.MaxLineCount-2) && (yabsys.LineCount <= yabsys.MaxLineCount-1)) {
+    // Le tracé ne partira qu'après ces deux lignes, mais CEF tombe dès la demande (cœur MiSTer,
+    // VDP1.sv, START_DRAW_PEND : EDSR.CEF <= 0). Sinon un programme qui écrit PTMR = 1 ici puis
+    // attend CEF = 1 lit le CEF du tracé précédent et relit le tampon avant le tracé (banc
+    // matériel, DECOUPE SYSTEME 0 0, selon la ligne où tombe l'écriture).
+    if ((oldNeedVdp1draw == 0) && (needVdp1draw != 0) && !edsrShifted) {
+      Vdp1Regs->EDSR >>= 1;
+      edsrShifted = 1;
+    }
+    return;
+  }
   if ((oldNeedVdp1draw == 0) && (needVdp1draw != 0)) {
     FRAMELOG("Shift EDSR\n");
-    Vdp1Regs->EDSR >>= 1;
+    if (!edsrShifted) Vdp1Regs->EDSR >>= 1;
+    edsrShifted = 0;
     checkFBSync();
     FRAMELOG("Will drawn on frame %d\n",_Ygl->drawframe);
   }

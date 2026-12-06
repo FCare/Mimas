@@ -1,0 +1,110 @@
+// Bloc CD (ST-038-R1, interface CD) vu du SH-2 : commandes et réponses. Attendus du manuel, valeurs
+// précises de Mednafen (cdb.cpp) quand le manuel ne les donne pas ; le bloc CD de MiSTer est un SH-1 qui
+// exécute son propre programme, pas encore simulé ici. Le disque de test est porté à 4096 secteurs
+// (construire.sh) : la fin de disque est donc au FAD 150 + 4096.
+#include "banc.h"
+
+#define HIRQ   REG16(0x25890008)
+#define HIRQM  REG16(0x2589000C)
+#define CR1    REG16(0x25890018)
+#define CR2    REG16(0x2589001C)
+#define CR3    REG16(0x25890020)
+#define CR4    REG16(0x25890024)
+#define DONNEE REG32(0x25818000)   // registre de données en 32 bits
+#define DONNEE16 REG16(0x25890000)  // le même en 16 bits
+#define CMOK   0x0001
+#define DRDY   0x0002
+#define FIN_DISQUE (150u + 4096u)
+
+static u16 r[4];
+
+// Envoie une commande et attend CMOK ; rend 0 si le bloc CD ne répond pas
+static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
+  u32 i;
+  HIRQ = (u16)~(CMOK | DRDY);
+  CR1 = c1; CR2 = c2; CR3 = c3; CR4 = c4;
+  for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
+  r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
+  return i < 4000000;
+}
+
+// Lit un secteur de 2048 octets au FAD donné dans la partition 0 (filtre 0 sans condition) ; rend 0 en
+// cas d'échec. Commandes : Reset Selector (48H), Set CD Device Connection (30H), Set Filter Connection
+// (46H), Play (10H, FAD et nombre de secteurs), Get Sector Number (51H), Get Then Delete Sector Data (63H),
+// End Data Transfer (06H). Formats des arguments : ceux de Mednafen (cdb.cpp).
+static u16 secteur[1024];
+static int lit_secteur(u32 fad) {
+  u32 i;
+  commande(0x48FC, 0, 0, 0);
+  commande(0x3000, 0, 0x0000, 0);
+  commande(0x4603, 0x00FF, 0x0000, 0);
+  commande((u16)(0x1080 | ((fad >> 16) & 0x7F)), (u16)fad, 0x0080, 0x0001);
+  for (i = 0; i < 2000; i++) {
+    commande(0x5100, 0, 0x0000, 0);
+    if (r[3] >= 1) break;
+    attente_vblank();
+  }
+  if (i >= 2000) return 0;
+  commande(0x6300, 0, 0x0000, 1);
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  if (i >= 4000000) return 0;
+  for (i = 0; i < 1024; i++) secteur[i] = DONNEE16;
+  commande(0x0600, 0, 0, 0);
+  return 1;
+}
+
+void tests_cd(void) {
+  u32 i, toc[102];
+  bm_section("BLOC CD");
+  bm_ref("CD ST-038");
+  // Get Hardware Info (01H) : drapeaux matériels et versions (valeurs de Mednafen, après INIT)
+  bm_verifie("CD INFO MATERIEL REPOND", 1, (u32)commande(0x0100, 0, 0, 0));
+  bm_verifie("CD INFO MATERIEL CR2", 0x0002, r[1]);
+  bm_verifie("CD INFO MATERIEL CR3", 0x0000, r[2]);
+  bm_verifie("CD INFO MATERIEL CR4", 0x0600, r[3]);
+  // Get Session Info (03H) : session 0 = nombre de sessions et FAD de fin du disque
+  commande(0x0300, 0, 0, 0);
+  bm_verifie("CD SESSION 0 CR3", 0x0100 | (FIN_DISQUE >> 16), r[2]);
+  bm_verifie("CD SESSION 0 CR4", FIN_DISQUE & 0xFFFF, r[3]);
+  commande(0x0300, 0, 0, 0);       // session 1 : commence au FAD 0
+  commande(0x0301, 0, 0, 0);
+  bm_verifie("CD SESSION 1 CR3", 0x0100, r[2]);
+  bm_verifie("CD SESSION 1 CR4", 0, r[3]);
+  // Get TOC (02H) : 0CCH mots lus en 16 bits, puis End Data Transfer (06H) qui rend le nombre de mots
+  commande(0x0200, 0, 0, 0);
+  bm_verifie("CD TOC TAILLE", 0x00CC, r[1]);
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  for (i = 0; i < 102; i++) { u32 h = DONNEE16; toc[i] = (h << 16) | DONNEE16; }
+  commande(0x0600, 0, 0, 0);
+  bm_verifie("CD TOC PISTE 1", 0x41000096, toc[0]);
+  bm_verifie("CD TOC PISTE 2 ABSENTE", 0xFFFFFFFF, toc[1]);
+  bm_verifie("CD TOC PISTE 99 ABSENTE", 0xFFFFFFFF, toc[98]);
+  bm_verifie("CD TOC A0 PREMIERE PISTE", 0x41010000, toc[99]);
+  bm_verifie("CD TOC A1 DERNIERE PISTE", 0x41010000, toc[100]);
+  bm_verifie("CD TOC A2 FIN DU DISQUE", 0x41000000 | FIN_DISQUE, toc[101]);
+  bm_verifie("CD FIN TRANSFERT MOTS", 0x00CC, ((u32)(r[0] & 0xFF) << 16) | r[1]);
+  // la même table lue en 32 bits (25818000H) : Mednafen sert la même file d'attente
+  commande(0x0200, 0, 0, 0);
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  for (i = 0; i < 102; i++) toc[i] = DONNEE;
+  commande(0x0600, 0, 0, 0);
+  bm_verifie("CD TOC EN 32 BITS PISTE 1", 0x41000096, toc[0]);
+  bm_verifie("CD TOC EN 32 BITS FIN", 0x41000000 | FIN_DISQUE, toc[101]);
+  // lecture de secteurs : zone système (FAD 150, « SEGA SEGASATURN ») et descripteur de volume ISO 9660
+  // (FAD 166 : type 1, « CD001 », nom du volume BANC_MATERIEL)
+  {
+    static const char sys[] = "SEGA SEGASATURN ", iso[] = "\001CD001\001", vol[] = "BANC_MATERIEL";
+    int ok;
+    const u8 *o = (const u8 *)secteur;
+    ok = lit_secteur(150);
+    bm_verifie("CD LECTURE FAD 150", 1, (u32)ok);
+    for (i = 0; i < 16 && o[i] == (u8)sys[i]; i++) {}
+    bm_verifie("CD FAD 150 SEGA SEGASATURN", 16, ok ? i : 0);
+    ok = lit_secteur(166);
+    bm_verifie("CD LECTURE FAD 166", 1, (u32)ok);
+    for (i = 0; i < 7 && o[i] == (u8)iso[i]; i++) {}
+    bm_verifie("CD FAD 166 CD001", 7, ok ? i : 0);
+    for (i = 0; i < 13 && o[40 + i] == (u8)vol[i]; i++) {}
+    bm_verifie("CD FAD 166 NOM DU VOLUME", 13, ok ? i : 0);
+  }
+}

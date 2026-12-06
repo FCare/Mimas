@@ -61,7 +61,7 @@ class LibretroHost {
   std::vector<uint8_t> read_rgb() const;
   // Copie d'un morceau de la mémoire de travail haute de la Saturn (0x06000000 + offset),
   // octets dans l'ordre de la machine émulée. Vide si le cœur ne l'expose pas.
-  std::vector<uint8_t> read_work_ram(uint32_t offset, size_t size) const;
+  std::vector<uint8_t> read_work_ram(uint32_t offset, size_t size, bool low = false) const;   // low : mémoire basse (0x00200000)
 
   // Vulkan : périphérique créé pour le cœur et dernière image présentée par lui.
   VkDevice vk_device() const { return vk_device_; }

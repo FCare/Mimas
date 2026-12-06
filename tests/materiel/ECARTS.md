@@ -1,23 +1,58 @@
 # Écarts de Kronos relevés par le banc matériel
 
-État au 4 décembre 2026 (nuit) : 433 vérifications, 335 conformes, 98 écarts. Les résultats
-sont ceux du rendu Vulkan, le seul depuis le retrait d'OpenGL. Détail dans le rapport de `lancer.sh` ; pour une scène,
-`banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart.
+État au 4 décembre 2026 (fin de soirée), après reprise de `modernisation` (commits 0722fb179 et
+a1ee35c46 du fil VDP1/VDP2) : 881 vérifications, 704 conformes, 177 écarts. OpenGL et Vulkan donnent
+les mêmes verdicts, mais sur 36 scènes (16 de zoom, les 20 de mosaïque) le nombre de points en
+écart n'est pas le même d'un rendu à l'autre : les deux rendus ne font donc pas exactement la même image sur ces fonctions. Détail dans le rapport de `lancer.sh` ; pour une scène,
+`banc-materiel-build/<copie>/<rendu>.scene-N.ecarts.ppm` montre en rouge les points en écart et
+`.scene-N.modele.ppm` l'image attendue.
 
-| Tranche | Vérifications | Écarts |
+Les scènes à modèle (plans à contenu) : 443, dont 267 conformes. Sont conformes
+partout : cellules et bitmaps en 16, 256 et 32 768 couleurs, CRAM modes 0 et 1, défilement
+entier et fractionnaire sans zoom, agrandissement par 2 à défilement entier, défilement par
+ligne en X et en Y à tous les intervalles, calcul de couleur par rapport et par addition,
+calcul étendu, fenêtre de calcul, décalage de couleur, ombre normale (à un cran près sur 5 bits).
+Tous les écarts des scènes à modèle sont maintenant expliqués, aucun n'est resté non trié.
+
+**Attention** : le modèle de référence date du 4 décembre 2026. Il a été confronté à Kronos,
+puis, le 5, au code du cœur MiSTer (`MISTER.md`), qui lui donne raison sur le zoom, la
+mosaïque, les 2048 couleurs, le rapport du fond et l'ombre MSB. Un écart d'une scène à modèle dit que Kronos et ma lecture du manuel divergent ; il
+reste à établir lequel a tort, par relecture ou par mesure sur console.
+
+## Écarts ouverts
+
+| Vérification | Source | Kronos |
 |---|---|---|
-| VDP1, tampon de tracé relu (`rom/vdp1.c`) | 86 | 11 |
-| VDP1, cas des tickets (demi-transparence cumulée, zone d'effacement, calculs sur palette, MSB ON et maillage, origine conservée, EDSR) | 14 | 3 |
-| Fenêtres : 54 combinaisons sur NBG0 seul | 54 | 19 |
-| Fenêtres : 54 combinaisons sur les sprites seuls | 54 | 13 |
-| Fenêtres : 54 combinaisons sur les cinq écrans à la fois | 54 | 42 |
-| Fenêtres : bornes et fenêtre par ligne | 20 | 4 |
-| Types de sprites 0 à 7 et registres de priorité | 32 | 0 |
-| Priorités, égalités, priorité 0, sprites RVB et palette, décalages, calcul de couleur | 13 | 0 |
-| Ombres (tickets 902, 614, 701) et décalage de couleur après calcul (ticket 690) | 8 | 2 |
-| Fenêtre de calcul de couleur (tickets 568, 1002) | 4 | 0 |
-| Comportements relevés sur console dans les tickets 643 et 908 (provisoires) | 3 | 2 |
-| Réglages de fenêtres relevés dans les sauvegardes d'état des tickets | 91 | 2 |
+| Plans en 2048 couleurs : 36 scènes de cellules (`P Nx 2K C ...`), 8 bitmaps (`B Nx 2K C Tn`), `B N0 2K CRAM MODE 0` | manuel 4.3 et table 4.10 : point sur 16 bits dont les 11 bits bas sont l'indice de couleur (10 bits en CRAM mode 0 ou 2) | écran noir sur NBG0 comme sur NBG1, quel que soit le mode de CRAM. La CRAM en mode 1 n'est pas en cause : `B N0 256C CRAM MODE 1` est conforme |
+| Bitmap en 16 M de couleurs (`B N0 16M Tn`, 4 scènes) et `B N0 256C CRAM MODE 2` | couleurs sur 24 bits (4.10, chapitre 10) | chaque composante sort avec 1 ou 2 de plus que la valeur écrite (224 donne 225, 158 donne 160). Le banc compare sur 5 bits, donc ne voit l'écart que là où il fait changer le cinquième bit |
+| Zoom et réduction de NBG0 et NBG1 : 44 scènes `Z Nx ...` (toutes sauf l'incrément 1 et l'agrandissement par 2 à défilement entier) | 5.2 : coordonnée affichée = incrément × compteur + défilement, partie fractionnaire jetée | Kronos échantillonne au centre du point d'écran : il prend (compteur + 0,5) × incrément. Vérifié ligne par ligne (`outils/lignes_sources.py`) : à 0,75 il affiche les lignes 0, 1, 1, 2, 3, 4, 4 là où le manuel donne 0, 0, 1, 2, 3, 3, 4. En réduction exacte par 2 la position tombe pile entre deux points du plan et le résultat dépend de l'arrondi du GPU, d'où un point d'écart entre OpenGL et Vulkan |
+| Zoom par ligne (`L Nx ZOOM ...`, `L Nx X Y ZOOM`, 8 scènes) | 5.3 et 5.2 | même cause que le zoom : échantillonnage au centre du point d'écran |
+| Défilement vertical par colonne (`L Nx COLONNES ...`, `L N0 N1 COLONNES`, 7 scènes) | 5.3 : les valeurs de la table sont prises « dans l'ordre à partir de la cellule de gauche de l'écran » | Kronos décale la table d'une entrée : la colonne c utilise l'entrée c + 1, même quand le défilement horizontal est multiple de 8. Vérifié colonne par colonne. À mesurer sur console : ce décalage a l'air voulu |
+| Rapport de calcul pris sur la deuxième image quand celle-ci est l'écran de fond (`C PAR LE DESSOUS`, `C DESSOUS AVEC SPRITES`, `C ETENDU PAR LE DESSOUS`) | 12.1 et registre CCRLB : en mode « par la deuxième image », le fond a son propre rapport (BKCCRT) | écart sur les seuls points où le fond est la deuxième image (environ 270 par scène) : Kronos n'y applique pas BKCCRT |
+| `C OMBRE MSB` (provisoire) | 14 : la phrase du manuel sur la priorité de l'ombre MSB transparente est ambiguë ; le cœur MiSTer applique la même règle qu'à l'ombre normale | une ombre de priorité 4 assombrit NBG0 de priorité 5 dans Kronos, ni dans le modèle ni dans MiSTer |
+| Fonctions spéciales de priorité et de calcul de couleur (`S ...`, 7 scènes sur 11) | 11.2, 12.3, 10.3 | la règle est suivie presque partout : de 9 à 120 points en écart par image, groupés par cellules de 8 × 8. Hypothèse non vérifiée dans le code : deux cellules de même motif et de même palette, mais de bits spéciaux différents, rendues à l'identique |
+| RBG0, paramètres A et B sans table de coefficients (`R ...`, 25 scènes sur 27) | chapitre 6, formules de la page 147 | Kronos affiche le bon plan mais perd un point passé le milieu de l'écran : pour x >= 160 il montre la colonne x - 1 du plan, pour y >= 112 la ligne y - 1. Vérifié sur l'identité en retrouvant dans le plan les blocs de la capture. Le quart haut gauche de l'image est conforme, et les deux scènes qui ne montrent que ce quart (`R ZONE 512`) le sont entièrement |
+| RBG0 avec tables de coefficients et modes de paramètres 2 et 3 (`K ...`, 15 scènes) | 6.4 | toutes en écart à cause du décalage central ci-dessus ; dans le quart haut gauche, 12 scènes sur 15 sont exactes au point près : coefficients par ligne et par point, sur un ou deux mots, pour kx et ky, kx seul, ky seul, bit de transparence, bascule vers B en mode 2, fenêtre de paramètres en mode 3, table du jeu B |
+| Coefficients en mode 3, « Xp tiré de la table » (`K LIGNE XP ...`, `K POINT XP`) | 6.4 et figure 6.7 | image entièrement différente, y compris dans le quart haut gauche. Le cœur MiSTer ne remplace pas Xp dans ce mode : pas d'arbitre, à mesurer sur console |
+| Bord de la zone d'affichage de RBG0 (`R HORS ZONE TRANSPARENT`, `R PLAN 2X2 HORS ZONE`) | 6.x, PLSZ | une vingtaine à une cinquantaine de points en écart sur le bord, dans le quart haut gauche : la limite de la zone est décalée d'un point |
+| Mosaïque verticale sur NBG0 (4 scènes) | 4.11 : tout le pavé prend la couleur de son coin haut gauche | Kronos prend la dernière ligne du pavé au lieu de la première (pavé de 2 : ligne + 1 ; pavé de 4 : ligne + 3) |
+| Mosaïque sur NBG1, NBG2, NBG3 (15 scènes) | 4.11 | le plan n'est pas affiché du tout |
+| `M N0 H02 V01` | 4.11 | conforme sauf la dernière ligne de l'écran, qui montre le fond |
+| T908 TYPE F TAMPON 16 BITS (provisoire) | ticket 908, observé sur console, absent du manuel, confirmé par le cœur MiSTer : un type de sprite 8 bits sur un tampon de 16 bits ne regarde que les 8 bits bas | une colonne sur deux en noir |
+
+Les deux dernières lignes ne viennent pas du manuel : elles sont à mesurer sur MiSTer ou
+console avant de toucher à l'émulateur. Les deux premières viennent du manuel, mais leur
+modèle date du jour et n'a été confronté qu'à Kronos : à relire avant correction.
+
+## Corrigés par le fil VDP1/VDP2 (95 vérifications repassées conformes)
+
+Tout ce qui suit dans ce fichier est l'historique des écarts relevés par le banc avant ces
+corrections : damier du maillage, ombre sur un fond sans bit 15, arrêt de ligne au second code
+de fin, code de fin RVB avec ECD = 1, découpe système en (0, 0), polygone débordant du coin du
+tampon, point unique effacé quand EWLR = EWRR = 0, ombre sur l'écran de fond, fenêtres d'un
+point ou d'une ligne, fenêtre par ligne avec l'extérieur actif, logique ET des fenêtres (sans
+fenêtre utilisée et avec la fenêtre de sprites). Les colonnes « Kronos » des tableaux
+ci-dessous décrivent l'état d'avant.
 
 ## Corrigé dans cette branche
 
@@ -65,14 +100,18 @@ sprites comprise. Tous les écarts sont en logique ET ou sur des fenêtres d'une
 Conformes : coordonnées de -1024 à 1023, origine locale à ±1000, sprites de 8 × 1, 8 × 255
 et 504 × 1, découpe utilisateur d'un point, coin (511, 255) du tampon.
 
-## Deux erreurs de mes attendus, corrigées en cours de route
+## Quatre erreurs du banc, corrigées en cours de route
 
 Le premier passage des scènes accusait Kronos à tort sur deux points ; la relecture du manuel
 lui a donné raison, et les attendus ont été corrigés :
 
 - types de sprites à un ou deux bits de priorité : les bits absents sont ceux de poids fort
   (figure 9.1 : « PR1 PR0 »), ces types n'atteignent donc que les registres 0 à 3 ;
-- adresse de la table de fenêtre par ligne : comptée en mots comme les autres tables.
+- adresse de la table de fenêtre par ligne : comptée en mots comme les autres tables ;
+- adresse de la table de paramètres de rotation : même erreur, même correction (l'exemple du
+  manuel, 00170H donne 002E0H, tranche) ;
+- relecture du tampon du VDP1 trop tôt après le retour de trame (ticket 1327, relevé par le
+  fil VDP1/VDP2).
 
 C'est la raison d'être de la mention « provisoire » et de la confirmation sur matériel : un
 écart peut venir de l'attendu.
@@ -91,7 +130,7 @@ sauvegardes d'état lisibles venant de 303 tickets. Deux usages :
 | Ticket | Règle vérifiée | Résultat dans Kronos aujourd'hui |
 |---|---|---|
 | 691 (Powerslave) | deux polygones demi-transparents de suite se cumulent | conforme (provisoire : bit 15 après le premier) |
-| 1327 (démo ReyeMe) | l'effacement ne touche pas ce qui est hors de la zone EWLR/EWRR | **écart** : 60 points de la zone témoin en x = 400 sont effacés |
+| 1327 (démo ReyeMe) | l'effacement ne touche pas ce qui est hors de la zone EWLR/EWRR | conforme. Le premier relevé donnait 60 points en écart : c'était le banc, qui relisait le tampon dès la fin du retour de trame, avant le changement de tampon que le manuel place au premier H-blank IN suivant (4.2). Le banc attend maintenant quatre lignes |
 | 1351 (Decathlete) | zone d'effacement partielle | conforme |
 | 1363 (Fighters Megamix) | EWLR = EWRR = 0 : l'effacement se réduit à un point en (0, 0) | le reste du tampon est bien gardé ; **écart** : le point (0, 0) n'est pas effacé |
 | 902 (Decathlete, Oasis, FIFA 97) | ombre normale : l'écran dessous à demi-luminosité | conforme sur NBG0 |
@@ -103,6 +142,7 @@ sauvegardes d'état lisibles venant de 303 tickets. Deux usages :
 | 1036 (Darklight Conflict) | l'origine locale reste valable pour la liste suivante | conforme (provisoire) |
 | 1466 (Virtual On) | EDSR en tracé automatique : 3 quand deux images de suite ont fini leur liste, puis 1, puis 0 | conforme |
 | 568, 1002, 628 | fenêtre de calcul de couleur : pas de calcul dans la zone active, sur NBG0 comme sur les sprites | conforme |
+| 771, 812 (Project Z-treme) | calcul de couleur étendu : deuxième image moyennée avec la troisième ; sans effet si BOKEN = 1 ; pour un sprite en deuxième image seul SPCCEN compte | conforme |
 | 643, 667 (Fire Pro Gaiden) | tampon RVB et palette mêlés, point 8000 : noir avec le type de sprite 1, transparent avec les types 2 à 7 (observé sur console, absent du manuel) | type 1 conforme ; **écart provisoire** en type 3 : affiché noir |
 | 908 (Kunoichi Torimonochou) | type de sprite 8 bits sur un tampon de 16 bits : seuls les 8 bits bas comptent (observé sur console) | **écart provisoire** : une colonne sur deux en noir |
 | 986 (Batsugun), 665 (Doom), 678 (Decathlete), 764, 861, 1294, 720 | combinaisons et bords des fenêtres | couverts par les 162 scènes de combinaisons et par les réglages relevés : conformes en OU |
@@ -111,7 +151,557 @@ sauvegardes d'état lisibles venant de 303 tickets. Deux usages :
 | 1126 | sprite agrandi ou déformé à la taille de sa texture : aucune déformation | conforme (`AGRANDI ECHELLE 1`, `DEFORME ECHELLE 1`, le ticket appuie ces deux attendus provisoires) |
 | 477 | lignes et polylignes | conforme (lignes sur les axes, à 45°, polyligne) |
 
-Le classement des 338 tickets à pièces jointes est dans `TICKETS.md` : 44 couverts, 29 dont la
-règle est identifiée et le test à écrire (calcul de couleur étendu 812, 771, 622 ; priorité
+Le classement des 338 tickets à pièces jointes est dans `TICKETS.md` : 46 couverts, 27 dont la
+règle est identifiée et le test à écrire (écran de ligne en calcul étendu 622 ; priorité
 spéciale avec défilement par ligne 696 ; bordure 1135...), 55 qui dépendent du temps, 73 qui
 demandent des plans à contenu, 137 hors de portée d'un test matériel.
+
+## Sprites : types 8 à F, sprites mêlés, condition par le bit de la palette (tranche V2-7)
+
+15 scènes ajoutées (896 vérifications, 714 conformes).
+
+- Sprites RVB et palette mêlés (SPCLMD) : conforme, trois scènes.
+- Types 8 à F lus sur l'octet bas d'un tampon de 16 bits : conforme, huit scènes, provisoires
+  (le manuel ne décrit ces types qu'avec un tampon de 8 bits ; attendu tiré du cœur MiSTer).
+- Condition « bit de poids fort de la couleur » (SPCCCS = 3) : le bulletin SOA-7 dit que le rapport
+  vient alors du registre 0 ; Kronos et le cœur MiSTer gardent le rapport choisi par les bits du point.
+  Avec cette seule différence retirée du modèle, Kronos est exact. Deux scènes, provisoires.
+- Point de couleur 0 dont d'autres bits sont à 1 : le manuel ne tranche pas. Selon MiSTer il est
+  affiché (couleur 0 de la palette), sauf si seul le bit 15 est à 1. Kronos affiche 8000h en type 0
+  (MiSTer : transparent) et rend transparent un point « bit 15 + priorité, couleur 0 » en type 3
+  (MiSTer : affiché, assombri). Scènes « C COULEUR 0 » et « C OMBRE MSB », provisoires.
+
+## RBG1, RBG0 en bitmap, écran de couleur de ligne, fond par ligne, gradation (5 décembre)
+
+62 scènes et 2 relectures ajoutées : 958 vérifications, 727 conformes.
+
+- **RBG1** (24 scènes `R1 ...`) : le modèle est exact dans le quart haut gauche sur toutes les
+  scènes, et les blocs du reste de l'image se retrouvent dans le modèle un point à gauche ou au
+  dessus : c'est le décalage central déjà relevé sur RBG0. Deux autres écarts :
+  - `R1 MOSAIQUE` : avec la mosaïque de NBG0 en service (N0MZE, que RBG1 reprend), Kronos
+    n'affiche plus RBG1 du tout ; l'image est celle du modèle sans RBG1.
+  - `R1 CALCUL DE COULEUR` : conforme au cran d'arrondi près une fois la tolérance mise.
+- **RBG0 en bitmap** (18 scènes `RB ...`) : sorties du quart haut gauche, écarts déjà connus
+  (décalage central, 2048 couleurs noires, 16 M décalées de +1/+2, bord de la zone 512 exclu).
+  Nouveau : les palettes 4 à 7 de BMPNB, en CRAM mode 0, lisent la moitié haute de la CRAM.
+- **CRAM mode 0, moitié haute** (`CRAM MODE 0 MOITIE HAUTE` et `MOITIE BASSE`, nouvelles relectures) :
+  la figure 3.10 dit que les deux moitiés portent les mêmes couleurs ; le cœur MiSTer écrit les
+  deux à chaque écriture en mode 0 (`VDP2.sv` 3561-3563). Kronos n'écrit que la moitié visée, et
+  lit la moitié haute pour un indice de 400H ou plus (bitmap de RBG0, table de couleur de ligne,
+  `LC BIT 10 IGNORE`), là où la figure 7.3 et 10 disent que le bit de poids fort est ignoré.
+- **Écran de couleur de ligne** (`LC ...`) : insertion sous l'image du dessus, une couleur ou
+  une par ligne, rapport par le dessus ou le dessous, addition, sous les sprites : conforme.
+  Calcul étendu avec écran de ligne (`LC ETENDU`, `LC ETENDU 3E SANS CC`) : le manuel (table 12.2,
+  figure 12.3) et le cœur MiSTer mêlent la couleur de ligne à la troisième image (2:2:0) et à la
+  quatrième (2:1:1) selon LCCCEN ; Kronos ne fait jamais ce mélange (vérifié : son image est celle du
+  modèle sans calcul étendu sous l'écran de ligne).
+- **Fond par ligne** (`LC FOND ...`) : conforme.
+- **Gradation** (`G ...`, provisoires) : conforme sauf aux bords gauches de l'écran désigné (bord de
+  l'écran, bord d'une barre de sprites qui le recouvre) ; le manuel ne dit pas ce qui sert à
+  gauche du bord, le modèle suit le cœur MiSTer (le point lui-même), Kronos fait autrement.
+
+## Modes d'écran (5 décembre)
+
+10 scènes `E ...` (TVMD : 352, 640, 704 points ; 240 lignes ; fenêtre W0 en points de haute
+résolution) : 968 vérifications, 732 conformes. 352, 640 et 704 points en 224 lignes sont conformes,
+fenêtre comprise. En 240 lignes, Kronos montre sur les lignes 227 à 229 des points dont la couleur
+n'est dans aucune entrée de la CRAM (des sprites RVB, le banc laissant SPCTL en RVB et palette
+mêlés), alors que le tampon de sprites relu par le programme est vide sur ces lignes. Rendu OpenGL
+seulement : le rendu Vulkan est conforme sur ces cinq scènes, seul cas où les deux rendus n'ont pas
+le même verdict. Cause non cherchée dans Kronos. Restent à couvrir : entrelacés, 256 lignes (PAL), modes moniteur exclusif,
+bordure (BDCLMD).
+
+## VDP1 en 8 bits, haute résolution (5 décembre)
+
+3 relectures `8 BITS POINT ...` et 10 scènes `H8 ...` : 981 vérifications, 732 conformes.
+
+- Tracé du VDP1 avec TVMR = 1 (tampon de 1024 x 256 points d'un octet, tableau des modes du
+  manuel VDP1) : un polygone tracé en (600, 100) puis relu par le processeur en
+  100 x 1024 + 600 donne 0 au lieu de sa couleur, de même en (1005, 51). Rien de ce que trace le
+  VDP1 de Kronos dans ce mode ne se retrouve où le manuel le place.
+- Affichage par le VDP2 d'un tampon de 8 bits écrit directement par le processeur (types 8 à F,
+  640 et 704 points) : en 640 points Kronos n'affiche aucune barre ; en 704 points les barres
+  apparaissent à partir de la ligne 60 au lieu de 30, en bandes alternées. Le tampon semble lu en
+  lignes de 512 octets au lieu de 1024 (une ligne écrite par le processeur occupe deux lignes à
+  l'écran), mais une remise en forme dans ce sens n'explique pas tout : cause non cherchée.
+
+## Registres lus : TVSTAT, HCNT, VCNT, VRSIZE (5 décembre, section 11)
+
+20 vérifications et 5 relevés (`rom/registres.c`) : 1001 vérifications, 739 conformes.
+
+- Drapeaux de TVSTAT (VBLANK, HBLANK, ODD hors entrelacement) et remise à 0 d'EXLTFG par la
+  lecture de TVSTAT : conformes.
+- Retour horizontal pendant le retour vertical : le manuel décrit HBLANK comme l'état du balayage
+  horizontal, qui continue pendant le retour vertical ; Kronos ne fait jamais passer HBLANK à 1
+  pendant VBLANK (0 début de HBLANK au lieu de 39 en 224 lignes).
+- Compteur H (HCNT, verrouillé par la lecture d'EXTEN) : toujours 0 dans Kronos.
+- Compteur V : Kronos compte 225 lignes affichées (VBLANK finit une ligne trop tôt), entre dans
+  VBLANK à 225 au lieu de 224, en sort à 105H (261) et monte jusqu'à 106H pendant l'affichage. Le cœur
+  MiSTer compte de 0 à ECH puis saute à 1E6H jusqu'à 1FFH (263 lignes) ; ces valeurs et les bords
+  exacts des drapeaux ne viennent que de MiSTer, d'où les verdicts provisoires.
+
+## Entrelacés (5 décembre)
+
+6 scènes `E ... ENTRELACE ...` : 1007 vérifications, 743 conformes. Entrelacé simple (même image dans
+les deux trames) et double densité (448 ou 480 lignes, chaque ligne une ligne du plan) : conformes,
+y compris en 704 points. Deux écarts :
+- `E ENTRELACE DOUBLE FENETRE` : en double densité, le bit 0 des coordonnées verticales des fenêtres
+  est sans effet (table 8.2) ; avec un début à 37 la fenêtre commence donc à la ligne 36. Kronos la
+  fait commencer à 37.
+- `E ENTRELACE DOUBLE 240` : les lignes fantômes du mode 240 lignes (OpenGL), ici aux lignes 454 à 459.
+
+## Changements en cours d'image (V2-12, 5 décembre)
+
+8 scènes `T ...` (`sc_modele_coupe` : à chaque image, valeurs anciennes au retour vertical,
+nouvelles au début de la ligne choisie, repérée en comptant les débuts de HBLANK ; le modèle
+applique la liste à partir de cette ligne). Toutes provisoires : le moment exact où une écriture
+prend effet suit les bords des drapeaux du cœur MiSTer. 1015 vérifications, 744 conformes.
+
+- Priorité changée à la ligne 80 : conforme.
+- Décalage de couleur (ligne 30) et CRAM (ligne 112) : seule la ligne du changement diffère, Kronos
+  l'applique une ligne plus tard (à rapprocher de son VBLANK qui finit une ligne trop tôt).
+- Défilement X (ligne 100), défilement Y (ligne 50) : le rendu OpenGL ne tient pas compte du
+  changement (toute l'image garde l'ancienne valeur) ; le rendu Vulkan est conforme.
+- Calcul de couleur (ligne 200) : les deux rendus gardent l'ancienne valeur.
+- VRAM (16 noms de motif changés à la ligne 160) : en OpenGL, les cellules changées s'affichent
+  aussi au-dessus de la ligne 160 (toute l'image rendue avec la VRAM de fin d'image) ; le rendu
+  Vulkan est conforme (rendu par bandes, `docs/modernisation/RENDU_PAR_BANDES.md`).
+- NBG1 allumé à la ligne 120 : au-dessus, là où NBG0 est transparent, Kronos montre du noir au lieu
+  de la couleur du fond (1F64H en fin de VRAM).
+
+## VDP1 : changement de tampon, effacement, arrêt forcé (V1-4, 5 décembre)
+
+14 vérifications (`changement()` dans `rom/vdp1.c`) : changement manuel aller et retour sans
+effacement, effacement manuel du seul tampon affiché, effacement et changement par VBE, CEF à 0
+pendant un long tracé puis à 1, COPR avant la fin, LOPR et BEF après le changement, arrêt forcé par
+ENDR (CEF reste à 0, la dernière commande n'est pas tracée) : toutes conformes.
+1029 vérifications, 758 conformes.
+
+## VDP1 : tracé quelconque (V1-2, 5 décembre)
+
+35 scènes `V1 ...` (`rom/trace.c`) : listes de commandes tirées au hasard sur un fond de bandes ;
+l'attendu est le tampon que rend le VDP1 du cœur MiSTer simulé par Verilator (`modele/vdp1_mister`),
+comparé mot à mot sur 320 x 224. Toutes provisoires (arbitre de second rang). 1064 vérifications,
+759 conformes.
+
+Deux corrections avant de lire les écarts : les adresses de texture tirées au hasard n'étaient pas
+alignées sur 20H octets (le manuel l'exige ; MiSTer ignore alors le bit bas de CMDSRCA en mode RVB) ;
+et, en mode RVB, MiSTer et Mednafen ne tracent jamais un point dont le bit 15 est nul, alors que le
+manuel (table des codes transparents) ne donne que 0000H : ils l'emportent (décision de Francois),
+Kronos suit le manuel et trace ces points. Code de fin RVB : 7FFFH, celui de MiSTer, qui prime sur
+Mednafen (tout point au bit 15 nul et au bit 14 à 1).
+
+- `V1 NORMAUX` (sprites normaux, que le manuel fixe entièrement) : conforme, ce qui valide le banc.
+- Polygones unis : à un point près sur quelques bords obliques (19 mots sur une scène).
+- Lignes et polylignes : le VDP1 de MiSTer ajoute un point à chaque pas en diagonale (anticrénelage,
+  manuel 1, « Anti-aliasing ») ; Kronos trace des lignes sans ce point.
+- Points écrits deux fois : le manuel (1, « Distorted Sprites », « Polygons ») dit que le tracé par
+  lignes avec anticrénelage écrit certains points deux fois, d'où un calcul de couleur appliqué deux
+  fois ; MiSTer le fait (demi-transparence et ombre redoublées sur les points d'anticrénelage, puis
+  cumulées quand des figures se recouvrent), Kronos jamais.
+- Gouraud interpolé : écarts d'une unité par composante répartis sur toute la figure (arrondi du pas).
+- Sprites déformés, agrandis, réduits, HSS : écarts de quelques points par ligne (échantillonnage de
+  la texture, bords, anticrénelage), de quelques centaines à quelques milliers de mots par scène.
+- `V1 NORMAUX MODE 1` : quelques débuts de ligne diffèrent (codes de fin), non tranché.
+
+## Règle « MiSTer d'abord » appliquée (5 décembre, après-midi)
+
+Décision de Francois : le cœur MiSTer est la référence prioritaire, puis Mednafen, puis la doc. Les
+attendus tirés de MiSTer ne sont plus provisoires (il en reste 2 : `L Nx COLONNES X LIBRE`, que MiSTer
+ne tranche pas). Changements de verdict :
+- `C SPRITES BIT DE CRAM`, `C MELES BIT DE CRAM` (SPCCCS = 3) : le modèle suivait le bulletin SOA-7
+  (rapport du registre 0) ; il suit maintenant MiSTer (rapport choisi par les bits du point) et Kronos,
+  qui fait de même, devient conforme.
+- Fenêtres aux coordonnées hors de l'écran (les deux modèles, `rom/scenes.c` et `modele/vdp2ref.c`,
+  appliquent les règles de `W0_HIT`) : une fin horizontale >= 360H annule la fenêtre (`W0 FIN HORS
+  ECRAN`, en écart : Kronos la borne au bord de l'écran) ; une fin verticale de F0H à 1EDH couvre toutes
+  les lignes, y compris celles au-dessus du début (`T0768`, `T0888`, `T1072`, `T0902`, en écart : Kronos
+  ne montre pas la fenêtre sur les 12 ou 50 premières lignes). Les 35 autres scènes de fenêtres des
+  tickets, jusque-là provisoires, sont conformes.
+- Sprites agrandi et déformé à l'échelle 1 : l'hypothèse « un point d'écran par point de texture »
+  est confirmée par le VDP1 de MiSTer simulé.
+1064 vérifications, 754 conformes (OpenGL).
+
+## Cycles d'accès VRAM (V2-10) et simulation du VDP2 de MiSTer (5 décembre, soir)
+
+Le VDP2 et le VDP1 du cœur MiSTer sont simulés ensemble par Verilator (`modele/vdp2_mister`,
+`vdp2sim`) : VRAM chargée directement et servie comme par le contrôleur SDRAM du cœur, CRAM et registres
+écrits par le bus, troisième image capturée. Limites : pas de haute résolution, d'entrelacé ni de
+changements en cours d'image (refusés).
+
+**Contrôle croisé** sur les 552 états de scène : la simulation rend exactement l'image du modèle écrit
+d'après le manuel (`vdp2ref`) sur 463 scènes. Les 83 autres, à traiter (MiSTer fait foi) :
+- haute résolution et changements en cours d'image : limites de la simulation, sans objet ;
+- tables de coefficients de RBG0 et RBG1 (`K ...`, `R1 COEFFICIENTS`) : image entièrement différente,
+  à vérifier d'abord du côté de la simulation (lecture des coefficients) ;
+- zoom de NBG0 et NBG1 (`Z ... X400 Y400`, `Z ... X2AB Y7FF`) et défilement par colonne
+  (`L Nx COLONNES ...`) : MiSTer diffère du modèle sur une partie de l'image ;
+- `P N1 2K C ...` et `P N1 32KC ...` : MiSTer n'affiche pas tout le plan avec les quatre accès aux
+  motifs que donne la scène (T0, T1, T2, T4) ; Kronos, qui ignore les cycles, est conforme au modèle ;
+- `C ETENDU CONDITION FAUSSE` : Kronos et le modèle d'accord, MiSTer différent.
+
+**Scènes de cycles** (9 scènes `CY ...`, attendu de la simulation) : sans accès aux noms de motif, sans
+accès aux motifs, accès aux noms de motif dans une autre banque, motif lu avant le nom, nom au temps T3 :
+MiSTer n'affiche pas le plan, Kronos non plus (conformes). 256 couleurs avec un seul accès aux motifs au
+lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
+1073 vérifications, 762 conformes (OpenGL).
+
+### Suite du tri (5 décembre, soir)
+
+- `C ETENDU CONDITION FAUSSE` : réglé. MiSTer prend pour le calcul étendu le bit de calcul que l'image a
+  en ce point (condition des sprites, fonctions spéciales, fenêtre de calcul), pas le seul bit de CCCTL ;
+  le modèle fait de même. Kronos, qui suit le bit de CCCTL (SPCCEN), passe en écart.
+- RBG0 et RBG1 sans table de coefficients : la simulation rend exactement l'image du modèle (`R IDENTITE`,
+  `R1 DESSUS`...), ce qui confirme que le décalage d'un point passé le milieu de l'écran est propre à Kronos.
+- Avec table de coefficients (`K ...`, `R1 COEFFICIENTS`) : la simulation diffère du modèle et de Kronos,
+  qui s'accordent entre eux dans le quart haut gauche. Vérifié : MiSTer n'ignore pas la table, l'adresse
+  qu'il calcule (`RxCTAddr` : KTAOF, KAst, KAy cumulé par ligne, KAx par lecture) est la même que celle
+  du modèle, et décaler la ligne ou le point de lecture d'un cran n'explique pas l'écart. Reste à suivre
+  l'usage du coefficient lu dans le cœur ; en attendant, l'attendu reste celui du modèle.
+  Trouvé ensuite : dans la simulation, l'accumulateur de ligne KAy du cœur (VDP2.sv, vers 1977) n'est
+  jamais remis à zéro en fin d'image, alors que Xst et Yst le sont au même endroit ; la ligne de table lue
+  avance de 224 entrées par image (entrée 449 + y à la troisième image). Le format des données (CTData)
+  et leur usage (kx, ky) sont les mêmes que dans le modèle. Anomalie du cœur ou de mon banc de
+  simulation : à confirmer sur un vrai MiSTer avant d'en faire un attendu.
+- `P N1 2K C ...`, `P N1 32KC ...` : MiSTer ne sert pas un accès aux motifs de NBG1 placé en T4 (deux points
+  sur huit faux) ; essai fait sur la simulation : tout placement qui contient T4 échoue, T3, T5, T6 ou T7
+  réussissent, et NBG0 accepte T4. Les scènes placent maintenant le quatrième accès en T7 et la simulation
+  rend l'image du modèle sur les 36 scènes.
+- Zoom au quart (`Z Nx ... X400 Y400`, `Z Nx ... X2AB Y7FF`) : quand le défilement n'est pas aligné, 8 points
+  d'écran couvrent 5 cellules du plan et le VDP2 n'en lit que 4 ; MiSTer affiche alors deux points sur huit
+  tirés d'une autre cellule, quel que soit le placement des accès. Ces scènes prennent leur attendu de la
+  simulation (`sc_modele_sim`).
+- Défilement vertical par colonne : la simulation tranche, une entrée par cellule du plan, la première pour
+  la cellule en partie visible au bord gauche. Le modèle est aligné (plus de scène provisoire) ; l'écart de
+  Kronos (entrée c + 1) est confirmé.
+
+## Durées de tracé du VDP1 (V1-5, 5 décembre, nuit)
+
+9 scènes `D ...` : la durée entre l'ordre de tracé et CEF, mesurée au compteur libre du SH-2 (FRT) et
+rapportée au nombre de tics d'une image mesuré à côté, contre la durée que donne le VDP1 du cœur MiSTer
+simulé. Provisoires : le banc de simulation sert la VRAM et le tampon sans attente (durée du cœur réel
+peut-être plus longue), et la mesure dépend du FRT de l'émulateur.
+- `FRT TICS PAR IMAGE A 1 %` : le FRT de Kronos compte de 320 000 à 390 000 tics par image selon les
+  passes au lieu de 56 150 (φ/8 : 449 204 φ par image NTSC de 224 lignes) ; écart.
+- Kronos met de 2,3 à 5,5 fois plus longtemps que la simulation : 4,6 images au lieu de 0,83 pour quatre
+  polygones plein écran, 0,84 au lieu de 0,20 pour 60 lignes.
+- Interruption de fin de tracé (bit 13 de IST du SCU, 3 vérifications) : posée à la fin du tracé, effacée
+  par une écriture de 0 : conforme.
+
+### Simulation étendue à la haute résolution et à l'entrelacé (5 décembre, soir)
+
+`vdp2sim` capture maintenant la haute résolution (un point à chaque DCE_R et DCE_F) et l'entrelacé (deux
+trames de suite pour la double densité). Nouveau contrôle croisé : 520 scènes sur 561 identiques au modèle ;
+les 41 autres sont les tables de coefficients (anomalie ci-dessus), les changements en cours d'image (hors de
+la simulation) et des scènes qui prennent déjà leur attendu de la simulation. Alignements :
+- en haute résolution, le VDP1 envoie un octet haut à FFH avec chaque point : un type de sprite de 16 bits
+  voit donc un sprite opaque partout. Le modèle le fait ; les scènes `E` en haute résolution passent en
+  type 8 pour montrer les plans ;
+- zone 512 de RBG0 (`R ZONE 512`) : MiSTer exclut la borne 512 (le manuel écrit « 0 <= X <= 512 ») ; le
+  modèle suit, Kronos (borne comprise) passe en écart ;
+- fenêtre en double densité : MiSTer compare aux lignes de l'image entière, bit 0 compris, comme Kronos ;
+  `E ENTRELACE DOUBLE FENETRE` devient conforme ;
+- gradation : les deux premières colonnes dépendent de ce que le VDP2 calcule avant le bord ; ces scènes
+  prennent leur attendu de la simulation.
+- Écriture du processeur en VRAM pendant un tracé (`COMMANDE CHANGEE PENDANT LE TRACE`) : la couleur d'une
+  commande pas encore lue, changée juste après l'ordre de tracé, est bien celle qui est tracée : conforme.
+
+## Console PAL, 256 lignes (5 décembre, soir)
+
+Second disque, même programme, en zone E seule (`banc-pal.iso`) : Kronos démarre alors en PAL.
+`tests/materiel/lancer.sh --pal` le fait tourner, avec ses propres références
+(`reference/resultats-<rendu>-pal.tsv`). 1096 vérifications.
+- Trois scènes en 256 lignes (`E PAL ...`, 320, 352 et 704 points) : la simulation de MiSTer en PAL rend
+  l'image du modèle ; Kronos est conforme en Vulkan, et en OpenGL sauf les lignes fantômes (lignes 227 à 230).
+- Registres relus en 256 lignes : 256 lignes affichées et VCNT à l'entrée du retour vertical conformes ;
+  313 lignes par image attendues (MiSTer), Kronos n'a pas de HBLANK pendant le retour vertical.
+- `RIEN APRES LA FIN` (VDP1) est en écart sur la seule passe PAL : 12 points du tampon encore à 0 à la
+  relecture ; à reprendre (temps de tracé en PAL).
+
+## Reprise de `modernisation` (909c35ab9), rendu Vulkan seul (5 décembre, soir)
+
+OpenGL est abandonné (fil « Passer au rendu Vulkan seul ») : le banc ne garde que les références
+Vulkan, NTSC (1131 vérifications, 818 conformes) et PAL (1140, 824). `lancer.sh --tout` fait les deux
+passes en même temps (2 min 30) ; les scènes sont comparées en parallèle, un processus par scène.
+- Banc des caches du SH7604 (`rom/cache.c`, venu de `modernisation`) : 38 vérifications, conformes.
+- FRT : le relevé de tics par image change (0x5E955 → 0xD6953 en NTSC) avec la reprise du SH-2.
+- `RIEN APRES LA FIN` devient conforme en PAL.
+
+### Scènes instables
+
+Onze scènes de réduction de NBG0 et NBG1 (`Z N0 016C X200 Y200 E` et `F`, `Z N0 016C X2AB Y7FF F`,
+`Z N0 256C X200 Y200 E` et `F`, `Z N1 016C X200 Y200 E` et `F`, `Z N1 016C X400 Y400 E` et `F`,
+`Z N1 256C X200 Y200 E` et `F`) sont déjà en écart, et Kronos n'en rend pas deux fois la même image :
+d'un lancement à l'autre, des lignes entières changent (même disque, même état, même image attendue).
+Vu aussi avec le cœur d'`ordonnanceur` (avant la reprise) : ce n'est pas la fusion. Les réductions par
+2 et par 4 tombent pile entre deux points du plan, le rendu dépend alors de l'arrondi du GPU, et cet
+arrondi ne serait pas reproductible (piste : coordonnées calculées en flottant, ordre des calculs).
+Dans les références, la dernière colonne de ces scènes vaut `~` : on n'y compare que le statut
+(`outils/reference.py`). À FAIRE : trouver la cause dans le rendu Vulkan.
+
+### Calcul de couleur étendu en CRAM modes 1 et 2 (5 décembre, soir)
+
+Huit scènes (`C ETENDU CRAM 1` et `2`, sans sprites, avec sprites RVB et palette mêlés, sous un écran
+de couleur de ligne), attendu du VDP2 de MiSTer simulé, identique à celui du modèle (en CRAM modes 1
+et 2, pas de mélange de la deuxième image avec la troisième si celle-ci est en palette). Kronos est
+conforme en mode 1 sans écran de ligne ; en écart sur `C ETENDU CRAM 2` (589 points, les barres de
+sprites) et sur `LC ETENDU CRAM 1` et `2` (environ 270 points chacune).
+
+Le relevé `FRT TICS PAR IMAGE` change d'un lancement à l'autre (0xD6953, 0xDE953 en NTSC) : marqué
+`~` dans les références.
+
+### Décalage d'adresse en CRAM des NBG (CRAOFA, 5 décembre, soir)
+
+Douze scènes `O Nn CRAM m DECALAGE d` (un plan, décalage tiré de 1 à 7, CRAM modes 0, 1, 2). Le modèle
+et le VDP2 de MiSTer simulé donnent la même image sur les douze : l'adresse de couleur (décalage aux
+bits 8 à 10 compris) est repliée sur la taille de la CRAM du mode, 1024 couleurs en modes 0 et 2,
+2048 en mode 1. Kronos ne replie pas : écart sur tout l'écran dès que la somme dépasse (décalage 4 et
+plus en modes 0 et 2, décalage 7 avec une palette haute en mode 1) ; 4 scènes conformes sur 12.
+Six scènes `R CRAM m DECALAGE d` font de même pour RBG0 (CRAOFB), en 16 et 256 couleurs : modèle
+identique à MiSTer ; Kronos en écart sur les six (son décalage d'un point de RBG0 passé x = 160 s'y
+ajoute).
+
+### Cellules en 16 M de couleurs (5 décembre, nuit)
+
+Six scènes `P N0 16MC ...` (NBG0, nom de motif en B0, huit accès aux motifs par cycle en A1), attendu
+du VDP2 de MiSTer simulé. Le modèle donne la même image sur cinq ; sur la sixième (deux mots, motifs
+2 x 2) il diffère sur une cellule dont les données débordent de A1 dans B0, où MiSTer lit autre chose
+(hors du manuel). Kronos rend les bons motifs mais avec le biais connu des couleurs sur 24 bits (+1 ou
++2 par composante) : écart sur les six.
+
+### RBG0 : motif de dépassement et angles quelconques (5 décembre, nuit)
+
+Attendu du VDP2 de MiSTer simulé (le modèle ne couvre pas ces fonctions).
+- Angles quelconques (`R ANGLE 30`, `R ANGLE 200 ECHELLE`, `R PERSPECTIVE` et sa variante B) : Kronos
+  est conforme sur toute la moitié gauche ; seul reste son décalage connu d'un point passé x = 160.
+  Sa précision de calcul des coordonnées tournées est donc celle de MiSTer sur ces cas.
+- Motif de dépassement (`R MOTIF DE DEPASSEMENT`, `R DEPASSEMENT 2X2 256C` et B) : hors de la carte,
+  MiSTer affiche le motif désigné par OVPNRA/OVPNRB, lu comme un nom de motif sur un mot (avec les bits
+  de PNCR), même quand les noms de motif du plan sont sur deux mots. Kronos ne l'affiche pas comme
+  MiSTer : écart sur toute la zone hors carte, sur tout l'écran pour la scène en deux mots.
+
+### RBG0 : fenêtres et sprites (5 décembre, nuit)
+
+Onze scènes `R FENETRE ...`, `R SPRITES ...`, `R CALCUL ...` (fenêtres W0 et W1 sur RBG0, sprites au-dessus,
+au-dessous et à égalité de RBG0, calcul de couleur sprites sur RBG0) : modèle identique à MiSTer.
+Kronos est conforme partout sauf son décalage connu d'un point passé x = 160 (aucun écart dans le quart
+haut gauche).
+
+Coefficients en CRAM et couleur de ligne tirée des coefficients : en attente. Sur les scènes `K ...` la
+simulation de MiSTer s'écarte du modèle dès la première image (pas seulement par l'accumulateur KAy
+jamais remis à zéro), et entièrement sur les lectures par point : il faut comprendre ce que fait le cœur
+avant d'en tirer des attendus.
+Suite (6 décembre) : remettre KAy à zéro en fin d'image dans la simulation (essai, non gardé) ne change
+rien. En lecture par point, MiSTer ne prend la donnée de la table que si l'adresse calculée tombe dans
+la banque réservée (`RBG_CT_EN`) ; sinon il prend 0, et kx = ky = 0 donne l'écran uni observé. Le modèle
+et Kronos, écrits indépendamment, s'accordent entre eux : la piste reste un réglage du banc que MiSTer
+lit autrement (adresse de table, temps d'accès), à suivre avec les sorties de débogage du cœur.
+Sondes posées dans la simulation (6 décembre, essai non gardé) sur `K POINT 2 MOTS` : l'adresse de la
+table calculée par le cœur est la bonne (octet 60068H à la ligne 0, +8 par ligne, +4 par point), la
+banque B1 est demandée pour les coefficients 1312 fois par ligne et la VRAM y contient bien les données,
+mais `RBG_CT_EN` n'est jamais mis à 1 : la donnée lue est remplacée par 0 et RBG0 s'affiche d'une seule
+couleur. Probable défaut du cœur MiSTer en lecture par point ; à confirmer sur un vrai MiSTer avant de
+trancher. Les scènes `K ...` gardent l'attendu du modèle.
+
+### Plusieurs changements par image (5 décembre, nuit)
+
+Quatre scènes où chaque changement a sa ligne (`sc_modele_coupes`, liste « KBL2 » lue par le modèle) :
+défilement X en quatre bandes et priorité avec défilement Y, conformes ; NBG1 éteint à la ligne 60
+puis rallumé à la ligne 150, écart de 1731 points entre ces lignes ; huit couleurs de CRAM changées
+toutes les 24 lignes, 2 points en écart (même petit retard que `T CRAM LIGNE 112`).
+
+### VDP1 en double entrelacement (5 décembre, nuit ; revu le 6 décembre)
+
+Cinq scènes `V1 ENTRELACE ...` (polygones, déformés, lignes ; FBCR avec DIE, DIL à 0 ou 1), attendu
+du VDP1 de MiSTer simulé : seules les lignes de la parité de DIL sont tracées, rangées une ligne de
+tampon sur deux. Kronos trace toutes les lignes comme sans double entrelacement : écart sur presque tout
+le tampon. (Les premiers relevés, qui donnaient un tampon vide, venaient d'un défaut du banc : la scène
+écrivait FBCR = 0, et le tampon changeait pendant la relecture ; corrigé, commit adaee28c6.)
+
+Moniteur exclusif (HRESO 4 à 7, 480 lignes) : MiSTer a ces temps, mais ni le modèle ni la capture de
+la simulation ne les gèrent encore ; Kronos ne les annonce pas au frontal. Bordure (BDCLMD) : hors de la
+zone capturée par kronos-run et par la simulation, non testable par capture.
+
+### VDP1 en mode rotation et 8 bits (5 décembre, nuit ; revu le 6 décembre)
+
+Quatre scènes (`V1 ROTATION ...` avec TVMR = 3, tampon de 512 x 512 points de 8 bits ; `V1 8 BITS
+DEFORMES 256C` avec TVMR = 1), attendu du VDP1 de MiSTer simulé, comparaison sur les mots bruts du
+tampon relu par le processeur. Kronos s'en approche en rotation (1472 mots en écart sur les lignes,
+de 18 000 à 25 000 sur les polygones et les déformés) et s'en écarte en 8 bits (contenu hors de la zone
+de MiSTer passé l'octet 512 de la ligne). PROVISOIRE : la disposition du tampon de 8 bits vue par le
+processeur n'est pas décrite en détail par le manuel ; à revoir avant de corriger Kronos.
+
+## SMPC (6 décembre, nuit)
+
+Nouvelle référence : le SMPC du cœur MiSTer simulé par Verilator (`modele/smpc_mister`), c'est-à-dire son
+microcontrôleur HMCS400 qui exécute le vrai programme du SMPC (`smpc.mif` de la copie du cœur, jamais
+dans le dépôt). Les scripts de `rom/smpc_scripts.h` sont joués à l'identique par la simulation, qui
+produit les attendus à la construction (`smpc_attendus.h`), et par le disque. Il faut au programme du
+SMPC plus de 0,2 s après le reset avant de servir vite les commandes : la simulation attend 1 s.
+
+Manettes (INTBACK des périphériques, 8 vérifications) : attendu du manuel (manette numérique au repos,
+F1H, 02H, FFH, FFH par port), Kronos conforme. À FAIRE : le programme du SMPC simulé ne reconnaît pas
+encore la manette que la simulation lui présente (ports lus F0H, aucun périphérique).
+
+33 vérifications, 12 conformes. Écarts de Kronos (confirmés dans `smpc.c`) :
+- SETTIME (16H) n'est pas traité : l'horloge relue par INTBACK reste l'heure de l'hôte (ces lignes,
+  qui changent d'un lancement à l'autre, sont marquées `~`), et OREG31 garde la commande précédente.
+- SSHOFF n'écrit pas OREG31 (3 attendu).
+- SNDON et SNDOFF ne changent pas le bit SNDRES de OREG10 ; OREG10 vaut 34H (2EH puis 2FH attendus),
+  OREG11 vaut 0 (42H attendu), OREG8 (cartouche) 0 (1 attendu), SR après INTBACK 40H (4FH attendu).
+- Toutes les commandes finissent en une dizaine de cycles du SMPC ; MiSTer en met de 120 (SSHOFF,
+  SNDON) à 1080 (INTBACK, état seul). Les durées sont marquées `~` (Kronos varie d'un ou deux cycles).
+Conformes : SETSMEM et sa relecture, RESENAB/RESDISA (bit RESD), OREG31 de SETSMEM, SNDON, SNDOFF, INTBACK.
+
+## Reprise de `modernisation` (b6fd2a833) : NBG calculés ligne par ligne (6 décembre)
+
+Le rendu Vulkan calcule maintenant les NBG ligne par ligne sur le GPU (fil « Passer au rendu Vulkan
+seul »). Sur le banc : 838 → 965 conformes en NTSC (1226 vérifications), 843 → 970 en PAL (1235),
+aucune vérification perdue, 127 gagnées (zoom et réduction des NBG, mosaïque, défilement par ligne et
+par colonne, scènes `T ... LIGNE n`). Les onze scènes de réduction instables rendent maintenant la même
+image à chaque lancement : leur marqueur `~` est retiré (8 deviennent conformes). Restent marqués `~` :
+le relevé du FRT, l'heure relue par INTBACK et les durées du SMPC.
+
+## Bloc CD (6 décembre)
+
+`rom/cd.c`, 23 vérifications. Attendus du manuel ST-038 et, pour les valeurs que le manuel ne donne pas,
+de Mednafen (le bloc CD de MiSTer est un SH-1 qui exécute son propre programme, non simulé ici). Le
+disque de test est porté à 4096 secteurs pour que la fin de disque soit connue (FAD 4246).
+Conformes : sessions (Get Session Info), table des matières lue en 16 bits (piste 1 au FAD 150, A0, A1,
+fin de disque), nombre de mots rendu par End Data Transfer, lecture des secteurs de la zone système
+(« SEGA SEGASATURN ») et du descripteur de volume ISO 9660 par Play, Get Sector Number et Get Then
+Delete Sector Data. Écarts de Kronos :
+- la table des matières lue en 32 bits (registre 25818000H) rend 0 ; Mednafen sert la même file
+  d'attente en 16 et en 32 bits, Kronos ne sert ce registre que pour les secteurs ;
+- Get Hardware Info : CR2 = 1 (le manuel : bit 0 = relié à un émulateur de CD) et CR4 = 0400H ;
+  Mednafen rend 2 et 0600H.
+
+## Chantiers gardés pour la suite (6 décembre)
+
+- Sprites en double densité : le VDP1 trace une trame sur deux (DIE, DIL alterné à chaque trame) et le
+  VDP2 les entrelace ; il faut une scène sur deux trames, côté modèle et côté simulation.
+- Manette dans le SMPC simulé : le programme du SMPC ne reconnaît pas la manette présentée par
+  `smpcsim` (ports lus F0H) ; il faut trouver ce qu'il attend des lignes TH, TR, TL au démarrage. En
+  attendant, les manettes sont vérifiées d'après le manuel.
+
+## SCSP vu du SH-2 (6 décembre)
+
+`rom/scsp.c`, 13 vérifications, le 68000 arrêté par SNDOFF. Attendus du manuel ST-077 : durée d'une
+minuterie = (FFH - TIM) x cycle de comptage, cycle = 22,6757 µs x 2^TxCTL (table 4.36).
+Conformes : mémoire du son en 32, 16 et 8 bits (octet voisin intact), MCIRE qui efface le drapeau,
+demande d'interruption vers le SCU (bit 6 de IST, seulement avec MCIEB), drapeau d'un échantillon (bit 10).
+Écarts de Kronos : les drapeaux des minuteries A et B (MCIPD bits 6 et 7) ne montent pas au bon moment
+et sans rapport régulier avec la durée attendue (une fois les durées ramenées au temps émulé, voir
+plus bas : 16 µs au lieu de 340 µs pour TIMA = F0H, 2,2 ms au lieu de 2,9 ms pour TIMA = 80H). Le SCSP de
+Kronos avance par paquets (fil du son), pas au rythme des échantillons. Leur verdict change d'un
+lancement à l'autre : marquées `~*`.
+## Corrections de l'émulateur (branche `ecarts-banc`, 6 décembre 2026)
+
+Fil chargé de corriger Kronos sur les écarts relevés ici. Banc complet avant : 955 conformes sur
+1194 (NTSC), 958 sur 1203 (PAL) ; après, avec la section SMPC en plus : 1016 sur 1226 et 1019 sur
+1235. Références réenregistrées sur cet état.
+
+| Correctif | Source | Vérifications repassées conformes |
+|---|---|---|
+| CRAM repliée : écriture dans les deux moitiés en mode 0, indice de couleur sur 11 bits, 1024 couleurs doublées en mode 2 | MiSTer et Mednafen (d'accord), figure 3.10 | `O Nn CRAM 0 DECALAGE` (2), `CRAM MODE 0 MOITIE HAUTE` et `BASSE`, `LC BIT 10 IGNORE`, `B N0 2K CRAM MODE 0` |
+| Décalage de couleur rangé exactement (9 bits signés) : il ajoutait 1 à chaque composante de toute image | MiSTer (`Color555To888`, `ColorOffset`), manuel 13 | `B N0 16M` (4), `P N0 16MC` (5), `B N0 256C CRAM MODE 2`, `O Nn CRAM 2 DECALAGE` (4) |
+| VDP1 : en RVB, bit 15 nul = transparent | MiSTer et Mednafen contre le manuel | `V1 NORMAUX` ; les autres scènes V1 ne gardent que les écarts de tracé |
+| Fenêtres aux coordonnées hors de l'écran | MiSTer (`W0_HIT`) | `W0 FIN HORS ECRAN` (2), `T0768`, `T0888`, `T1072`, `T0902` |
+| SMPC : SETTIME, OREG31, octets d'état d'INTBACK, durée des commandes | SMPC de MiSTer simulé, Mednafen | 19 (section SMPC : 32 sur 32 en NTSC) |
+| Rapport de calcul du fond (BKCCRT) sur un fond d'une seule couleur | manuel 12.1, MiSTer | `C PAR LE DESSOUS`, `C DESSOUS AVEC SPRITES`, `C ETENDU PAR LE DESSOUS` |
+| VDP1 : CEF tombe dès l'écriture de PTMR = 1 | MiSTer (`START_DRAW_PEND`) | `DECOUPE SYSTEME 0 0` (dépendait de la ligne où tombait l'écriture) |
+
+Deux défauts du banc trouvés au passage :
+- `rom/trace.c` écrivait FBCR = 0 avant chaque scène V1 depuis 1f858b4fa (changement de tampon à
+  chaque image, donc pendant la relecture) : les 35 scènes V1 sortaient en écart complet. Corrigé ici
+  (mode manuel gardé ; DIE et DIL écrits avec FCM = FCT = 1 et deux retours verticaux d'attente).
+- `CODE DE FIN RVB ECD 1` (`rom/vdp1.c`) attend que 7FFFH soit tracé avec ECD = 1 et SPD = 0, d'après
+  le manuel. MiSTer (`GetPattern` : `TP = ~DATA[15]`, quel que soit ECD) et Mednafen ne le tracent pas :
+  l'attendu est à refaire. La vérification est en écart depuis le correctif du code transparent.
+
+`construire.sh` accepte `BANC_TRANCHES=<masque>` (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé,
+32 cache, 64 SMPC) pour ne jouer que les tranches touchées par un correctif.
+
+### Suite des corrections (6 décembre, matin)
+
+Après refusion de `modernisation` (RBG par ligne sur le GPU) et du banc à jour (ad4ee27ae) : 1278
+conformes sur 1384 en NTSC, 1282 sur 1393 en PAL, aucune vérification passée de conforme à écart par
+rapport aux références du banc.
+
+| Correctif | Source | Vérifications repassées conformes |
+|---|---|---|
+| Bloc CD : table des matières et informations de fichier lues en 32 bits ; Get Hardware Info (CR2 = 0002H, CR4 = 0600H, PROVISOIRE) | Mednafen (le bloc CD de MiSTer exécute le programme d'origine) | `CD TOC EN 32 BITS` (2), `CD INFO MATERIEL CR2`, `CR4` |
+| FRT : FRC, OCRA/OCRB, FICR accédés par octet passent par TEMP | MiSTer (`FRT.sv`) et Mednafen (`RW_Temp`) | les mesures au FRT ne sautent plus de 19 ms ; c'était l'essentiel du « FRT 16 fois trop vite » |
+| SCSP : la part de ligne qui ne fait pas un échantillon passe à la ligne suivante (2 échantillons par ligne au lieu de 2,8, rattrapage d'un bloc en fin d'image) | manuel ST-077 | section SCSP 13 sur 13 (minuteries A et B) |
+| Diviseur : plus de division de l'hôte qui déborde (SIGFPE sur 80000000H / FFFFFFFFH), dépassement décidé sur les trois premiers pas | MiSTer (`DIVU.sv`, transcrit et comparé à Mednafen sur 24 millions de cas ; seul écart : un quotient de -2^31 exact en 64 bits, MiSTer l'emporte) | tranches 512 et 1024 : 117 sur 117 |
+| WDT : wdtcycles repart de zéro avec les cycles en début d'image (OVF montait à chaque image) | manuel SH7604, MiSTer (`WDT.sv`), Mednafen | `WDT OVF CKS 5`, `6`, `7` |
+
+Le correctif du bloc CD a d'abord laissé un transfert d'informations ouvert détourner les lectures 32
+bits des données : huit jeux de la campagne n'affichaient plus rien après 500 images. Un transfert de
+données ou End Data Transfer ferme maintenant le transfert d'informations (a6abe2eba, d'après Mednafen).
+
+`CODE DE FIN RVB ECD 1` est conforme avec le correctif du code transparent (7c226b1f3), sans autre
+changement. Vitesse : VF2, 1500 images, la boucle prend 6,2 s de processeur avec le correctif du SCSP
+contre 6,8 s sans (moins d'attente du fil son en fin d'image), SH-2 et SCU inchangés.
+
+### Écarts restants (NTSC, 106)
+
+| Famille | Nombre | Pourquoi ce n'est pas corrigé ici |
+|---|---|---|
+| Tracé du VDP1 (`V1`), y compris double entrelacement, rotation et 8 bits | 43 | tracé de Kronos (calcul sur GPU par figure) différent du matériel (lignes de Bresenham, anticrénelage) ; tampon de 512 x 256 agrandi au lieu des dispositions du matériel : réécriture du tracé |
+| `H8` (10), `8 BITS POINT` (3), `T908` | 14 | même cause (tampon du VDP1 en 8 bits) |
+| Réduction au quart (`Z`) | 8 | cycles d'accès VRAM de MiSTer, pas émulés |
+| Durées de tracé du VDP1 (`D`) | 7 | modèle de temps du VDP1 (marquées `~*`, non comparées) |
+| Compteurs (`VCNT` 6, `LIGNES` 4, `HBLANK` 2, `HCNT` 1) | 13 | 225 lignes affichées, pas de HBLANK pendant VBLANK ; convention « rangée r = ligne r + 1 » du rendu par ligne à revoir en même temps |
+| `FRT TICS PAR IMAGE A 1 %` | 1 | le FRT est juste ; la ligne NTSC de Kronos dure 1817 cycles (horloge de 352 points) au lieu de 1708 en 320 points : changement global de l'ordonnanceur (CKCHG320/352), non fait |
+| Gradation (`G`) | 5 | bord gauche calculé par MiSTer avant le bord |
+| `LC` (4), `C` (4) | 8 | shader de composition, corrections tirées de jeux à reprendre une par une |
+| `T CRAM` (2), `CY N0 256C UN SEUL MOTIF`, `P N0 16MC 2M0 2X2 PL0` | 4 | changement de CRAM en cours d'image, cycles VRAM |
+| `R DEPASSEMENT 2X2 256C` (2) | 2 | RBG, fil Vulkan (aucun fichier RBG touché ici) |
+| `RESDISA DUREE` | 1 | 80 cycles du SMPC mesurés pour 126 attendus depuis que les durées sont ramenées au temps émulé ; à reprendre |
+
+## Reprises du fil des écarts (6 décembre, matin)
+
+- `CODE DE FIN RVB ECD 1` : le manuel trace 7FFFH quand ECD = 1, mais MiSTer (`VDP1.sv` : un point RVB
+  au bit 15 à 0 est transparent sans SPD) et Mednafen ne le tracent pas, et la ligne continue. Ils font
+  foi : l'attendu suit, et Kronos (qui trace 7FFFH, d'après le manuel) passe en écart sur cette ligne.
+- Scènes de durée du VDP1 (`D ...`) : leur verdict, à 10 % près, change d'un lancement à l'autre ; elles
+  sont marquées `~*` (rien de comparé) dans les références.
+- Passe partielle : `BANC_TRANCHES=<masque>` (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé, 32 cache,
+  64 SMPC, 128 CD, 256 SCSP) ; ses verdicts ne se comparent pas aux références.
+
+## Périphériques du SH7604 (6 décembre)
+
+`rom/sh2.c` : diviseur (95 vérifications), DMAC voie 0 mémoire à mémoire (5), comparaison OCRA du FRT
+(4). Cas normaux d'après le manuel du SH7604, dépassements du diviseur d'après Mednafen (relevés sur
+console ; le SH7604 de MiSTer n'est pas encore branché sur ces essais).
+- Kronos s'arrête net sur 80000000H / FFFFFFFFH (32/32, et 64/32 avec 8000000000000000H) : la division
+  entière de l'hôte lève SIGFPE (`sh2core.c`, cas 0x104 et 0x114). Un jeu qui fait cette division ferait
+  quitter l'émulateur. Ces deux cas ne sont joués qu'avec `BANC_TRANCHES` contenant 1024, sinon la passe
+  entière serait perdue.
+- Dépassements en 64/32 : quotient, reste et OVF différents de Mednafen sur 4 vérifications (Kronos met
+  FFFFFFFEH dans le reste, « fix me » dans son code ; et -2^31 / -1, qui tient en 32 bits signés une fois
+  le reste nul, est déclaré en dépassement).
+- DMAC et FRT : conformes.
+
+Le banc a aussi gagné : un bloc de résultats de 1915 entrées (1023 avant, au bord de la limite) et, dans
+`lancer.sh`, un arrêt explicite quand kronos-run n'écrit pas de résultats, au lieu de relire ceux de la
+passe précédente.
+
+### Durées ramenées au temps émulé (6 décembre)
+
+Toutes les durées du banc (SMPC, SCSP, WDT) se mesurent au FRT, que Kronos fait tourner bien trop vite
+(0xDE953 tics par image au lieu de 56 150, relevé « FRT TICS PAR IMAGE »). Elles sont maintenant
+rapportées aux tics nominaux d'une image (`bm_tics_vers_reels`, tics mesurés sur deux images) : l'écart
+du FRT reste vérifié à part, et les autres durées ne le répètent plus. Le WDT en minuterie d'intervalle
+(3 vérifications ; WTCNT écrit compteur en marche, car MiSTer et Mednafen ignorent l'écriture quand
+TME = 0) est en écart et varie d'un lancement à l'autre (marqué `~*`).
+
+### Corrections du banc signalées par le fil des écarts (6 décembre)
+
+- SMPC simulé : l'entrée D3 (SRES_N, bouton de reset) n'était pas tirée à 1 ; le SMPC voyait le reset
+  enfoncé (SR = 5FH après INTBACK). Corrigé : 4FH, comme Mednafen.
+- Diviseur : un `else` mal rattaché remplaçait les cas limites par des valeurs tirées au hasard ;
+  corrigé, deux cas limites passent en écart (80000000H / 1 en dépassement, et un quotient
+  de 32 bits déclaré en dépassement par Kronos).
+- WDT : WTCNT s'écrit maintenant compteur en marche.

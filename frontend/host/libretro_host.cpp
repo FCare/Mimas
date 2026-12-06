@@ -144,10 +144,10 @@ void LibretroHost::unload_game() {
   frame_valid_ = false;
 }
 
-std::vector<uint8_t> LibretroHost::read_work_ram(uint32_t offset, size_t size) const {
+std::vector<uint8_t> LibretroHost::read_work_ram(uint32_t offset, size_t size, bool low) const {
   std::vector<uint8_t> out;
   if (!game_loaded_) return out;
-  const auto* ram = static_cast<const uint8_t*>(api_->get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+  const auto* ram = static_cast<const uint8_t*>(api_->get_memory_data(RETRO_MEMORY_SYSTEM_RAM | (low ? 0x100 : 0)));
   const size_t total = api_->get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
   if (!ram || offset >= total) return out;
   if (size > total - offset) size = total - offset;

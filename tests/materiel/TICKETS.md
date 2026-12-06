@@ -7,8 +7,8 @@ de fenêtres rejoués par le banc (`outils/tickets_yss.py`).
 
 | Classe | Tickets |
 |---|---|
-| A. Règle couverte par une vérification du banc | 44 |
-| B. Règle identifiée, vérification à écrire | 29 |
+| A. Règle couverte par une vérification du banc | 46 |
+| B. Règle identifiée, vérification à écrire | 27 |
 | C. Dépend du temps : changements en cours d'image, durées du VDP1, du SCU ou du CD, synchronisation | 55 |
 | D. Demande des plans à contenu : motifs, bitmaps, RBG0, cycles VRAM, tracé de polygones quelconques | 73 |
 | E. Hors de portée d'un test matériel : vitesse, interface, options propres à l'émulateur, OpenGL abandonné, sauvegardes d'état, son, manettes, blocages sans cause établie, doublons, faux bugs | 137 |
@@ -61,6 +61,8 @@ de fenêtres rejoués par le banc (`outils/tickets_yss.py`).
 | 1351 | [Decathlete] Effet de rémanence du framebuffer manquant | T1351 ZONE PARTIELLE |
 | 1363 | [Fighters megamix] Effet de rémanence du framebuffer manquant | T1363 EWLR EWRR A 0 |
 | 1466 | [Virtual on] Sprites et RBG0 manquants | T1466 EDSR ... |
+| 771 | [Project Z-treme] Extended color calculation non désactivée si la gradation est activée | T771 ETENDU ET GRADATION |
+| 812 | Prise en compte incorrecte de la color calculation condition des sprites par l'extended co | T812 ETENDU SPRITE EN 2E |
 
 ## B. Règle identifiée, vérification à écrire
 
@@ -82,8 +84,6 @@ de fenêtres rejoués par le banc (`outils/tickets_yss.py`).
 | 696 | Special priority incorrecte avec le line scrolling | priorité spéciale par motif avec défilement par ligne |
 | 700 | [Doukoku soshite] Ratio de semi transparence trop faible sur dialogues et sélections | rapports de calcul de couleur |
 | 707 | [Fighters megamix] Zoom incorrect des sprites pendant la demo et la pose de victoire | zoom des sprites |
-| 771 | [Project Z-treme] Extended color calculation non désactivée si la gradation est activée | EXCCEN ignoré quand BOKEN = 1 |
-| 812 | Prise en compte incorrecte de la color calculation condition des sprites par l'extended co | calcul de couleur étendu : la condition des sprites ne joue pas en 2e image |
 | 893 | [Dark savior] Affichage incorrect du sound test (ouvert) | calcul de couleur sprites et NBG0 |
 | 916 | [Doom] Color calculation incorrecte en OpenGL | calcul de couleur |
 | 949 | [Criticom] Manque les ombres sous les persos... | ombres |

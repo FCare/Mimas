@@ -276,7 +276,8 @@ static const char* kLayerCramFrag =
     "  vec4 txindex = texelFetch(s_texture, ivec2(v_texcoord.xy), 0);\n"
     "  if (txindex.a == 0.0) { discard; }\n"
     "  int msb = int(txindex.b * 255.0) & 0x1;\n"
-    "  int tx = int(txindex.g*255.0)<<8 | int(txindex.r*255.0);\n"
+    /* adresse de couleur repliée sur les 2048 entrées de la table (CRAOFA/CRAOFB compris) */
+    "  int tx = (int(txindex.g*255.0)<<8 | int(txindex.r*255.0)) & 0x7FF;\n"
     "  int ty = getColorLine(int(float(linepos)/pc.u_hratio));\n"
     "  fragColor = texelFetch(s_color, ivec2(tx, ty), 0);\n"
     "  int blue = int(fragColor.b * 255.0) & 0xFE;\n"

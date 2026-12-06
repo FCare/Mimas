@@ -1,6 +1,6 @@
 # Plan de couverture du banc matériel
 
-État au 4 décembre 2026 (nuit). Méthodes : **V** valeur relue par le programme, **Z** zone du tampon
+État au 5 décembre 2026 (soir), Vulkan seul : 1131 vérifications en NTSC, 1140 sur le disque PAL. Méthodes : **M** scène capturée et comparée à l'image rendue par le modèle de référence de l'hôte (`modele/vdp2ref.c`) à partir de l'état livré par le programme, **V** valeur relue par le programme, **Z** zone du tampon
 d'image du VDP1 relue et comparée à un modèle, **S** scène capturée et comparée à une image
 calculée sur l'hôte, **T** mesure de temps (compteurs H/V du VDP2, FRT du SH-2).
 
@@ -36,15 +36,15 @@ Copies locales : `~/workspace/saturnVulkan-refs/bancs`.
 | Sprite normal : modes de couleur 0 à 5, points transparents (SPD), codes de fin (ECD), retournements | Z | fait |
 | Sprite agrandi (deux points, points de zoom de la figure 6.2), sprite déformé rectangulaire | Z | fait (2 attendus provisoires) |
 | Enchaînement : fin, saut, appel, retour, commandes ignorées | Z | fait |
-| Gouraud interpolé (quatre couleurs différentes) | Z | à faire : le manuel donne le principe, pas l'arrondi ; relevé sur console d'abord |
-| Agrandissement et réduction avec texture non unie, HSS, obliques quelconques, déformés quelconques | Z | à faire, même réserve |
-| Les 16 points de zoom, codes interdits | Z | à faire |
+| Gouraud interpolé (quatre couleurs différentes) | Z | fait (scènes `V1 ... GOURAUD` tirées au hasard, attendu du VDP1 de MiSTer simulé) |
+| Agrandissement et réduction avec texture non unie, HSS, obliques quelconques, déformés quelconques | Z | fait (35 scènes `V1 ...` tirées au hasard, attendu de MiSTer) |
+| Les 16 points de zoom, codes interdits | Z | points de zoom permis faits (`V1 AGRANDIS ZOOM`) ; codes interdits non testés (le manuel les interdit) |
 | Zone d'effacement en mode 1 cycle : dans la zone, hors zone, zone partielle, EWLR = EWRR = 0 (tickets 1327, 1351, 1363) ; demi-transparence cumulée (ticket 691) | Z | fait |
-| Changement de tampon : modes manuels (effacer, changer, effacer et changer), VBE, image tracée à N visible à N + 1 | Z | à faire |
+| Changement de tampon : modes manuels (effacer, changer, effacer et changer), VBE, image tracée à N visible à N + 1 | V | fait par relecture, sauf la visibilité à N + 1 |
 | EDSR en tracé automatique (PTMR = 2) sur trois images (ticket 1466) ; origine locale conservée entre listes (1036) ; calculs de couleur sur palette (474, 557) ; MSB ON avec maillage (957) | V, Z | fait |
-| LOPR, COPR en cours de tracé, arrêt forcé (ENDR) | V, T | à faire |
-| Temps de tracé, dépassement d'une image, interruption de fin de tracé | T | à faire |
-| Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | à faire |
+| LOPR, COPR en cours de tracé, arrêt forcé (ENDR) | V, T | fait |
+| Temps de tracé, dépassement d'une image, interruption de fin de tracé | T | fait en partie : 9 scènes de durée (provisoires, attendu du VDP1 de MiSTer simulé), interruption de fin (IST) ; reste la lecture du tampon pendant un tracé |
+| Modes TVMR : 8 bits, rotation, haute résolution, double entrelacement (DIE, DIL, EOS) | Z | 8 bits en haute résolution, double entrelacement (5 scènes), rotation 512 x 512 et 8 bits (4 scènes), attendu de MiSTer ; reste HDTV |
 | Bit 15 des points écrits en demi-luminance, Gouraud, demi-transparence | Z | non tranché par le manuel : à relever sur console |
 | Valeurs limites : coordonnées -1024 et 1023, origine locale à ±1000, sprites 8 × 1, 8 × 255, 504 × 1, découpes d'un point, coin (511, 255) du tampon | Z | fait |
 | Pré-découpe (Pclp), tailles interdites (0), coordonnées hors de -1024..1023 | Z | à faire (le manuel les interdit : relevés sans verdict) |
@@ -58,77 +58,108 @@ contenu, avec le même procédé.
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Registres en lecture : TVSTAT, HCNT, VCNT, verrouillage EXLTEN | V, T | à faire |
-| NBG0 à NBG3 en cellules : tailles de motif, 1 ou 2 mots, 16 à 16 M de couleurs, retournements, tailles de plan, cartes | S | à faire |
-| Bitmaps (tailles, profondeurs), défilement, zoom et réduction (limites par nombre de couleurs) | S | à faire |
-| Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | S | à faire |
-| Défilement par ligne, par colonne, zoom par ligne, mosaïque | S | à faire |
-| RBG0, RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres | S | à faire |
+| Registres en lecture : TVSTAT, HCNT, VCNT, verrouillage EXLTEN | V, T | fait (`rom/registres.c`, NTSC et PAL) |
+| NBG0 à NBG3 en cellules : motifs 1×1 et 2×2, nom de motif sur 1 mot (avec ou sans retournement) ou 2 mots, 16 et 256 couleurs, tailles de plan 1×1, 2×1, 2×2, cartes, défilement entier et à ses bornes, point 0 transparent ou non | M | fait (144 scènes à contenu aléatoire) |
+| NBG0 et NBG1 en cellules en 2048 et 32 768 couleurs (72 scènes) | M | fait |
+| Bitmaps de NBG0 et NBG1 : quatre tailles, de 16 à 16 M de couleurs, palette, bloc de VRAM, défilement (36 scènes) ; CRAM modes 1 et 2 | M | fait |
+| Cellules en 16 M de couleurs (huit accès par cycle, plus que la table 3.4 n'en laisse après un nom de motif) | M | fait (6 scènes, attendu du VDP2 de MiSTer simulé : nom de motif en B0, huit accès aux motifs en A1) |
+| Agrandissement et réduction de NBG0 et NBG1 (incréments de 0,25 à 4, ZMCTL), défilement fractionnaire | M | fait (56 scènes) |
+| Mosaïque sur les quatre NBG, pavés de 1 à 16 points | M | fait (20 scènes) |
+| Cycles d'accès VRAM (CYCxx) : plans éteints si les accès manquent, cas de SOA-6 | M | fait (scènes `CY` et `P`, attendu du VDP2 de MiSTer simulé) |
+| Défilement par ligne en X et en Y aux quatre intervalles, zoom par ligne, défilement vertical par colonne sur un et deux plans | M | fait (33 scènes, dont 12 provisoires sur le Y par ligne) |
+| RBG0 en cellules : paramètres A et B, translations, échelles, quarts de tour, cisaillement, centre et point de vue, dépassements 0, 2 et 3, plans 1×1 à 2×2, 16 plans | M | fait (27 scènes) |
+| RBG0 : tables de coefficients en VRAM (par ligne, par point, un ou deux mots, quatre modes, transparence), modes de paramètres 2 et 3 | M | fait (15 scènes) |
+| RBG0 : coefficients en CRAM, couleur de ligne tirée des coefficients, motif de dépassement, bitmap ; RBG1 ; rotations d'angle quelconque (précision selon MiSTer) | M | bitmap (18 scènes), RBG1 (24 scènes), motif de dépassement (3 scènes) et angles quelconques (5 scènes, attendu de MiSTer) faits ; restent coefficients en CRAM, couleur de ligne des coefficients |
 | Fenêtres de transparence : W0, W1, fenêtre de sprites, intérieur ou extérieur, OU ou ET, les 54 combinaisons sur NBG0, sur les sprites, puis sur NBG0 à NBG3 et sprites ensemble | S | fait (162 scènes) |
 | Fenêtres : bornes (un point, une ligne, une colonne, plein écran, début après fin, fin hors écran, bit 0 de X), fenêtre par ligne | S | fait (20 scènes, 2 provisoires) |
 | Fenêtre de calcul de couleur sur NBG0 et sur les sprites (tickets 568, 1002) | S | fait (4 scènes) |
-| Fenêtres sur RBG0, fenêtre de paramètres de rotation, modes haute résolution et entrelacés | S | à faire |
+| Fenêtres sur RBG0, fenêtre de paramètres de rotation, modes haute résolution et entrelacés | S | fait (RBG0 : 5 scènes de fenêtres, fenêtre de paramètres par les scènes `K MODE 3`) |
 | Types de sprites 0 à 7 : bits de priorité vers les registres PRISA à PRISD | S | fait (32 scènes) |
 | Priorités : égalités (sprite, NBG0, NBG1, NBG2, NBG3), priorité 0, priorité 7 ; sprites RVB et palette mêlés ; décalage CRAM des sprites | S | fait (9 scènes) |
 | Ombre normale, ombre MSB transparente et sur sprite, ombre sur le fond (tickets 902, 614, 701) | S | fait (7 scènes) |
 | Réglages de fenêtres relevés dans les sauvegardes d'état des tickets de Kronos (91 jeux et situations) | S | fait |
-| Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | S | à faire |
+| Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | M | fait (sprites sur RBG0 : 6 scènes, priorités, fenêtre, calcul de couleur) |
 | Calcul de couleur des sprites par rapport (bits CC, condition SPCCCS) | S | fait (2 scènes, tolérance d'un cran : le manuel ne donne pas l'arrondi) |
-| Calcul de couleur : addition, étendu, par plan, par point, autres conditions ; écran de ligne, fond, ombres | S | à faire |
+| Calcul de couleur étendu en CRAM mode 0 sans écran de ligne (tickets 771, 812) | S | fait (4 scènes) |
+| Calcul de couleur : addition, par plan, par point, autres conditions ; écran de ligne ; étendu avec écran de ligne et en CRAM modes 1 et 2 | M | fait (écran de ligne, étendu avec écran de ligne, gradation ; étendu en CRAM modes 1 et 2 : 8 scènes, attendu du VDP2 de MiSTer simulé, identique au modèle) |
 | Décalage de couleur A sur les sprites, valeurs moyennes et extrêmes (+255, -256) | S | fait (2 scènes) |
 | Décalage de couleur appliqué après le calcul de couleur, A et B selon l'écran du dessus (ticket 690) | S | fait |
-| Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | S | à faire |
-| Résolutions (320, 352, 640, 704 ; 224, 240, 256 ; entrelacé), bords | S | à faire |
-| Changements de registres, de VRAM et de CRAM en cours d'image | S | à faire (c'est le terrain du rendu par bandes) |
+| Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | M | décalages d'adresse CRAM des NBG (12 scènes) et de RBG0 (6 scènes) faits, modes 0 à 2, modèle identique à MiSTer ; reste le décalage de couleur en modes 1 et 2 |
+| Résolutions (320, 352, 640, 704 ; 224, 240, 256 ; entrelacé), bords | M | fait (256 lignes sur le disque PAL) ; restent bordure (BDCLMD), moniteur exclusif |
+| Changements de registres, de VRAM et de CRAM en cours d'image | M | fait au début des lignes (scènes `T` : 8 à un changement, 4 à plusieurs changements par image) ; reste le milieu de ligne (dépend des temps d'écriture) |
 
 ## SCU (ST-097-R5, ST-210, bulletins 12, 16, 39)
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Interruptions : masque IMS, état IST, vecteurs et priorités, V-blank IN/OUT, H-blank IN | V, T | à faire (tranche 4) |
+| Interruptions : masque IMS, état IST, vecteurs et priorités, V-blank IN/OUT, H-blank IN | V, T | fait dans le banc à part `tests/scu` (avec timers et DMA) ; pas encore vu du disque |
 | Timers 0 et 1 (T0C, T1S, T1MD) | V, T | à faire |
 | DMA niveaux 0 à 2 : direct, indirect, pas d'adresse, facteurs de départ, compte, registres après transfert | V | à faire (reprendre saturn-tests) |
-| DSP : chaque instruction, drapeaux, DMA du DSP, fin et interruption | V | à faire (reprendre yabauseut et les bulletins SOA-8 à 10) |
+| DSP : chaque instruction, drapeaux, DMA du DSP, fin et interruption | hôte | fait dans le banc à part `tests/scu-dsp` |
 | Bus A et B : registres de configuration, version | V | à faire |
 
 ## SH-2 embarqué (SH7604, hors jeu d'instructions)
 
 | Sujet | Méthode | État |
 |---|---|---|
-| DIVU (dépassement, interruption), FRT, WDT, DMAC, INTC, cache (purge, modes) | V, T | à faire |
+| DIVU (dépassement, interruption), FRT, WDT, DMAC, INTC, cache (purge, modes) | V, T | cache (`rom/cache.c`, 38), DIVU 32/32 et 64/32 avec dépassements (95, attendus de Mednafen), DMAC mémoire à mémoire (5), comparaison du FRT (4), WDT en minuterie d'intervalle (3) faits (`rom/sh2.c`) ; restent INTC, DMAC sur périphérique, interruption du DIVU |
 | Esclave : démarrage et arrêt par le SMPC, FRT d'entrée comme signal entre processeurs | V | à faire |
 
 ## SMPC (ST-169-R1)
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Commandes (MSHON, SSHON/OFF, SNDON/OFF, CDON/OFF, SYSRES, CKCHG, INTBACK, SETTIME, SETSMEM, NMIREQ, RESENAB/DISA) : SF, SR, OREG, durées | V, T | à faire |
+| Commandes (MSHON, SSHON/OFF, SNDON/OFF, CDON/OFF, SYSRES, CKCHG, INTBACK, SETTIME, SETSMEM, NMIREQ, RESENAB/DISA) : SF, SR, OREG, durées | V, T | commencé (`rom/smpc.c`, 33 vérifications : SETSMEM, SETTIME, INTBACK état, RESENAB/DISA, SSHOFF, SNDON/OFF, durées), attendus du SMPC de MiSTer simulé (HMCS400 et son programme) ; restent SSHON, CDON/OFF, CKCHG, NMIREQ, SYSRES (ils relancent des processeurs ou la machine) |
 | INTBACK : état, périphériques, suite et arrêt ; manette numérique, modes directs des ports | V | à faire |
 
 ## SCSP et 68000 (ST-077-R2)
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Registres communs, timers A, B, C, interruptions vers le 68000 et le SH-2 | V, T | à faire |
+| Registres communs, timers A, B, C, interruptions vers le 68000 et le SH-2 | V, T | commencé (`rom/scsp.c`, 13 vérifications : mémoire du son en 8, 16 et 32 bits, minuteries A et B, MCIRE, demande d'interruption vers le SCU, intervalle d'un échantillon ; attendus du manuel) ; restent timer C, interruptions vers le 68000, DMA du SCSP |
 | Tranches : enveloppe, LFO, boucles, FM, relecture par CA et EG | V | à faire |
-| DSP du SCSP, MIDI, DMA du SCSP | V | à faire |
-| 68000 : le jeu SingleStepTests de saturnVulkan est à porter comme `tests/sh2` | hôte | à faire |
+| DSP du SCSP, MIDI, DMA du SCSP | V | DSP fait dans le banc à part `tests/scsp-dsp` ; MIDI et DMA à faire |
+| 68000 : le jeu SingleStepTests de saturnVulkan est à porter comme `tests/sh2` | hôte | fait dans le banc à part `tests/m68k` (FX68K de MiSTer simulé) |
 
 ## CD-block (ST-038-R1)
 
 | Sujet | Méthode | État |
 |---|---|---|
-| Commandes d'état, lecture, filtres, tampons, système de fichiers ; HIRQ ; durées | V, T | à faire (le disque de test portera des secteurs connus) |
+| Commandes d'état, lecture, filtres, tampons, système de fichiers ; HIRQ ; durées | V, T | commencé (`rom/cd.c`, 23 vérifications : informations matérielles, sessions, table des matières en 16 et 32 bits, lecture de secteurs connus ; attendus du manuel et de Mednafen) ; restent filtres, tampons, système de fichiers, durées |
 
-## Ordre proposé
+## Feuille de route vers 100 %
 
-1. VDP1 tranche 1 et valeurs limites : fait.
-2. Scènes VDP2 avec sprites (fenêtres, types de sprites, priorités, décalages) : fait.
-3. Enchaînement VDP1 vers VDP2 dans le temps : FBCR, effacement, image tracée à N visible à
-   N + 1, EDSR/LOPR/COPR ; ombres ; fenêtre de calcul de couleur ; RBG0.
-3 bis. VDP2 : plans à contenu (cellules, bitmaps), défilement, zoom, cycles VRAM.
-4. SCU : interruptions, timers, DMA, puis DSP.
-5. SMPC, périphériques du SH7604, SCSP, CD-block.
+Objectif fixé par Francois le 4 décembre 2026 : couvrir toutes les fonctions documentées du
+VDP1 et du VDP2. Estimation de départ : la moitié du VDP1, moins d'un cinquième du VDP2.
+
+Le moyen : le modèle de référence de l'hôte. Chaque tranche l'étend à une fonction du manuel,
+puis des scènes à contenu aléatoire balaient les réglages de cette fonction. Tant qu'une
+fonction n'est pas dans le modèle, il refuse la scène en la nommant (code 2) : la liste de ses
+refus est la liste de ce qui reste.
+
+| Tranche | Contenu | État |
+|---|---|---|
+| V2-1 | NBG en cellules, 16 et 256 couleurs, tous formats de nom de motif, tailles de plan, cartes, défilement entier | fait |
+| V2-2 | NBG en 2048 et 32 768 couleurs ; bitmaps (tailles, profondeurs jusqu'à 16 M) ; CRAM modes 1 et 2 | fait (cellules en 16 M et décalages d'adresse CRAM compris) |
+| V2-3 | Défilement fractionnaire, zoom et réduction (ZMCTL et ses limites), mosaïque | fait (76 scènes) ; 60 écarts, tous expliqués dans ECARTS.md |
+| V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | fait (33 scènes, 15 écarts expliqués) |
+| V2-5 | Calcul de couleur dans le modèle (rapport, addition, par le dessus ou le dessous, étendu, fenêtre de calcul), décalage de couleur, ombres, croisés avec trois plans à contenu et des sprites | fait (26 scènes, 4 écarts) ; gradation, écran de ligne et fond par ligne faits le 5 décembre (17 scènes) |
+| V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale, calcul par le bit de CRAM | fait en cellules (11 scènes, 7 écarts de quelques cellules) ; reste en bitmap (bits de BMPNA) |
+| V2-7 | Sprites : types 8 à F, RVB et palette mêlés dans le modèle, conditions de calcul de couleur | fait côté VDP2 (15 scènes) ; reste le vrai tampon 8 bits du VDP1 (V1-3) |
+| V2-8 | RBG0 et RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres, 16 plans | première partie faite : RBG0 en cellules, paramètres A et B, transformations exactes, dépassements, tailles de plan (27 scènes). Deuxième partie faite : tables de coefficients, modes 2 et 3 (15 scènes). RBG1 (24 scènes) et RBG0 en bitmap (18 scènes) faits. Restent : coefficients en CRAM, couleur de ligne tirée des coefficients, motif de dépassement, transformations quelconques |
+| V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | fait en partie (16 scènes : 352, 640, 704 points, 240 lignes, entrelacés simple et double densité, fenêtres ; kronos-run capturait déjà ces tailles) ; 256 lignes faites sur le disque PAL (`lancer.sh --pal`) ; restent moniteur exclusif, bordure, sprites en double densité |
+| V2-10 | Cycles d'accès VRAM : plans éteints ou dégradés quand les accès manquent | commencé : 9 scènes `CY ...` avec pour attendu le VDP2 du cœur MiSTer simulé (`modele/vdp2_mister`) ; contrôle croisé de la simulation et du modèle sur toutes les scènes (463 sur 552 identiques, écarts listés dans ECARTS.md) |
+| V2-11 | Registres lus : TVSTAT, HCNT, VCNT, verrouillage externe | fait (section 11, `rom/registres.c`) sauf le verrouillage par signal externe (pistolet) |
+| V2-12 | Temps : registres, VRAM et CRAM changés en cours d'image (interruptions de ligne) | fait au début des lignes (12 scènes, jusqu'à huit changements par image, lignes repérées par HBLANK) ; restent les changements au milieu d'une ligne et par interruption du SCU |
+| V1-1 | VDP1 en mode normal 16 bits, figures sur les axes | fait |
+| V1-2 | Modèle de tracé du VDP1 sur l'hôte : obliques, polygones et sprites déformés quelconques, agrandissement et réduction, HSS, Gouraud interpolé, pré-découpe | fait (35 scènes au hasard, `rom/trace.c`) : l'attendu est le VDP1 du cœur MiSTer simulé par Verilator (`modele/vdp1_mister`, Docker), adapté au manuel sur le code transparent RVB ; provisoire jusqu'à des mesures sur console |
+| V1-3 | Tampon 8 bits, rotation, haute résolution, double entrelacement | fait en partie : 8 bits en haute résolution (3 relectures, 10 scènes d'affichage), double entrelacement (5 scènes), rotation 512 x 512 et 8 bits (4 scènes) ; reste le mode HDTV |
+| V1-4 | Modes manuels d'effacement et de changement, VBE, arrêt forcé, LOPR, COPR en cours de tracé | fait (14 vérifications, toutes conformes) ; reste « image tracée à N visible à N + 1 » (capture) |
+| V1-5 | Durées de tracé, interruption de fin, accès du processeur pendant le tracé | commencé : 9 scènes de durée (provisoires, attendu du VDP1 de MiSTer simulé), rythme du FRT ; interruption de fin (IST) faite ; écriture en VRAM pendant le tracé faite ; reste la lecture du tampon pendant le tracé (dépend des temps) |
+
+Les tranches V2-1 à V2-8 et V1-2 à V1-4 ne dépendent que du manuel et du banc. V2-9 demande
+une évolution de la capture, V2-12 et V1-5 une tranche « temps » (interruptions, compteurs).
+Les SCU, SMPC, SCSP et CD-block restent listés plus haut et viennent après.
 
 Chaque attendu « provisoire » et chaque point « non tranché » est à passer sur MiSTer ou sur
 console : le disque de test y démarre tel quel et affiche les écarts.
