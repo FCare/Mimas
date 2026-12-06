@@ -228,6 +228,12 @@ void SmpcCKCHG352(void) {
    // Set DOTSEL
    SmpcInternalVars->dotsel = 1;
 
+   // Le changement d'horloge arrête aussi le 68000 (sndres à 0, comme SNDOFF) : Mednafen (smpc.cpp,
+   // CMD_CKCHG352/320 : TurnSoundCPUOff), manuel du SMPC (le processeur du son est arrêté). Sans cela
+   // l'ancien pilote son continuait de tourner et pouvait écraser un nouveau pilote en cours de
+   // chargement (Athlete Kings : écran noir après le logo SEGA).
+   if (!yabsys.isSTV) M68KStop();
+   SmpcInternalVars->sndres = 0;
    // Reset VDP1, VDP2, SCU, and SCSP
    ScspReset();
    Vdp1Reset();
@@ -254,6 +260,12 @@ void SmpcCKCHG320(void) {
    SmpcInternalVars->dotsel = 0;
 
 
+   // Le changement d'horloge arrête aussi le 68000 (sndres à 0, comme SNDOFF) : Mednafen (smpc.cpp,
+   // CMD_CKCHG352/320 : TurnSoundCPUOff), manuel du SMPC (le processeur du son est arrêté). Sans cela
+   // l'ancien pilote son continuait de tourner et pouvait écraser un nouveau pilote en cours de
+   // chargement (Athlete Kings : écran noir après le logo SEGA).
+   if (!yabsys.isSTV) M68KStop();
+   SmpcInternalVars->sndres = 0;
    // Reset VDP1, VDP2, SCU, and SCSP
    ScspReset();
    Vdp1Reset();
