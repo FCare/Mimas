@@ -29,6 +29,7 @@
 #include <math.h>
 #include "yabause.h"
 #include "renderer.h"
+#include "savestate.h"
 #include "vdp1.h"
 #include "debug.h"
 #include "scu.h"
@@ -439,7 +440,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteLong(SH2_struct *context, u8* mem, u32 addr,
 //////////////////////////////////////////////////////////////////////////////
 
 int Vdp1Init(void) {
-   if ((Vdp1Regs = (Vdp1 *) malloc(sizeof(Vdp1))) == NULL)
+   if ((Vdp1Regs = (Vdp1 *) calloc(1, sizeof(Vdp1))) == NULL)   // tout à zéro : systemclipX1/Y1 ne sont jamais écrits
       return -1;
 
    if ((Vdp1Ram = T1MemoryInit(0x80000)) == NULL)
@@ -1774,78 +1775,72 @@ static void FASTCALL Vdp1ReadCommand(vdp1cmd_struct *cmd, u32 addr, u8* ram) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-int Vdp1SaveState(void ** stream)
+/* Sauvegarde d'état, section « VDP1 » (docs/SAVESTATE.md) : registres, VRAM, avancement
+   du tracé (modèle temporel), drapeaux de changement et d'effacement de tampon, et les deux
+   tampons d'image relus du rendu (pixels de 16 bits, 512 x 256). Lire l'état ne change
+   rien à la machine : l'ancien code relisait le tampon par Vdp1FrameBuffer16bReadByte, qui
+   décompte le temps du VDP1 à chaque octet. */
+extern void VIDCSStateVdp1FB(int frame, u16 *pix, int loading);   /* vulkan/vk_backend.c */
+
+void Vdp1StateSync(StateIO *io)
 {
-   int offset;
-#ifdef IMPROVED_SAVESTATES
-   int i = 0;
-   u8 back_framebuffer[0x40000] = { 0 };
-#endif
+   static u16 pix[0x20000];
+   int j;
 
-   offset = MemStateWriteHeader(stream, "VDP1", 2);
+   ST16(io, Vdp1Regs->TVMR); ST16(io, Vdp1Regs->FBCR); ST16(io, Vdp1Regs->PTMR);
+   ST16(io, Vdp1Regs->EWDR); ST16(io, Vdp1Regs->EWLR); ST16(io, Vdp1Regs->EWRR);
+   ST16(io, Vdp1Regs->ENDR); ST16(io, Vdp1Regs->EDSR); ST16(io, Vdp1Regs->LOPR);
+   ST16(io, Vdp1Regs->COPR); ST16(io, Vdp1Regs->MODR); ST16(io, Vdp1Regs->lCOPR);
+   ST32(io, Vdp1Regs->addr);
+   STS16(io, Vdp1Regs->localX); STS16(io, Vdp1Regs->localY);
+   ST16(io, Vdp1Regs->systemclipX1); ST16(io, Vdp1Regs->systemclipY1);
+   ST16(io, Vdp1Regs->systemclipX2); ST16(io, Vdp1Regs->systemclipY2);
+   ST16(io, Vdp1Regs->userclipX1); ST16(io, Vdp1Regs->userclipY1);
+   ST16(io, Vdp1Regs->userclipX2); ST16(io, Vdp1Regs->userclipY2);
 
-   // Write registers
-   MemStateWrite((void *)Vdp1Regs, sizeof(Vdp1), 1, stream);
+   STBYTES(io, Vdp1Ram, 0x80000);
 
-   // Write VDP1 ram
-   MemStateWrite((void *)Vdp1Ram, 0x80000, 1, stream);
+   STS32(io, Vdp1External.disptoggle);
+   STS32(io, Vdp1External.manualerase); STS32(io, Vdp1External.manualchange);
+   STS32(io, Vdp1External.onecycleerase); STS32(io, Vdp1External.onelasterase);
+   STS32(io, Vdp1External.onecyclechange); STS32(io, Vdp1External.useVBlankErase);
+   STS32(io, Vdp1External.current_frame); STS32(io, Vdp1External.updateVdp1Ram);
+   STS32(io, Vdp1External.checkEDSR); STS32(io, Vdp1External.status); STS32(io, Vdp1External.blocked);
 
-#ifdef IMPROVED_SAVESTATES
-   for (i = 0; i < 0x40000; i++)
-      back_framebuffer[i] = Vdp1FrameBuffer16bReadByte(NULL, NULL, i);
+   STS32(io, vdp1_clock);
+   STS32(io, nbCmdToProcess); STS32(io, CmdListInLoop);
+   STS32(io, needVdp1draw); STS32(io, oldNeedVdp1draw);
+   ST32(io, lastVRamBankCol);
+   STS32(io, Vdp1LoopAddr);
+   ST8(io, FBCRChangeUpdated); ST8(io, FBCREraseUpdated);
+   STS32(io, rasterValue);
+   ST32(io, returnAddr);
+   STS32(io, lastHash);
+   STS32(io, VDP1_MASK);
 
-   MemStateWrite((void *)back_framebuffer, 0x40000, 1, stream);
-#endif
-
-    // VDP1 status
-   int size = sizeof(Vdp1External_struct);
-   MemStateWrite((void *)(&size), sizeof(int),1,stream);
-   MemStateWrite((void *)(&Vdp1External), sizeof(Vdp1External_struct),1,stream);
-   return MemStateFinishHeader(stream, offset);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-int Vdp1LoadState(const void * stream, UNUSED int version, int size)
-{
-#ifdef IMPROVED_SAVESTATES
-   int i = 0;
-   u8 back_framebuffer[0x40000] = { 0 };
-#endif
-
-   // Read registers
-   MemStateRead((void *)Vdp1Regs, sizeof(Vdp1), 1, stream);
-
-   // Read VDP1 ram
-   MemStateRead((void *)Vdp1Ram, 0x80000, 1, stream);
-   if (g_vdp1_resync_hook) g_vdp1_resync_hook();
-   vdp1Ram_update_start = 0x0;
-   vdp1Ram_update_end = 0x80000;
-#ifdef IMPROVED_SAVESTATES
-   MemStateRead((void *)back_framebuffer, 0x40000, 1, stream);
-
-   YglGenerate();
-
-   for (i = 0; i < 0x40000; i++)
-      Vdp1FrameBuffer16bWriteByte(NULL, NULL, i, back_framebuffer[i]);
-#endif
-   if (version > 1) {
-     int size = 0;
-     MemStateRead((void *)(&size), sizeof(int), 1, stream);
-     if (size == sizeof(Vdp1External_struct)) {
-        MemStateRead((void *)(&Vdp1External), sizeof(Vdp1External_struct),1,stream);
-     } else {
-       YuiMsg("Too old savestate, can not restore Vdp1External\n");
-       memset((void *)(&Vdp1External), 0, sizeof(Vdp1External_struct));
-     }
-   } else {
-     YuiMsg("Too old savestate, can not restore Vdp1External\n");
-     memset((void *)(&Vdp1External), 0, sizeof(Vdp1External_struct));
+   // Tampons d'image, puis les drapeaux du rendu qui les concernent (après : la remise en
+   // place des pixels passe par ces drapeaux).
+   for (j = 0; j < 2; j++) {
+      if (!io->loading) VIDCSStateVdp1FB(j, pix, 0);
+      STA16(io, pix, 0x20000);
+      if (io->loading) VIDCSStateVdp1FB(j, pix, 1);
    }
-   Vdp1External.updateVdp1Ram = 1;
-   if (Vdp1Regs->TVMR & 0x1) switchFB8bit();
-   else switchFB16bit();
-   return size;
+   STS32(io, _Ygl->drawframe); STS32(io, _Ygl->readframe);
+   for (j = 0; j < 2; j++) {
+      STS32(io, _Ygl->shallVdp1Erase[j]);
+      STS32(io, _Ygl->vdp1IsNotEmpty[j]);
+      STS32(io, _Ygl->FBDirty[j]);
+   }
+
+   if (io->loading) {
+      // État déduit : copie de la VRAM du fil VDP1, textures à refaire, format du tampon
+      if (g_vdp1_resync_hook) g_vdp1_resync_hook();
+      vdp1Ram_update_start = 0x0;
+      vdp1Ram_update_end = 0x80000;
+      Vdp1External.updateVdp1Ram = 1;
+      if (Vdp1Regs->TVMR & 0x1) switchFB8bit();
+      else switchFB16bit();
+   }
 }
 
 //////////////////////////////////////////////////////////////////////////////

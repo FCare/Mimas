@@ -1101,27 +1101,22 @@ void VIDCSSync(void) {}
 
 /* VIDCSGenFrameBuffer (commongl.c) : après un changement de résolution, les
    tampons VDP1 sont recréés en gardant leur contenu. */
+void VIDCSStateVdp1FB(int frame, u16 *pix, int loading);
 int VIDCSGenFrameBuffer(void) {
   if (g_rebuild == 0) return 0;
   if (getenv("KRONOS_VK_TRACE")) YuiMsg("[vulkan] tampons VDP1 recréés (%dx%d)\n", _Ygl->vdp1width, _Ygl->vdp1height);
-  u32* saved[2];
-  saved[0] = (u32*)malloc(0x20000 * 4);
-  saved[1] = (u32*)malloc(0x20000 * 4);
-  for (int j = 0; j < 2; j++) {
-    u32* buf = vdp1_framebuffer(j);
-    for (int i = 0; i < 0x20000; i++) saved[j][i] = (T1ReadLong((u8*)buf, i * 4) & 0xFFFF);
-    _Ygl->vdp1fb_read_buf[j] = NULL;
-  }
+  /* Contenu gardé à travers la recréation, sans toucher à l'état vu par l'émulation
+     (drapeaux d'effacement, d'accès direct) : mêmes fonctions que la sauvegarde d'état.
+     Avant, les pixels étaient renvoyés dans la texture d'accès sans la passe de copie :
+     le contenu était perdu. */
+  static u16 saved[2][0x20000];
+  const int dirty[2] = {_Ygl->FBDirty[0], _Ygl->FBDirty[1]};
+  for (int j = 0; j < 2; j++) VIDCSStateVdp1FB(j, saved[j], 0);
   YglGenerate();
   for (int j = 0; j < 2; j++) {
-    u32* buf = getVDP1WriteFramebuffer(j);
-    for (int i = 0; i < 0x20000; i++) buf[i] = (saved[j][i] & 0xFFFF) | 0xFF000000;
-    updateVdp1DrawingFBMem(j);
-    _Ygl->vdp1IsNotEmpty[j] = -1;
-    _Ygl->FBDirty[j] = 1;
+    VIDCSStateVdp1FB(j, saved[j], 1);
+    _Ygl->FBDirty[j] = dirty[j];
   }
-  free(saved[0]);
-  free(saved[1]);
   g_rebuild = 0;
   _Ygl->needWinUpdate = 1;
   return 0;
@@ -1930,6 +1925,45 @@ void clearVDP1Framebuffer(int frame) {
     memset(buf, 0, 512 * 256 * 4);
     updateVdp1DrawingFBMem(frame);
     _Ygl->FBDirty[frame] = 0;
+  }
+}
+
+/* Sauvegarde d'état (vdp1.c, Vdp1StateSync) : contenu d'un tampon d'image VDP1 tel que le
+   voit la machine, en pixels de 16 bits. Lecture sans effet : ni effacement en attente
+   exécuté, ni copie de relecture retenue ; les écritures du processeur pas encore envoyées
+   au rendu sont fusionnées. Écriture : les pixels passent par le chemin des écritures du
+   processeur (texture d'accès puis passe de copie), sur le tampon voulu.
+   Limite : la couche de maillage amélioré n'est pas relue. */
+void VIDCSStateVdp1FB(int frame, u16 *pix, int loading) {
+  int i;
+  frame &= 1;
+  vk_vdp1_sync();
+  vdp1_ensure();
+  if (!loading) {
+    const u32 *src = _Ygl->vdp1fb_read_buf[frame];   /* copie tenue à jour des écritures */
+    const u32 *wr = _Ygl->vdp1fb_write_buf[frame];
+    if (src != NULL) wr = NULL;
+    else src = vdp1_read(frame);
+    for (i = 0; i < 0x20000; i++) {
+      u32 v = T1ReadLong((u8 *)src, i * 4);
+      if (wr != NULL && (wr[i] & 0xFF000000u) != 0) v = wr[i];
+      pix[i] = (u16)v;
+    }
+    return;
+  }
+  {
+    const int draw = _Ygl->drawframe;
+    u32 *buf;
+    _Ygl->drawframe = frame;
+    _Ygl->vdp1fb_read_buf[frame] = NULL;
+    buf = getVDP1WriteFramebuffer(frame);
+    for (i = 0; i < 0x20000; i++) buf[i] = (u32)pix[i] | 0xFF000000u;
+    updateVdp1DrawingFBMem(frame);
+    if (VIDCore->Vdp1FBDraw) VIDCore->Vdp1FBDraw();
+    _Ygl->FBDirty[frame] = 1;
+    clearVDP1Framebuffer(frame);   /* texture d'accès remise à vide */
+    _Ygl->vdp1fb_read_buf[frame] = NULL;
+    _Ygl->drawframe = draw;
   }
 }
 

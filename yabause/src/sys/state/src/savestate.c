@@ -139,8 +139,8 @@ void SH2StateSync(SH2_struct *context, StateIO *io);   /* sh2core.c */
 /* Unités pas encore migrées : pont vers leur ancien bloc (structures brutes). */
 static void ScuStateSync(StateIO *io) { StateSyncLegacy(io, "SCU ", ScuSaveState, ScuLoadState); }
 static void SmpcStateSync(StateIO *io) { StateSyncLegacy(io, "SMPC", SmpcSaveState, SmpcLoadState); }
-static void Vdp1StateSync(StateIO *io) { StateSyncLegacy(io, "VDP1", Vdp1SaveState, Vdp1LoadState); }
-static void Vdp2StateSync(StateIO *io) { StateSyncLegacy(io, "VDP2", Vdp2SaveState, Vdp2LoadState); }
+void Vdp1StateSync(StateIO *io);             /* vdp1.c */
+void Vdp2StateSync(StateIO *io);             /* vdp2.c */
 static void CartStateSync(StateIO *io) { StateSyncLegacy(io, "CART", CartSaveState, CartLoadState); }
 static void Cs2StateSync(StateIO *io) { StateSyncLegacy(io, "CS2 ", Cs2SaveState, Cs2LoadState); }
 void SoundStateSync(StateIO *io);            /* scsp.c */

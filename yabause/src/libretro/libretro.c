@@ -1278,7 +1278,8 @@ bool retro_unserialize(const void *data, size_t size)
       return false;
 
    int error = YabLoadStateBuffer(data, size);
-   if (VIDCore) VIDCore->Resize(0, 0, window_width, window_height, 0);
+   // Pas de VIDCore->Resize ici : la résolution du rendu ne fait pas partie de l'état, et
+   // recréer les tampons du VDP1 effaçait ceux qu'on vient de restaurer.
 
    return !error;
 }
