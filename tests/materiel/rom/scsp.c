@@ -208,4 +208,5 @@ void tests_scsp(void) {
   tranche();
   dma();
   it_68000();
+  tests_scsp_tranches();
 }

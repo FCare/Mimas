@@ -918,3 +918,27 @@ Seek. Seek passe par l'état SEEK puis PAUSE au bout de cette durée. Les trois 
 conformes. Jeux de référence : NiGHTS, Virtua Fighter 2 et 3D Baseball changent d'empreinte (chargements
 décalés dans le temps, images comparées une à une, aucun défaut visible) ; nouvelles empreintes
 enregistrées.
+
+### SH-2 esclave, bus A (6 décembre)
+
+`rom/esclave.c` (13 vérifications : SSHON, SSHOFF, nouveau départ, entrée posée par SYS_SETSINT, bit MASTER
+de BCR1, diviseurs séparés, MINIT vers l'esclave, SINIT vers le maître) et registres du bus A, RSEL et
+version de la SCU dans `rom/scu.c` (6) : tous conformes.
+
+### SCSP : sortie des tranches (6 décembre)
+
+`rom/scsp_tranche.c` : le DSP du SCSP recopie MIXS0 et MIXS1 dans EFREG0 et EFREG1, relus par le SH-2.
+Une onde constante donne le gain d'une tranche, une rampe sa position. Attendus : manuel pour le sens et
+les rapports (TL, hauteur, boucles, fréquences du LFO, décalage de la FM), modèle de Mednafen recalculé sur
+le SH-2 pour les valeurs exactes et les durées de l'enveloppe (SCSP.sv de MiSTer suit le même modèle).
+Conformes : TL, SDIR, IMXL, somme de deux tranches dans MIXS, PCM 8 bits, durées d'attaque (AR 10H, KRS),
+de décroissance jusqu'à DL et de relâchement, EGHOLD, hauteur (OCT, FNS), les quatre boucles, période de
+l'ALFO, FM à MDL 9 et A. Écarts de Kronos (`scsp.c`) :
+- SBCTL et SSCTL ne sont jamais appliqués à l'échantillon (lus et rangés, pas utilisés) : inversion des
+  bits et source nulle sans effet.
+- ALFO deux fois trop profond : `((alfo + 1) >> (7 - ALFOS)) << 1` donne 40H en créneau à ALFOS 4 là où
+  Mednafen et MiSTer donnent FEH >> 3 = 1FH.
+- PLFO huit fois trop faible (13 échantillons d'écart en 20 ms au lieu de 108 à PLFOS 7 en créneau).
+- MDL de 1 à 4 module déjà (le manuel, table 4.17 : aucun décalage de 0 à 4).
+- Attaque lente trop rapide : à AR 2, Kronos fait deux pas en 2 ms (280H vers 233H) au lieu d'au plus un
+  pas toutes les 4096 échantillons.

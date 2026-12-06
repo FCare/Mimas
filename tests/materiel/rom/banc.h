@@ -108,6 +108,7 @@ void tests_smpc(void);
 void tests_smpc_fin(void);   // fin du script du SMPC (CDOFF, CDON), après le CD et le SCSP
 void tests_cd(void);
 void tests_scsp(void);
+void tests_scsp_tranches(void);   // rom/scsp_tranche.c : sortie des tranches par le DSP (EFREG0)
 void tests_sh2(void);
 void tests_esclave(void);   // rom/esclave.c : SH-2 esclave (SSHON, SSHOFF, MINIT, SINIT)
 void tests_scu(void);    // rom/scu.c : minuteries de la SCU dans la machine    // rom/sh2.c : DIVU, DMAC, FRT du SH7604   // rom/scsp.c : SCSP vu du SH-2 (mémoire du son, minuteries)     // rom/cd.c : bloc CD (commandes et réponses)   // rom/smpc.c : commandes du SMPC contre le SMPC de MiSTer simulé
