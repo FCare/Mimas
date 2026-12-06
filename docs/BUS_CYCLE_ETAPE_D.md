@@ -185,13 +185,15 @@ Temps « SH-2+SCU » (`KRONOS_TIMING=1`), machine partagée avec d'autres fils (
 | Sega Rally, 1200 | 24,6 s | 12,5 s | identiques jusqu'à l'image 1174 | 4,4 s |
 | Burning Rangers, 1500 | 29,5 s | 25,5 s | identiques jusqu'à l'image 885 | – |
 
-Divergences qui restent (première instruction différente relevée par `KRONOS_ITRACE`) : Sega Rally
-image 1175 et Burning Rangers image 886, toutes deux sur le partage du bus entre les deux SH-2.
-Dans les deux cas, le mode exact laisse passer sur le bus l'accès du maître avant celui de
-l'esclave alors que l'instruction de l'esclave commence plus tôt (Sega Rally : esclave 0x06017AE6 à
-28129, maître 0x06010280 à 28133 ; référence 19 et 29 cycles, mode exact 34 et 17). Cause non
-trouvée ; piste : un accès de l'esclave rejoué par `ExecSave` (DMA de la SCU en cours) ou dont la
-fenêtre s'est arrêtée au milieu de l'instruction, ce qui ferait avancer son temps sans son accès.
+Troisième cause, trouvée après la fusion (Sega Rally, image 1177 ; Burning Rangers, image 884) :
+une écriture d'un SH-2 vers la capture d'entrée du FRT de l'autre (0x21000000 / 0x21800000)
+allongeait de 10 cycles la tranche de celui qui écrit (réglage ancien de Kronos, pour Scorcher). La
+tranche du mode exact étant plus longue que celle de la référence, le maître exécutait une
+instruction de plus avant l'esclave et prenait le bus avant lui. Avec le bus partagé, plus
+d'allongement : l'ordre reste celui des instants de départ. Outils : `KRONOS_ETRACE=image:de:à`
+(décisions du mode exact) et `KRONOS_BTRACE` (prises du bus). Après correction, Sega Rally et
+Burning Rangers (1500 images) sont identiques à la référence (24,2 s contre 37,5 s, et 29,8 s
+contre 41,1 s).
 
 Mode par défaut, huit jeux, 3000 images, somme des temps SH-2+SCU : 111,7 s avant, 114,7 s après
 (dans le bruit de la machine chargée). Chemin court des succès de cache (`SH2CacheReadFast`), Sega Rally, 1500 images, deux passes :

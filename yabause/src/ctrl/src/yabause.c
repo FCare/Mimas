@@ -1067,6 +1067,10 @@ static void exactWindow(SH2_struct *sh, u32 limit) {
       n = 1;
     g_exact_break = 0;
     { const u32 c0 = sh2Now(sh);
+      { static int et = -1; static u32 ef, e0, e1;
+        if (et < 0) { const char *e = getenv("KRONOS_ETRACE"); et = e && sscanf(e, "%u:%u:%u", &ef, &e0, &e1) == 3; }
+        if (et && yabsys.frame_count == ef && c0 >= e0 && c0 <= e1)
+          fprintf(stderr, "[exact]     SH2Exec(%s, %u) à %u, cycles %u, frameOff %d, PC %08x, bloqué %d, ExecSave %d\n", sh->isslave ? "esclave" : "maître", n, c0, sh->cycles, sh->frameOff, sh->regs.PC, sh->isBlocked, (sh->blockingMask & A_BUS_ACCESS) != 0); }
       SH2Exec(sh, n);
       exact_stats[sh->isslave][0]++; exact_stats[sh->isslave][1] += sh2Now(sh) - c0; }
     if (g_exact_break) return;

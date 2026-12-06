@@ -2554,7 +2554,11 @@ void FASTCALL MSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, 
    //Ensure there is some delay between input capture flag and effective interrupt handling
    //Docs says it takes around 4 instructions to accept an interrupt
    //And some games like Scorcher are using this delay to write some usefull values for the slave
-   if ((context->target_cycles - context->cycles)<10) context->target_cycles += 10;
+   /* Bus partagé (référence à un cycle, mode exact) : pas d'allongement de la tranche de celui qui
+      écrit ; l'ordre des instructions des deux SH-2 reste celui de leurs instants de départ (sinon le
+      mode exact, dont la tranche est plus longue que celle de la référence, divergeait : Sega Rally,
+      image 1177, où le maître écrit en 0x21000000 juste avant un défaut de cache). */
+   if (!g_bus_arb && (context->target_cycles - context->cycles)<10) context->target_cycles += 10;
    SH2EvaluateInterrupt(MSH2);
 
 }
@@ -2575,7 +2579,11 @@ void FASTCALL SSH2InputCaptureWriteWord(SH2_struct *context, UNUSED u8* memory, 
    //Ensure there is some delay between input capture flag and effective interrupt handling
    //Docs says it takes around 4 instructions to accept an interrupt
    //And some games like Scorcher are using this delay to write some usefull values for the slave
-   if ((context->target_cycles - context->cycles)<10) context->target_cycles += 10;
+   /* Bus partagé (référence à un cycle, mode exact) : pas d'allongement de la tranche de celui qui
+      écrit ; l'ordre des instructions des deux SH-2 reste celui de leurs instants de départ (sinon le
+      mode exact, dont la tranche est plus longue que celle de la référence, divergeait : Sega Rally,
+      image 1177, où le maître écrit en 0x21000000 juste avant un défaut de cache). */
+   if (!g_bus_arb && (context->target_cycles - context->cycles)<10) context->target_cycles += 10;
    SH2EvaluateInterrupt(SSH2);
 }
 
