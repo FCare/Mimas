@@ -256,7 +256,9 @@ void vk_vdp1_sync(void) {
     g_tm_vdp1_sync_ns += (unsigned long long)(b.tv_sec - a.tv_sec) * 1000000000ull + (b.tv_nsec - a.tv_nsec);
     g_vdp1_syncs_waited++;
   }
-  if (!started) vk1x_flush_lot();
+  /* lot du tracé exact encore ouvert (le fil VDP1, inactif maintenant, ne le clôt qu'à la fin
+     de la liste ou sur demande) : il part avant tout ce qui suit */
+  vk1x_flush_lot();
   if (Vdp1Regs) memcpy(&vk1_regs_cur, Vdp1Regs, sizeof(Vdp1));
   if (Vdp2Regs) vk1_vdp2_cur.SPCTL = Vdp2Regs->SPCTL;
 }

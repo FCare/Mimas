@@ -173,6 +173,8 @@ static void vk1x_disp(VkCommandBuffer cmd, int id, int frame, const Vk1xPush* pc
 }
 
 int vk1x_lot_vide(void) { return X.n_lines == 0; }
+/* vdp1_backend_init : images recréées, descripteurs à refaire */
+static void vk1x_images_changees(void) { X.vue[0] = X.vue[1] = VK_NULL_HANDLE; }
 
 /* Clôture du lot : tout ce qui a été rangé part vers le GPU, dans l'ordre. */
 void vk1x_flush_lot(void) {
@@ -182,6 +184,15 @@ void vk1x_flush_lot(void) {
   if (!vk1x_init() || !vk1x_tampon_ok()) { X.n_cmds = X.n_lines = 0; return; }
   X.lots++;
   X.lignes += X.n_lines;
+  /* écritures du processeur dans le tampon en attente (texture d'accès) : posées avant le
+     tracé, comme le fait vdp1_add pour l'ancien tracé */
+  if (_Ygl->vdp1IsNotEmpty[X.frame] != -1) {
+    const int d = _Ygl->drawframe;
+    _Ygl->drawframe = X.frame;
+    vdp1_write();
+    _Ygl->drawframe = d;
+    _Ygl->vdp1IsNotEmpty[X.frame] = -1;
+  }
   vdp1_upload_ram();
   vk1x_copier(&X.cmds, X.lot_cmds, (VkDeviceSize)X.n_cmds * sizeof(V1xCmd));
   vk1x_copier(&X.lines, X.lot_lines, (VkDeviceSize)X.n_lines * sizeof(V1xLigne));

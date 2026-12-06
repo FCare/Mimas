@@ -1942,7 +1942,10 @@ void Vdp1StateSync(StateIO *io)
       for (k = 0; k < 16; k++) ST16(io, g_v1x_etat.clt[k]);
       ST16(io, g_v1x_etat.fifo[0]); ST16(io, g_v1x_etat.fifo[1]);
       STS32(io, g_v1x_etat.hss_en); ST32(io, g_v1x_etat.clip_h);
+      // tracé exact actif pour la liste en cours : déduit du rendu en place (pas sauvé)
+      if (io->loading) v1x_on = g_v1x_actif && g_v1x_cmd_hook && g_v1x_ligne_hook && g_v1x_actif();
    } else if (io->loading) {
+      v1x_on = g_v1x_actif && g_v1x_cmd_hook && g_v1x_ligne_hook && g_v1x_actif();
       v1x_etat_init(&g_v1x_etat);
       g_v1x_etat.ux1 = (s16)(Vdp1Regs->userclipX1 & 0x3FF); g_v1x_etat.uy1 = (s16)(Vdp1Regs->userclipY1 & 0x3FF);
       g_v1x_etat.ux2 = (s16)(Vdp1Regs->userclipX2 & 0x3FF); g_v1x_etat.uy2 = (s16)(Vdp1Regs->userclipY2 & 0x3FF);
