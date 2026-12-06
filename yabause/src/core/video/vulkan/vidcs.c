@@ -4322,7 +4322,10 @@ static void vk_line_capture(int L) {
       vk_cap_back[p] = ((u32)ca << 24) | ((u32)(cb & 0xFF) << 16) | ((u32)(cg & 0xFF) << 8) | (cr & 0xFF);
     } else {
       dot = Vdp2RamReadWord(NULL, Vdp2Ram, scrAddr);
-      vk_cap_back[p] = ((u32)(0xF8 | NONE) << 24) | ((u32)(((dot & 0x7C00) >> 10) << 3) << 16) |
+      /* rapport de calcul du fond (BKCCRT), qui sert quand le fond est la deuxième image en mode
+         « rapport de la deuxième image » (manuel 12.1, registre CCRLB ; MiSTer, VDP2.sv, BKCCRT) :
+         il n'était appliqué qu'au fond par ligne */
+      vk_cap_back[p] = ((u32)(((~r->CCRLB & 0x1F00) >> 5) | NONE) << 24) | ((u32)(((dot & 0x7C00) >> 10) << 3) << 16) |
                        ((u32)(((dot & 0x3E0) >> 5) << 3) << 8) | (u32)((dot & 0x1F) << 3);
     }
     vk_cap_lncl[p] = Vdp2ColorRamGetLineColor(Vdp2RamReadWord(NULL, Vdp2Ram, lcAddr + ((r->LCTA.part.U & 0x8000) ? 2 * p : 0)), lcAlpha);
