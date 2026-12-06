@@ -5,7 +5,8 @@ non), se recharge de façon déterministe (la suite est bit à bit celle de l'ex
 continué) et reste petit.
 
 Extension des fichiers : `.kss`. L'ancienne extension `.yss` et l'ancien format de Yabause
-ne sont plus ni écrits ni lus.
+ne sont plus ni écrits ni lus par l'émulateur ; `outils/yss2kss.py` en convertit une partie
+(voir plus bas).
 
 ## Usage
 
@@ -23,8 +24,15 @@ outils/kss.py diff a.kss b.kss
 outils/kss.py extraire a.kss dossier/
 
 # Test : déterminisme du chargement et aller-retour, recompilateur et interpréteur
+# (au plus PARALLELE=2 essais en même temps, 1,3 Go chacun ; dossier dans ~/.cache, pas /tmp)
 frontend/test/savestate.sh <dossier> [N, défaut 900] [K, défaut 300] [jeu...]
+
+# Ancienne sauvegarde .yss : conversion par-dessus une vraie sauvegarde .kss du même jeu
+outils/yss2kss.py ancien.yss modele.kss sortie.kss
 ```
+
+Le test échoue sur tout écart, y compris la première image après le chargement : chaque
+ligne compare l'empreinte de chaque section, de l'image affichée et du son.
 
 Les frontaux libretro passent par `retro_serialize` / `retro_unserialize`. `kronos-run
 --state-trace <fichier>` écrit à chaque image l'empreinte de l'état par section, de l'image
@@ -63,7 +71,7 @@ l'en-tête sans l'émulateur).
 | 108 | 4 | taille du fichier |
 | 112 | 4 | empreinte de l'état : CRC32 des couples (étiquette, CRC de section) |
 | 116 | 32 | branche git |
-| 148 | 8 | réservé |
+| 148 | 8 | réservé (« YSS » : fichier converti par `outils/yss2kss.py`) |
 | 156 | 4 | CRC32 des 156 octets précédents |
 
 Identité git : `outils/git-info.sh`, lancé par la cible CMake `kronos_git_info` **à chaque
@@ -89,8 +97,9 @@ zstd ni LZ4 n'y sont. Fin de fichier : `KSSE` + CRC32 de tout ce qui précède.
 | `SCSP` | 68000 (état du cœur Musashi), voix, registres, DSP, RAM son, son du CD en attente, avancement dans l'image |
 | `SCU ` | registres, minuteries, interruptions, moteur de DMA, DSP |
 | `SMPC` | registres, INTBACK en cours, ports, horloge |
-| `VDP1` | registres, VRAM, avancement du tracé, les deux tampons d'image (16 bits, 512 x 256) et leurs drapeaux |
+| `VDP1` | registres, VRAM, avancement du tracé, les deux tampons d'image (16 bits, 512 x 256) et leurs drapeaux ; version 2 : les textures du rendu telles quelles (tampons et maillages) |
 | `VDP2` | les 131 registres, VRAM, CRAM, cycles d'accès, parité de trame |
+| `AFFI` | image affichée (RGBA), seulement en entrelacé double densité ; hors de l'empreinte de l'état |
 
 Chaque unité a une fonction `XxxStateSync(StateIO *)` qui sert à l'écriture **et** à la
 lecture. Macros : `ST8/16/32/64`, `STS8/16/32/64` (signés), `STBYTES`, `STA16/32`
@@ -111,6 +120,20 @@ est refusé. La version du **format** ne change que si l'en-tête ou le conteneu
   (`ScspHorizonIdle`), tracé du VDP1 terminé (`vk_vdp1_sync`).
 - **Écrire un état ne change rien à la machine** : `kronos-run --state-trace` le fait à
   chaque image dans le test.
+- **Première image exacte** : la première image après un chargement est celle de
+  l'exécution qui a continué. Trois choses du rendu y contribuent :
+  - au chargement, la préparation des plans par lignes est mise en route et la résolution
+    est mise en place avant la première ligne (avant, elles ne l'étaient qu'à la fin de la
+    première image, tracée alors d'après l'état de fin d'image) ; la VRAM des plans NBG du
+    GPU est remplie par le relevé de la ligne 0 au lieu de la VRAM de fin d'image ;
+  - les textures du VDP1 sont écrites telles quelles (section VDP1 version 2) : en haute
+    résolution entrelacée elles font 1024 x 512 et contiennent les deux trames, ce que le
+    tampon de 16 bits de 512 x 256 ne peut pas porter ; les canaux bleu et alpha gardent la
+    précision étendue du Gouraud ;
+  - en entrelacé double densité chaque image ne compose qu'une trame, l'autre est celle de
+    l'image précédente : la sortie affichée est gardée dans la section `AFFI`. Ce n'est pas
+    un état de la machine (comme la trame que garde l'écran) : elle n'entre pas dans
+    l'empreinte de l'état et n'est pas relue par `--state-trace`.
 - **État dérivé non écrit** : code décodé des SH-2, blocs du recompilateur, décodage du
   programme du DSP de la SCU, textures, état Vulkan, copies des registres du VDP2 par ligne.
   Au chargement la table de code décodé est vidée, puis ses crochets (retour
@@ -126,6 +149,19 @@ est refusé. La version du **format** ne change que si l'en-tête ou le conteneu
   après l'état, c'est voulu.
 - RAM, CRAM, registres du SCSP et lignes de cache sont écrits dans la disposition mémoire
   d'un hôte petit-boutiste (x86-64, ARM64) ; un fichier d'un hôte gros-boutiste est refusé.
+
+## Convertir une ancienne sauvegarde .yss
+
+`outils/yss2kss.py ancien.yss modele.kss sortie.kss`, hors de l'émulateur. Le `.yss` écrivait
+des structures C brutes dont la disposition a changé d'une version à l'autre, et ne dit pas
+de quel jeu il vient : on part d'une vraie sauvegarde `.kss` du même jeu (le modèle, qui
+donne l'en-tête et tout ce qui n'est pas converti) et on y recopie ce qui se lit sans
+ambiguïté : RAM haute et basse, VDP2 (registres, VRAM, CRAM, mode de couleur), VDP1
+(registres, VRAM ; tampons d'image remis à zéro), registres des processeurs des deux SH-2.
+Le reste (modules internes des SH-2, SCU, SMPC, son, CD, cartouche, ligne de temps) vient du
+modèle : le fichier sert à examiner un affichage, la suite de l'émulation n'est pas garantie.
+L'en-tête porte « YSS » dans son champ réservé (décalage 148). `--essai <dossier des
+archives> <dossier de modèles>` passe tous les `.yss` des tickets.
 
 ## Ce que l'ancien format (YSS, hérité de Yabause) avait de faible
 
@@ -177,14 +213,13 @@ est refusé. La version du **format** ne change que si l'en-tête ou le conteneu
 
 ## Limites connues
 
-- **Premières images affichées** : ce que le rendu garde d'une image à l'autre n'est pas dans
-  le fichier. Dans Panzer Dragoon II Zwei et Burning Rangers la première image affichée
-  après un chargement diffère de l'exécution continue ; en entrelacé double densité (Virtua
-  Fighter 2, 704 x 448) les trois premières (trame précédente). Dans ces cas l'état de la
-  machine et le son sont identiques dès la première image, et l'affichage ensuite. La cause
-  exacte n'a pas été cherchée pour les deux premiers jeux.
-- Couche de maillage amélioré du VDP1 et résolution interne supérieure à 1x : les tampons
-  du VDP1 sont écrits en 512 x 256 ; non essayé au-delà de la résolution d'origine.
+- Résolution interne supérieure à 1x : les textures du VDP1 sont écrites à leur taille ; un
+  fichier relu avec une autre résolution interne ne garde que le tampon de 16 bits (message
+  au chargement). La sortie `AFFI` est ignorée si sa taille n'est pas celle de la sortie.
+  Non essayé au-delà de la résolution d'origine.
+- Changement de résolution en cours de jeu (hors sauvegarde) : la recréation des textures
+  du VDP1 passe par le tampon de 16 bits de 512 x 256, qui ne porte pas les deux trames de la
+  haute résolution entrelacée. Défaut du rendu, sans rapport avec les sauvegardes.
 - ST-V (`stv.c` : ports, EEPROM, protection), modem, périphériques autres que les ports du
   SMPC : pas dans le fichier. État du plateau du lecteur (ouvert ou fermé) : pas écrit.
 - Code décodé « hors mémoire » (zone 8 de la table) : remis à neuf au chargement ; ne compte
@@ -194,26 +229,31 @@ est refusé. La version du **format** ne change que si l'en-tête ou le conteneu
   mesuré pour le retour arrière des frontaux libretro.
 - Hôte gros-boutiste : RAM à convertir, non fait (aucun hôte visé ne l'est).
 
-## Résultats (6 décembre 2026, commit 2c872f41d et suivants)
+## Résultats (6 décembre 2026, commits 578edc262 et 81233a39f)
 
-`frontend/test/savestate.sh`, recompilateur et interpréteur, sauvegarde à l'image N puis
-K images comparées (empreinte de chaque section, de l'image et du son) :
+`frontend/test/savestate.sh`, recompilateur et interpréteur : sauvegarde à l'image N, puis
+K images comparées une à une (empreinte de chaque section, de l'image affichée et du son),
+première image comprise, et aller-retour sauver → charger → sauver.
 
 | Essai | Jeux | Résultat |
 |---|---|---|
-| N = 200, K = 200 (animation du BIOS) | Virtua Fighter 2, Guardian Heroes, Sonic R | identiques, aller-retour identique |
-| N = 3000, K = 300 | Quake, Grandia, X-Men vs. Street Fighter (cartouche 1M), Sonic R, Mass Destruction, Radiant Silvergun, Doom | identiques, aller-retour identique |
-| N = 3000, K = 300 | Panzer Dragoon II Zwei, Burning Rangers | état et son identiques ; seule la première image affichée diffère (limite connue) |
-| N = 4000, K = 300 | NiGHTS, Daytona USA, Guardian Heroes, Sega Rally, Virtual Hydlide, Alone in the Dark, 3D Baseball | identiques, aller-retour identique |
-| N = 4000, K = 300 | Virtua Fighter 2 (704 x 448 entrelacé) | état et son identiques ; les trois premières images affichées diffèrent (limite connue) |
+| N = 200, K = 100 (animation du BIOS) | Sonic R | identique, aller-retour identique |
+| N = 3000, K = 100 | NiGHTS, Daytona USA, Guardian Heroes, Virtua Fighter 2 (704 x 448 entrelacé), Sega Rally, Virtual Hydlide, Alone in the Dark, 3D Baseball, Panzer Dragoon II Zwei, Quake, Grandia (1M), X-Men vs. Street Fighter (1M), Sonic R, Burning Rangers (704 x 448 entrelacé), Mass Destruction, Radiant Silvergun, Doom | les 34 essais identiques dès la première image, aller-retour identique |
 
-Les deux cœurs donnent les mêmes résultats sur chaque jeu. Écrire l'empreinte de l'état à
-chaque image ne change ni l'image finale ni le son (VF2, Daytona, NiGHTS, 3000 images).
+Écrire l'empreinte de l'état à chaque image ne change ni l'image finale ni le son.
 
-Taille : 0,7 à 3,6 Mo, typiquement 1,7 à 2,2 Mo en jeu (environ 1 Mo pendant l'animation du
-BIOS) pour 5,7 Mo d'état décompressé ; les plus grosses sections compressées sont le SCSP
-(RAM son), la RAM et les tampons du VDP1.
+Taille : 0,7 à 3,6 Mo, typiquement 1,7 à 2,3 Mo en jeu (1 Mo pendant l'animation du BIOS) ;
+les plus grosses sections compressées sont le SCSP (RAM son), la RAM, le VDP1 (textures) et
+le VDP2. Mémoire d'un kronos-run : 1,3 Go au plus, que l'on sauve, charge ou trace (comme
+`modernisation` b6fd2a833 sans sauvegarde).
 
 Non-régression : les 8 jeux du tableau de référence (6000 images) ont l'empreinte de
 `modernisation` b6fd2a833 ; bancs SH-2, SCU, DSP de la SCU, 68000, DSP du SCSP et banc
 matériel identiques à leurs références.
+
+Convertisseur : les 432 `.yss` des tickets se lisent (`--essai`). Cinq d'entre eux, dont le
+jeu est dans la campagne (Burning Rangers, tickets 1158 et 1297 ; Grandia, tickets 1350, 1432
+et 903), ont été convertis sur un modèle et chargés : la première image montre bien les plans
+du `.yss` (Burning Rangers), mais la suite repart de l'état du modèle pour ce qui n'est pas
+converti, et le ticket 1432 donne une image incohérente. C'est un outil d'examen, pas une
+reprise de partie.
