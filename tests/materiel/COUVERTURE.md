@@ -110,7 +110,7 @@ contenu, avec le même procédé.
 | Sujet | Méthode | État |
 |---|---|---|
 | Commandes (MSHON, SSHON/OFF, SNDON/OFF, CDON/OFF, SYSRES, CKCHG, INTBACK, SETTIME, SETSMEM, NMIREQ, RESENAB/DISA) : SF, SR, OREG, durées | V, T | commencé (`rom/smpc.c`, 33 vérifications : SETSMEM, SETTIME, INTBACK état, RESENAB/DISA, SSHOFF, SNDON/OFF, durées), attendus du SMPC de MiSTer simulé (HMCS400 et son programme) ; SSHON, CDOFF et CDON (en fin de banc) faits ; restent CKCHG, NMIREQ, SYSRES (ils relancent des processeurs ou la machine) |
-| INTBACK : état, périphériques, suite et arrêt ; manette numérique, modes directs des ports | V | à faire |
+| INTBACK : état, périphériques, suite et arrêt ; manette numérique, modes directs des ports | V | fait d'après le manuel (manettes au repos par INTBACK en 15 octets et en 0 octet, SR, mode direct du SH-2) |
 
 ## SCSP et 68000 (ST-077-R2)
 

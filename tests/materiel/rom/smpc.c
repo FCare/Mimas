@@ -82,8 +82,37 @@ void tests_smpc(void) {
     SMPC(0x63) = 1; SMPC(0x1F) = 0x10;
     for (k = 0; k < 4; k++) attente_vblank();
     for (i = 0; i < 8; i++) bm_verifie(noms[i], attendu[i], SMPC(0x21 + i * 2));
+    bm_verifie("MANETTES SR", 0xC0, SMPC(0x61));      // SR : 1, PDL = 1 (première donnée), NPE = 0, ports en 15 octets
     // fin : arrêt de la demande (IREG0 bit 6)
     SMPC(0x01) = 0x40;
     for (k = 0; k < 2; k++) attente_vblank();
+    // port 1 en mode 0 octet (P1MD = 11) : ses données sont retirées, OREG0 commence par le port 2 (figure 3.11)
+    while (SMPC(0x63) & 1) {}
+    SMPC(0x01) = 0x00; SMPC(0x03) = 0x0B; SMPC(0x05) = 0xF0;
+    SMPC(0x63) = 1; SMPC(0x1F) = 0x10;
+    for (k = 0; k < 4; k++) attente_vblank();
+    bm_verifie("MANETTES 0 OCTET ETAT", 0xF1, SMPC(0x21));
+    bm_verifie("MANETTES 0 OCTET ID", 0x02, SMPC(0x23));
+    bm_verifie("MANETTES 0 OCTET SR", 0xC3, SMPC(0x61));
+    SMPC(0x01) = 0x40;
+    for (k = 0; k < 2; k++) attente_vblank();
+  }
+  // mode direct du SH-2 (IOSEL1 = 1, DDR1 : TH et TR en sortie) : manette standard au repos, table 3.36 :
+  // TH TR = 11 -> TL, L, 1, 0, 0 ; 01 -> haut, bas, gauche, droite ; 10 -> Start, A, C, B ; 00 -> R, X, Y, Z
+  {
+    static const u8 sel[4] = {0x60, 0x20, 0x40, 0x00}, att[4] = {0x1C, 0x1F, 0x1F, 0x1F};
+    static const char *noms[4] = {"DIRECT TH 1 TR 1", "DIRECT TH 0 TR 1", "DIRECT TH 1 TR 0", "DIRECT TH 0 TR 0"};
+    u32 i, j;
+    bm_ref("SMPC DIRECT");
+    SMPC(0x7D) = 0x01;                                   // IOSEL1
+    SMPC(0x79) = 0x60;                                   // DDR1 : TH, TR en sortie
+    for (i = 0; i < 4; i++) {
+      SMPC(0x75) = sel[i];
+      for (j = 0; j < 2000; j++) {}                      // le manuel demande d'attendre la réponse (2 µs)
+      bm_verifie(noms[i], att[i], SMPC(0x75) & 0x1F);
+    }
+    SMPC(0x75) = 0x60;
+    SMPC(0x79) = 0x00;
+    SMPC(0x7D) = 0x00;
   }
 }

@@ -739,3 +739,12 @@ points) et s'écarte de 1520 points en entrelacé simple ; il est conforme en 22
 Contrôle ajouté dans `barres()` (« BARRES DANS LE TAMPON ») : le tampon de tracé relu doit porter la
 première barre. Il a montré qu'une passe partielle sans la tranche 1 laisse le VDP1 sans tracé (ses
 sprites restent ceux d'avant) ; en passe complète, les 20 contrôles sont conformes.
+
+### Manettes d'après le manuel du SMPC (6 décembre)
+
+Sur la décision de Francois (« suivre la doc » : aucun émulateur, MiSTer compris, ne gère bien les
+manettes), les manettes se vérifient d'après le manuel ST-169. Ajoutés : SR après un INTBACK des
+périphériques (C0H : PDL = 1, NPE = 0, ports en 15 octets), port 1 en mode 0 octet (figure 3.11 : les
+données du port 1 sont retirées, OREG0 commence par le port 2 ; SR = C3H), et le mode direct du SH-2
+(IOSEL1, TH et TR en sortie, table 3.36 : les quatre quartets d'une manette standard au repos).
+Kronos est conforme partout, sauf SR en mode 0 octet (C0H : les bits P1MD n'y sont pas reportés).
