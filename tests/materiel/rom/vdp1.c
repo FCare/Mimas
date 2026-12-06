@@ -167,6 +167,8 @@ static void trace_verifie(const char *nom) { trace(); verifie(nom); }
 
 // ---- calculs de couleur du manuel (6.x « Color Calculation ») ---------------------------
 static u16 demi(u16 c) { return (u16)((c & 0x8000) | ((c & 0x7BDE) >> 1)); }
+// Demi-transparence : le manuel corrigé écrit « one half (average) the sum », soit (a + b) / 2, comme
+// Mednafen ; MiSTer prend a/2 + b/2. Règle de Francois : un manuel clair l'emporte sur MiSTer seul.
 static u16 moyenne(u16 a, u16 b) {
   u32 r = ((a & 31) + (b & 31)) >> 1, v = (((a >> 5) & 31) + ((b >> 5) & 31)) >> 1, bl = (((a >> 10) & 31) + ((b >> 10) & 31)) >> 1;
   return (u16)((a & 0x8000) | (bl << 10) | (v << 5) | r);
@@ -281,7 +283,12 @@ static void polygones(void) {
 
   debut(0);
   figure(LIGNE, ECD | SPD, 0xFFFF, 2, 2, 15, 15, 0, 0, 0, 0);
+  // le VDP1 de MiSTer ajoute à chaque pas en diagonale un point d'anticrénelage, ici sous la
+  // diagonale, en (i, i - 1). Le manuel (1, « Anti-aliasing ») ne le décrit que pour les sprites
+  // déformés et les polygones et ne dit rien des lignes : il n'est pas clair, MiSTer fait foi
+  // (Mednafen n'en met pas sur les lignes).
   for (i = 2; i <= 15; i++) att_point(i, i, 0xFFFF);
+  for (i = 3; i <= 15; i++) att_point(i, i - 1, 0xFFFF);
   trace_verifie("LIGNE DIAGONALE 45");
 
   bm_ref("VDP1 7.8");

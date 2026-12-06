@@ -443,6 +443,7 @@ static u32 rafale(scudspregs_struct *s, u32 n) {
 void ScuDspRun(u32 sh2_cycles) {
   scudspregs_struct *s = ScuDsp;
   u32 n = sh2_cycles + s->demi_cycle;
+  int fait = 0;   // un pas ou une attente de DMA a eu lieu pendant cet appel
   s->demi_cycle = n & 1;
   n >>= 1;
   while (n) {
@@ -455,18 +456,27 @@ void ScuDspRun(u32 sh2_cycles) {
         attend = !(cur->classe == K_MVI && cur->cond && !condition(s, cur->cond));   // un MVI non pris ne touche à rien
       if (attend) {
         const u32 saut = (u32)s->dma_reste < n ? (u32)s->dma_reste : n;
-        n -= saut; s->dma_reste -= (s32)saut;
+        n -= saut; s->dma_reste -= (s32)saut; fait = 1;
         if (s->dma_reste <= 0) fin_dma(s);
         continue;
       }
-      pas(s);
+      pas(s); fait = 1;
       n--;
       if (s->fT0 && --s->dma_reste <= 0) fin_dma(s);
       continue;
     }
-    if (!marche) return;
+    if (!marche) {
+      /* Le DSP s'est arrêté (fin de programme, fin du DMA programme arrêté) pendant cet appel : la
+         SCU ne l'appelle plus ensuite, et appelée cycle par cycle (ordonnanceur à un cycle) elle
+         aurait laissé le demi-cycle à zéro au pas qui l'arrête. Le reste de la tranche ne compte
+         pas : ScuExec(a) puis ScuExec(b) donne alors la même chose que ScuExec(a + b) (mode exact,
+         docs/BUS_CYCLE_ETAPE_D.md ; Burning Rangers divergeait à l'image 344). */
+      if (fait) s->demi_cycle = 0;
+      return;
+    }
     if (s->fEX && !s->ic_latch) n = rafale(s, n);
     else { pas(s); n--; }
+    fait = 1;
   }
 }
 

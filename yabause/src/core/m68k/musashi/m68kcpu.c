@@ -48,6 +48,120 @@
 
 int  m68ki_initial_cycles;
 int  m68ki_remaining_cycles = 0;                     /* Number of clocks remaining */
+
+/* ------------------------------------------------------------------------ */
+/* Kronos : interruptions au cycle près (décembre 2026).
+ *
+ * Règles relevées sur FX68K (68000 du cœur MiSTer, tiré du microcode du vrai 68000) simulé
+ * par Verilator, branché comme sur la Saturn (autovecteur par VPA), par tests/m68k/mister/irq.cpp :
+ *  - un niveau apparu sur IPL à la date T est pris à la fin de la première instruction dont le
+ *    dernier cycle de bus commence à T + 2 ou après (le plus souvent le préchargement final ;
+ *    pour MULU, DIVU, les décalages par registre... il a lieu avant le calcul : table
+ *    m68ki_dernier_bus, tirée de FX68K par tests/m68k/dernier_bus.py) ;
+ *  - arrêté par STOP, le 68000 regarde IPL tous les 4 cycles depuis la fin du STOP : la prise
+ *    commence au premier de ces instants qui suit T + 6 ;
+ *  - le cycle d'acquittement commence 12 cycles après le début du traitement ; c'est un cycle
+ *    synchrone (VPA) qui se termine sur l'horloge E (période 10 cycles, comptée depuis la
+ *    remise à zéro) ; le traitement finit M68KI_IRQ_APRES cycles plus tard.
+ * L'horloge du 68000 (m68ki_clock) est comptée depuis m68k_pulse_reset. */
+unsigned long long m68ki_clock = 0;
+int                m68ki_in_execute = 0;
+int                m68ki_instr_start = 0;
+long long          m68ki_ipl_time = 0;
+int                m68ki_irq_check = 0;
+int                m68ki_nmi = 0;
+unsigned long long m68ki_stop_clock = 0;
+/* Par opcode : bit 15 à 1, date du début du dernier cycle de bus depuis le début de
+ * l'instruction (bits 0-14) ; bit 15 à 0, cycles entre ce début et la fin de l'instruction.
+ * Par défaut 4 : préchargement final. */
+unsigned short     m68ki_dernier_bus[0x10000];
+
+#define M68KI_IRQ_IACK   12   /* début du cycle d'acquittement depuis le début du traitement */
+#define M68KI_IRQ_EPHASE 4    /* phase de E : le cycle synchrone finit à une date d'horloge = M68KI_IRQ_EPHASE (mod 10) */
+#define M68KI_IRQ_APRES  37   /* du bout du cycle d'acquittement à la fin du traitement */
+
+unsigned long long m68ki_now(void)
+{
+	if(m68ki_in_execute)
+		return m68ki_clock + (unsigned long long)(m68ki_initial_cycles - GET_CYCLES());
+	return m68ki_clock + CPU_INT_CYCLES;
+}
+
+/* Attente avant le début du traitement (68000 arrêté par STOP), comptée avec lui. */
+uint m68ki_irq_delay = 0;
+
+/* Durée du traitement d'une interruption qui commence maintenant (plus l'attente). */
+uint m68ki_interrupt_cycles(void)
+{
+	const uint delay = m68ki_irq_delay;
+	const unsigned long long b = m68ki_now() + delay;
+	unsigned long long y = b + M68KI_IRQ_IACK;
+	m68ki_irq_delay = 0;
+	while((y % 10) != M68KI_IRQ_EPHASE)
+		y++;
+	return delay + (uint)(y + M68KI_IRQ_APRES - b);
+}
+
+/* Date du début du dernier cycle de bus de l'instruction ir commencée à start et finie à end. */
+static unsigned long long m68ki_last_bus(int ir, unsigned long long start, unsigned long long end)
+{
+	const unsigned v = m68ki_dernier_bus[ir & 0xFFFF];
+	if(v & 0x8000)
+		return start + (v & 0x7FFF);
+	return end - v;
+}
+
+static void m68ki_take_interrupt(void)
+{
+	const uint level = CPU_INT_LEVEL >> 8;
+	m68ki_irq_check = 0;
+	if(m68ki_nmi)
+	{
+		m68ki_nmi = 0;
+		m68ki_exception_interrupt(7);
+	}
+	else if(CPU_INT_LEVEL > FLAG_INT_MASK)
+		m68ki_exception_interrupt(level);
+}
+
+/* Une frontière d'instruction : faut-il prendre l'interruption en attente ? last_ir : opcode
+ * de l'instruction qui vient de finir (-1 : hors de m68k_execute, la dernière exécutée),
+ * last_start : sa date de début. */
+int  m68ki_last_ir = -1;
+unsigned long long m68ki_last_start = 0;
+void m68ki_irq_at_boundary(int last_ir, unsigned long long last_start)
+{
+	const unsigned long long now = m68ki_now();
+	if(!(CPU_INT_LEVEL > FLAG_INT_MASK || m68ki_nmi))
+	{
+		m68ki_irq_check = 0;
+		return;
+	}
+	if(last_ir < 0)
+	{
+		last_ir = m68ki_last_ir;
+		last_start = m68ki_last_start;
+	}
+	if(CPU_STOPPED & STOP_LEVEL_STOP)
+	{
+		/* Arrêté : IPL regardé tous les 4 cycles depuis la fin du STOP. */
+		unsigned long long b = (unsigned long long)(m68ki_ipl_time + 6);
+		if(b < m68ki_stop_clock) b = m68ki_stop_clock;
+		b = m68ki_stop_clock + ((b - m68ki_stop_clock + 3) & ~3ull);
+		if(b < now) b = now;
+		m68ki_irq_delay = (uint)(b - now);
+		m68ki_take_interrupt();
+		m68ki_irq_delay = 0;
+		return;
+	}
+	if(last_ir >= 0 && (long long)m68ki_last_bus(last_ir, last_start, now) < m68ki_ipl_time + 2)
+	{
+		m68ki_irq_check = 1;   /* trop tard pour cette instruction : la suivante */
+		return;
+	}
+	m68ki_take_interrupt();
+}
+/* ------------------------------------------------------------------------ */
 uint m68ki_tracing = 0;
 uint m68ki_address_space;
 
@@ -636,6 +750,175 @@ void m68k_set_cpu_type(unsigned int cpu_type)
 	}
 }
 
+/* ------------------------------------------------------------------------ */
+/* Kronos : erreurs d'adresse (groupe 0) au cycle près, d'après FX68K. */
+uint  m68ki_acc_n = 0;
+uint *m68ki_pi_reg = NULL;
+uint  m68ki_pi_old = 0;
+uint  m68ki_aerr_value = 0;
+uint *m68ki_pd_reg = NULL;
+uint  m68ki_pd_old = 0;
+uint  m68ki_aerr_snap[18];
+uint  m68ki_aerr_addr0 = 0, m68ki_aerr_rw0 = 0;   /* banc : D0-D7, A0-A7, SR au moment de la faute, avant les corrections */
+static uint m68ki_aerr_kind_fetch = 0;   /* la faute vient de la lecture du programme (saut à une adresse impaire) */
+
+typedef struct { void (*handler)(void); unsigned char acc; signed char pc; unsigned short cycles; unsigned short flags; signed char adr; } m68ki_aerr_t;
+/* acc : rang de l'accès fautif (1 = premier accès aux données), 0 : lecture du programme.
+ * pc : PC empilé moins l'adresse de l'instruction. cycles : durée de l'instruction, exception
+ * comprise. flags : M68KI_AE_* (effets faits avant la faute). */
+/* bits 0-1 : N déjà posé d'après la donnée écrite (0 non, 1 taille de l'opération, 2 mot de poids
+ * fort, 3 mot de poids faible) ; bits 2-3 : Z de même ; puis : */
+#define M68KI_AE_VC      0x010  /* V et C déjà remis à 0 */
+#define M68KI_AE_READ    0x020  /* le 68000 lit avant d'écrire (CLR, MOVE depuis SR...) : faute en lecture */
+#define M68KI_AE_UNDO_PD 0x040  /* la prédécrémentation n'est pas encore faite */
+#define M68KI_AE_UNDO_DB 0x080  /* DBcc : le compteur n'est pas encore décrémenté */
+#define M68KI_AE_UNDO_PUSH 0x100 /* JSR : l'adresse de retour n'est pas encore empilée */
+#define M68KI_AE_PC_ADR  0x200  /* PC empilé = adresse fautive (BSR) */
+#define M68KI_AE_PD_HALF 0x400  /* long en -(An) : An n'a reculé que d'un mot */
+#define M68KI_AE_KEEP_PI 0x800  /* la postincrémentation de l'accès fautif est déjà faite */
+#define M68KI_AE_ZCHAIN  0x1000 /* Z = ancien Z et (mot choisi nul), comme une opération en deux mots */
+/* adr : décalage de l'adresse fautive (long en -(An) : mot de poids faible lu d'abord) */
+static const m68ki_aerr_t m68ki_aerr_table[] = {
+#include "m68k_aerr.inc"
+	{ NULL, 0, 0, 0, 0, 0 }
+};
+
+/* Banc : dernière faute (pour apprendre la table). */
+void (*m68ki_aerr_last_handler)(void) = NULL;
+uint m68ki_aerr_data = 0;
+uint m68ki_aerr_last_acc = 0;
+
+void m68ki_aerr_exception(void)
+{
+	uint sr, pc, status, k;
+	const uint ir = REG_IR;
+	void (*h)(void) = m68ki_instruction_jump_table[ir & 0xFFFF];
+	const uint acc = m68ki_aerr_kind_fetch ? 0 : m68ki_acc_n;
+	const m68ki_aerr_t *e = NULL;
+	int used;
+
+	m68ki_aerr_last_handler = h;
+	m68ki_aerr_last_acc = acc;
+	m68ki_aerr_data = m68ki_aerr_value;   /* la pile du traitement réécrit m68ki_aerr_value */
+	for(k = 0; m68ki_aerr_table[k].handler != NULL; k++)
+		if(m68ki_aerr_table[k].handler == h && m68ki_aerr_table[k].acc == acc)
+		{
+			e = &m68ki_aerr_table[k];
+			break;
+		}
+
+	/* If we were processing a bus error, address error, or reset,
+	 * this is a catastrophic failure.
+	 * Halt the CPU
+	 */
+	if(CPU_RUN_MODE == RUN_MODE_BERR_AERR_RESET)
+	{
+		CPU_STOPPED = STOP_LEVEL_HALT;
+		return;
+	}
+	CPU_RUN_MODE = RUN_MODE_BERR_AERR_RESET;
+
+	m68ki_aerr_addr0 = m68ki_aerr_address;
+	m68ki_aerr_rw0 = m68ki_aerr_write_mode;
+	for(k = 0; k < 16; k++) m68ki_aerr_snap[k] = REG_DA[k];
+	m68ki_aerr_snap[16] = REG_A[7];
+	m68ki_aerr_snap[17] = m68ki_get_sr();
+	if(e != NULL && (e->flags & M68KI_AE_UNDO_PD) && m68ki_pd_reg != NULL)
+		*m68ki_pd_reg = m68ki_pd_old;
+	if(e != NULL && (e->flags & M68KI_AE_PD_HALF) && m68ki_pd_reg != NULL)
+		*m68ki_pd_reg = m68ki_pd_old - 2;
+	if(e != NULL && (e->flags & M68KI_AE_UNDO_DB))
+		REG_D[ir & 7] = MASK_OUT_BELOW_16(REG_D[ir & 7]) | MASK_OUT_ABOVE_16(REG_D[ir & 7] + 1);
+	if(e != NULL && (e->flags & M68KI_AE_UNDO_PUSH))
+		REG_A[7] += 4;
+	if(e != NULL && (e->flags & M68KI_AE_READ))
+		m68ki_aerr_write_mode = MODE_READ;
+	if(e != NULL)
+		m68ki_aerr_address += (uint)(int)e->adr;
+	/* l'accès fautif d'une postincrémentation n'a pas incrémenté le registre */
+	if(m68ki_pi_reg != NULL && m68ki_pi_old == m68ki_aerr_addr0 && !m68ki_aerr_kind_fetch && !(e != NULL && (e->flags & M68KI_AE_KEEP_PI)))
+		*m68ki_pi_reg = m68ki_pi_old;
+	if(e != NULL && (e->flags & 0xF))
+	{
+		/* drapeaux N et Z déjà posés par l'instruction (MOVE) d'après la donnée écrite */
+		const uint d = m68ki_aerr_data;
+		const uint sz = ((ir >> 12) & 3) == 1 ? 8 : (((ir >> 12) & 3) == 3 ? 16 : 32);
+		const uint full = sz == 32 ? d : (d & ((1u << sz) - 1));
+		const uint nsrc = e->flags & 3, zsrc = (e->flags >> 2) & 3;
+		if(nsrc)
+			FLAG_N = ((nsrc == 1 ? full >> (sz - 1) : (nsrc == 2 ? d >> 31 : d >> 15)) & 1) ? NFLAG_SET : NFLAG_CLEAR;
+		if(zsrc)
+		{
+			const uint z = zsrc == 1 ? full : (zsrc == 2 ? (d >> 16) & 0xFFFF : d & 0xFFFF);
+			if(e->flags & M68KI_AE_ZCHAIN)
+				FLAG_Z = (FLAG_Z == ZFLAG_SET && z == 0) ? ZFLAG_SET : 1;
+			else
+				FLAG_Z = z;
+		}
+	}
+	if(e != NULL && (e->flags & M68KI_AE_VC))
+	{
+		FLAG_V = VFLAG_CLEAR;
+		FLAG_C = CFLAG_CLEAR;
+	}
+
+	pc = e != NULL ? ((e->flags & M68KI_AE_PC_ADR) ? m68ki_aerr_address : (uint)((int)REG_PPC + e->pc)) : REG_PC;
+	/* I/N à 0 : la faute vient d'une instruction (FX68K) ; une faute pendant la pile d'une autre
+	   exception arrête le 68000 (double faute), voir plus haut. */
+	status = (ir & 0xFFE0) | m68ki_aerr_write_mode | m68ki_aerr_fc;
+	sr = m68ki_init_exception();
+	m68ki_push_32(pc);
+	m68ki_push_16(sr);
+	m68ki_push_16(ir);
+	m68ki_push_32(m68ki_aerr_address);
+	m68ki_push_16(status);
+	m68ki_jump_vector(EXCEPTION_ADDRESS_ERROR);
+	CPU_RUN_MODE = RUN_MODE_NORMAL;
+	m68ki_aerr_kind_fetch = 0;
+
+	/* durée : celle de la table, depuis le début de l'instruction */
+	used = m68ki_instr_start - GET_CYCLES();
+	if(e != NULL)
+		USE_CYCLES((int)e->cycles - used);
+	else
+		USE_CYCLES(CYC_EXCEPTION[EXCEPTION_ADDRESS_ERROR]);
+}
+
+/* Lecture du programme à une adresse impaire (après un saut) : faute de l'instruction qui a
+ * sauté, comme sur le 68000 qui précharge la cible pendant le saut. */
+void m68ki_aerr_fetch(void)
+{
+	m68ki_aerr_address = REG_PC;
+	m68ki_aerr_write_mode = MODE_READ;
+	m68ki_aerr_fc = FLAG_S | FUNCTION_CODE_USER_PROGRAM;
+	m68ki_aerr_kind_fetch = 1;
+	m68ki_aerr_exception();
+}
+/* ------------------------------------------------------------------------ */
+
+/* Kronos : table m68ki_dernier_bus, par gestionnaire d'opcode (m68k_dernier_bus.inc, produite
+ * par tests/m68k/dernier_bus.py d'après FX68K) ; 4 cycles avant la fin par défaut. */
+typedef struct { void (*handler)(void); unsigned short v; } m68ki_dernier_bus_t;
+static const m68ki_dernier_bus_t m68ki_dernier_bus_table[] = {
+#include "m68k_dernier_bus.inc"
+	{ NULL, 0 }
+};
+static void m68ki_build_dernier_bus(void)
+{
+	uint op;
+	const m68ki_dernier_bus_t *e;
+	for(op = 0; op < 0x10000; op++)
+	{
+		m68ki_dernier_bus[op] = 4;
+		for(e = m68ki_dernier_bus_table; e->handler != NULL; e++)
+			if(e->handler == m68ki_instruction_jump_table[op])
+			{
+				m68ki_dernier_bus[op] = e->v;
+				break;
+			}
+	}
+}
+
 /* Execute some instructions until we use up num_cycles clock cycles */
 /* ASG: removed per-instruction interrupt checks */
 int m68k_execute(int num_cycles)
@@ -650,6 +933,7 @@ int m68k_execute(int num_cycles)
 		/* ASG: update cycles */
 		USE_CYCLES(CPU_INT_CYCLES);
 		CPU_INT_CYCLES = 0;
+		m68ki_in_execute = 1;
 
 		/* Return point if we had an address error */
 		m68ki_set_address_error_trap(); /* auto-disable (see m68kcpu.h) */
@@ -670,9 +954,37 @@ int m68k_execute(int num_cycles)
 			REG_PPC = REG_PC;
 
 			/* Read an instruction and call its handler */
+			m68ki_instr_start = GET_CYCLES();
+			m68ki_acc_n = 0;
+			m68ki_pi_reg = NULL;
+			m68ki_pd_reg = NULL;
 			REG_IR = m68ki_read_imm_16();
 			m68ki_instruction_jump_table[REG_IR]();
 			USE_CYCLES(CYC_INSTRUCTION[REG_IR]);
+#if M68K_EMULATE_ADDRESS_ERROR
+			if(REG_PC & 1)
+				m68ki_aerr_fetch();   /* saut à une adresse impaire */
+#endif
+			{
+				/* Kronos : instruction finie ; interruption en attente ? */
+				const unsigned long long start = m68ki_clock + (unsigned long long)(m68ki_initial_cycles - m68ki_instr_start);
+				m68ki_last_ir = (int)REG_IR;
+				m68ki_last_start = start;
+				if(CPU_STOPPED & STOP_LEVEL_STOP)
+					m68ki_stop_clock = m68ki_now();
+				if(m68ki_irq_check)
+				{
+					/* les cycles du traitement s'ajoutent à cet appel */
+					uint before = CPU_INT_CYCLES;
+					m68ki_irq_check = 0;
+					m68ki_irq_at_boundary((int)REG_IR, start);
+					USE_CYCLES(CPU_INT_CYCLES - before);
+					CPU_INT_CYCLES = before;
+				}
+				/* arrêté par STOP : le reste de l'appel passe à l'arrêt */
+				if(CPU_STOPPED && GET_CYCLES() > 0)
+					SET_CYCLES(0);
+			}
 
 			/* Trace m68k_exception, if necessary */
 			m68ki_exception_if_trace(); /* auto-disable (see m68kcpu.h) */
@@ -686,12 +998,16 @@ int m68k_execute(int num_cycles)
 		CPU_INT_CYCLES = 0;
 
 		/* return how many clocks we used */
+		m68ki_in_execute = 0;
+		m68ki_clock += (unsigned long long)(m68ki_initial_cycles - GET_CYCLES());
 		return m68ki_initial_cycles - GET_CYCLES();
 	}
 
-	/* We get here if the CPU is stopped or halted */
+	/* We get here if the CPU is stopped or halted : le temps passe sans rien exécuter
+	   (STOP ne coûte rien à l'hôte : on rend tout de suite les cycles demandés) */
 	SET_CYCLES(0);
 	CPU_INT_CYCLES = 0;
+	m68ki_clock += (unsigned long long)num_cycles;
 
 	return num_cycles;
 }
@@ -728,15 +1044,26 @@ void m68k_end_timeslice(void)
  */
 void m68k_set_irq(unsigned int int_level)
 {
+	m68k_set_irq_ago(int_level, 0);
+}
+
+/* Kronos : le niveau int_level est présent sur IPL depuis ago cycles (le 68000 a pu dépasser
+ * de quelques cycles la date où le SCSP l'a présenté : il exécute des instructions entières). */
+void m68k_set_irq_ago(unsigned int int_level, unsigned int ago)
+{
 	uint old_level = CPU_INT_LEVEL;
 	CPU_INT_LEVEL = int_level << 8;
+	if(CPU_INT_LEVEL != old_level)
+	{
+		const unsigned long long now = m68ki_now();
+		m68ki_ipl_time = (long long)(now >= ago ? now - ago : 0);
+	}
 
 	/* A transition from < 7 to 7 always interrupts (NMI) */
 	/* Note: Level 7 can also level trigger like a normal IRQ */
 	if(old_level != 0x0700 && CPU_INT_LEVEL == 0x0700)
-		m68ki_exception_interrupt(7); /* Edge triggered level 7 (NMI) */
-	else
-		m68ki_check_interrupts(); /* Level triggered (IRQ) */
+		m68ki_nmi = 1; /* Edge triggered level 7 (NMI) */
+	m68ki_check_interrupts(); /* Level triggered (IRQ) */
 }
 
 /* Durées du 68000 que la table d'origine donne fausses, corrigées d'après le 68000 du cœur
@@ -792,6 +1119,7 @@ void m68k_init(void)
 		{
 		m68ki_build_opcode_table();
 		m68ki_fix_000_cycles();
+		m68ki_build_dernier_bus();
 		emulation_initialized = 1;
 	}
 
@@ -809,6 +1137,12 @@ void m68k_pulse_reset(void)
 	/* Clear all stop levels and eat up all remaining cycles */
 	CPU_STOPPED = 0;
 	SET_CYCLES(0);
+	/* Kronos : horloge (phase de E) remise à zéro */
+	m68ki_clock = 0;
+	m68ki_irq_check = 0;
+	m68ki_nmi = 0;
+	m68ki_last_ir = -1;
+	CPU_INT_CYCLES = 0;
 
 	CPU_RUN_MODE = RUN_MODE_BERR_AERR_RESET;
 	CPU_INSTR_MODE = INSTRUCTION_YES;

@@ -392,6 +392,8 @@ typedef struct {
 extern Vdp2External_struct Vdp2External;
 
 int Vdp2Init(void);
+void Vdp2BusLineStart(u32 t, int line);   // yabause.c, début de ligne (attentes de la VRAM, vdp2.c)
+u32 Vdp2VramReadWait(u32 t, u32 addr);   // attente d'une lecture de la VRAM par le bus B (cycles)
 void Vdp2DeInit(void);
 void Vdp2Reset(void);
 void Vdp2VBlankIN(void);

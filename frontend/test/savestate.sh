@@ -39,9 +39,9 @@ fi
 CORE="$OUT/bin/kronos_libretro.so"
 RUN="$OUT/bin/kronos-run"
 
-# Emplacements communs aux campagnes (kronos-verrou, ou à défaut ~/.cache/kronos-campagne.lock) :
-# pris pour chaque essai et relâchés aussitôt, pour laisser passer les autres fils entre deux essais.
-if command -v kronos-verrou >/dev/null; then VERROU=(kronos-verrou); else VERROU=(flock "$HOME/.cache/kronos-campagne.lock"); fi
+# Verrou commun aux campagnes (~/.cache/kronos-campagne.lock) : pris pour chaque essai et
+# relâché aussitôt, pour laisser passer les autres fils entre deux essais.
+VERROU=(kronos-verrou)   # un emplacement de campagne par essai (~/.local/bin/kronos-verrou)
 [ -n "${KRONOS_SANS_VERROU:-}" ] && VERROU=()
 mkdir -p "$HOME/.cache"
 

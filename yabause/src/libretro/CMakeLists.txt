@@ -58,6 +58,7 @@ set(SOURCES
   ${SRC}/core/sh2/sh2_kronos/src/sh2_opcodes.c
   ${SRC}/core/sound/dummy/snddummy.c
   ${SRC}/sys/vdp1/src/vdp1.c
+  ${SRC}/sys/vdp1/src/vdp1_exact.c
   ${SRC}/sys/vdp2/src/vdp2.c
   ${SRC}/ctrl/src/yabause.c
   ${SRC}/core/m68k/musashi/m68kcpu.c

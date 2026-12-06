@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -113,6 +114,12 @@ class LibretroHost {
   static void vk_set_command_buffers(void* handle, uint32_t num_cmd, const VkCommandBuffer* cmd);
   static void vk_wait_sync_index(void* handle);
   static void vk_lock_queue(void* handle);
+ public:
+  // File Vulkan partagée entre le cœur (fil VDP1 compris), l'hôte et l'affichage du frontal :
+  // toute soumission, présentation ou attente de file doit la tenir (VkQueue n'est pas
+  // protégée par Vulkan).
+  static std::mutex& vulkan_queue_mutex();
+ private:
   static void vk_unlock_queue(void* handle);
   static void vk_set_signal_semaphore(void* handle, VkSemaphore semaphore);
 
@@ -147,6 +154,20 @@ class LibretroHost {
   bool vk_fence_pending_[kVkFrames] = {};
   uint32_t vk_sync_index_ = 0;
   void* vk_interface_ = nullptr;           // retro_hw_render_interface_vulkan
+  // Relecture de l'image (read_rgb) : tampon, mémoire mise en cache par le processeur (lue
+  // sans pénalité, contrairement à la mémoire combinée en écriture), tampon de commandes et
+  // barrière, gardés d'une relecture à l'autre.
+  struct Readback {
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkDeviceSize size = 0;
+    void* mapped = nullptr;
+    bool coherent = true;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+  };
+  mutable Readback vk_readback_;
+  void destroy_readback() const;
 
   struct Api;
   Api* api_;

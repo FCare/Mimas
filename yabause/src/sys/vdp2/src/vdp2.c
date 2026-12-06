@@ -379,6 +379,8 @@ void FASTCALL Vdp2ColorRamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 
 
 //////////////////////////////////////////////////////////////////////////////
 
+#include "vdp2bus.inc"   // attentes de la VRAM vue du bus B
+
 int Vdp2Init(void) {
    if ((Vdp2Regs = (Vdp2 *) calloc(1, sizeof(Vdp2))) == NULL)
       return -1;
@@ -390,6 +392,7 @@ int Vdp2Init(void) {
       return -1;
 
    Vdp2Reset();
+   SH2VramWaitHook = Vdp2VramReadWait;
 
    memset(Vdp2ColorRam, 0xFF, 0x1000);
    g_vdp2_msg_resync = 1;

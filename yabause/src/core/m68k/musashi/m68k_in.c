@@ -3059,7 +3059,10 @@ M68KMAKE_OP(bra, 32, ., .)
 			USE_ALL_CYCLES();
 		return;
 	}
-	m68ki_exception_illegal();
+	/* Kronos : 68000 et 68010, déplacement de 8 bits valant -1 (adresse impaire : erreur d'adresse) */
+	m68ki_trace_t0();
+	m68ki_branch_8(MASK_OUT_ABOVE_8(REG_IR));
+	USE_CYCLES(10);
 }
 
 
@@ -3138,7 +3141,11 @@ M68KMAKE_OP(bsr, 32, ., .)
 		m68ki_branch_32(offset);
 		return;
 	}
-	m68ki_exception_illegal();
+	/* Kronos : 68000 et 68010, BSR.S de -1 (adresse impaire : erreur d'adresse) */
+	m68ki_trace_t0();
+	m68ki_push_32(REG_PC);
+	m68ki_branch_8(MASK_OUT_ABOVE_8(REG_IR));
+	USE_CYCLES(18);
 }
 
 
@@ -8986,10 +8993,8 @@ M68KMAKE_OP(stop, 0, ., .)
 		m68ki_trace_t0();			   /* auto-disable (see m68kcpu.h) */
 		CPU_STOPPED |= STOP_LEVEL_STOP;
 		m68ki_set_sr(new_sr);
-		if(m68ki_remaining_cycles >= CYC_INSTRUCTION[REG_IR])
-			m68ki_remaining_cycles = CYC_INSTRUCTION[REG_IR];
-		else
-			USE_ALL_CYCLES();
+		/* Kronos : le reste de l'appel passe à l'arrêt dans m68k_execute, après la décision
+		   de prendre une interruption déjà présente (m68ki_irq_at_boundary). */
 		return;
 	}
 	m68ki_exception_privilege_violation();

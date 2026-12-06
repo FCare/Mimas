@@ -386,8 +386,12 @@ int SH2KronosIsHook(opcode_func f)
   return 0;
 }
 
+FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs);
+static sh2regs_struct aheadRegs;
+static void interpAhead(SH2_struct *context, u32 cycles) { SH2KronosInterpreterExecSave(context, cycles, &aheadRegs); }
 int SH2KronosInterpreterInit(void)
 {
+   SH2AheadExecHook = interpAhead;
 
    int i,j;
    SH2SetExecSet(0);
@@ -529,44 +533,114 @@ static INLINE void SH2UBCInterrupt(SH2_struct *context, u32 flag)
    context->onchip.BRCR |= flag;
 }
 
+/* KRONOS_ITRACE=<fichier> KRONOS_ITRACE_FRAME=<image> : une ligne par instruction exécutée par
+   l'interpréteur pendant cette image (temps de l'image, processeur, PC, R0-R15, SR), pour trouver
+   la première instruction où deux ordonnancements divergent (mode exact contre référence). */
+static FILE *itraceFile; static int itraceOn = -1; static u32 itraceFrame;
+static void itrace(SH2_struct *c) {
+  if (itraceOn < 0) { const char *f = getenv("KRONOS_ITRACE"); itraceOn = f && (itraceFile = fopen(f, "w")); itraceFrame = getenv("KRONOS_ITRACE_FRAME") ? (u32)atoi(getenv("KRONOS_ITRACE_FRAME")) : 0; }
+  if (!itraceOn || yabsys.frame_count != itraceFrame) return;
+  { int i; u32 h = 0; for (i = 0; i < 16; i++) h = h * 31 + c->regs.R[i];
+    fprintf(itraceFile, "%u %d %08x %08x %03x %08x\n", c->cycles + (u32)c->frameOff, c->isslave, c->regs.PC, h, c->regs.SR.all, c->regs.R[0]); }
+}
+#define ITRACE(c) do { if (itraceOn) itrace(c); } while (0)
 FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
 {
+  int units = 0;
   context->target_cycles = context->cycles + cycles;
     SH2HandleInterrupts(context);
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    /* mode exact (yabause.c) : la référence à un cycle finit une tranche après chaque unité
+       (instruction et sa case de retard) ; les minuteries lues se ramènent à cet instant
+       (SH2TimersCatchUp), et une fenêtre s'arrête quand g_exact_break est posé */
+    if (g_exact_mode && !context->doNotInterrupt) {
+      if (g_exact_break && units) break;
+      context->timersEnd = context->cycles;
+      units++;
+    }
     context->doNotInterrupt = 0;
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
     u32 id = cacheId[(context->regs.PC >> 20) & 0xFFF];
+    ITRACE(context);
     SH2InstrFetch(context, context->regs.PC);
     cacheCode[context->isslave][id][(context->regs.PC >> 1) & cacheMask[id]](context);
+    if (context->blockingMask & A_BUS_ACCESS) { SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
   }
   context->target_cycles = 0;
 }
 
+static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs);
 FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs)
 {
   context->target_cycles = context->cycles + cycles;
   SH2HandleInterrupts(context);
+  execSaveLoop(context, oldRegs);
+}
+static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
+{
+  int units = 0;
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    if (g_exact_mode && !context->doNotInterrupt) {   // voir SH2KronosInterpreterExec
+      if (g_exact_break && units) break;
+      context->timersEnd = context->cycles;
+      units++;
+    }
     context->doNotInterrupt = 0;
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
     memcpy(oldRegs, &context->regs, sizeof(sh2regs_struct));
+    const u8 busQ0 = context->busQ;
+    const u32 busUntil0 = context->busUntil, scuUntil0 = context->scuUntil;
+    context->instrStart = context->cycles;
     int id = (context->regs.PC >> 20) & 0xFFF;
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
+    context->inReplayable = 1;
+    ITRACE(context);
     SH2InstrFetch(context, context->regs.PC);
-    u16 opcode = krfetchlist[id](context, context->regs.PC);
-    if(context->isBlocked == 0) { context->inReplayable = 1; opcodeTable[opcode](context); context->inReplayable = 0; }
+    if(context->isBlocked == 0) { u16 opcode = krfetchlist[id](context, context->regs.PC); opcodeTable[opcode](context); }
+    context->inReplayable = 0;
     if(context->isBlocked != 0) {
-      context->cycles = context->target_cycles;
       memcpy(&context->regs, oldRegs, sizeof(sh2regs_struct));
+      if (g_ahead_stop) {
+        /* avance privée (yabause.c) : l'instruction voulait sortir ; elle est défaite et attendra que
+           l'autre processeur ait rattrapé son instant */
+        context->busQ = busQ0; context->busUntil = busUntil0; context->scuUntil = scuUntil0;
+        context->cycles = context->instrStart;
+        context->isBlocked = 0;
+        context->target_cycles = 0;
+        return;
+      }
+      if (context->dmaStall) {
+        /* Attente de la fin d'un DMA du SCU (SH2DmaStall) : l'instruction est reprise de façon que
+           son accès au bus tombe à l'instant où le DMA rend le bus ; ce qu'elle avait compté
+           avant est refait. */
+        context->busQ = busQ0; context->busUntil = busUntil0; context->scuUntil = scuUntil0;
+        context->cycles = context->dmaStallTo;
+        context->dmaStall = 0;
+        SH2UpdateBlockedState(context);
+        if (context->isBlocked == 0) continue;   // reprise ici, ou à la tranche suivante si l'instant est passé
+        context->cycles = context->target_cycles > context->cycles ? context->target_cycles : context->cycles;
+      } else {
+        context->cycles = context->target_cycles;
+      }
       context->target_cycles = 0;
       return;
     }
   }
   context->target_cycles = 0;
+}
+
+/* Fin de la tranche en cours par ExecSave, sans nouvelle prise d'interruption : un DMA du SCU vient
+   de démarrer pendant que le SH-2 tournait hors d'ExecSave (dynarec ou interpréteur simple). */
+static sh2regs_struct restRegs;
+void SH2KronosInterpreterExecSaveRest(SH2_struct *context)
+{
+  const u32 target = context->target_cycles;
+  if ((s32)(target - context->cycles) <= 0) return;
+  execSaveLoop(context, &restRegs);
+  context->target_cycles = target;
 }
 
 static int enableTrace = 0;
