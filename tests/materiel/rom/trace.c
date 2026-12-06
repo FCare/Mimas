@@ -164,6 +164,33 @@ static void scene_duree(const char *nom) {
   REG32(BM_ETAT + 0x10) = 0;
 }
 
+// Lecture du tampon par le processeur pendant un tracé : 40 polygones plein écran puis un petit polygone
+// en (300, 200). Juste après l'ordre de tracé, ce point n'est pas encore tracé (le VDP1 du cœur MiSTer met
+// plus d'une image à faire les 40 premiers) ; après CEF, il l'est.
+static void lecture_pendant_trace(void) {
+  volatile u16 *c;
+  u32 i;
+  u16 avant, apres, couleur = 0x8000 | 0x1234;
+  bm_ref("VDP1 TRACE LECTURE");
+  debut_liste(0, 0, 319, 223, 0, 0);
+  for (i = 0; i < 40; i++) {
+    c = commande(4);
+    c[2] = 0x00C0; c[3] = (u16)(hasard() | 0x8000);
+    c[6] = 0; c[7] = 0; c[8] = 319; c[9] = 0; c[10] = 319; c[11] = 223; c[12] = 0; c[13] = 223;
+  }
+  c = commande(4);
+  c[2] = 0x00C0; c[3] = couleur;
+  c[6] = 298; c[7] = 198; c[8] = 302; c[9] = 198; c[10] = 302; c[11] = 202; c[12] = 298; c[13] = 202;
+  commande(0x8000);
+  REG16(TAMPON + (200 * 512 + 300) * 2) = 0;
+  PTMR_ = 1;
+  avant = REG16(TAMPON + (200 * 512 + 300) * 2);
+  for (i = 0; i < 8000000; i++) if (EDSR_ & 2) break;
+  apres = REG16(TAMPON + (200 * 512 + 300) * 2);
+  bm_verifie("POINT PAS ENCORE TRACE", 0, avant);
+  bm_verifie("POINT TRACE APRES CEF", couleur, apres);
+}
+
 void tests_trace(void) {
   // genre, mode de tracé (CMDPMOD), nombre de figures, zone des sommets
   static const struct { const char *nom; u8 genre, n; u16 pmod; s16 x0, y0, x1, y1; } s[] = {
@@ -247,6 +274,8 @@ void tests_trace(void) {
       tvmr_mode = 0;
     }
   }
+
+  lecture_pendant_trace();
 
   // durées de tracé (V1-5)
   {

@@ -718,3 +718,9 @@ modèle, qui applique le changement à partir de là (la CRAM est lue à chaque 
 à 0 (écart déjà relevé) : le point relevé est 0, la scène ne vérifie donc que la ligne, et Kronos s'en
 écarte de 274 points (la ligne 100 et quelques points plus bas). Sur une vraie console le point relevé
 serait vers 160 ; la simulation de MiSTer ne joue pas encore les changements en cours d'image.
+
+### Lecture du tampon du VDP1 pendant un tracé (6 décembre)
+
+2 vérifications (`rom/trace.c`) : 40 polygones plein écran puis un petit polygone ; juste après l'ordre de
+tracé, son point n'est pas encore dans le tampon relu par le processeur, il y est après CEF (le VDP1 du
+cœur MiSTer met plus d'une image pour les 40 premiers). Kronos est conforme.
