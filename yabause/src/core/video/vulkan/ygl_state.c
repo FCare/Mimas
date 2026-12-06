@@ -296,33 +296,26 @@ u32 * YglGetColorRamPointer(int line) {
   return &_Ygl->cram_tex_buf[2048*line];
 }
 
-void syncVDP2ColorLine(int line) {
-  //Force a dedicate dline to sync with the current VDP2ColorRam and set it as reference for the other lines
-  _Ygl->colorRamIndex = line;
-  _Ygl->ColorRamNeedSync = 1;
-  u32 *buf;
-
-  buf = YglGetColorRamPointer(line);
-  if (buf == NULL) {
-    return;
-  }
+/* Une rangée de la table de couleurs du rendu d'après la CRAM cram en mode mode (RAMCTL.CRMD) :
+   fil VDP2 (vidcs.c, vk_line_capture) et initialisation. */
+void vk_cram_convert(const u8* cram, int mode, u32* buf) {
   for (int addr = 0x0; addr < 0x1000; addr+=2) {
-    switch (Vdp2Internal.ColorMode)
+    switch (mode)
     {
       case 0:
       case 1:
       {
         u16 tmp;
         u32 alpha = 0;
-        tmp = T2ReadWord(Vdp2ColorRam, addr);
+        tmp = T2ReadWord((u8*)cram, addr);
         if (tmp & 0x8000) alpha = 0xF8;
         buf[(addr >> 1) & 0x7FF] = SAT2YAB1(alpha, tmp);
         break;
       }
       case 2:
       {
-        u32 tmp1 = T2ReadWord(Vdp2ColorRam, (addr&0xFFC));
-        u32 tmp2 = T2ReadWord(Vdp2ColorRam, (addr&0xFFC)+2);
+        u32 tmp1 = T2ReadWord((u8*)cram, (addr&0xFFC));
+        u32 tmp2 = T2ReadWord((u8*)cram, (addr&0xFFC)+2);
         u32 alpha = 0;
         if (tmp1 & 0x8000) alpha = 0xF8;
         // 1024 couleurs : l'indice est replié sur 10 bits, les deux moitiés de la table portent
@@ -338,4 +331,13 @@ void syncVDP2ColorLine(int line) {
       break;
     }
   }
+}
+
+void syncVDP2ColorLine(int line) {
+  //Force a dedicate dline to sync with the current VDP2ColorRam and set it as reference for the other lines
+  _Ygl->colorRamIndex = line;
+  _Ygl->ColorRamNeedSync = 1;
+  u32 *buf = YglGetColorRamPointer(line);
+  if (buf == NULL) return;
+  vk_cram_convert(Vdp2ColorRam, Vdp2Internal.ColorMode, buf);
 }
