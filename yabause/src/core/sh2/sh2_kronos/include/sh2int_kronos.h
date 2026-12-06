@@ -24,7 +24,10 @@ static INLINE void SH2FetchCost(SH2_struct *sh, u32 pc) {
   if (q) {
     SH2_DMA_STALL(sh, pc);   // la lecture sort sur le bus : attend un DMA du SCU qui le tient
     if (sh->dmaStall) return;
-    SH2BusWait(sh); SH2BusQuarters(sh, q);
+    SH2BusWait(sh);
+    { u32 qq = q;
+      if (g_bus_arb) { if (sh->isslave) qq += 6; SH2BusClaim(sh, qq); }   // esclave : SLAVE_READ_Q (sh2core.c)
+      SH2BusQuarters(sh, qq); }
   }
 }
 /* Lecture d'une instruction, avant son exécution : sur le bus quand le cache est éteint ou que

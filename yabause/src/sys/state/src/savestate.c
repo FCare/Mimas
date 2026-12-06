@@ -63,7 +63,7 @@ typedef struct {
 } Unit;
 
 static const Unit units[] = {
-  {"SYS ", 1, YabauseStateSync, 1},
+  {"SYS ", 2, YabauseStateSync, 1},   /* 2 : bus partagé des SH-2 (bus-cycle-exact) */
   {"MEM ", 1, MemoryStateSync, 1},
   {"CART", 1, CartStateSync, 1},
   {"CS2 ", 1, Cs2StateSync, 1},

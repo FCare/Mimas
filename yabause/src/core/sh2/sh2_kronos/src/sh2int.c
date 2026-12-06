@@ -531,9 +531,18 @@ static INLINE void SH2UBCInterrupt(SH2_struct *context, u32 flag)
 
 FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
 {
+  int units = 0;
   context->target_cycles = context->cycles + cycles;
     SH2HandleInterrupts(context);
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    /* mode exact (yabause.c) : la référence à un cycle finit une tranche après chaque unité
+       (instruction et sa case de retard) ; les minuteries lues se ramènent à cet instant
+       (SH2TimersCatchUp), et une fenêtre s'arrête quand g_exact_break est posé */
+    if (g_exact_mode && !context->doNotInterrupt) {
+      if (g_exact_break && units) break;
+      context->timersEnd = context->cycles;
+      units++;
+    }
     context->doNotInterrupt = 0;
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
@@ -555,7 +564,13 @@ FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2r
 }
 static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
 {
+  int units = 0;
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    if (g_exact_mode && !context->doNotInterrupt) {   // voir SH2KronosInterpreterExec
+      if (g_exact_break && units) break;
+      context->timersEnd = context->cycles;
+      units++;
+    }
     context->doNotInterrupt = 0;
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway

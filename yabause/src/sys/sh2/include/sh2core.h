@@ -625,7 +625,17 @@ static INLINE void SH2BusQuarters(SH2_struct *sh, u32 q) {
 static INLINE void SH2BusWait(SH2_struct *sh) {   // attend la fin de l'écriture en cours
   if ((s32)(sh->busUntil - sh->cycles) > 0) sh->cycles = sh->busUntil;
 }
+/* Bus partagé entre les deux SH-2 (docs/BUS_CYCLE_ETAPE_D.md, outils/temps-sh7604/scu/banc_2sh.sv) :
+   instant, en quarts de cycle depuis le début de l'image, où le bus du maître se libère. Tenu
+   seulement quand les accès sont faits dans l'ordre du temps (g_bus_arb : mode exact de
+   l'ordonnanceur et référence à un cycle) ; dans la sauvegarde (section SYS version 2). */
+extern u8 g_bus_arb;
+extern u32 g_bus_free_q;
+void SH2BusClaim(SH2_struct *sh, u32 occQ);              // attend le bus partagé, le tient occQ quarts
+void SH2BusFrameStart(u32 frame_cycles);                 // début d'image : le temps repart de zéro
 void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur le bus
+void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr);   // id., adresse connue (attentes de la VRAM du VDP2)
+extern u32 (*SH2VramWaitHook)(u32 t, u32 addr);   // attente de la VRAM du VDP2 (vdp2.c), NULL sans VDP2
 void SH2BusWrite(SH2_struct *sh, int kind, int size);  // écriture (toujours sur le bus)
 void SH2BusHit(SH2_struct *sh);                         // lecture servie par le cache
 void SH2BusSetASR0(u32 asr0);                           // attentes du bus A (registre ASR0 de la SCU)
@@ -633,6 +643,8 @@ void SH2BusSetASR0(u32 asr0);                           // attentes du bus A (re
    DMA rende le bus. Sous ExecSave, l'instruction est rejouée à cet instant (SH2_BUS_STALLED) ;
    ailleurs, le processeur saute à cet instant et le DMA est fini sur-le-champ. */
 extern u8 g_scu_dma_busy;
+extern u8 g_exact_mode, g_exact_break;   // mode exact de l'ordonnanceur (sh2core.c, yabause.c)
+void SH2ExactBreak(void);
 void SH2DmaStall(SH2_struct *sh, int kind);
 #define SH2_DMA_STALL(ctx, addr) do { if (g_scu_dma_busy && (ctx) != NULL) { const u8 k__ = sh2MemKind[((addr) >> 16) & 0xFFF]; if (k__) SH2DmaStall((ctx), k__); } } while (0)
 extern u8 sh2MemKind[0x1000];

@@ -1016,6 +1016,7 @@ void YabauseStateSync(StateIO *io) {
   STS32(io, yabsys.vdp1cycles);
   STS32(io, signal_left);
   STS32(io, g_sh2_signal);
+  if (io->version >= 2) ST32(io, g_bus_free_q);   // bus partagé des SH-2 (sh2core.c)
 }
 
 /* Étape D, mode exact (KRONOS_SCHED=exact, docs/BUS_CYCLE_ETAPE_D.md) : même entrelacement que la
@@ -1029,15 +1030,42 @@ void YabauseStateSync(StateIO *io) {
    tours), puis exécute l'instruction (SH2Exec(sh, 1), comme un tour de la référence). */
 static int sched_mode = -1;   /* 0 : quantum (défaut), 1 : exact */
 static INLINE u32 sh2Now(const SH2_struct *sh) { return sh->cycles + (u32)sh->frameOff; }
+/* Fenêtre d'un SH-2 : ses unités qui commencent avant limit (temps de l'image), en un ou plusieurs
+   appels à SH2Exec. Un appel SH2Exec(sh, n) exécute les unités qui commencent avant cycles + n et
+   prend ses interruptions au début ; il équivaut à n tours de la référence tant que rien de ce que
+   voit le SH-2 ne change pendant l'appel. Ce qui peut changer est borné ou arrête l'appel :
+   - échéance du FRT : elle termine l'appel (SH2Exec fait FRTExec à la fin, comme la référence après
+     l'unité qui franchit l'échéance) ;
+   - DMAC du SH-2 en marche, chien de garde en marche : une unité par appel ;
+   - interruption devenue présente, registre interne écrit, registre de la SCU qui fera réévaluer
+     les interruptions : g_exact_break arrête l'appel après l'unité en cours (sh2int.c). */
+static void exactWindow(SH2_struct *sh, u32 limit) {
+  while ((s32)(sh2Now(sh) - limit) < 0) {
+    u32 n = limit - sh2Now(sh);
+    const u32 frt = sh->frtWake - (sh->cycles - sh->frtcycles);
+    if ((s32)frt <= 0) n = 1; else if (n > frt) n = frt;
+    if ((!(sh->onchip.DMAOR & 0x6) && (((sh->onchip.CHCR0 & 0x3) == 0x01) || ((sh->onchip.CHCR1 & 0x3) == 0x01)))
+        || (sh->wdt.isenable && !(sh->onchip.WTCSR & 0x80) && !(sh->onchip.RSTCSR & 0x80) && (sh->onchip.WTCSR & 0x20)))
+      n = 1;
+    g_exact_break = 0;
+    SH2Exec(sh, n);
+    if (g_exact_break) return;
+  }
+}
 static void sh2RunSpanExact(int nb_cycles) {
   const u32 end = ScuNow() + (u32)nb_cycles;
   for (;;) {
-    SH2_struct *sh = MSH2;
-    u32 t = sh2Now(MSH2);
-    if (yabsys.IsSSH2Running) { const u32 ts = sh2Now(SSH2); if ((s32)(ts - t) < 0) { sh = SSH2; t = ts; } }
+    SH2_struct *sh = MSH2, *other = yabsys.IsSSH2Running ? SSH2 : NULL;
+    u32 t = sh2Now(MSH2), limit = end, h;
+    if (other) { const u32 ts = sh2Now(SSH2); if ((s32)(ts - t) < 0) { sh = SSH2; other = MSH2; t = ts; } }
     if ((s32)(t - end) >= 0) break;
     if ((s32)(t - ScuNow()) > 0) ScuExec(t - ScuNow());
-    SH2Exec(sh, 1);
+    /* l'autre SH-2 n'a encore rien fait à partir de son instant : celui-ci peut exécuter ce qui
+       commence avant (à égalité, le maître passe d'abord) */
+    if (other) { const u32 lo = sh2Now(other) + (sh == MSH2 ? 1 : 0); if ((s32)(lo - limit) < 0) limit = lo; }
+    h = ScuNextEvent();
+    if ((s32)(h - limit) < 0) limit = h;
+    exactWindow(sh, limit);
   }
   if ((s32)(end - ScuNow()) > 0) ScuExec(end - ScuNow());
   /* écart à la fin de la tranche, comme sh2ExecuteSync le laisse (temps de l'image suivante) */
@@ -1046,7 +1074,13 @@ static void sh2RunSpanExact(int nb_cycles) {
 }
 
 static void sh2RunSpan(int nb_cycles) {
-    if (sched_mode < 0) { const char *e = getenv("KRONOS_SCHED"); sched_mode = (e && !strcmp(e, "exact")) ? 1 : 0; }
+    if (sched_mode < 0) {
+      const char *e = getenv("KRONOS_SCHED"); sched_mode = (e && !strcmp(e, "exact")) ? 1 : 0; g_exact_mode = (u8)(sched_mode == 1);
+      sched_settings();
+      /* accès des deux SH-2 dans l'ordre du temps (mode exact, référence à un cycle) : bus partagé
+         (SH2BusClaim, sh2core.c) */
+      g_bus_arb = (u8)(sched_mode == 1 || step_run == 1);
+    }
     if (sched_mode == 1) { sh2RunSpanExact(nb_cycles); return; }
     /* Quantum d'entrelacement : par défaut, l'intervalle jusqu'au prochain événement de la
        ligne, 128 cycles au plus (décision de Francois, 4 décembre 2026 : le découpage fixe à 32 cycles
@@ -1125,6 +1159,7 @@ int YabauseEmulate(void) {
       précédente (cdiff < 0) y est déjà de -cdiff cycles (moteur de DMA daté, scu.c) */
    MSH2->frameOff = -MSH2->cdiff;
    SSH2->frameOff = -SSH2->cdiff;
+   SH2BusFrameStart(ScuNow());   // bus partagé : avant ScuFrameStart, qui remet le temps de la SCU à zéro
    ScuFrameStart();
 //   SH2OnFrame(MSH2);
 //   SH2OnFrame(SSH2);
@@ -1160,6 +1195,7 @@ int YabauseEmulate(void) {
 #ifdef YAB_STATICS
 		 cpu_emutime += (YabauseGetTicks() - current_cpu_clock) * 1000000 / yabsys.tickfreq;
 #endif
+    if (yabsys.DecilineCount == 0) Vdp2BusLineStart(ScuNow(), yabsys.LineCount);   // attentes de la VRAM du VDP2 (vdp2.c)
     if (yabsys.DecilineCount == HBLANKOUT_STEP)
     {
       PROFILE_START("hblankout");

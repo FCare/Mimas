@@ -1050,6 +1050,7 @@ FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles) {
   if (nul) { context->cycles += cycles; return; } /* mesure du coût hors SH-2 : rien n'est exécuté */
 #endif
   PROF_T0();
+  if (g_exact_mode) { SH2KronosInterpreterExec(context, cycles); PROF_ADD(profExec); return; }   // mode exact : unité par unité (yabause.c)
   dynExecInner(context, cycles);
   PROF_ADD(profExec);
 }

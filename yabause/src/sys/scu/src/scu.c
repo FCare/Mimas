@@ -573,6 +573,31 @@ static void ScuDmaEngineReset(void) {
   ScuDmaConcurrency();
 }
 
+/* Mode exact de l'ordonnanceur (yabause.c) : instant (cycles de l'image) du prochain changement de
+   la SCU qu'un SH-2 peut voir sans y accéder lui-même. Une instruction qui commence à t doit trouver
+   la SCU avancée jusqu'à t (référence à un cycle) : un SH-2 peut exécuter d'un coup les instructions
+   qui commencent avant cet instant.
+   - fin du DMA en cours : faite par ScuDmaAdvance au premier tour où le temps dépasse le départ de
+     la dernière écriture, qui coûte au plus 4 x qpb quarts de cycle (minorant) ;
+   - minuterie 1 : décompte jusqu'à 2 ;
+   - DSP en marche ou DMA du DSP : chaque cycle (pas de fenêtre). */
+u32 ScuNextEvent(void) {
+  u32 t = scuNow + 0x10000000u;
+  if (dmaLevel >= 0) {
+    const scudmastate_struct *d = &dmastate[dmaLevel];
+    const u32 eq = dmaEnd * 4, m = 4 * d->qpb + 4;
+    u32 h = (eq > m) ? (eq - m) / 4 : 0;
+    if ((s32)(h - scuNow) <= 0) h = scuNow + 1;
+    if ((s32)(h - t) < 0) t = h;
+  }
+  if (ScuRegs->timer1_counter > 2) {
+    const u32 h = scuNow + (u32)(ScuRegs->timer1_counter - 2);
+    if ((s32)(h - t) < 0) t = h;
+  }
+  if (ScuDsp->fEX | ScuDsp->fES | ScuDsp->fT0) t = scuNow + 1;
+  return t;
+}
+
 /* Début d'image : les temps repartent de zéro (yabause.c remet les cycles des SH-2 à zéro). */
 void ScuFrameStart(void) {
   dmaTq -= scuNow * 4;
@@ -1435,7 +1460,7 @@ void FASTCALL ScuWriteByte(SH2_struct *sh, u8* mem, u32 addr, u8 val) {
       case 0xA7:
          ScuRegs->IST &= (0xFFFFFF00 | val);
          ScuRegs->ITEdge = ScuRegs->IST;
-         needEvaluate = 1;
+         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
          return;
       default:
          LOG("Unhandled SCU Register byte write %08X\n", addr);
@@ -1545,7 +1570,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          ScuRegs->T1MD = val & 0x101;
          ScuTimer0Check();
          ScuTimer1Allow();
-         needEvaluate = 1;
+         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
          break;
       case 0xA0:
          //remove Interrupt which were not maked but masked now
@@ -1554,7 +1579,7 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          }
          ScuRegs->IMS = val & 0xBFFF;
          ScuTimer1Allow();
-         needEvaluate = 1;
+         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
          break;
       case 0xA4:
          //remove Interrupt which occured and for which status has been cleared
@@ -1563,11 +1588,11 @@ void FASTCALL ScuWriteLong(SH2_struct *sh, u8* mem, u32 addr, u32 val) {
          }
          ScuRegs->IST &= val;
          ScuRegs->ITEdge = ScuRegs->IST;
-         needEvaluate = 1;
+         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
          break;
       case 0xA8:
          ScuRegs->AIACK = val & 1;
-         needEvaluate = 1;
+         needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
          break;
       case 0xB0:
          ScuRegs->ASR0 = val;
@@ -1598,7 +1623,7 @@ void ScuAcceptInterrupt(SH2_struct *sh) {
   ScuRegs->IMS = 0xBFFF;
   ScuTimer1Allow();
   currentInterrupt = 0xFF;
-  needEvaluate = 1;
+  needEvaluate = 1; if (g_exact_mode) SH2ExactBreak();
 }
 
 static void ScuTestAllInterrupt()

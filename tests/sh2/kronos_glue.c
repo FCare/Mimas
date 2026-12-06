@@ -68,6 +68,10 @@ void SH2CacheFetch(SH2_struct *c, u32 pc) { (void)c; (void)pc; }
 u8 g_scu_dma_busy = 0;
 u8 sh2MemKind[0x1000];
 void SH2DmaStall(SH2_struct *c, int k) { (void)c; (void)k; }
+u8 g_exact_mode = 0, g_exact_break = 0;   // mode exact de l'ordonnanceur (sh2core.c) : jamais dans le banc
+void SH2ExactBreak(void) { g_exact_break = 1; }
+u8 g_bus_arb = 0;                          // bus partagé (sh2core.c) : jamais dans le banc
+void SH2BusClaim(SH2_struct *sh, u32 q) { (void)sh; (void)q; }
 void SH2UpdateBlockedState(SH2_struct *c) { c->isBlocked = 0; }
 u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr) { READ_EFFECT(context, addr); return tm_read(addr, 4); }
 

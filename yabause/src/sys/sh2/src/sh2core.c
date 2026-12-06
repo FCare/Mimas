@@ -133,8 +133,17 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
   if (sh->intPriority != 0x0) {
     // force the next PC to be decodeWithInterrupt so that interrupt is evaluated asap
     if (SH2Core->notifyInterrupt != NULL) SH2Core->notifyInterrupt(sh);
+    if (g_exact_mode) SH2ExactBreak();   // mode exact : la fenêtre en cours s'arrête (yabause.c)
   }
 }
+
+/* Mode exact de l'ordonnanceur (KRONOS_SCHED=exact, yabause.c) : un SH-2 exécute une fenêtre de
+   plusieurs instructions d'un coup tant que rien de ce qu'il voit ne change ; g_exact_break
+   arrête la fenêtre après l'instruction en cours (interruption devenue présente, registre de la
+   SCU écrit qui fera réévaluer ses interruptions, minuterie du SH-2 reprogrammée). */
+u8 g_exact_mode = 0;
+u8 g_exact_break = 0;
+void SH2ExactBreak(void) { g_exact_break = 1; }
 
 
 static void SH2StandardExecFast(SH2_struct *context, u32 cycles) {
@@ -550,15 +559,67 @@ void SH2BusSetASR0(u32 asr0) {
 }
 #define BUS_HIT 2                                                            // succès : conflit lecture d'instruction / accès
 
-void SH2BusRead(SH2_struct *sh, int kind, int size) {
+/* Bus partagé entre le maître, l'esclave et la SCU (arbitrage de DCC.sv du cœur MiSTer : le maître
+   tient le bus, l'esclave le demande par BREQ et l'obtient à la fin du cycle de bus en cours, la
+   SCU passe après l'esclave). Mesuré sur banc_2sh (outils/temps-sh7604/scu, prog_2sh.S : deux
+   SH7604 et la SCU de MiSTer simulés), code en cache, données en RAM haute sans cache, 256 accès :
+     maître seul        lectures 9,12 cycles par accès, écritures 4,20
+     esclave seul       lectures 10,73,               écritures 5,88
+     les deux, lectures séparées d'au moins une instruction : 17,9 à 18,8 chacun (alternance) ;
+     les deux, écritures : 9,8 et 9,2 (alternance).
+   Modèle : un accès de l'esclave coûte 1,6 cycle de plus (lecture : 6 quarts ; écriture, durée
+   d'occupation : 7 quarts ; passage par le port externe du maître et poignée de main BREQ/BACK) ;
+   le bus est servi dans l'ordre des demandes, sans coût de passage d'un processeur à l'autre
+   (l'alternance mesurée vaut la somme des deux accès, à 0,5 cycle près).
+   Seulement quand g_bus_arb (mode exact, référence à un cycle) : le mode par défaut (quantum)
+   n'exécute pas les accès des deux processeurs dans l'ordre du temps et garde le modèle par
+   processeur (et le recompilateur, qui calcule en ligne l'écriture en RAM haute, reste identique
+   à l'interpréteur).
+   Écart connu (À FAIRE) : quand l'esclave enchaîne des accès sans instruction entre eux, MiSTer lui
+   laisse le bus (le maître attend : 21,3 cycles par lecture contre 13,1 pour l'esclave, essais 3, 7,
+   14) ; ici ils alternent. Le reproduire demande de savoir, au moment où le maître demande le bus,
+   si l'instruction suivante de l'esclave y accède aussitôt. */
+#define SLAVE_READ_Q  6
+#define SLAVE_WRITE_Q 7
+u8 g_bus_arb = 0;
+u32 g_bus_free_q = 0;
+void SH2BusClaim(SH2_struct *sh, u32 occQ) {
+  const u32 now = ((sh->cycles + (u32)sh->frameOff) << 2) + sh->busQ;
+  u32 start = now;
+  if ((s32)(g_bus_free_q - now) > 0) { start = g_bus_free_q; SH2BusQuarters(sh, start - now); }
+  g_bus_free_q = start + occQ;
+}
+void SH2BusFrameStart(u32 frame_cycles) {
+  g_bus_free_q = ((s32)(g_bus_free_q - (frame_cycles << 2)) > 0) ? g_bus_free_q - (frame_cycles << 2) : 0;
+}
+
+u32 (*SH2VramWaitHook)(u32 t, u32 addr) = NULL;
+void SH2BusRead(SH2_struct *sh, int kind, int size) { SH2BusReadA(sh, kind, size, 0); }
+void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr) {
+  u32 q;
   if (kind >= 4) {   // derrière le SCU : attend que ses écritures en tampon soient faites
     if ((s32)(sh->scuUntil - sh->cycles) > 0) sh->cycles = sh->scuUntil;
-    SH2BusQuarters(sh, size == 4 ? scuReadL[kind - 4] : scuReadW[kind - 4]);
-    return;
+    q = size == 4 ? scuReadL[kind - 4] : scuReadW[kind - 4];
+  } else {
+    SH2BusWait(sh);
+    if (sh->cacheCE) q = size == 4 ? busReadOnL[kind] : busReadOnW[kind];
+    else q = size == 4 ? busReadOffL[kind] : busReadOffW[kind];
   }
-  SH2BusWait(sh);
-  if (sh->cacheCE) SH2BusQuarters(sh, size == 4 ? busReadOnL[kind] : busReadOnW[kind]);
-  else SH2BusQuarters(sh, size == 4 ? busReadOffL[kind] : busReadOffW[kind]);
+  if (g_bus_arb) {   // le bus est tenu pendant toute la lecture
+    if (sh->isslave) q += SLAVE_READ_Q;
+    /* VRAM du VDP2 : le bus B attend un créneau libre (vdp2.c, Vdp2VramReadWait) ; scuReadL a été
+       mesuré avec une cible prête tout de suite. La demande part sur le bus B environ deux cycles
+       après le début de l'accès (BBUS_ADDR16_H puis L, SCU.sv) : instant compté ici. Une lecture
+       longue fait deux demandes de 16 bits, la seconde aussitôt après la première. */
+    if (kind == 9 && SH2VramWaitHook && (addr & 0x07F80000) == 0x05E00000) {
+      const u32 t = sh->cycles + (u32)sh->frameOff + ((sh->busQ + 3) >> 2) + 2;
+      u32 w = SH2VramWaitHook(t, addr & 0x7FFFF);
+      if (size == 4) w += SH2VramWaitHook(t + w + 2, (addr & 0x7FFFF) | 2);
+      q += 4 * w;
+    }
+    SH2BusClaim(sh, q);
+  }
+  SH2BusQuarters(sh, q);
 }
 
 void SH2BusHit(SH2_struct *sh) { SH2BusQuarters(sh, BUS_HIT); }
@@ -566,14 +627,29 @@ void SH2BusHit(SH2_struct *sh) { SH2BusQuarters(sh, BUS_HIT); }
 // Cache allumé, l'écriture occupe le bus quelques cycles pendant que le processeur continue ;
 // l'accès au bus suivant l'attend. Cache éteint, coût direct.
 void SH2BusWrite(SH2_struct *sh, int kind, int size) {
+  const u32 sq = (g_bus_arb && sh->isslave) ? SLAVE_WRITE_Q : 0;
   if (kind >= 4) {   // tampon d'écriture du SCU
+    /* mode exact : une écriture derrière le SCU peut lancer un DMA, changer une interruption ou
+       l'état d'un périphérique que ScuNextEvent n'a pas vu : la fenêtre finit avec l'instruction */
+    if (g_exact_mode) SH2ExactBreak();
     if ((s32)(sh->scuUntil - sh->cycles) > 0) sh->cycles = sh->scuUntil;
-    sh->scuUntil = sh->cycles + (size == 4 ? scuWriteL[kind - 4] : scuWriteW[kind - 4]);
+    {
+      // le cycle de bus vers la SCU dure jusqu'à la prise de l'écriture dans son tampon (3 cycles, MiSTer)
+      if (g_bus_arb) SH2BusClaim(sh, 12 + sq);
+      sh->scuUntil = sh->cycles + (size == 4 ? scuWriteL[kind - 4] : scuWriteW[kind - 4]) + ((sq + 3) >> 2);
+    }
     return;
   }
   SH2BusWait(sh);
-  if (sh->cacheCE) sh->busUntil = sh->cycles + (size == 4 ? busWriteOccL[kind] : busWriteOccW[kind]);
-  else SH2BusQuarters(sh, size == 4 ? busWriteOffL[kind] : busWriteOffW[kind]);
+  if (sh->cacheCE) {
+    const u32 occ = 4 * (u32)(size == 4 ? busWriteOccL[kind] : busWriteOccW[kind]) + sq;
+    if (g_bus_arb) SH2BusClaim(sh, occ);
+    sh->busUntil = sh->cycles + ((occ + 3) >> 2);
+  } else {
+    const u32 q = (size == 4 ? busWriteOffL[kind] : busWriteOffW[kind]) + sq;
+    if (g_bus_arb) SH2BusClaim(sh, q);
+    SH2BusQuarters(sh, q);
+  }
 }
 
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
@@ -1185,6 +1261,7 @@ u32 FASTCALL OnchipReadLong(SH2_struct *context, u32 addr) {
 void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
+  if (g_exact_mode) SH2ExactBreak();   // mode exact : la fin de tranche est celle de cette instruction
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -1370,6 +1447,7 @@ void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
 void FASTCALL OnchipWriteWord(SH2_struct *context, u32 addr, u16 val) {
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
+  if (g_exact_mode) SH2ExactBreak();   // mode exact : la fin de tranche est celle de cette instruction
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -1576,6 +1654,7 @@ static void SH2Divide(SH2_struct *context, int div64, u32 val)
 void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
   SH2TimersCatchUp(context);
   context->frtWake = 0;  // registres modifiés : FRTExec tourne à la prochaine fin de tranche
+  if (g_exact_mode) SH2ExactBreak();   // mode exact : la fin de tranche est celle de cette instruction
   switch(addr) {
     case 0x10:
     case 0x11:
@@ -1818,7 +1897,11 @@ static int cacheFill(SH2_struct *context, u8 *memory, u32 addr) {
   const u32 line = CACHE_LINE(addr);
   int way, i;
   SH2BusWait(context);
-  SH2BusQuarters(context, busMiss[sh2MemKind[(addr >> 16) & 0xFFF]]);
+  {
+    const u32 q = busMiss[sh2MemKind[(addr >> 16) & 0xFFF]] + ((g_bus_arb && context->isslave) ? 4 * SLAVE_READ_Q : 0);   // quatre lectures
+    if (g_bus_arb) SH2BusClaim(context, q);
+    SH2BusQuarters(context, q);
+  }
   context->cacheMisses++;
   way = getLRU(context, line);
   cacheWayLeaves(context, line, way);
@@ -2210,8 +2293,9 @@ int DMAProc(SH2_struct *context, int cycles ){
    11,25), RAM basse -> RAM haute 18,6 (19), VDP2 -> RAM haute 23,6 (23,8), RAM haute -> VDP2
    12,2 (11,75), mot comme mot long ; unité de 16 octets : 6 cycles par mot long (rafale de la
    SDRAM, comptée comme un défaut de cache plus quatre écritures).
-   PROVISOIRE : vol de cycle et rafale comptés pareil (rafale 5 % plus rapide sur MiSTer) ; le
-   processeur n'attend pas le DMAC sur ses propres accès au bus. */
+   PROVISOIRE : vol de cycle et rafale comptés pareil (rafale 5 % plus rapide sur MiSTer). Le
+   processeur attend le DMAC sur ses accès au bus seulement avec le bus partagé (g_bus_arb,
+   dmacReserve) ; ailleurs il ne l'attend pas. */
 static u32 dmacReadQ(u32 a, int size) {
   const int k = sh2MemKind[(a >> 16) & 0xFFF];
   if (k >= 4) return size == 4 ? scuReadL[k - 4] : scuReadW[k - 4];
@@ -2221,6 +2305,14 @@ static u32 dmacWriteQ(u32 a, int size) {
   const int k = sh2MemKind[(a >> 16) & 0xFFF];
   if (k >= 4) return 4u * (size == 4 ? scuWriteL[k - 4] : scuWriteW[k - 4]);
   return 4u * (size == 4 ? busWriteOccL[k] : busWriteOccW[k]);
+}
+/* Bus partagé (g_bus_arb, SH2BusClaim) : une unité du DMAC tient le bus du processeur ; ses accès
+   suivants l'attendent (manuel SH7604, 9.3.5 : le DMAC et le processeur se partagent le bus, en vol
+   de cycle le bus revient au processeur entre deux unités). Le DMAC tourne à la fin de la tranche
+   (SH2Exec), une unité par instruction en mode exact : l'unité prend le bus à cet instant. */
+static void dmacReserve(SH2_struct *sh, u32 q) {
+  const u32 now = ((sh->cycles + (u32)sh->frameOff) << 2) + sh->busQ;
+  g_bus_free_q = (((s32)(g_bus_free_q - now) > 0) ? g_bus_free_q : now) + q;
 }
 static u32 dmacUnitQ(u32 src, u32 dst, int type) {
   u32 q;
@@ -2267,6 +2359,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
          case 0:
             while (dmac->copy_clock >= eat) {
                dmac->copy_clock -= eat;
+               if (g_bus_arb) dmacReserve(context, (u32)(eat));
 				       DMAMappedMemoryWriteByte(*dmac->DAR, DMAMappedMemoryReadByte(*dmac->SAR));
                *dmac->SAR += srcInc;
                *dmac->DAR += destInc;
@@ -2288,6 +2381,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
             srcInc *= 2;
             while (dmac->copy_clock >= eat) {
               dmac->copy_clock -= eat;
+              if (g_bus_arb) dmacReserve(context, (u32)(eat));
 				      DMAMappedMemoryWriteWord(*dmac->DAR, DMAMappedMemoryReadWord(*dmac->SAR));
                *dmac->SAR += srcInc;
                *dmac->DAR += destInc;
@@ -2309,6 +2403,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
             srcInc *= 4;
             while (dmac->copy_clock >= eat) {
               dmac->copy_clock -= eat;
+              if (g_bus_arb) dmacReserve(context, (u32)(eat));
                u32 val = DMAMappedMemoryReadLong(*dmac->SAR);
                //printf("CPU DMA src:%08X dst:%08X val:%08X\n", *SAR, *DAR, val);
 				       DMAMappedMemoryWriteLong(*dmac->DAR,val);
@@ -2331,6 +2426,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
            srcInc *= 4;
            while (dmac->copy_clock >= (eat>>2)) {   // un mot long à la fois : le quart de l'unité de 16 octets
              dmac->copy_clock -= (eat>>2);
+             if (g_bus_arb) dmacReserve(context, (u32)((eat>>2)));
              u32 val = DMAMappedMemoryReadLong(*dmac->SAR);
              //printf("CPU DMA src:%08X dst:%08X val:%08X\n", *SAR, *DAR, val);
              DMAMappedMemoryWriteLong(*dmac->DAR, val);
