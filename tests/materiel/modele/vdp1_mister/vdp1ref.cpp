@@ -9,6 +9,8 @@
 // du tampon d'avant, lance le tracé et le laisse finir ; l'image écrite (512 x 256) porte dans
 // chaque point le mot du tampon : octet haut en rouge, octet bas en vert. Sur la sortie standard :
 // « cycles N », la durée du tracé en cycles de l'horloge du système (53,69 MHz en 320 points).
+// VDP1REF_JOURNAL=<fichier> : journal de toutes les écritures dans les tampons, une par ligne,
+// « cycle tampon adresse donnée octets » (en hexadécimal sauf le cycle), pour le banc tests/vdp1.
 #include "VVDP1.h"
 #include "verilated.h"
 #include <cstdio>
@@ -39,6 +41,7 @@ int main(int argc, char **argv) {
   bool vram_att = false;
   uint32_t vram_adr = 0;
   long fin = -1;
+  FILE *jr = std::getenv("VDP1REF_JOURNAL") ? std::fopen(std::getenv("VDP1REF_JOURNAL"), "w") : nullptr;
   long n_rd = 0, n_wr = 0, limite = std::getenv("VDP1REF_CYCLES") ? std::atol(std::getenv("VDP1REF_CYCLES")) : 400000000L;
   for (long c = 0; c < limite; c++) {
     t->CE_R = (c & 1) == 0;
@@ -60,12 +63,14 @@ int main(int argc, char **argv) {
     n_wr += (t->FB1_WE != 0);
     for (int k = 0; k < 2; k++) {
       unsigned we = k ? t->FB1_WE : t->FB0_WE, a = (k ? t->FB1_A : t->FB0_A) & 0x1FFFF, d = k ? t->FB1_D : t->FB0_D;
+      if (jr && we) std::fprintf(jr, "%ld %d %05x %04x %x\n", c - 100, k, a, d & 0xFFFF, we);
       if (we & 2) fb[k][a] = (uint16_t)((fb[k][a] & 0x00FF) | (d & 0xFF00));
       if (we & 1) fb[k][a] = (uint16_t)((fb[k][a] & 0xFF00) | (d & 0x00FF));
     }
     if (c > 200 && !t->IRQ_N && fin < 0) fin = c + 64;   // CEF à 1 : on laisse finir les dernières écritures
     if (fin >= 0 && c >= fin) break;
   }
+  if (jr) std::fclose(jr);
   if (fin >= 0) std::printf("cycles %ld\n", fin - 64 - 100);   // de l'ordre de tracé à CEF, en cycles de l'horloge du système
   if (fin < 0) { std::fprintf(stderr, "vdp1ref : tracé non terminé (%ld lectures de VRAM, %ld écritures)\n", n_rd, n_wr); return 3; }
   if (!(f = std::fopen(argv[2], "wb"))) return 1;
