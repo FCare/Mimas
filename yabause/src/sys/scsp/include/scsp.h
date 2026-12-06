@@ -109,8 +109,6 @@ void ScspHorizonLine(u64 cycles, int frame_end);
 u64 ScspSyncRun(u64 max_cycles);
 void ScspConvert32uto16s(s32 *srcL, s32 *srcR, s16 *dst, u32 len);
 void ScspReceiveCDDA(const u8 *sector);
-int SoundSaveState(void ** stream);
-int SoundLoadState(const void * stream, int version, int size);
 void ScspSlotDebugStats(u8 slotnum, char *outstring);
 void ScspCommonControlRegisterDebugStats(char *outstring);
 int ScspSlotDebugSaveRegisters(u8 slotnum, const char *filename);

@@ -51,9 +51,6 @@ class LibretroHost {
 
   void run_frame();
   void reset();
-  // Sauvegardes d'état du cœur (format .yss de Kronos). Le cœur les refuse tant qu'il n'a pas rendu d'image.
-  bool load_state(const std::vector<uint8_t>& state);
-  std::vector<uint8_t> save_state();
 
   // Taille utile de l'image produite par la dernière image (si `frame_valid`) ; l'image
   // elle-même est vk_image().
@@ -72,6 +69,13 @@ class LibretroHost {
   uint32_t vk_queue_family() const { return vk_family_; }
   VkPhysicalDevice vk_gpu() const { return vk_setup_.gpu; }
   const retro_vulkan_image* vk_image() const { return vk_has_image_ ? &vk_image_ : nullptr; }
+
+  // Sauvegarde d'état (retro_serialize / retro_unserialize). `save_state` rend un tampon
+  // vide si le cœur refuse. `state_fingerprint` : empreinte de l'état complet par section,
+  // sans écrire de fichier (symbole kronos_state_fingerprint du cœur ; vide s'il est absent).
+  std::vector<uint8_t> save_state();
+  bool load_state(const std::vector<uint8_t>& data);
+  std::string state_fingerprint();
 
   const retro_system_av_info& av_info() const { return av_; }
   const std::string& core_name() const { return core_name_; }

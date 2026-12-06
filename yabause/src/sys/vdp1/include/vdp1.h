@@ -232,8 +232,6 @@ void FASTCALL	Vdp1WriteByte(SH2_struct *context, u8*, u32, u8);
 void FASTCALL	Vdp1WriteWord(SH2_struct *context, u8*, u32, u16);
 void FASTCALL	Vdp1WriteLong(SH2_struct *context, u8*, u32, u32);
 
-int Vdp1SaveState(void ** stream);
-int Vdp1LoadState(const void * stream, int version, int size);
 
 u32 Vdp1DebugGetCommandAddr(u32 number);
 char *Vdp1DebugGetCommandNumberName(u32 addr);

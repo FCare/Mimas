@@ -467,6 +467,7 @@ void vk_vdp2_frame_end(int display, int redo) {
 /* Fil principal : attend que le fil VDP2 ait traité tout ce qui précède (fil arrêté au retour). */
 void vk_vdp2_sync(void) {
   ensure_started();
+  resume();  /* fil déjà arrêté par une synchronisation précédente (chargement d'état) */
   push(M_SYNC, 0, 0, 0, 0);
   ++stops_pending;
   wake();

@@ -29,6 +29,7 @@
 #include <windows.h>
 #endif
 #include <string.h>
+#include "savestate.h"
 #include "yabause.h"
 #include "cheat.h"
 #include "cs0.h"
@@ -978,20 +979,56 @@ static void sched_slice(SH2_struct *sh, int req) {
 /* Étape 5, ligne de temps : fait avancer les deux SH-2 et le SCU de nb_cycles cycles, de
    l'événement courant de la ligne au suivant. C'est ici, et seulement ici, que se décide
    l'entrelacement (aujourd'hui : maître, esclave, SCU par quantum de MIN_STEP_RUN cycles). */
+/* Réglages et état de l'entrelacement, au niveau du fichier pour la sauvegarde d'état. */
+static int step_run = 0;      /* quantum (KRONOS_STEP), 0 : pas encore lu */
+static int signal_on = -1;    /* fenêtre de dialogue (KRONOS_SIGNAL), -1 : pas encore lu */
+static int signal_left = 0;   /* cycles restants de la fenêtre de dialogue en cours : ÉTAT de la machine */
+
+static void sched_settings(void) {
+  if (step_run == 0) { const char *e = getenv("KRONOS_STEP"); step_run = e ? atoi(e) : SPAN_STEP_RUN; if (step_run < 1) step_run = SPAN_STEP_RUN; }
+  if (signal_on < 0) { const char *e = getenv("KRONOS_SIGNAL"); signal_on = !(e && *e == '0'); }
+}
+
+/* Réglages d'entrelacement écrits dans l'en-tête des sauvegardes d'état. */
+int YabauseStateQuantum(int *signal) {
+  sched_settings();
+  *signal = signal_on;
+  return step_run;
+}
+
+/* Section « SYS » des sauvegardes d'état : ligne de temps de la machine. Une sauvegarde se
+   prend entre deux images : LineCount et DecilineCount valent alors la fin de l'image
+   précédente et sont remis à zéro au début de la suivante ; ils sont écrits quand même
+   pour que l'empreinte de l'état les couvre. */
+void YabauseStateSync(StateIO *io) {
+  ST32(io, yabsys.frame_count);
+  ST64(io, g_master_cycles);
+  STS32(io, yabsys.DecilineCount);
+  STS32(io, yabsys.LineCount);
+  STS32(io, yabsys.VBlankLineCount);
+  STS32(io, yabsys.MaxLineCount);
+  ST32(io, yabsys.DecilineStop);
+  ST32(io, yabsys.DecilineUsec);
+  ST32(io, yabsys.UsecFrac);
+  STS32(io, yabsys.CurSH2FreqType);
+  STS32(io, yabsys.IsPal);
+  ST8(io, yabsys.IsSSH2Running);
+  STS32(io, yabsys.vdp1cycles);
+  STS32(io, signal_left);
+  STS32(io, g_sh2_signal);
+}
+
 static void sh2RunSpan(int nb_cycles) {
     /* Quantum d'entrelacement : par défaut, l'intervalle jusqu'au prochain événement de la
        ligne, 128 cycles au plus (décision de Francois, 4 décembre 2026 : le découpage fixe à 32 cycles
        coûtait 15 à 27 % du temps des SH-2 sans rien garantir). KRONOS_STEP=n : quantum fixe
        de n cycles (32 = l'ancien comportement), pour comparer. */
-    static int step_run = 0;
     if (step_run == 0) { const char *e = getenv("KRONOS_STEP"); step_run = e ? atoi(e) : SPAN_STEP_RUN; if (step_run < 1) step_run = SPAN_STEP_RUN; }
     /* Fenêtre de dialogue : après une écriture d'un SH-2 en RAM de travail par la zone sans
        cache (g_sh2_signal, memory.c), l'autre SH-2 peut attendre cette valeur ; pendant
        SIGNAL_WINDOW cycles le quantum descend à SIGNAL_STEP pour que la réponse arrive à peu
        près quand elle arriverait sur la machine (les deux processeurs y tournent ensemble).
        Hors de ces fenêtres, le quantum reste celui d'au-dessus. KRONOS_SIGNAL=0 : sans. */
-    static int signal_on = -1;
-    static int signal_left = 0;
     if (signal_on < 0) { const char *e = getenv("KRONOS_SIGNAL"); signal_on = !(e && *e == '0'); }
     while (nb_cycles > 0) {
       int step = step_run;
@@ -1148,6 +1185,7 @@ int YabauseEmulate(void) {
     TM_MARK(0);
     THREAD_LOG("Unlock MSH2\n");
 
+    g_master_cycles += cycles[yabsys.DecilineCount][0][!yabsys.IsPal];
     sh2RunSpan(cycles[yabsys.DecilineCount][0][!yabsys.IsPal]);
 
     TM_MARK(1);

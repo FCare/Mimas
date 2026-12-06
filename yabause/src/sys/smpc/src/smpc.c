@@ -24,6 +24,7 @@
 
 #include <stdlib.h>
 #include <time.h>
+#include "savestate.h"
 #include "smpc.h"
 #include "cs2.h"
 #include "debug.h"
@@ -51,6 +52,9 @@ SmpcInternal * SmpcInternalVars;
 
 static u8 * SmpcRegsT;
 static int intback_wait_for_vblankout = 0;
+static u16 m_pmode = 0;
+static u8 m_pdr2_readback = 0;
+static u8 m_pdr1_readback = 0;
 static u8 bustmp = 0;
 static const char *smpcfilename = NULL;
 
@@ -391,7 +395,6 @@ static void SmpcINTBACKStatus(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u16 m_pmode = 0;
 
 static void SmpcINTBACKPeripheral(void) {
   int oregoffset;
@@ -730,8 +733,6 @@ void SmpcINTBACKEnd(void) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-static u8 m_pdr2_readback = 0;
-static u8 m_pdr1_readback = 0;
 
 
 u8 FASTCALL SmpcReadByte(SH2_struct *context, u8* mem, u32 addr) {
@@ -1168,68 +1169,40 @@ void FASTCALL SmpcWriteLong(SH2_struct *context, UNUSED u8* mem, USED_IF_SMPC_DE
 
 //////////////////////////////////////////////////////////////////////////////
 
-int SmpcSaveState(void ** stream)
+/* Sauvegarde d'état, section « SMPC » (docs/SAVESTATE.md) : registres, commande INTBACK en
+   cours, données des ports, états internes. La date de départ de l'horloge (basetime) est
+   écrite : l'heure lue par le jeu est basetime + le temps émulé. */
+static void SmpcPortStateSync(PortData_struct *p, StateIO *io)
 {
-   int offset;
-
-   offset = MemStateWriteHeader(stream, "SMPC", 3);
-
-   // Write registers
-   MemStateWrite((void *)SmpcRegs->IREG, sizeof(u8), 7, stream);
-   MemStateWrite((void *)&SmpcRegs->COMREG, sizeof(u8), 1, stream);
-   MemStateWrite((void *)SmpcRegs->OREG, sizeof(u8), 32, stream);
-   MemStateWrite((void *)&SmpcRegs->SR, sizeof(u8), 1, stream);
-   MemStateWrite((void *)&SmpcRegs->SF, sizeof(u8), 1, stream);
-   MemStateWrite((void *)SmpcRegs->PDR, sizeof(u8), 2, stream);
-   MemStateWrite((void *)SmpcRegs->DDR, sizeof(u8), 2, stream);
-   MemStateWrite((void *)&SmpcRegs->IOSEL, sizeof(u8), 1, stream);
-   MemStateWrite((void *)&SmpcRegs->EXLE, sizeof(u8), 1, stream);
-
-   // Write internal variables
-   MemStateWrite((void *)SmpcInternalVars, sizeof(SmpcInternal), 1, stream);
-
-   // Write ID's of currently emulated peripherals(fix me)
-
-   return MemStateFinishHeader(stream, offset);
+   STS32(io, p->offset); STS32(io, p->size);
+   STBYTES(io, p->data, 256);
 }
 
-//////////////////////////////////////////////////////////////////////////////
-
-int SmpcLoadState(const void * stream, int version, int size)
+void SmpcStateSync(StateIO *io)
 {
-   int internalsizev2 = sizeof(SmpcInternal) - 8;
+   SmpcInternal *v = SmpcInternalVars;
 
-   // Read registers
-   MemStateRead((void *)SmpcRegs->IREG, sizeof(u8), 7, stream);
-   MemStateRead((void *)&SmpcRegs->COMREG, sizeof(u8), 1, stream);
-   MemStateRead((void *)SmpcRegs->OREG, sizeof(u8), 32, stream);
-   MemStateRead((void *)&SmpcRegs->SR, sizeof(u8), 1, stream);
-   MemStateRead((void *)&SmpcRegs->SF, sizeof(u8), 1, stream);
-   MemStateRead((void *)SmpcRegs->PDR, sizeof(u8), 2, stream);
-   MemStateRead((void *)SmpcRegs->DDR, sizeof(u8), 2, stream);
-   MemStateRead((void *)&SmpcRegs->IOSEL, sizeof(u8), 1, stream);
-   MemStateRead((void *)&SmpcRegs->EXLE, sizeof(u8), 1, stream);
+   STBYTES(io, SmpcRegs->IREG, 7);
+   ST8(io, SmpcRegs->COMREG);
+   STBYTES(io, SmpcRegs->OREG, 32);
+   ST8(io, SmpcRegs->SR); ST8(io, SmpcRegs->SF);
+   STBYTES(io, SmpcRegs->PDR, 2);
+   STBYTES(io, SmpcRegs->DDR, 2);
+   ST8(io, SmpcRegs->IOSEL); ST8(io, SmpcRegs->EXLE);
 
-   // Read internal variables
-   if (version == 1)
-   {
-      // This handles the problem caused by the version not being incremented
-      // when SmpcInternal was changed
-      if ((size - 48) == internalsizev2)
-         MemStateRead((void *)SmpcInternalVars, internalsizev2, 1, stream);
-      else if ((size - 48) == 24)
-         MemStateRead((void *)SmpcInternalVars, 24, 1, stream);
-      else
-         MemStateSetOffset(size - 48);
-   }
-   else if (version == 2)
-      MemStateRead((void *)SmpcInternalVars, internalsizev2, 1, stream);
-   else
-      MemStateRead((void *)SmpcInternalVars, sizeof(SmpcInternal), 1, stream);
+   ST8(io, v->dotsel); ST8(io, v->mshnmi); ST8(io, v->sndres); ST8(io, v->cdres); ST8(io, v->sysres);
+   ST8(io, v->resb); ST8(io, v->ste); ST8(io, v->resd);
+   ST8(io, v->intback); ST8(io, v->intbackIreg0); ST8(io, v->firstPeri);
+   ST8(io, v->regionid); ST8(io, v->regionsetting); ST8(io, v->languageid);
+   STBYTES(io, v->SMEM, 4);
+   STS32(io, v->timing);
+   SmpcPortStateSync(&v->port1, io);
+   SmpcPortStateSync(&v->port2, io);
+   ST32(io, v->basetime);
 
-   // Read ID's of currently emulated peripherals(fix me)
-
-   return size;
+   STS32(io, intback_wait_for_vblankout);
+   ST16(io, m_pmode);
+   ST8(io, m_pdr1_readback); ST8(io, m_pdr2_readback);
 }
 
 //////////////////////////////////////////////////////////////////////////////

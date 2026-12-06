@@ -58,8 +58,6 @@ struct MovieBufferStruct* ReadMovieIntoABuffer(FILE* fp);
 
 void MovieLoadState(void);
 
-void SaveMovieInState(void ** stream);
-void ReadMovieInState(const void * stream);
 
 void TestWrite(struct MovieBufferStruct tempbuffer);
 
@@ -73,9 +71,7 @@ int SaveMovie(const char *filename);
 int PlayMovie(const char *filename);
 void StopMovie(void);
 
-const char *MakeMovieStateName(const char *filename);
 
-void MovieReadState(const void * stream);
 
 void PauseOrUnpause(void);
 

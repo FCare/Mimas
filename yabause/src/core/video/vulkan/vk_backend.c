@@ -694,7 +694,8 @@ static int ensure_targets(unsigned lw, unsigned lh, unsigned ow, unsigned oh) {
   R.out_fb = VK_NULL_HANDLE;
   kvk_image_destroy(&R.out);
   if (!kvk_image_create(&R.out, ow, oh, VK_FORMAT_R8G8B8A8_UNORM,
-                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                        VK_IMAGE_USAGE_TRANSFER_DST_BIT))
     return 0;
   R.out_fb = make_fb(R.out_pass, &R.out);
   R.out_fresh = 1;
@@ -944,7 +945,130 @@ static int vk_render_init(void) {
   return 1;
 }
 
+/* ------------------------------------------------------------------------- */
+/* Sauvegarde d'état : image affichée (section AFFI, docs/SAVESTATE.md)        */
+/* ------------------------------------------------------------------------- */
+/* En entrelacé double densité, chaque image ne compose qu'une trame : l'autre moitié de la
+   sortie reste celle de l'image précédente (comme l'écran garde la trame précédente). Sans
+   elle, la première image après un chargement aurait une ligne sur deux noire. Ce n'est
+   pas un état de la machine : la section est hors de l'empreinte de l'état. */
+static KvkBuffer disp_stage;      /* pixels à remettre dans la sortie à sa prochaine image */
+static unsigned disp_w, disp_h;
+static int disp_pending;
+
+static VkCommandBuffer disp_cmd_begin(void) {
+  VkCommandBufferAllocateInfo cai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+  VkCommandBuffer cmd = VK_NULL_HANDLE;
+  cai.commandPool = g_vk.pool;
+  cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+  cai.commandBufferCount = 1;
+  if (vkAllocateCommandBuffers(g_vk.device, &cai, &cmd) != VK_SUCCESS) return VK_NULL_HANDLE;
+  VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+  bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+  vkBeginCommandBuffer(cmd, &bi);
+  return cmd;
+}
+
+static void disp_cmd_end(VkCommandBuffer cmd) {
+  vkEndCommandBuffer(cmd);
+  VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+  si.commandBufferCount = 1;
+  si.pCommandBuffers = &cmd;
+  if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
+  vkQueueSubmit(g_vk.queue, 1, &si, VK_NULL_HANDLE);
+  vkQueueWaitIdle(g_vk.queue);
+  if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
+  vkFreeCommandBuffers(g_vk.device, g_vk.pool, 1, &cmd);
+}
+
+/* Copie de la sortie (RGBA, w x h) dans un tampon alloué par malloc ; 0 si rien à garder
+   (pas en entrelacé double densité, ou pas encore d'image). */
+int VIDCSStateDisplayRead(u8** pix, unsigned* w, unsigned* h) {
+  *pix = NULL;
+  *w = *h = 0;
+  if (disp_pending) {
+    /* chargé, pas encore affiché : ce qui a été chargé */
+    const size_t n = (size_t)disp_w * disp_h * 4;
+    *pix = (u8*)malloc(n);
+    if (*pix == NULL) return 0;
+    memcpy(*pix, disp_stage.mapped, n);
+    *w = disp_w;
+    *h = disp_h;
+    return 1;
+  }
+  if (!g_vk.device || !R.ready || !R.out.image || R.out_fresh || _Ygl->interlace != DOUBLE_INTERLACE) return 0;
+  const size_t bytes = (size_t)R.out.width * R.out.height * 4;
+  KvkBuffer b;
+  if (!buffer_create(&b, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return 0;
+  vkDeviceWaitIdle(g_vk.device);  /* image de la dernière fin d'image terminée */
+  VkCommandBuffer cmd = disp_cmd_begin();
+  if (cmd == VK_NULL_HANDLE) { buffer_destroy(&b); return 0; }
+  kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  VkBufferImageCopy region = {0};
+  region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  region.imageSubresource.layerCount = 1;
+  region.imageExtent.width = R.out.width;
+  region.imageExtent.height = R.out.height;
+  region.imageExtent.depth = 1;
+  vkCmdCopyImageToBuffer(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, b.buffer, 1, &region);
+  kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  disp_cmd_end(cmd);
+  *pix = (u8*)malloc(bytes);
+  if (*pix) {
+    memcpy(*pix, b.mapped, bytes);
+    *w = R.out.width;
+    *h = R.out.height;
+  }
+  buffer_destroy(&b);
+  return *pix != NULL;
+}
+
+/* Chargement : la sortie reprendra ces pixels à sa prochaine image (si sa taille est la
+   même ; sinon elle part du noir). w = h = 0 : rien à reprendre. */
+void VIDCSStateDisplayRestore(const u8* pix, unsigned w, unsigned h) {
+  if (disp_stage.buffer) {
+    if (g_vk.device) vkDeviceWaitIdle(g_vk.device);
+    buffer_destroy(&disp_stage);
+  }
+  disp_pending = 0;
+  disp_w = disp_h = 0;
+  R.out_fresh = 1;  /* la prochaine image repart du noir ou de ces pixels */
+  if (!pix || !w || !h || !g_vk.device) return;
+  const size_t bytes = (size_t)w * h * 4;
+  if (!buffer_create(&disp_stage, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) return;
+  memcpy(disp_stage.mapped, pix, bytes);
+  disp_w = w;
+  disp_h = h;
+  disp_pending = 1;
+}
+
+/* Dans l'image en cours, à la place de l'effacement de la sortie neuve. */
+static int disp_restore(VkCommandBuffer cmd) {
+  if (!disp_pending) return 0;
+  disp_pending = 0;
+  if (disp_w != R.out.width || disp_h != R.out.height) return 0;
+  kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  VkBufferImageCopy region = {0};
+  region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  region.imageSubresource.layerCount = 1;
+  region.imageExtent.width = disp_w;
+  region.imageExtent.height = disp_h;
+  region.imageExtent.depth = 1;
+  vkCmdCopyBufferToImage(cmd, disp_stage.buffer, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+  kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+  return 1;  /* disp_stage est libéré au prochain chargement ou à la fin du rendu */
+}
+
 static void vk_render_deinit(void) {
+  buffer_destroy(&disp_stage);
+  disp_pending = 0;
   if (!g_vk.device || !R.ready) return;
   vkrbg_deinit();
   vk1_deinit();
@@ -1102,27 +1226,22 @@ void VIDCSSync(void) {}
 
 /* VIDCSGenFrameBuffer (commongl.c) : après un changement de résolution, les
    tampons VDP1 sont recréés en gardant leur contenu. */
+void VIDCSStateVdp1FB(int frame, u16 *pix, int loading);
 int VIDCSGenFrameBuffer(void) {
   if (g_rebuild == 0) return 0;
   if (getenv("KRONOS_VK_TRACE")) YuiMsg("[vulkan] tampons VDP1 recréés (%dx%d)\n", _Ygl->vdp1width, _Ygl->vdp1height);
-  u32* saved[2];
-  saved[0] = (u32*)malloc(0x20000 * 4);
-  saved[1] = (u32*)malloc(0x20000 * 4);
-  for (int j = 0; j < 2; j++) {
-    u32* buf = vdp1_framebuffer(j);
-    for (int i = 0; i < 0x20000; i++) saved[j][i] = (T1ReadLong((u8*)buf, i * 4) & 0xFFFF);
-    _Ygl->vdp1fb_read_buf[j] = NULL;
-  }
+  /* Contenu gardé à travers la recréation, sans toucher à l'état vu par l'émulation
+     (drapeaux d'effacement, d'accès direct) : mêmes fonctions que la sauvegarde d'état.
+     Avant, les pixels étaient renvoyés dans la texture d'accès sans la passe de copie :
+     le contenu était perdu. */
+  static u16 saved[2][0x20000];
+  const int dirty[2] = {_Ygl->FBDirty[0], _Ygl->FBDirty[1]};
+  for (int j = 0; j < 2; j++) VIDCSStateVdp1FB(j, saved[j], 0);
   YglGenerate();
   for (int j = 0; j < 2; j++) {
-    u32* buf = getVDP1WriteFramebuffer(j);
-    for (int i = 0; i < 0x20000; i++) buf[i] = (saved[j][i] & 0xFFFF) | 0xFF000000;
-    updateVdp1DrawingFBMem(j);
-    _Ygl->vdp1IsNotEmpty[j] = -1;
-    _Ygl->FBDirty[j] = 1;
+    VIDCSStateVdp1FB(j, saved[j], 1);
+    _Ygl->FBDirty[j] = dirty[j];
   }
-  free(saved[0]);
-  free(saved[1]);
   g_rebuild = 0;
   _Ygl->needWinUpdate = 1;
   return 0;
@@ -1603,7 +1722,9 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
   }
 
-  if (R.out_fresh) {
+  if (R.out_fresh && disp_restore(cmd)) {
+    R.out_fresh = 0;
+  } else if (R.out_fresh) {
     /* première image après création : partir du noir */
     kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -1947,6 +2068,83 @@ void clearVDP1Framebuffer(int frame) {
     updateVdp1DrawingFBMem(frame);
     _Ygl->FBDirty[frame] = 0;
   }
+}
+
+/* Sauvegarde d'état (vdp1.c, Vdp1StateSync) : contenu d'un tampon d'image VDP1 tel que le
+   voit la machine, en pixels de 16 bits. Lecture sans effet : ni effacement en attente
+   exécuté, ni copie de relecture retenue ; les écritures du processeur pas encore envoyées
+   au rendu sont fusionnées. Écriture : les pixels passent par le chemin des écritures du
+   processeur (texture d'accès puis passe de copie), sur le tampon voulu.
+   Limite : la couche de maillage amélioré n'est pas relue. */
+void VIDCSStateVdp1FB(int frame, u16 *pix, int loading) {
+  int i;
+  frame &= 1;
+  vk_vdp1_sync();
+  vdp1_ensure();
+  if (!loading) {
+    const u32 *src = _Ygl->vdp1fb_read_buf[frame];   /* copie tenue à jour des écritures */
+    const u32 *wr = _Ygl->vdp1fb_write_buf[frame];
+    if (src != NULL) wr = NULL;
+    else src = vdp1_read(frame);
+    for (i = 0; i < 0x20000; i++) {
+      u32 v = T1ReadLong((u8 *)src, i * 4);
+      if (wr != NULL && (wr[i] & 0xFF000000u) != 0) v = wr[i];
+      pix[i] = (u16)v;
+    }
+    return;
+  }
+  {
+    const int draw = _Ygl->drawframe;
+    u32 *buf;
+    _Ygl->drawframe = frame;
+    _Ygl->vdp1fb_read_buf[frame] = NULL;
+    buf = getVDP1WriteFramebuffer(frame);
+    for (i = 0; i < 0x20000; i++) buf[i] = (u32)pix[i] | 0xFF000000u;
+    updateVdp1DrawingFBMem(frame);
+    if (VIDCore->Vdp1FBDraw) VIDCore->Vdp1FBDraw();
+    _Ygl->FBDirty[frame] = 1;
+    clearVDP1Framebuffer(frame);   /* texture d'accès remise à vide */
+    _Ygl->vdp1fb_read_buf[frame] = NULL;
+    _Ygl->drawframe = draw;
+  }
+}
+
+/* Textures brutes du VDP1 (vk_vdp1.c) : lecture, et écriture différée après la mise en
+   place de la résolution au chargement (VIDCSStateVdp2Loaded). */
+extern u8* vk1_state_read(int frame, int kind, unsigned* w, unsigned* h);
+extern int vk1_state_write(int frame, int kind, const u8* data, unsigned w, unsigned h);
+static struct { u8* data; unsigned w, h; } vdp1_raw_pending[2][2];
+
+u8* VIDCSStateVdp1RawRead(int frame, int kind, unsigned* w, unsigned* h) {
+  vk_vdp1_sync();
+  vdp1_ensure();
+  return vk1_state_read(frame, kind, w, h);
+}
+
+void VIDCSStateVdp1RawPending(int frame, int kind, u8* data, unsigned w, unsigned h) {
+  free(vdp1_raw_pending[frame & 1][kind & 1].data);
+  vdp1_raw_pending[frame & 1][kind & 1].data = data;
+  vdp1_raw_pending[frame & 1][kind & 1].w = w;
+  vdp1_raw_pending[frame & 1][kind & 1].h = h;
+}
+
+void VIDCSStateVdp1RawApply(void) {
+  int j, k, any = 0;
+  for (j = 0; j < 2; j++)
+    for (k = 0; k < 2; k++) any |= vdp1_raw_pending[j][k].data != NULL;
+  if (!any) return;
+  VIDCSGenFrameBuffer();  /* recréation due au changement de résolution : avant, pas après */
+  vdp1_ensure();
+  for (j = 0; j < 2; j++)
+    for (k = 0; k < 2; k++) {
+      if (vdp1_raw_pending[j][k].data == NULL) continue;
+      if (!vk1_state_write(j, k, vdp1_raw_pending[j][k].data, vdp1_raw_pending[j][k].w, vdp1_raw_pending[j][k].h))
+        YuiMsg("Sauvegarde d'état : textures du VDP1 en %ux%u, ici %dx%d : tampon de 16 bits seul\n",
+               vdp1_raw_pending[j][k].w, vdp1_raw_pending[j][k].h, _Ygl->vdp1width, _Ygl->vdp1height);
+      free(vdp1_raw_pending[j][k].data);
+      vdp1_raw_pending[j][k].data = NULL;
+    }
+  _Ygl->vdp1fb_read_buf[0] = _Ygl->vdp1fb_read_buf[1] = NULL;
 }
 
 void YglGenerate(void) {

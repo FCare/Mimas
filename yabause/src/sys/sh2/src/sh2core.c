@@ -23,6 +23,7 @@
 */
 
 #include <stdlib.h>
+#include "savestate.h"
 #include "sh2core.h"
 #include "debug.h"
 #include "memory.h"
@@ -2415,101 +2416,106 @@ void SCITransmitByte(UNUSED u8 val) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-int SH2SaveState(SH2_struct *context, void ** stream)
-{
-   int offset;
-   sh2regs_struct regs;
+/* Sauvegarde d'état, sections « MSH2 » et « SSH2 » (docs/SAVESTATE.md). Tout l'état du
+   processeur : registres, modules internes, cache du SH7604 (étiquettes, validité, LRU,
+   lignes gardées, données), compteurs de cycles et temps d'accès au bus, interruption en
+   attente, crochets posés dans la table de code décodé. Le code décodé lui-même et les blocs
+   du recompilateur sont oubliés au chargement et se reconstruisent. */
+extern void SH2KronosStateHooks(SH2_struct *context, StateIO *io);   /* sh2int.c */
 
+static void SH2OnchipStateSync(Onchip_struct *o, StateIO *io)
+{
+   ST8(io, o->SMR); ST8(io, o->BRR); ST8(io, o->SCR); ST8(io, o->TDR); ST8(io, o->SSR); ST8(io, o->RDR);
+   ST8(io, o->TIER); ST8(io, o->FTCSR); ST8(io, o->FTCSRM);
+   ST16(io, o->FRC.all); ST16(io, o->OCRA); ST16(io, o->OCRB);
+   ST8(io, o->TCR); ST8(io, o->TOCR);
+   ST16(io, o->FICR); ST16(io, o->IPRB); ST16(io, o->VCRA); ST16(io, o->VCRB); ST16(io, o->VCRC); ST16(io, o->VCRD);
+   ST8(io, o->DRCR0); ST8(io, o->DRCR1); ST8(io, o->WTCSR);
+   ST32(io, o->WTCSRM);
+   ST8(io, o->WTCNT); ST8(io, o->RSTCSR); ST8(io, o->SBYCR); ST8(io, o->CCR);
+   ST16(io, o->ICR); ST16(io, o->IPRA); ST16(io, o->VCRWDT);
+   ST32(io, o->DVSR); ST32(io, o->DVDNT); ST32(io, o->DVCR); ST32(io, o->VCRDIV);
+   ST32(io, o->DVDNTH); ST32(io, o->DVDNTL); ST32(io, o->DVDNTUH); ST32(io, o->DVDNTUL);
+   ST16(io, o->BARA.part.H); ST16(io, o->BARA.part.L); ST16(io, o->BAMRA.part.H); ST16(io, o->BAMRA.part.L);
+   ST32(io, o->BBRA);
+   ST16(io, o->BARB.part.H); ST16(io, o->BARB.part.L); ST16(io, o->BAMRB.part.H); ST16(io, o->BAMRB.part.L);
+   ST32(io, o->BBRB);
+   ST16(io, o->BDRB.part.H); ST16(io, o->BDRB.part.L); ST16(io, o->BDMRB.part.H); ST16(io, o->BDMRB.part.L);
+   ST32(io, o->BRCR);
+   ST32(io, o->SAR0); ST32(io, o->DAR0); ST32(io, o->TCR0); ST32(io, o->CHCR0);
+   ST32(io, o->SAR1); ST32(io, o->DAR1); ST32(io, o->TCR1); ST32(io, o->CHCR1);
+   ST32(io, o->CHCR1M); ST32(io, o->VCRDMA0); ST32(io, o->VCRDMA1); ST32(io, o->DMAOR);
+   ST16(io, o->BCR1); ST16(io, o->BCR2); ST16(io, o->WCR); ST16(io, o->MCR);
+   ST16(io, o->RTCSR); ST16(io, o->RTCNT); ST16(io, o->RTCOR);
+   ST32(io, o->CHCR0M);
+}
+
+void SH2StateSync(SH2_struct *context, StateIO *io)
+{
+   int i;
+   const u8 oldCE = context->cacheCE;
+
+   // Les compteurs paresseux (FRT, WDT) sont ramenés à la fin de la dernière tranche :
+   // sans effet sur la suite (voir SH2TimersCatchUp).
    SH2TimersCatchUp(context);
 
-   // Write header
-   if (context->isslave == 0)
-      offset = MemStateWriteHeader(stream, "MSH2", 3);
-   else
-   {
-      offset = MemStateWriteHeader(stream, "SSH2", 3);
-      MemStateWrite((void *)&yabsys.IsSSH2Running, 1, 1, stream);
+   STA32(io, context->regs.R, 16);
+   ST32(io, context->regs.SR.all);
+   ST32(io, context->regs.GBR); ST32(io, context->regs.VBR);
+   ST32(io, context->regs.MACH); ST32(io, context->regs.MACL);
+   ST32(io, context->regs.PR); ST32(io, context->regs.PC);
+
+   SH2OnchipStateSync(&context->onchip, io);
+
+   ST8(io, context->isAccessingCPUBUS); ST8(io, context->isAccessingVram);
+   ST8(io, context->isBlocked); ST8(io, context->inReplayable);
+   ST32(io, context->frc.leftover); ST32(io, context->frc.shift);
+   STS32(io, context->wdt.isenable); STS32(io, context->wdt.isinterval);
+   ST32(io, context->wdt.leftover); ST32(io, context->wdt.shift);
+   ST8(io, context->intc.nmi); ST8(io, context->intc.d); ST8(io, context->intc.irl);
+   ST8(io, context->intVector); ST8(io, context->intPriority);
+   STA32(io, context->AddressArray, 0x100);
+   ST32(io, context->target_cycles); ST32(io, context->cycles);
+   ST8(io, context->isSleeping);
+   // context->instruction n'est pas écrit : il garde le dernier code DÉCODÉ (pas exécuté),
+   // il dépend donc de ce que la table de code décodé contenait déjà.
+   STS16(io, context->branchDepth);
+   ST8(io, context->doNotInterrupt);
+
+   // Cache du SH7604
+   ST8(io, context->cacheOn); ST8(io, context->cacheCE); ST8(io, context->nbCacheWay);
+   STBYTES(io, context->cacheLRU, 64);
+   STBYTES(io, context->cacheValid, 64);
+   STBYTES(io, context->cacheKept, 64);
+   STBYTES(io, context->cacheData, sizeof(context->cacheData));   // disposition mémoire de Kronos (comme les RAM)
+   for (i = 0; i < 64; i++) STA32(io, context->cacheTagArray[i], 4);
+
+   ST32(io, context->cycleFrac); ST32(io, context->cycleLost);
+   STS32(io, context->cdiff);
+   ST32(io, context->interruptReturnAddress); ST32(io, context->itTriggerCycles);
+   ST32(io, context->frtcycles); ST32(io, context->wdtcycles);
+   ST32(io, context->timersEnd); ST32(io, context->frtWake);
+   ST8(io, context->wdtStale);
+   STS32(io, context->dma_ch0.copy_clock); STS32(io, context->dma_ch1.copy_clock);
+   ST32(io, context->BUPTableAddr);
+   ST32(io, context->blockingMask);
+   ST32(io, context->isDelayed);
+   ST32(io, context->divcycles);
+   ST8(io, context->busQ);
+   ST32(io, context->busUntil); ST32(io, context->scuUntil);
+   ST32(io, context->cacheMisses);
+   ST32(io, context->fetchNext);
+
+   if (io->loading) {
+      // État déduit : boucle d'exécution selon les blocages, recompilateur prévenu d'un
+      // changement d'état du cache.
+      context->SH2InterruptibleExec = (context->blockingMask != 0) ? SH2BlockableExec : SH2StandardExec;
+      if ((oldCE != context->cacheCE) && SH2CacheStateHook) SH2CacheStateHook(context);
    }
-
-   // Write registers
-   SH2GetRegisters(context, &regs);
-   MemStateWrite((void *)&regs, sizeof(sh2regs_struct), 1, stream);
-
-   // Write onchip registers
-   MemStateWrite((void *)&context->onchip, sizeof(Onchip_struct), 1, stream);
-
-   // Write internal variables
-   // FIXME: write the clock divisor rather than the shift amount for
-   // backward compatibility (fix this next time the save state version
-   // is updated)
-   context->frc.shift = 1 << context->frc.shift;
-   MemStateWrite((void *)&context->frc, sizeof(context->frc), 1, stream);
-   {
-      u32 div = context->frc.shift;
-      context->frc.shift = 0;
-      while ((div >>= 1) != 0)
-         context->frc.shift++;
-   }
-   MemStateWrite((void *)context->AddressArray, sizeof(u32), 0x100, stream);
-   MemStateWrite((void *)context->cacheData, sizeof(u8), 0x1000, stream);  // tableau de données = contenu des voies ; À FAIRE : étiquettes, V et LRU ne sont pas sauvés
-   MemStateWrite((void *)&context->target_cycles, sizeof(u32), 1, stream);
-   MemStateWrite((void *)&context->cycles, sizeof(u32), 1, stream);
-   MemStateWrite((void *)&context->isslave, sizeof(u8), 1, stream);
-   MemStateWrite((void *)&context->instruction, sizeof(u16), 1, stream);
-
-   MemStateWrite((void *)&context->dma_ch0.copy_clock, sizeof(u32), 1, stream);
-   MemStateWrite((void *)&context->dma_ch1.copy_clock, sizeof(u32), 1, stream);
-
-   return MemStateFinishHeader(stream, offset);
+   // Crochets de la table de code décodé (retour d'interruption, interruption notifiée,
+   // fonctions de sauvegarde du BIOS) ; au chargement, la table est d'abord vidée.
+   SH2KronosStateHooks(context, io);
 }
-
-//////////////////////////////////////////////////////////////////////////////
-
-int SH2LoadState(SH2_struct *context, const void * stream, UNUSED int version, int size)
-{
-   sh2regs_struct regs;
-
-   SH2Reset(context);
-
-   if (context->isslave == 1)
-      MemStateRead((void *)&yabsys.IsSSH2Running, 1, 1, stream);
-
-   // Read registers
-   MemStateRead((void *)&regs, sizeof(sh2regs_struct), 1, stream);
-   SH2SetRegisters(context, &regs);
-
-   // Read onchip registers
-   if (version < 2) {
-      MemStateRead((void *)&context->onchip, sizeof(Onchip_struct)-sizeof(u32)/*WTCSRM*/, 1, stream);
-   }else {
-     MemStateRead((void *)&context->onchip, sizeof(Onchip_struct), 1, stream);
-   }
-
-   // Read internal variables
-   MemStateRead((void *)&context->frc, sizeof(context->frc), 1, stream);
-   {  // FIXME: backward compatibility hack (see SH2SaveState() comment)
-      u32 div = context->frc.shift;
-      context->frc.shift = 0;
-      while ((div >>= 1) != 0)
-         context->frc.shift++;
-   }
-   MemStateRead((void *)context->AddressArray, sizeof(u32), 0x100, stream);
-   MemStateRead((void *)context->cacheData, sizeof(u8), 0x1000, stream);
-   InvalidateCache(context);
-   MemStateRead((void *)&context->target_cycles, sizeof(u32), 1, stream);
-   MemStateRead((void *)&context->cycles, sizeof(u32), 1, stream);
-   MemStateRead((void *)&context->isslave, sizeof(u8), 1, stream);
-   MemStateRead((void *)&context->instruction, sizeof(u16), 1, stream);
-
-   if (version >= 3) {
-     MemStateRead((void *)&context->dma_ch0.copy_clock, sizeof(u32), 1, stream);
-     MemStateRead((void *)&context->dma_ch1.copy_clock, sizeof(u32), 1, stream);
-   }
-
-   return size;
-}
-
-
 
 void SH2DumpHistory(SH2_struct *context){
 

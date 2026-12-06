@@ -581,6 +581,15 @@ change n'est pas forcément une régression : comparer les planches.
     suivi des pages lues) quand Francois aura validé les images ; fraction verticale en
     agrandissement interne.
 
+## Sauvegardes d'état (branche `savestate`, 6 décembre 2026)
+
+Format KSS à sections (en-tête avec commit git, arbre sale et empreinte du diff, jeu, BIOS,
+réglages ; zlib et CRC par section), toutes les unités en champs explicites, ancien format
+YSS et code `MemState*` retirés. Le chargement est déterministe : la suite est bit à bit
+celle de l'exécution qui a continué (état, son, image), sur le BIOS et 17 jeux, avec les deux
+cœurs SH-2, première image affichée comprise. Convertisseur à part des anciens `.yss` :
+`outils/yss2kss.py`. Détail, outils et résultats : `docs/SAVESTATE.md`.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
@@ -768,8 +777,8 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   RAM basse, accès directs du dynarec avec ces coûts. 44 vérifications du cache dans le banc
   matériel, toutes conformes. Le cache est toujours émulé (option `kronos_usecache` sans
   effet, demande de Francois) et le dynarec lit ses instructions par le cache dans son code
-  natif. PROVISOIRE : bus A et B sans attente, quelques coûts déduits par proportion, état du
-  cache et du bus hors des sauvegardes. À FAIRE : le dynarec a perdu une partie de son avance
+  natif. PROVISOIRE : bus A et B sans attente, quelques coûts déduits par proportion (état du
+  cache et du bus écrits dans les sauvegardes depuis la branche `savestate`). À FAIRE : le dynarec a perdu une partie de son avance
   (succès de cache des instructions et des données traités par appel de fonction).
 
 - Reprise de `modernisation` (909c35ab9, 5 décembre au soir) : banc en Vulkan seul (OpenGL
