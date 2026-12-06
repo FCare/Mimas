@@ -14,6 +14,9 @@ ulimit -v 6000000   # garde-fou mémoire par exécution
 # Jeux en même temps : un kronos-run prend environ 1,2 Go (mesuré sur 6000 images) ; on en lance au
 # plus 6, et pas plus que la mémoire disponible n'en loge à 3 Go chacun, marge comprise (la machine a
 # saturé sa RAM le 6 décembre avec d'autres travaux en parallèle). KRONOS_JEUX_PAR=<n> pour imposer.
+# Délai par jeu : 5 min pour 6000 images (un jeu en prend de 30 s à 2 min à six en même temps) ; un jeu qui
+# dépasse le délai est arrêté et noté « DÉLAI DÉPASSÉ ». KRONOS_JEUX_DELAI=<s> pour changer.
+DELAI="${KRONOS_JEUX_DELAI:-$(( FRAMES / 20 > 60 ? FRAMES / 20 : 60 ))}"
 PAR="${KRONOS_JEUX_PAR:-$(awk '/MemAvailable/ { n = int($2 / 3000000); print (n < 1 ? 1 : (n > 6 ? 6 : n)) }' /proc/meminfo)}"
 # Une seule campagne lourde à la fois sur la machine (plusieurs copies de travail) : on
 # attend la précédente. KRONOS_SANS_VERROU=1 pour s'en passer.
@@ -34,14 +37,18 @@ i=0
 while IFS= read -r g; do
   [ -z "$g" ] && continue
   i=$((i + 1))
-  ( timeout 900 "$OUT/bin/kronos-run" --quiet --core "$OUT/bin/kronos_libretro.so" \
+  ( t0=$(date +%s)
+    timeout "$DELAI" "$OUT/bin/kronos-run" --quiet --core "$OUT/bin/kronos_libretro.so" \
       --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" --frames "$FRAMES" --tap-start 300 \
-      --screenshot "$OUT/j$i" --screenshot-every 2000 > "$OUT/j$i.log" 2>&1 || true
+      --screenshot "$OUT/j$i" --screenshot-every 2000 > "$OUT/j$i.log" 2>&1
+    c=$?
+    [ $c -eq 124 ] && echo "DÉLAI DÉPASSÉ ($DELAI s)" >> "$OUT/j$i.log"
+    echo "durée $(( $(date +%s) - t0 )) s" >> "$OUT/j$i.log"
     echo "$g" >> "$OUT/j$i.log" ) &
   if (( i % PAR == 0 )); then wait; fi
 done < "$LISTE"
 wait
-for n in $(seq 1 $i); do printf "%s : %s\n" "$(tail -1 "$OUT/j$n.log")" "$(tail -2 "$OUT/j$n.log" | head -1)"; done > "$OUT/empreintes.txt"
+for n in $(seq 1 $i); do printf "%s : %s ; %s\n" "$(tail -1 "$OUT/j$n.log")" "$(grep -a "empreinte\|DÉLAI" "$OUT/j$n.log" | tail -1)" "$(tail -2 "$OUT/j$n.log" | head -1)"; done > "$OUT/empreintes.txt"
 python3 -I - "$OUT" "$i" <<'PY'
 import glob, sys
 from PIL import Image

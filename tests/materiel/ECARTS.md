@@ -622,19 +622,39 @@ Deux défauts du banc trouvés au passage :
 `construire.sh` accepte `BANC_TRANCHES=<masque>` (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé,
 32 cache, 64 SMPC) pour ne jouer que les tranches touchées par un correctif.
 
-### Écarts restants (NTSC, 210)
+### Suite des corrections (6 décembre, matin)
+
+Après refusion de `modernisation` (RBG par ligne sur le GPU) et du banc à jour (ad4ee27ae) : 1278
+conformes sur 1384 en NTSC, 1282 sur 1393 en PAL, aucune vérification passée de conforme à écart par
+rapport aux références du banc.
+
+| Correctif | Source | Vérifications repassées conformes |
+|---|---|---|
+| Bloc CD : table des matières et informations de fichier lues en 32 bits ; Get Hardware Info (CR2 = 0002H, CR4 = 0600H, PROVISOIRE) | Mednafen (le bloc CD de MiSTer exécute le programme d'origine) | `CD TOC EN 32 BITS` (2), `CD INFO MATERIEL CR2`, `CR4` |
+| FRT : FRC, OCRA/OCRB, FICR accédés par octet passent par TEMP | MiSTer (`FRT.sv`) et Mednafen (`RW_Temp`) | les mesures au FRT ne sautent plus de 19 ms ; c'était l'essentiel du « FRT 16 fois trop vite » |
+| SCSP : la part de ligne qui ne fait pas un échantillon passe à la ligne suivante (2 échantillons par ligne au lieu de 2,8, rattrapage d'un bloc en fin d'image) | manuel ST-077 | section SCSP 13 sur 13 (minuteries A et B) |
+| Diviseur : plus de division de l'hôte qui déborde (SIGFPE sur 80000000H / FFFFFFFFH), dépassement décidé sur les trois premiers pas | MiSTer (`DIVU.sv`, transcrit et comparé à Mednafen sur 24 millions de cas ; seul écart : un quotient de -2^31 exact en 64 bits, MiSTer l'emporte) | tranches 512 et 1024 : 117 sur 117 |
+| WDT : wdtcycles repart de zéro avec les cycles en début d'image (OVF montait à chaque image) | manuel SH7604, MiSTer (`WDT.sv`), Mednafen | `WDT OVF CKS 5`, `6`, `7` |
+
+`CODE DE FIN RVB ECD 1` est conforme avec le correctif du code transparent (7c226b1f3), sans autre
+changement. Vitesse : VF2, 1500 images, la boucle prend 6,2 s de processeur avec le correctif du SCSP
+contre 6,8 s sans (moins d'attente du fil son en fin d'image), SH-2 et SCU inchangés.
+
+### Écarts restants (NTSC, 106)
 
 | Famille | Nombre | Pourquoi ce n'est pas corrigé ici |
 |---|---|---|
-| RBG0, RBG1, RBG0 bitmap, coefficients (`R`, `R1`, `RB`, `K`) | 106 | décalage d'un point passé x = 160 et y = 112, motif de dépassement, décalage CRAM de RBG0, zone 512, mosaïque de RBG1 : le fil « rendu Vulkan seul » refait les RBG par ligne sur le GPU (branche `vulkan-seul`, 9a643afb2) ; aucun fichier RBG n'est touché ici pour ne pas le contredire |
-| Tracé du VDP1 (`V1`, 34 hors entrelacé et rotation) | 34 | anticrénelage, points écrits deux fois, arrondis du Gouraud et des textures déformées : le tracé de Kronos (calcul sur GPU par figure) n'est pas celui du matériel (lignes de Bresenham) ; c'est une réécriture du tracé |
-| VDP1 double entrelacement (`V1 ENTRELACE`, 5), rotation et 8 bits (`V1 ROTATION`, `V1 8 BITS`, 4), `8 BITS POINT` (3), `H8` (10), `T908` | 23 | Kronos garde un tampon de 512 x 256 points agrandi selon le mode (1024 de large en haute résolution, 512 de haut en double entrelacement) au lieu des dispositions du matériel (1024 x 256 octets, 512 x 512 octets, une trame par tampon) ; l'accès du processeur et l'affichage en 8 bits reposent sur cette forme (et sur la correction du ticket 1041 pour les types 8 à F). Un essai limité à l'accès du processeur (tampons d'échange de 1024 x 256) n'a rien changé au banc et n'est pas gardé |
-| Compteurs et drapeaux (`VCNT`, `LIGNES`, `HBLANK DANS VBLANK`, `HCNT`, `FRT`) | 14 | Kronos compte 225 lignes affichées et n'a pas de HBLANK pendant VBLANK ; le rendu par ligne de `vulkan-seul` s'appuie sur ce décompte (rangée r = ligne r + 1) : à faire avec ce fil |
-| Durées de tracé du VDP1 (`D`) | 7 | provisoires, liées au modèle de temps du VDP1 |
-| Réduction au quart (`Z ... X400`, `X2AB`) | 8 | artefact des cycles d'accès VRAM de MiSTer (5 cellules pour 4 lectures), Kronos n'émule pas ces cycles |
-| Gradation (`G`) | 5 | bord gauche : ce que MiSTer calcule avant le bord |
-| Calcul étendu sous l'écran de ligne (`LC ETENDU`, 4), `C ETENDU CONDITION FAUSSE`, ombre MSB (2), `C COULEUR 0 TYPE 0` | 8 | dans le shader de composition, où chaque cas porte des corrections tirées de jeux ; à reprendre un par un avec les jeux concernés sous les yeux |
-| `T CRAM` (2), `CY N0 256C UN SEUL MOTIF`, `P N0 16MC 2M0 2X2 PL0`, `CODE DE FIN RVB ECD 1` | 5 | un point de retard sur un changement de CRAM en cours d'image ; cycles VRAM ; donnée hors du manuel ; attendu du banc à refaire |
+| Tracé du VDP1 (`V1`), y compris double entrelacement, rotation et 8 bits | 43 | tracé de Kronos (calcul sur GPU par figure) différent du matériel (lignes de Bresenham, anticrénelage) ; tampon de 512 x 256 agrandi au lieu des dispositions du matériel : réécriture du tracé |
+| `H8` (10), `8 BITS POINT` (3), `T908` | 14 | même cause (tampon du VDP1 en 8 bits) |
+| Réduction au quart (`Z`) | 8 | cycles d'accès VRAM de MiSTer, pas émulés |
+| Durées de tracé du VDP1 (`D`) | 7 | modèle de temps du VDP1 (marquées `~*`, non comparées) |
+| Compteurs (`VCNT` 6, `LIGNES` 4, `HBLANK` 2, `HCNT` 1) | 13 | 225 lignes affichées, pas de HBLANK pendant VBLANK ; convention « rangée r = ligne r + 1 » du rendu par ligne à revoir en même temps |
+| `FRT TICS PAR IMAGE A 1 %` | 1 | le FRT est juste ; la ligne NTSC de Kronos dure 1817 cycles (horloge de 352 points) au lieu de 1708 en 320 points : changement global de l'ordonnanceur (CKCHG320/352), non fait |
+| Gradation (`G`) | 5 | bord gauche calculé par MiSTer avant le bord |
+| `LC` (4), `C` (4) | 8 | shader de composition, corrections tirées de jeux à reprendre une par une |
+| `T CRAM` (2), `CY N0 256C UN SEUL MOTIF`, `P N0 16MC 2M0 2X2 PL0` | 4 | changement de CRAM en cours d'image, cycles VRAM |
+| `R DEPASSEMENT 2X2 256C` (2) | 2 | RBG, fil Vulkan (aucun fichier RBG touché ici) |
+| `RESDISA DUREE` | 1 | 80 cycles du SMPC mesurés pour 126 attendus depuis que les durées sont ramenées au temps émulé ; à reprendre |
 
 ## Reprises du fil des écarts (6 décembre, matin)
 
