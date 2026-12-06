@@ -46,7 +46,13 @@ Rangée r de l'image = état relevé à la ligne r + 1 de l'émulation : la lign
 l'image. Cette règle vaut pour les registres des NBG, les registres par ligne de la
 composition, le décalage de couleur, la table de CRAM et les relevés.
 
-Variables : `KRONOS_VDP2_NBG=cpu` (ancien tracé des cellules), `KRONOS_VDP2_COMPOSE=image`,
+RBG0 et RBG1 suivent le même principe depuis le 6 décembre 2026 : paramètres de rotation de
+chaque ligne calculés par le fil VDP2 (`vknbg_rot_line`, mots 152 à 183 de la rangée ; fenêtres
+en 184 et 185, mot de l'écran de couleur de ligne en 186), coordonnées et coefficients par point
+dans le shader (`kRbgBody`), quatre cibles (RBG0, RBG1 et leurs couleurs de ligne). Le tracé
+des cellules par le processeur n'existe plus.
+
+Variables : `KRONOS_VDP2_RBG=cpu` (ancien calcul des RBG), `KRONOS_VDP2_COMPOSE=image`,
 `KRONOS_VDP1_FLUSH=0`, `KRONOS_NBG_FULL=1` (toute la VRAM renvoyée à chaque image, pour
 chercher un défaut de suivi), `KRONOS_NBG_TRACE=N` (registres des plans à la N-ième image
 rendue), `KRONOS_TIMING=1` (temps GPU par tampon de commandes).

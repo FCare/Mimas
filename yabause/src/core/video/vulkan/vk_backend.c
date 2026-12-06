@@ -1757,11 +1757,18 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     int nbg_mask = -1;
     if (vknbg_active()) {
       VkNbgTargets nt = {{R.layer[NBG0].view, R.layer[NBG1].view, R.layer[NBG2].view, R.layer[NBG3].view},
-                         R.layer[NBG0].width, R.layer[NBG0].height, R.layer_gen, R.cram.view, R.cmap.view, R.sampler};
+                         R.layer[NBG0].width, R.layer[NBG0].height, R.layer_gen, R.cram.view, R.cmap.view, R.sampler,
+                         {R.layer[RBG0].view, R.layer[RBG1].view}, R.layer[RBG0].width, R.layer[RBG0].height};
       nbg_mask = vknbg_render(cmd, (unsigned)(fr - R.frame), R.nframes, &nt);
+      if (nbg_mask >= 0 && vknbg_rbg_active()) {
+        /* couleur de ligne tirée des coefficients (KTCTL, KLCE) : 1 = RBG0, 2 = RBG1 */
+        const Vdp2* r1 = &Vdp2Lines[1];
+        _Ygl->useLineColorOffset[0] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[0] : 0;
+        _Ygl->useLineColorOffset[1] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[1] : 0;
+      }
     }
     for (int i = 0; i < SPRITE; i++) {
-      if (nbg_mask >= 0 && i <= NBG3) {
+      if (nbg_mask >= 0 && (i <= NBG3 || vknbg_rbg_active())) {
         drawScreen[i] = (nbg_mask >> i) & 1;
         YglLevel* lv = &_Ygl->vdp2levels[i];
         for (int j = 0; j < lv->prgcount; ++j) lv->prg[j].currentQuad = 0;
@@ -1809,10 +1816,18 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
         if (lo && lo == (int)_Ygl->linecolorcoef_tex[0]) use0 = 1;
         if (lo && lo == (int)_Ygl->linecolorcoef_tex[1]) use1 = 1;
       }
+      if (nbg_mask >= 0 && vknbg_rbg_active()) {
+        /* RBG calculés par vk_nbg.c : leurs couleurs de ligne sont ses cibles */
+        for (int k = 0; k < 2; ++k) {
+          const int used = drawScreen[k ? RBG1 : RBG0] && _Ygl->useLineColorOffset[k] && vknbg_lncl_view(k);
+          write_image_desc(fr->comp_set, (uint32_t)(9 + k), used ? vknbg_lncl_view(k) : R.dummy.view);
+        }
+      } else {
       write_image_desc_layout(fr->comp_set, 9, use0 && vkrbg_lncl_view(0) ? vkrbg_lncl_view(0) : R.dummy.view,
                               use0 && vkrbg_lncl_view(0) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
       write_image_desc_layout(fr->comp_set, 10, use1 && vkrbg_lncl_view(1) ? vkrbg_lncl_view(1) : R.dummy.view,
                               use1 && vkrbg_lncl_view(1) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+      }
     }
     if (vk1_ready()) {
       write_image_desc_layout(fr->comp_set, 11, vk1_fb_view(_Ygl->readframe), VK_IMAGE_LAYOUT_GENERAL);

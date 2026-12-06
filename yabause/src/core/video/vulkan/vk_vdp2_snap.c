@@ -280,6 +280,7 @@ static int process(const V2Msg* m) {
         vknbg_rec_line(L);
         c_pending |= set_lines_from(L);
         if (cb_line) cb_line(L);
+        vknbg_rot_line(L);
         if (c_in_frame && bands_on && c_pending && cb_cut) cb_cut(c_pending, L);
         c_pending = 0;
       }
