@@ -533,11 +533,27 @@ TRANSP CUMULEE`) prennent l'arrondi de MiSTer, `a/2 + b/2` (Mednafen et l'ancien
 
 ### Mesures
 
-- Sega Rally (3500 images, sans limite de vitesse) : 20,4 s contre 18,3 s avec l'ancien tracé. Le
-  marcheur prend 1,5 s du fil des SH-2 (0,44 ms par image) ; le GPU passe 1,06 ms en moyenne par
-  lot VDP1 au lieu de 2,84 ms (pointe à 6,5 ms au lieu de 27,5 ms).
-- 8 jeux de référence et 36 jeux de la campagne : tous vont au bout ; images à l'œil identiques,
-  différences de quelques points (anticrénelage, arrondis entiers, écritures multiples).
+Temps GPU des lots VDP1 et RBG (le travail RBG est le même des deux côtés), 4000 images, RTX 2060
+SUPER, ancien tracé → tracé exact, après la résolution linéaire (coupe à la dernière écriture qui
+ne lit pas le fond, tri local jusqu'à 32 écritures, passe de groupe au-delà) :
+
+| Jeu | GPU par lot, moyenne | Pointe |
+|---|---|---|
+| Sega Rally | 3,81 → 0,67 ms | 34,5 → 3,1 ms |
+| 3D Baseball | 1,33 → 1,12 ms | 3,8 → 4,7 ms |
+| Daytona USA | 6,62 → 1,83 ms (avant la résolution linéaire) | 54,4 → 8,9 ms |
+| Virtua Fighter 2 | 3,54 → 0,86 ms (idem) | 18,5 → 4,1 ms |
+| NiGHTS | 1,77 → 1,14 ms (idem) | 18,0 → 4,2 ms |
+
+Processeur : le marcheur prend 0,1 à 0,4 ms par image dans le fil des SH-2 (Sega Rally : 1,44 s
+sur 4000 images). Sega Rally, boucle complète : 23,9 s contre 31,9 s avec l'ancien tracé, machine
+peu chargée. Sur une machine chargée, le fil des SH-2 attendait que le fil VDP1 vide sa file :
+messages raccourcis, attente mesurée (`KRONOS_TIMING`, « file de messages pleine »).
+
+Campagne des 36 jeux (6000 images) : les 36 vont au bout avec les deux tracés ; images finales
+identiques sur 19 jeux, les autres diffèrent de quelques points ou, pour cinq jeux (Panzer Dragoon
+II, Quake, Burning Rangers, Batsugun, Sonic R), par l'état du jeu : les durées du VDP1 ont changé et
+décalent la partie (vérifié à l'œil : rendu correct des deux côtés).
 
 ### Reste à faire
 
