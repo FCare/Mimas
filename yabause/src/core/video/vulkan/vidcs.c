@@ -37,13 +37,8 @@
 #include "yui.h"
 #include "vdp1_compute.h"
 #include "vk_nbg.h"
+extern void vk_vdp1_sync(void);  /* vk_vdp1_fil.c */
 
-/* Rendu par bandes (Vulkan) : ligne d'écran la plus basse servie par la lecture VRAM en
-   cours (vk_vdp2_snap.c, suivi des pages lues par plan). vk_trk_row_y : position (repère
-   des quadrilatères) de la rangée 0 du motif décodé, < 0 si inconnue. */
-extern _Thread_local int vk_trk_line;
-extern void vk_trk_mark_range(u32 addr, u32 size);
-extern void vk_trk_cram_index(u32 colorindex);
 
 #define Y_MAX(a, b) ((a) > (b) ? (a) : (b))
 #define Y_MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -56,7 +51,6 @@ static int renderer_started = 0;
 static Vdp2 baseVdp2Regs;
 
 static int isEnabled(int id, Vdp2* varVdp2Regs);
-static void VIDCSVdp2DrawScreens(void);
 static void Vdp2SetResolution(u16 TVMD);
 
 extern GLuint GetCSVDP1fb(int id);
@@ -77,27 +71,21 @@ static int screenDirty = 0;
 vdp2rotationparameter_struct  Vdp1ParaA;
 
 
-static void Vdp2DrawRBG0();
 
 static u32 Vdp2ColorRamGetLineColor(u32 colorindex, int alpha);
 static INLINE void ReadVdp2ColorOffset(Vdp2 * regs, vdp2draw_struct *info, int mask);
-static void FASTCALL Vdp2DrawRotation(RBGDrawInfo * rbg);
-static void Vdp2DrawRotation_in_sync(RBGDrawInfo * rbg);
 
 
 static u32 Vdp2ColorRamGetLineColorOffset(u32 colorindex, int alpha, int offset);
 int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);
-static int sameVDP2Reg(int id, Vdp2 *a, Vdp2 *b);
 
 static void Vdp2DrawBackScreen(Vdp2 *varVdp2Regs);
 static void Vdp2DrawLineColorScreen(Vdp2 *varVdp2Regs);
-static void Vdp2DrawRBG1();
 static void Vdp1SetTextureRatio(int vdp2widthratio, int vdp2heightratio);
 
 
 static pixel_t *VIDCSGetVdp2ScreenExtract(u32 screen, int * w, int * h);
 
-static vdp2Lineinfo lineNBG0[512];
 
 #define WA_INSIDE (0)
 #define WA_OUTSIDE (1)
@@ -205,24 +193,10 @@ VIDCSEndVdp1Render
 
 YabMutex * Vdp2CtrlLock = NULL;
 
-YabEventQueue *VDP2CtrlStack = NULL;
-YabEventQueue *RBGStack = NULL;
 
-Vdp2Ctrl* popCtrl() {
-  return (Vdp2Ctrl *)YabWaitEventQueue(VDP2CtrlStack);
-}
 
-void pushCtrl(Vdp2Ctrl* val) {
-  YabAddEventQueue(VDP2CtrlStack,val);
-}
 
-RBGDrawInfo* popRBG() {
-  return (RBGDrawInfo *)YabWaitEventQueue(RBGStack);
-}
 
-void pushRBG(RBGDrawInfo* val) {
-  YabAddEventQueue(RBGStack,val);
-}
 
 static void VIDCSSetupVdp1Scale(int scale) {
   vk_vdp1_sync();
@@ -272,137 +246,7 @@ static void VIDCSEndVdp1RenderUpscale(void) { vk_vdp1_post_end(1); }
 //////////////////////////////////////////////////////////////////////////////
 
 
-static void Vdp2DrawRotation_in_sync(RBGDrawInfo * rbg)
-{
 
-  if (rbg == NULL) return;
-
-  vdp2draw_struct *info = &rbg->ctrl.info;
-  YglTexture *texture = &rbg->ctrl.texture;
-
-  float i, j;
-  int k,l;
-  int x, y;
-  int cellw, cellh;
-  int oldcellx = -1, oldcelly = -1;
-  u32 color;
-  int vres, hres, vstart;
-  int h;
-  int v;
-  vdp2rotationparameter_struct *parameter;
-  u32* colpoint = NULL;
-
-  u32 addr;
-  u8 alpha = 0x00;
-  vres = rbg->vres * (rbg->ctrl.info.endLine - rbg->ctrl.info.startLine)/yabsys.VBlankLineCount;
-  vstart = rbg->ctrl.info.startLine;
-  hres = rbg->hres;
-
-  cellw = rbg->ctrl.info.cellw;
-  cellh = rbg->ctrl.info.cellh;
-
-  x = 0;
-  y = 0;
-  if (rbg->rbg_type == 0)
-  {
-    rbg->paraA.dx = rbg->paraA.A * rbg->paraA.deltaX + rbg->paraA.B * rbg->paraA.deltaY;
-    rbg->paraA.dy = rbg->paraA.D * rbg->paraA.deltaX + rbg->paraA.E * rbg->paraA.deltaY;
-    rbg->paraA.Xp = rbg->paraA.A * (rbg->paraA.Px - rbg->paraA.Cx) +
-      rbg->paraA.B * (rbg->paraA.Py - rbg->paraA.Cy) +
-      rbg->paraA.C * (rbg->paraA.Pz - rbg->paraA.Cz) + rbg->paraA.Cx + rbg->paraA.Mx;
-    rbg->paraA.Yp = rbg->paraA.D * (rbg->paraA.Px - rbg->paraA.Cx) +
-      rbg->paraA.E * (rbg->paraA.Py - rbg->paraA.Cy) +
-      rbg->paraA.F * (rbg->paraA.Pz - rbg->paraA.Cz) + rbg->paraA.Cy + rbg->paraA.My;
-  }
-
-  if (rbg->useb)
-  {
-    rbg->paraB.dx = rbg->paraB.A * rbg->paraB.deltaX + rbg->paraB.B * rbg->paraB.deltaY;
-    rbg->paraB.dy = rbg->paraB.D * rbg->paraB.deltaX + rbg->paraB.E * rbg->paraB.deltaY;
-    rbg->paraB.Xp = rbg->paraB.A * (rbg->paraB.Px - rbg->paraB.Cx) + rbg->paraB.B * (rbg->paraB.Py - rbg->paraB.Cy)
-      + rbg->paraB.C * (rbg->paraB.Pz - rbg->paraB.Cz) + rbg->paraB.Cx + rbg->paraB.Mx;
-    rbg->paraB.Yp = rbg->paraB.D * (rbg->paraB.Px - rbg->paraB.Cx) + rbg->paraB.E * (rbg->paraB.Py - rbg->paraB.Cy)
-      + rbg->paraB.F * (rbg->paraB.Pz - rbg->paraB.Cz) + rbg->paraB.Cy + rbg->paraB.My;
-  }
-
-  rbg->paraA.over_pattern_name = rbg->ctrl.regs->OVPNRA;
-  rbg->paraB.over_pattern_name = rbg->ctrl.regs->OVPNRB;
-
-
-  rbg->ctrl.info.cellw = rbg->hres;
-  rbg->ctrl.info.cellh = (rbg->vres * (info->endLine - info->startLine))/yabsys.VBlankLineCount;
-
-  if (info->isbitmap) {
-    rbg->ctrl.info.cellw = cellw;
-    rbg->ctrl.info.cellh = cellh ;
-  }
-
-  YglQuadRbg0(rbg, NULL, &rbg->c, rbg->rbg_type, YglTM_vdp2, rbg->ctrl.regs);
-
- //Not optimal. Should be 0 if there is no offset used.
-  _Ygl->useLineColorOffset[0] = ((rbg->ctrl.regs->KTCTL & 0x1010)!=0)?_Ygl->linecolorcoef_tex[0]:0;
-  _Ygl->useLineColorOffset[1] = ((rbg->ctrl.regs->KTCTL & 0x1010)!=0)?_Ygl->linecolorcoef_tex[1]:0;
-  return;
-}
-
-  /*------------------------------------------------------------------------------
-   Rotate Screen drawing
-   ------------------------------------------------------------------------------*/
-  static void FASTCALL Vdp2DrawRotation(RBGDrawInfo * rbg)
-  {
-    vdp2draw_struct *info = &rbg->ctrl.info;
-    YglTexture *texture = &rbg->ctrl.texture;
-
-    int x, y;
-    int oldcellx = -1, oldcelly = -1;
-    int screenHeight = _Ygl->rheight;
-    int screenWidth  = _Ygl->rwidth;
-
-      rbg->vres = _Ygl->rheight;
-      if (_Ygl->rwidth >= 640) rbg->hres = (_Ygl->rwidth >> 1); else rbg->hres = _Ygl->rwidth;
-
-    rbg->hres *= _Ygl->widthRatio;
-    rbg->vres *= _Ygl->heightRatio;
-
-    RBGGenerator_init(_Ygl->width, _Ygl->height);
-    info->vertices[0] = 0;
-    info->vertices[1] = (screenHeight * info->startLine)/yabsys.VBlankLineCount;
-    info->vertices[2] = screenWidth;
-    info->vertices[3] = (screenHeight * info->startLine)/yabsys.VBlankLineCount;
-    info->vertices[4] = screenWidth;
-    info->vertices[5] = (screenHeight * info->endLine)/yabsys.VBlankLineCount;
-    info->vertices[6] = 0;
-    info->vertices[7] = (screenHeight * info->endLine)/yabsys.VBlankLineCount;
-    info->flipfunction = 0;
-    info->cor = 0x00;
-    info->cog = 0x00;
-    info->cob = 0x00;
-
-    if (rbg->ctrl.regs->RPMD != 0) rbg->useb = 1;
-    if (rbg->rbg_type == 0x04) rbg->useb = 1;
-
-    if (!info->isbitmap)
-    {
-      oldcellx = -1;
-      oldcelly = -1;
-      rbg->pagesize = info->pagewh*info->pagewh;
-      rbg->patternshift = (2 + info->patternwh);
-    }
-    else
-    {
-      oldcellx = 0;
-      oldcelly = 0;
-      rbg->pagesize = 0;
-      rbg->patternshift = 0;
-    }
-
-      u64 cacheaddr = 0x90000000BAD;
-
-      rbg->vdp2_sync_flg = -1;
-
-      Vdp2DrawRotation_in_sync(rbg);
-      pushRBG(rbg);
-  }
 
 
 //////////////////////////////////////////////////////////////////////////////
@@ -415,9 +259,6 @@ int VIDCSInit(void)
   if (YglInit(2048, 1024, 8) != 0)
     return -1;
 
-  for (int i=0; i<SPRITE; i++)
-    YglReset(_Ygl->vdp2levels[i]);
-
   memset(_Ygl->last_back_color, 0x0, 4*sizeof(float));
   _Ygl->vdp1ratio = 1.0;
   if (VIDCore->SetupVdp1Scale) VIDCore->SetupVdp1Scale((int)_Ygl->vdp1ratio);
@@ -428,12 +269,6 @@ int VIDCSInit(void)
   _Ygl->vdp2wdensity = 1.0;
   _Ygl->vdp2hdensity = 1.0;
   YglChangeResolution(320, 224);
-
-  VDP2CtrlStack = YabThreadCreateQueue(NB_MSG);
-  for (int i=0; i<NB_MSG; i++) pushCtrl((Vdp2Ctrl*)calloc(sizeof(Vdp2Ctrl),1));
-
-  RBGStack = YabThreadCreateQueue(NB_MSG);
-  for (int i=0; i<NB_MSG; i++) pushRBG((RBGDrawInfo*)calloc(sizeof(RBGDrawInfo),1));
 
   renderer_started = 1;
   return 0;
@@ -455,7 +290,6 @@ void VIDCSDeInit(void)
 int WaitVdp2Async(int sync) {
   int empty = 0;
   if (vdp2busy == 1) {
-    RBGGenerator_onFinish();
     if (empty == 0) vdp2busy = 0;
   }
   return empty;
@@ -473,7 +307,6 @@ void waitVdp2DrawScreensEnd(int sync) {
   YglCheckFBSwitch(0);
   if (vdp2busy == 1) {
     WaitVdp2Async(sync);
-    YglTmPush(YglTM_vdp2);
     if (VIDCore != NULL) {
       VIDCSReadColorOffset();
       VIDCore->composeFB(&Vdp2Lines[0]);
@@ -802,239 +635,8 @@ void VIDCSVdp1DrawFB(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void Vdp2DrawRBG0_part( RBGDrawInfo *rbg)
-{
-  vdp2draw_struct* info = &rbg->ctrl.info;
-
-  info->dst = 0;
-  info->idScreen = RBG0;
-  info->cor = 0;
-  info->cog = 0;
-  info->cob = 0;
-  info->specialcolorfunction = 0;
-  info->enable = 0;
-  info->RotWin = NULL;
-  info->RotWinMode = 0;
-
-  info->enable = ((rbg->ctrl.regs->BGON & 0x10)!=0);
-  if (!info->enable) {
-    pushRBG(rbg);
-    return;
-  }
-  // //If no VRAM access is granted to RBG0, just abort.
-  if ((rbg->ctrl.regs->RAMCTL & 0xFF) == 0) {
-    LOG("No RAMCTL for RBG0\n");
-    pushRBG(rbg);
-    return;
-  }
-
-  for (int i=info->startLine; i<info->endLine; i++) {
-    info->display[i] = info->enable;
-    // Color calculation ratio
-    rbg->alpha[i] = (~(Vdp2Lines[i].CCRR & 0x1F)) << 3;
-    info->alpha_per_line[i] = rbg->alpha[i];
-  }
-
-  info->priority = rbg->ctrl.regs->PRIR & 0x7;
-
-  LOG_AREA("RGB0 prio = %d\n", info->priority);
-
-  if (info->priority == 0) {
-    pushRBG(rbg);
-    return;
-  }
-
-  info->transparencyenable = !(rbg->ctrl.regs->BGON & 0x1000);
-
-  info->specialprimode = (rbg->ctrl.regs->SFPRMD >> 8) & 0x3;
-
-  info->colornumber = (rbg->ctrl.regs->CHCTLB & 0x7000) >> 12;
-
-  LOG_AREA("RGB0 colornumber = %d\n", info->colornumber);
-
-  info->islinescroll = 0;
-  info->linescrolltbl = 0;
-  info->lineinc = 0;
-
-  Vdp2ReadRotationTable(0, &rbg->paraA, rbg->ctrl.regs, Vdp2Ram);
-  Vdp2ReadRotationTable(1, &rbg->paraB, rbg->ctrl.regs, Vdp2Ram);
-
-  //rbg->paraA.PlaneAddr = (void FASTCALL(*)(void *, int, Vdp2*))&Vdp2ParameterAPlaneAddr;
-  //rbg->paraB.PlaneAddr = (void FASTCALL(*)(void *, int, Vdp2*))&Vdp2ParameterBPlaneAddr;
-  rbg->paraA.charaddr = (rbg->ctrl.regs->MPOFR & 0x7) * 0x20000;
-  rbg->paraB.charaddr = (rbg->ctrl.regs->MPOFR & 0x70) * 0x2000;
-  ReadPlaneSizeR(&rbg->paraA, rbg->ctrl.regs->PLSZ >> 8);
-  ReadPlaneSizeR(&rbg->paraB, rbg->ctrl.regs->PLSZ >> 12);
-
-if (rbg->ctrl.regs->RPMD == 0x03)
-  {
-    //printf("RPMD 0x3\n");
-    // Enable Window0(RPW0E)?
-    if (((rbg->ctrl.regs->WCTLD >> 1) & 0x01) == 0x01)
-    {
-      info->RotWin = _Ygl->win[0];
-      // RPW0A( inside = 0, outside = 1 )
-      info->RotWinMode = (rbg->ctrl.regs->WCTLD & 0x01);
-      // Enable Window1(RPW1E)?
-    }
-    else if (((rbg->ctrl.regs->WCTLD >> 3) & 0x01) == 0x01)
-    {
-      info->RotWin = _Ygl->win[1];
-      // RPW1A( inside = 0, outside = 1 )
-      info->RotWinMode = ((rbg->ctrl.regs->WCTLD >> 2) & 0x01);
-      // Bad Setting Both Window is disabled
-    }
-  }
-
-  rbg->paraA.screenover = (rbg->ctrl.regs->PLSZ >> 10) & 0x03;
-  rbg->paraB.screenover = (rbg->ctrl.regs->PLSZ >> 14) & 0x03;
-
-  // Figure out which Rotation Parameter we're uqrt
-  switch (rbg->ctrl.regs->RPMD & 0x3)
-  {
-  case 0:
-    // Parameter A
-    info->rotatenum = 0;
-    info->PlaneAddr = (void FASTCALL(*)(void *, int, Vdp2*))&Vdp2ParameterAPlaneAddr;
-    break;
-  case 1:
-    // Parameter B
-    info->rotatenum = 1;
-    info->PlaneAddr = (void FASTCALL(*)(void *, int, Vdp2*))&Vdp2ParameterBPlaneAddr;
-    break;
-  case 2:
-    // Parameter A+B switched via coefficients
-    // FIX ME(need to figure out which Parameter is being used)
-  case 3:
-  default:
-    // Parameter A+B switched via rotation parameter window
-    // FIX ME(need to figure out which Parameter is being used)
-    info->rotatenum = 0;
-    info->PlaneAddr = (void FASTCALL(*)(void *, int, Vdp2*))&Vdp2ParameterAPlaneAddr;
-    break;
-  }
-
-  info->isbitmap = ((rbg->ctrl.regs->CHCTLB & 0x200) != 0);
-
-  if (info->isbitmap)
-  {
-
-    // Bitmap Mode
-    ReadBitmapSize(info, rbg->ctrl.regs->CHCTLB >> 10, 0x1);
-    if (info->rotatenum == 0)
-      // Parameter A
-      info->charaddr = (rbg->ctrl.regs->MPOFR & 0x7) * 0x20000;
-    else
-      // Parameter B
-      info->charaddr = (rbg->ctrl.regs->MPOFR & 0x70) * 0x2000;
-
-    //If no VRAM access is granted to RBG0 character pattern table , just abort.
-      int charAddrBk = (((info->charaddr >> 16)& 0xF) >> ((rbg->ctrl.regs->VRSIZE >> 15)&0x1)) >> 1;
-      if ((((rbg->ctrl.regs->RAMCTL>>(charAddrBk<<1))&0x3) != 0x3) && ((rbg->ctrl.regs->RPMD & 0x3) < 0x2)) {
-        pushRBG(rbg);
-        return;
-      }
-
-    info->paladdr = (rbg->ctrl.regs->BMPNB & 0x7) << 4;
-    info->flipfunction = 0;
-    info->specialfunction = 0;
-  }
-  else
-  {
-    int i;
-    // Tile Mode
-    info->mapwh = 4;
-
-    if (info->rotatenum == 0)
-      // Parameter A
-      ReadPlaneSize(info, rbg->ctrl.regs->PLSZ >> 8);
-    else
-      // Parameter B
-      ReadPlaneSize(info, rbg->ctrl.regs->PLSZ >> 12);
-
-    ReadPatternData(info, rbg->ctrl.regs->PNCR, rbg->ctrl.regs->CHCTLB & 0x100);
-
-    rbg->paraA.ShiftPaneX = 8 + rbg->paraA.planew;
-    rbg->paraA.ShiftPaneY = 8 + rbg->paraA.planeh;
-    rbg->paraB.ShiftPaneX = 8 + rbg->paraB.planew;
-    rbg->paraB.ShiftPaneY = 8 + rbg->paraB.planeh;
-
-    rbg->paraA.MskH = (8 * 64 * rbg->paraA.planew) - 1;
-    rbg->paraA.MskV = (8 * 64 * rbg->paraA.planeh) - 1;
-    rbg->paraB.MskH = (8 * 64 * rbg->paraB.planew) - 1;
-    rbg->paraB.MskV = (8 * 64 * rbg->paraB.planeh) - 1;
-
-    rbg->paraA.MaxH = 8 * 64 * rbg->paraA.planew * 4;
-    rbg->paraA.MaxV = 8 * 64 * rbg->paraA.planeh * 4;
-    rbg->paraB.MaxH = 8 * 64 * rbg->paraB.planew * 4;
-    rbg->paraB.MaxV = 8 * 64 * rbg->paraB.planeh * 4;
-
-    if (rbg->paraA.screenover == OVERMODE_512)
-    {
-      rbg->paraA.MaxH = 512;
-      rbg->paraA.MaxV = 512;
-    }
-
-    if (rbg->paraB.screenover == OVERMODE_512)
-    {
-      rbg->paraB.MaxH = 512;
-      rbg->paraB.MaxV = 512;
-    }
-
-    for (i = 0; i < 16; i++)
-    {
-	  Vdp2ParameterAPlaneAddr(info, i, rbg->ctrl.regs);
-      rbg->paraA.PlaneAddrv[i] = info->addr;
-	  Vdp2ParameterBPlaneAddr(info, i, rbg->ctrl.regs);
-      rbg->paraB.PlaneAddrv[i] = info->addr;
-    }
-  }
-
-  ReadMosaicData(info, 0x10, rbg->ctrl.regs);
-
-  info->specialcolormode = (rbg->ctrl.regs->SFCCMD >> 8) & 0x03;
-  if (rbg->ctrl.regs->SFSEL & 0x10)
-    info->specialcode = rbg->ctrl.regs->SFCODE >> 8;
-  else
-    info->specialcode = rbg->ctrl.regs->SFCODE & 0xFF;
-
-  info->coloroffset = (rbg->ctrl.regs->CRAOFB & 0x7) << 8;
-
-  info->linecheck_mask = 0x10;
-  info->coordincx = info->coordincy = 1;
-
-  Vdp2DrawRotation(rbg);
-}
 
 
-static void Vdp2DrawRBG0()
-{
-  int nbZone = 1;
-  int lastLine = 0;
-  int line;
-  int max = (yabsys.VBlankLineCount >= 270)?270:yabsys.VBlankLineCount;
-  RBGDrawInfo* rbg = NULL;
-  for (line = 2; line<max; line++) {
-    if (!sameVDP2Reg(RBG0, &Vdp2Lines[line-1], &Vdp2Lines[line])) {
-      rbg = popRBG();
-      rbg->rbg_type = 0x0;
-      rbg->ctrl.info.startLine = lastLine;
-      rbg->ctrl.info.endLine = line;
-      rbg->ctrl.regs = &Vdp2Lines[rbg->ctrl.info.startLine];
-      lastLine = line;
-      LOG_AREA("RBG0 Draw from %d to %d %x\n", rbg->ctrl.info.startLine, rbg->ctrl.info.endLine, rbg->ctrl.regs->BGON);
-      Vdp2DrawRBG0_part(rbg);
-    }
-  }
-  rbg = popRBG();
-  rbg->rbg_type = 0x0;
-  rbg->ctrl.info.startLine = lastLine;
-  rbg->ctrl.info.endLine = line;
-  rbg->ctrl.regs = &Vdp2Lines[rbg->ctrl.info.startLine];
-  LOG_AREA("RBG0 Draw from %d to %d %x\n", rbg->ctrl.info.startLine, rbg->ctrl.info.endLine, rbg->ctrl.regs->BGON);
-  Vdp2DrawRBG0_part(rbg);
-
-}
 
 #define ceilf(a) ((a)+0.99999f)
 
@@ -1240,7 +842,6 @@ extern int vk_back_captured;
 extern u16 vk_snap_vdp1_tvmr;
 static void vk_band_prologue(void);
 static void vk_band_start(void);
-static void vk_band_cut(int planes, int line);
 static void vk_band_end(int display, int redo);
 static int vk_applied_tvmd = -1;  /* TVMD de la résolution en place (Vdp2SetResolution) */
 
@@ -1250,7 +851,7 @@ static void vk_vdp2_ensure_init(void)
 {
   static int init = 0;
   if (!init) {
-    vk_vdp2_set_band_callbacks(vk_band_prologue, vk_band_start, vk_band_cut, vk_band_end);
+    vk_vdp2_set_band_callbacks(vk_band_prologue, vk_band_start, NULL, vk_band_end);
     vk_vdp2_set_line_callback(vk_line_capture);
     vk_vdp2_init();
     init = 1;
@@ -1263,13 +864,6 @@ static void vk_apply_resolution(int tvmd)
   vk_vdp2_sync();
   Vdp2SetResolution(tvmd);
   vk_applied_tvmd = tvmd;
-  if (_Ygl->rwidth > YglTM_vdp2->width) {
-    int new_width = _Ygl->rwidth;
-    int new_height = YglTM_vdp2->height;
-    YglTMDeInit(&YglTM_vdp2);
-    YglTM_vdp2 = YglTMInit(new_width, new_height);
-  }
-  YglTmPull(YglTM_vdp2, 0);
 }
 
 /* Sauvegarde d'état (vdp2.c, Vdp2StateSync) : après un chargement, le rendu doit être
@@ -1316,266 +910,35 @@ void VIDCSVdp2Draw(void)
   }
 }
 
+/* Préparation par lignes (vk_vdp2_snap.c). Les plans NBG et RBG sont calculés par le GPU
+   avec l'état de chaque ligne (vk_nbg.c) ; le processeur ne prépare plus que ce que la
+   composition lit encore de lui : fenêtres, écran de fond, écran de couleur de ligne
+   (relevés ligne par ligne par vk_line_capture), table de rotation du VDP1. */
+
 /* Fil principal, fin de la ligne 0 : le fil VDP2 est arrêté (fin d'image traitée). */
-static void vk_band_prologue(void) {
-  vk_vdp2_prep_join();
-  if (vk_applied_tvmd < 0) return;  /* pas encore de résolution : tout se fera en fin d'image */
-  /* Nouvelle image : l'atlas des motifs repart de zéro. Il n'était remis à zéro qu'à la
-     composition (YglTmPush) ; une image préparée sans composition (affichage coupé)
-     laissait ses motifs, et l'atlas grandissait sans fin (41 472 rangées sur Virtual
-     Mahjong, au-delà de la taille d'image maximale du GPU : plans lus à zéro). */
-  YglTMReset(YglTM_vdp2);
-  YglCacheReset(YglTM_vdp2);
-}
-
-static void vk_band_reset_level(int id) {
-  YglLevel* level = &_Ygl->vdp2levels[id];
-  for (int j = 0; j < level->prgcount; ++j) level->prg[j].currentQuad = 0;
-  level->prgcurrent = 0;
-}
-
-extern void vk_trk_begin(int p);
-extern void vk_trk_end(void);
-extern u8 Vdp2Ram_Updated;
-
-/* Fil VDP2 : prépare le plan NBGp pour les lignes [line, fin) avec l'état courant. */
+static void vk_band_prologue(void) { vk_vdp2_prep_join(); }
 
 static int vk_band_started = 0;
 
-/* RBG0 (id RBG0) ou RBG1 pour les lignes [start, fin) : même découpage par zones que
-   Vdp2DrawRBG0/Vdp2DrawRBG1 (une zone par suite de lignes aux mêmes registres), à partir de
-   start. Avec start = 0, identique à l'original. */
-static void Vdp2DrawRBG0_part(RBGDrawInfo *rbg);
-/* Tables de défilement par ligne de NBG0, pour l'ancien calcul de RBG1 (KRONOS_VDP2_RBG=cpu). */
-static void Vdp2GenLineinfo(vdp2draw_struct *info)
-{
-  int bound = 0;
-  int i;
-  u16 val1, val2;
-  int index = 0;
-  if (info->lineinc == 0 || info->islinescroll == 0) return;
-
-  if (VDPLINE_SY(info->islinescroll)) bound += 0x04;
-  if (VDPLINE_SX(info->islinescroll)) bound += 0x04;
-  if (VDPLINE_SZ(info->islinescroll)) bound += 0x04;
-
-  int height = _Ygl->rheight;
-  // if (_Ygl->interlace == DOUBLE_INTERLACE) height <<= 1;
-
-  for (i = 0; i < height; i ++)
-  {
-    index = 0;
-    if (VDPLINE_SX(info->islinescroll))
-    {
-      info->lineinfo[i].LineScrollValH = Vdp2RamReadWord(NULL, Vdp2Ram, info->linescrolltbl + i*bound);
-      if ((info->lineinfo[i].LineScrollValH & 0x400)) info->lineinfo[i].LineScrollValH |= 0xF800; else info->lineinfo[i].LineScrollValH &= 0x07FF;
-      index += 4;
-    }
-    else {
-      info->lineinfo[i].LineScrollValH = 0;
-    }
-
-    if (VDPLINE_SY(info->islinescroll))
-    {
-      info->lineinfo[i].LineScrollValV = Vdp2RamReadWord(NULL, Vdp2Ram, info->linescrolltbl + i*bound + index);
-      if ((info->lineinfo[i].LineScrollValV & 0x400)) info->lineinfo[i].LineScrollValV |= 0xF800; else info->lineinfo[i].LineScrollValV &= 0x07FF;
-      index += 4;
-    }
-    else {
-      info->lineinfo[i].LineScrollValV = 0;
-    }
-
-    if (VDPLINE_SZ(info->islinescroll))
-    {
-      val1 = Vdp2RamReadWord(NULL, Vdp2Ram, info->linescrolltbl + i*bound + index);
-      val2 = Vdp2RamReadWord(NULL, Vdp2Ram, info->linescrolltbl + i*bound + index + 2);
-      info->lineinfo[i].CoordinateIncH = (((int)((val1) & 0x07) << 8) | (int)((val2) >> 8));
-      index += 4;
-    }
-    else {
-      info->lineinfo[i].CoordinateIncH = 0x0100;
-    }
-  }
-}
-
-static void Vdp2DrawRBG1_part(RBGDrawInfo *rbg);
-static int sameVDP2Reg(int id, Vdp2 *a, Vdp2 *b);
-static void vk_draw_rbg_from(int id, int start) {
-  const int max = (yabsys.VBlankLineCount >= 270) ? 270 : yabsys.VBlankLineCount;
-  int lastLine = start;
-  int line = (start == 0) ? 2 : start + 1;
-  RBGDrawInfo* rbg = NULL;
-  for (; line < max; line++) {
-    if (!sameVDP2Reg(id, &Vdp2Lines[line - 1], &Vdp2Lines[line])) {
-      rbg = popRBG();
-      rbg->rbg_type = (id == RBG0) ? 0x0 : 0x04;
-      rbg->ctrl.info.startLine = lastLine;
-      rbg->ctrl.info.endLine = line;
-      rbg->ctrl.regs = &Vdp2Lines[rbg->ctrl.info.startLine];
-      lastLine = line;
-      if (id == RBG0) Vdp2DrawRBG0_part(rbg); else Vdp2DrawRBG1_part(rbg);
-    }
-  }
-  if (line < max) line = max;
-  rbg = popRBG();
-  rbg->rbg_type = (id == RBG0) ? 0x0 : 0x04;
-  rbg->ctrl.info.startLine = lastLine;
-  rbg->ctrl.info.endLine = line;
-  rbg->ctrl.regs = &Vdp2Lines[rbg->ctrl.info.startLine];
-  if (id == RBG0) Vdp2DrawRBG0_part(rbg); else Vdp2DrawRBG1_part(rbg);
-}
-
-/* Fil VDP2 : RBG0 (p = 4) ou RBG1 (p = 5) pour les lignes [line, fin), état courant. La VRAM
-   des banques écrites depuis le dernier envoi part avec ce calcul. */
-extern u8 vk_rbg_dirty_banks;
-static void vk_band_rbg(int p, int line) {
-  if (vknbg_rbg_active()) return;  /* RBG calculés par le GPU ligne par ligne (vk_nbg.c) */
-  const unsigned updates = g_ygl_rbg_updates;
-  Vdp2Ram_Updated = vk_rbg_dirty_banks;
-  g_ygl_band[0] = (short)line;
-  g_ygl_band[1] = YGL_BAND_ALL;
-  vk_trk_begin(p);
-  vk_draw_rbg_from(p == 4 ? RBG0 : RBG1, line);
-  vk_trk_end();
-  g_ygl_band[0] = 0;
-  g_ygl_band[1] = YGL_BAND_ALL;
-  if (g_ygl_rbg_updates != updates) vk_rbg_dirty_banks = 0;  /* envoyées avec le calcul */
-  Vdp2Ram_Updated = 0;
-}
-/* Garde-fou : un plan coupé plus de VK_BAND_MAX_CUTS fois dans l'image (ou un atlas qui
-   dépasse VK_BAND_MAX_ATLAS rangées) est préparé en entier en fin d'image, avec l'état de
-   fin d'image, comme sans bandes (un bitmap coupé se décode en entier). */
-#define VK_BAND_MAX_CUTS 16
-#define VK_BAND_MAX_ATLAS 8192
-static int vk_band_cuts[6];
-static int vk_band_fallback = 0;  /* plans à refaire en fin d'image */
-unsigned long long g_band_fallbacks;
-
-/* Fil VDP2, fin de la ligne 0 : les quatre NBG pour toute l'image. */
-unsigned long long g_band_ns[3], g_band_cuts, g_band_cut_planes;
-static unsigned long long band_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
+/* Fil VDP2, fin de la ligne 0 : les relevés par ligne de cette image commencent. */
 static void vk_band_start(void) {
-  if (vk_applied_tvmd < 0) return;
-  unsigned long long t0 = band_now();
-  for (int p = 0; p < 6; ++p) vk_band_reset_level(NBG0 + p);
-  _Ygl->useLineColorOffset[0] = 0;
-  _Ygl->useLineColorOffset[1] = 0;
-  Vdp2GenerateWindowInfo(&Vdp2Lines[VDP2_DRAW_LINE_VK]);
-  for (int p = 0; p < 6; ++p) vk_band_cuts[p] = 0;
-  vk_band_fallback = 0;
-  /* même ordre que VIDCSVdp2DrawScreens : RBG0, NBG3 à NBG0, RBG1 */
-  vk_band_rbg(4, 0);
-  vk_band_rbg(5, 0);
-  vk_band_started = 1;
-  g_band_ns[0] += band_now() - t0;
+  if (vk_applied_tvmd >= 0) vk_band_started = 1;
 }
 
-/* Fil VDP2 : l'état lu par les plans du masque (bits 0 à 3 : NBG, 4 et 5 : RBG) a changé à
-   la ligne line. */
-static void vk_band_cut(int planes, int line) {
-  if (!vk_band_started) return;
-  unsigned long long t0 = band_now();
-  static int max_cuts = -1;
-  if (max_cuts < 0) { const char* e = getenv("KRONOS_VDP2_MAX_CUTS"); max_cuts = e ? atoi(e) : VK_BAND_MAX_CUTS; }
-  static const int order[6] = {4, 3, 2, 1, 0, 5};
-  g_band_cuts++;
-  YglCacheReset(YglTM_vdp2);  /* les motifs déjà tracés peuvent venir de l'ancienne VRAM */
-  for (int k = 0; k < 6; ++k) {
-    const int p = order[k];
-    if (!(planes & (1 << p)) || (vk_band_fallback & (1 << p))) continue;
-    YglLevel* level = &_Ygl->vdp2levels[NBG0 + p];
-    if (++vk_band_cuts[p] > max_cuts || YglTM_vdp2->yMax > VK_BAND_MAX_ATLAS) {
-      /* plus de coupure pour ce plan : tout ce qui est préparé est masqué, refait en fin d'image */
-      for (int j = 0; j < level->prgcount; ++j) level->prg[j].band_y1 = level->prg[j].band_y0;
-      vk_band_fallback |= 1 << p;
-      g_band_fallbacks++;
-      continue;
-    }
-    for (int j = 0; j < level->prgcount; ++j)
-      if (level->prg[j].band_y1 > line) level->prg[j].band_y1 = (short)line;
-    if (p >= 4) vk_band_rbg(p, line);
-    g_band_cut_planes++;
-  }
-  g_band_ns[1] += band_now() - t0;
-}
-
-/* Fil VDP2, VBlankIN : fin de l'image. */
-static void VIDCSVdp2DrawScreens(void);
-static void vk_band_end_in(int display, int redo);
+/* Fil VDP2, VBlankIN : fin de l'image. redo : la résolution a changé depuis la ligne 0 (ou
+   l'image n'a pas été relevée depuis la ligne 0) : état de fin d'image. */
 static void vk_band_end(int display, int redo) {
-  unsigned long long t0 = band_now();
-  vk_band_end_in(display, redo);
-  g_band_ns[2] += band_now() - t0;
-}
-static void vk_band_end_in(int display, int redo) {
-  if (!display) {
-    for (int p = 0; p < 6; ++p) vk_band_reset_level(NBG0 + p);
-    vk_band_started = 0;
-    return;
-  }
-  if (redo || !vk_band_started) {
-    vk_back_captured = 0;
-    for (int p = 0; p < 6; ++p) vk_band_reset_level(NBG0 + p);
-    VIDCSVdp2DrawScreens();  /* tout, avec l'état de fin d'image (comme avant les bandes) */
-  } else {
-    /* fenêtres et useLineColorOffset (posé par les RBG) : la composition les lit */
+  if (display) {
+    _Ygl->useLineColorOffset[0] = 0;
+    _Ygl->useLineColorOffset[1] = 0;
     Vdp2GenerateWindowInfo(&Vdp2Lines[VDP2_DRAW_LINE_VK]);
-    /* même ordre que VIDCSVdp2DrawScreens */
     if (vk_snap_vdp1_tvmr & 0x02) Vdp2ReadRotationTable(0, &Vdp1ParaA, &Vdp2Lines[VDP2_DRAW_LINE_VK], Vdp2Ram);
     Vdp2DrawBackScreen(&Vdp2Lines[VDP2_DRAW_LINE_VK]);
     Vdp2DrawLineColorScreen(&Vdp2Lines[VDP2_DRAW_LINE_VK]);
-    vk_line_capture_apply();  /* fond, couleur de ligne, fenêtres : valeurs de chaque ligne */
-    if (vk_band_fallback) YglCacheReset(YglTM_vdp2);
-    if (vk_band_fallback & 0x10) vk_band_rbg(4, 0);
-    if (vk_band_fallback & 0x20) vk_band_rbg(5, 0);
+    if (redo || !vk_band_started) vk_back_captured = 0;
+    else vk_line_capture_apply();  /* fond, couleur de ligne, fenêtres : valeurs de chaque ligne */
   }
   vk_band_started = 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-#define VDP2_DRAW_LINE 0
-extern u8 Vdp2Ram_Updated;
-#include <time.h>
-unsigned long long g_tm_prep_part_ns[3];  /* mesure : 0 fenêtres/fond/couleur de ligne, 1 RBG, 2 NBG */
-static unsigned long long prep_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
-#define PREP_T(v) unsigned long long v = prep_now()
-#define PREP_ADD(k, a, b) g_tm_prep_part_ns[k] += (b) - (a)
-static void VIDCSVdp2DrawScreens(void)
-{
-  u64 before;
-  u64 now;
-  u32 difftime;
-  char str[64];
-LOG_ASYN("===================================\n");
-
-  PREP_T(t0);
-  _Ygl->useLineColorOffset[0] = 0;
-  _Ygl->useLineColorOffset[1] = 0;
-
-  Vdp2GenerateWindowInfo(&Vdp2Lines[VDP2_DRAW_LINE]);
-
-  if (vk_snap_vdp1_tvmr & 0x02) {
-    Vdp2ReadRotationTable(0, &Vdp1ParaA, &Vdp2Lines[VDP2_DRAW_LINE], Vdp2Ram);
-  }
-  Vdp2DrawBackScreen(&Vdp2Lines[VDP2_DRAW_LINE]);
-  Vdp2DrawLineColorScreen(&Vdp2Lines[VDP2_DRAW_LINE]);
-  PREP_T(t1);
-  PREP_ADD(0, t0, t1);
-
-  if (!vknbg_rbg_active()) Vdp2DrawRBG0();
-  PREP_T(t2);
-  PREP_ADD(1, t1, t2);
-  /* plans NBG : calculés par le GPU (vk_nbg.c) */
-  PREP_T(t3);
-  PREP_ADD(2, t2, t3);
-  if (!vknbg_rbg_active()) Vdp2DrawRBG1();
-  PREP_T(t4);
-  PREP_ADD(1, t3, t4);
-
-LOG_ASYN("*********************************\n");
-
-  Vdp2Ram_Updated = 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2370,240 +1733,10 @@ int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void Vdp2DrawRBG1_part(RBGDrawInfo *rbg)
-{
-  YglTexture texture;
-  YglCache tmpc;
-  vdp2draw_struct* info = &rbg->ctrl.info;
-  int shift = 0;
-  if (_Ygl->interlace == DOUBLE_INTERLACE) shift = 1;
 
-  info->dst = 0;
-  info->idScreen = RBG1;
-  info->cor = 0;
-  info->cog = 0;
-  info->cob = 0;
-  info->specialcolorfunction = 0;
 
-  int i;
-  info->enable = 0;
 
-  info->cellh = 256 << shift;
 
-// RBG1 mode
-  info->enable = ((rbg->ctrl.regs->BGON & 0x20)!=0);
-  // RBG1 shall not work without RGB0 but it looks like the HW is able to... MechWarrior 2 - 31st Century Combat - Arcade Combat Edition is using this capability...
-  //if (!(varVdp2Regs->BGON & 0x10)) info->enable = 0; //When both R0ON and R1ON are 1, the normal scroll screen can no longer be displayed vdp2 pdf, section 4.1 Screen Display Control
-
-  if (!info->enable) {
-   pushRBG(rbg);
-   return;
-  }
-  for (int i=info->startLine; i<info->endLine; i++) {
-    info->display[i] = info->enable;
-    // Color calculation ratio
-    rbg->alpha[i] = (~Vdp2Lines[i].CCRNA & 0x1F)<<3;
-    info->alpha_per_line[i] = rbg->alpha[i];
-  }
-
-    // Read in Parameter B
-    Vdp2ReadRotationTable(1, &rbg->paraB, rbg->ctrl.regs, Vdp2Ram);
-
-    if ((info->isbitmap = rbg->ctrl.regs->CHCTLA & 0x2) != 0)
-    {
-      // Bitmap Mode
-
-      ReadBitmapSize(info, rbg->ctrl.regs->CHCTLA >> 2, 0x3);
-      if (shift) info->cellh *= 2;
-
-      info->charaddr = (rbg->ctrl.regs->MPOFR & 0x70) * 0x2000;
-      info->paladdr = (rbg->ctrl.regs->BMPNA & 0x7) << 4;
-      info->flipfunction = 0;
-      info->specialfunction = 0;
-    }
-    else
-    {
-      // Tile Mode
-      info->mapwh = 4;
-      ReadPlaneSize(info, rbg->ctrl.regs->PLSZ >> 12);
-      ReadPatternData(info, rbg->ctrl.regs->PNCN0, rbg->ctrl.regs->CHCTLA & 0x1);
-
-      rbg->paraB.ShiftPaneX = 8 + info->planew;
-      rbg->paraB.ShiftPaneY = 8 + info->planeh;
-      rbg->paraB.MskH = (8 * 64 * info->planew) - 1;
-      rbg->paraB.MskV = (8 * 64 * info->planeh) - 1;
-      rbg->paraB.MaxH = 8 * 64 * info->planew * 4;
-      rbg->paraB.MaxV = 8 * 64 * info->planeh * 4;
-
-    }
-
-    info->rotatenum = 1;
-    //rbg->paraB.PlaneAddr = (void FASTCALL(*)(void *, int, Vdp2*))&Vdp2ParameterBPlaneAddr;
-    rbg->paraB.coefenab = rbg->ctrl.regs->KTCTL & 0x100;
-    rbg->paraB.charaddr = (rbg->ctrl.regs->MPOFR & 0x70) * 0x2000;
-    ReadPlaneSizeR(&rbg->paraB, rbg->ctrl.regs->PLSZ >> 12);
-    for (i = 0; i < 16; i++)
-    {
-      Vdp2ParameterBPlaneAddr(info, i, rbg->ctrl.regs);
-      rbg->paraB.PlaneAddrv[i] = info->addr;
-    }
-
-  ReadMosaicData(info, 0x1, rbg->ctrl.regs);
-
-  info->transparencyenable = !(rbg->ctrl.regs->BGON & 0x100);
-  info->specialprimode = rbg->ctrl.regs->SFPRMD & 0x3;
-  info->specialcolormode = rbg->ctrl.regs->SFCCMD & 0x3;
-  if (rbg->ctrl.regs->SFSEL & 0x1)
-    info->specialcode = rbg->ctrl.regs->SFCODE >> 8;
-  else
-    info->specialcode = rbg->ctrl.regs->SFCODE & 0xFF;
-
-  info->colornumber = (rbg->ctrl.regs->CHCTLA & 0x70) >> 4;
-  int dest_alpha = ((rbg->ctrl.regs->CCCTL >> 9) & 0x01);
-
-  info->coloroffset = (rbg->ctrl.regs->CRAOFA & 0x7) << 8;
-
-  info->linecheck_mask = 0x01;
-  info->priority = rbg->ctrl.regs->PRINA & 0x7;
-
-  LOG_AREA("RGB1 prio = %d\n", info->priority);
-
-  if (info->priority == 0) {
-    pushRBG(rbg);
-    return;
-  }
-
-  ReadLineScrollData(info, rbg->ctrl.regs->SCRCTL & 0xFF, rbg->ctrl.regs->LSTA0.all);
-  info->lineinfo = lineNBG0;
-  Vdp2GenLineinfo(info);
-  if (rbg->ctrl.regs->SCRCTL & 1)
-  {
-    info->isverticalscroll = 1;
-    info->verticalscrolltbl = (rbg->ctrl.regs->VCSTA.all & 0x7FFFE) << 1;
-    if (rbg->ctrl.regs->SCRCTL & 0x100)
-      info->verticalscrollinc = 8;
-    else
-      info->verticalscrollinc = 4;
-  }
-  else
-    info->isverticalscroll = 0;
-
-  // RBG1 draw
-  Vdp2DrawRotation(rbg);
-}
-
-static int sameVDP2RegRBG0(Vdp2 *a, Vdp2 *b)
-{
-  if ((a->BGON & 0x1010) != (b->BGON & 0x1010)) return 0;
-  if ((a->PRIR & 0x7) != (b->PRIR & 0x7)) return 0;
-//  if ((a->CCCTL & 0xFF10) != (b->CCCTL & 0xFF10)) return 0;
-//  if ((a->SFPRMD & 0x300) != (b->SFPRMD & 0x300)) return 0;
-//  if ((a->CHCTLB & 0x7700) != (b->CHCTLB & 0x7700)) return 0;
-//  if ((a->WCTLC & 0xFF) != (b->WCTLC & 0xFF)) return 0;
-  if ((a->RPTA.all) != (b->RPTA.all)) return 0;
-//  if ((a->VRSIZE & 0x8000) != (b->VRSIZE & 0x8000)) return 0;
-//  if ((a->RAMCTL & 0x80FF) != (b->RAMCTL & 0x80FF)) return 0;
-//  if ((a->KTCTL & 0xFFFF) != (b->KTCTL & 0xFFFF)) return 0;
-//  if ((a->PLSZ & 0xFF00) != (b->PLSZ & 0xFF00)) return 0;
-//  if ((a->KTAOF & 0x707) != (b->KTAOF & 0x707)) return 0;
-//  if ((a->MPOFR & 0x77) != (b->MPOFR & 0x77)) return 0;
-  if ((a->RPMD & 0x3) != (b->RPMD & 0x3)) return 0;
-//  if ((a->WCTLD & 0xF) != (b->WCTLD & 0xF)) return 0;
-//  if ((a->BMPNB & 0x7) != (b->BMPNB & 0x7)) return 0;
-//  if ((a->PNCR & 0xFFFF) != (b->PNCR & 0xFFFF)) return 0;
-//  if ((a->MZCTL & 0xFF10) != (b->MZCTL & 0xFF10)) return 0;
-//  if ((a->SFCCMD &0x300) != (b->SFCCMD &0x300)) return 0;
-//  if ((a->SFSEL & 0x10) != (b->SFSEL & 0x10)) return 0;
-//  if ((a->SFCODE & 0xFFFF) != (b->SFCODE & 0xFFFF)) return 0;
-//  if ((a->LNCLEN & 0x10) != (b->LNCLEN & 0x10)) return 0;
-//  if ((a->LCTA.all) != (b->LCTA.all)) return 0;
-//  if ((a->CRAOFB & 0x7) != (b->CRAOFB & 0x7)) return 0;
-//  if ((a->CLOFSL & 0x10) != (b->CLOFSL & 0x10)) return 0;
-//  if ((a->COBR & 0x1FF) != (b->COBR & 0x1FF)) return 0;
-//  if ((a->COBG & 0x1FF) != (b->COBG & 0x1FF)) return 0;
-//  if ((a->COBB & 0x1FF) != (b->COBB & 0x1FF)) return 0;
-//  if ((a->COAR & 0x1FF) != (b->COAR & 0x1FF)) return 0;
-//  if ((a->COAG & 0x1FF) != (b->COAG & 0x1FF)) return 0;
-//  if ((a->COAB & 0x1FF) != (b->COAB & 0x1FF)) return 0;
-  return 1;
-}
-
-static int sameVDP2RegRBG1(Vdp2 *a, Vdp2 *b)
-{
-  if ((a->BGON & 0x130) != (b->BGON & 0x130)) return 0;
-  if ((a->PRINA & 0x7) != (b->PRINA & 0x7)) return 0;
-//  if ((a->CCCTL & 0xFF01) != (b->CCCTL & 0xFF01)) return 0;
-//  if ((a->BMPNA & 0x7) != (b->BMPNA & 0x7)) return 0;
-//  if ((a->MPOFR & 0x77) != (b->MPOFR & 0x77)) return 0;
-//  if ((a->VRSIZE & 0x8000) != (b->VRSIZE & 0x8000)) return 0;
-//  if ((a->RAMCTL & 0x80FF) != (b->RAMCTL & 0x80FF)) return 0;
-//  if ((a->KTCTL & 0xFFFF) != (b->KTCTL & 0xFFFF)) return 0;
-//  if ((a->PLSZ & 0xFF00) != (b->PLSZ & 0xFF00)) return 0;
-//  if ((a->SFPRMD & 0x3) != (b->SFPRMD & 0x3)) return 0;
-//  if ((a->CHCTLA & 0x7F) != (b->CHCTLA & 0x7F)) return 0;
-//  if ((a->MZCTL & 0xFF01) != (b->MZCTL & 0xFF01)) return 0;
- if ((a->CCRNA &0x1F) != (b->CCRNA &0x1F)) return 0;
- if ((a->SFCCMD &0x3) != (b->SFCCMD &0x3)) return 0;
-//  if ((a->SFSEL & 0x1) != (b->SFSEL & 0x1)) return 0;
-//  if ((a->SFCODE & 0xFFFF) != (b->SFCODE & 0xFFFF)) return 0;
-//  if ((a->LNCLEN & 0x1) != (b->LNCLEN & 0x1)) return 0;
-//  if ((a->CRAOFA & 0x7) != (b->CRAOFA & 0x7)) return 0;
-//  if ((a->CLOFSL & 0x1) != (b->CLOFSL & 0x1)) return 0;
-//  if ((a->WCTLA & 0xFF) != (b->WCTLA & 0xFF)) return 0;
-//  if ((a->PNCN0 & 0xFFFF) != (b->PNCN0 & 0xFFFF)) return 0;
-//  if ((a->SCRCTL & 0x3F) != (b->SCRCTL & 0x3F)) return 0;
-//  if ((a->LSTA0.all) != (b->LSTA0.all)) return 0;
-//  if ((a->VCSTA.all) != (b->VCSTA.all)) return 0;
-  if ((a->RPTA.all) != (b->RPTA.all)) return 0;
-//  if ((a->WCTLD & 0xF) != (b->WCTLD & 0xF)) return 0;
-//  if ((a->LCTA.all) != (b->LCTA.all)) return 0;
-//  if ((a->COBR & 0x1FF) != (b->COBR & 0x1FF)) return 0;
-//  if ((a->COBG & 0x1FF) != (b->COBG & 0x1FF)) return 0;
-//  if ((a->COBB & 0x1FF) != (b->COBB & 0x1FF)) return 0;
-//  if ((a->COAR & 0x1FF) != (b->COAR & 0x1FF)) return 0;
-//  if ((a->COAG & 0x1FF) != (b->COAG & 0x1FF)) return 0;
-//  if ((a->COAB & 0x1FF) != (b->COAB & 0x1FF)) return 0;
-  return 1;
-}
-
-static int sameVDP2Reg(int id, Vdp2 *a, Vdp2 *b)
-{
-  switch (id) {
-    case RBG0: return sameVDP2RegRBG0(a, b);
-    case RBG1: return sameVDP2RegRBG1(a, b);
-    default:
-    break;
-  }
-  return 1;
-}
-
-static void Vdp2DrawRBG1()
-{
-  int nbZone = 1;
-  int lastLine = 0;
-  int line;
-  int max = (yabsys.VBlankLineCount >= 270)?270:yabsys.VBlankLineCount;
-  RBGDrawInfo *rbg = NULL;
-  for (line = 2; line<max; line++) {
-    if (!sameVDP2Reg(RBG1, &Vdp2Lines[line-1], &Vdp2Lines[line])) {
-      rbg = popRBG();
-      rbg->rbg_type = 0x04;
-      rbg->ctrl.info.startLine = lastLine;
-      rbg->ctrl.info.endLine = line;
-      rbg->ctrl.regs = &Vdp2Lines[rbg->ctrl.info.startLine];
-      lastLine = line;
-      LOG_AREA("RBG1 Draw from %d to %d %x\n", rbg->ctrl.info.startLine, rbg->ctrl.info.endLine, rbg->ctrl.regs->BGON);
-      Vdp2DrawRBG1_part(rbg);
-    }
-  }
-  rbg = popRBG();
-  rbg->rbg_type = 0x04;
-  rbg->ctrl.info.startLine = lastLine;
-  rbg->ctrl.info.endLine = line;
-  rbg->ctrl.regs = &Vdp2Lines[rbg->ctrl.info.startLine];
-  LOG_AREA("RBG1 Draw from %d to %d %x\n", rbg->ctrl.info.startLine, rbg->ctrl.info.endLine, rbg->ctrl.regs->BGON);
-  Vdp2DrawRBG1_part(rbg);
-}
 
 static int isEnabled(int id, Vdp2* varVdp2Regs) {
   int display = 1;

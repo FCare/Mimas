@@ -1,21 +1,12 @@
-/*  Socle de rendu Vulkan pour la seconde compilation de vidcs.c (vidcs_vk.c).
+/*  Socle de rendu Vulkan : état du rendu (_Ygl), données par ligne de la composition, rendu
+    final d'une image.
 
-    Implémente, avec les mêmes noms que commongl.c / yglcs.c / vdp1_compute.c
-    (renommés en vk_* par vk_snap_names.h), ce dont le tracé des plans a besoin :
-    atlas de textures en mémoire processeur, tampons par ligne, niveaux de
-    quadrilatères, puis le rendu final d'une image.
-
-    Le rendu suit pas à pas celui d'OpenGL (yglcs.c VIDCSRender, ogl_shader.c
-    YglBlitTexture) :
-    - plans NBG tracés avec les mêmes quadrilatères et les mêmes shaders
-      (PG_VDP2_NORMAL, PG_VDP2_NORMAL_CRAM) ;
-    - composition par le même programme GLSL, assemblé à partir des mêmes
-      morceaux (common_glshader.c, getVDP2DrawCode) ; seul l'en-tête change
-      (uniformes en bloc std140, liaisons explicites) ;
-    - mêmes données par ligne (registres VDP2, fenêtres, CRAM et sa table de
-      lignes, décalage de couleur, écran de fond, couleur de ligne).
-
-    Pas encore porté : VDP1 (tampon vide), RBG, agrandissement interne, filtres
+    Une image : plans NBG et RBG calculés par le GPU avec l'état de chaque ligne (vk_nbg.c),
+    tracé du VDP1 (vk_vdp1.c), puis composition par bandes de lignes au même état, par le
+    programme GLSL assemblé à partir des morceaux de vdp2_compose_glsl.c (getVDP2DrawCode ;
+    seul l'en-tête est propre à Vulkan : uniformes en bloc std140, liaisons explicites),
+    avec les données par ligne (registres VDP2, fenêtres, CRAM et sa table de lignes,
+    décalage de couleur, écran de fond, couleur de ligne), puis agrandissement et filtre
     de sortie. Voir docs/modernisation/VULKAN.md.
 */
 #include "vk_snap_names.h"
@@ -28,7 +19,6 @@
 
 #include "vk_core.h"
 #include "ygl.h"
-#include "ygl_backend.h"
 #include "yui.h"
 #include "vdp1.h"
 #include "vdp2.h"
@@ -36,7 +26,6 @@
 #include "vidcs.h"
 #include "vdp1_compute.h"
 #include "vk_vdp1.h"
-#include "vk_rbg.h"
 #include "vk_nbg.h"
 extern void vk_vdp1_sync(void);
 /* Filtres d'agrandissement et lignes de balayage d'OpenGL (déclarations Vulkan par
@@ -53,9 +42,6 @@ extern int WaitVdp2Async(int sync);
 extern vdp2rotationparameter_struct Vdp1ParaA;
 /* Fonctions processeur de commongl.c / yglcache.c / common_glshader.c,
    communes aux deux rendus. */
-extern void initLevels(YglLevel** levels, int size);
-extern void YglTMReset(YglTextureManager* tm);
-extern void YglCacheReset(YglTextureManager* tm);
 extern void YglLoadIdentity(YglMatrix* result);
 extern void YglOrtho(YglMatrix* result, float left, float right, float bottom, float top, float nearZ, float farZ);
 extern int YglFillVdp2Reg(void);
@@ -73,7 +59,6 @@ extern const char fblitnear_img[], fblitnear_interlace_img[], fblitbilinear_img[
 extern int WinS[enBGMAX + 1];       /* vidcs.c (renommés vk_*) */
 extern int WinS_mode[enBGMAX + 1];
 
-YglTextureManager* YglTM_vdp2 = NULL;
 
 void clearVDP1Framebuffer(int frame);
 u32* getVDP1WriteFramebuffer(int frame);
@@ -86,7 +71,6 @@ static u32* vdp1_framebuffer(int frame);
 #define KVK_STRIPS 48      /* bandes de composition par image, au plus */
 #define KVK_UBO_SLOT 512u   /* uniformes d'une bande dans le tampon d'uniformes */
 #define KVK_MAX_COMPOSE 128
-#define KVK_VERTEX_BYTES (32u << 20)
 
 /* ------------------------------------------------------------------------- */
 /* Objets Vulkan                                                              */
@@ -110,7 +94,7 @@ enum {
   UP_PERLINE = UP_WIN1 + 512 * 4,      /* 512 x 8 x 4 */
   UP_LNCL = UP_PERLINE + 512 * 8 * 4,  /* 512 x 4 */
   UP_BACK = UP_LNCL + 512 * 4,         /* 1 x 1024 x 4 */
-  UP_ATLAS = UP_BACK + 1024 * 4        /* atlas, à la suite */
+  UP_END = UP_BACK + 1024 * 4
 };
 
 typedef struct {
@@ -118,9 +102,7 @@ typedef struct {
   VkDescriptorSet comp_set;  /* composition : plans et uniformes de cette image */
   VkDescriptorSet blit_set;  /* filtre de sortie : lit la composition */
   VkDescriptorSet up_set;    /* agrandissement : composition et table hq4x */
-  VkDescriptorSet rbg_set[2]; /* tracé des plans RBG : leur image calculée */
-  KvkBuffer upload;    /* données par ligne puis atlas */
-  KvkBuffer vertices;  /* positions puis coordonnées de texture des plans */
+  KvkBuffer upload;    /* données par ligne */
   KvkBuffer ubo;       /* uniformes de la composition */
 } KvkFrame;
 
@@ -152,18 +134,10 @@ static struct {
   unsigned nframes;
   VkSampler sampler;
   /* images de données */
-  KvkImage atlas, cram, cmap, reg, win[2], perline, lncl, back, dummy;
-  unsigned atlas_rows;   /* lignes de l'atlas à transférer à la prochaine image */
-  int atlas_full;        /* tout l'atlas à transférer */
+  KvkImage cram, cmap, reg, win[2], perline, lncl, back, dummy;
   /* plans */
   KvkImage layer[SPRITE];
-  VkRenderPass layer_pass;
-  VkFramebuffer layer_fb[SPRITE];
   unsigned layer_w, layer_h, layer_gen;
-  VkDescriptorSetLayout layer_set_layout;
-  VkPipelineLayout layer_layout;
-  VkPipeline pipe_normal, pipe_cram;
-  VkDescriptorSet layer_set;
   /* composition */
   KvkImage out;
   int out_fresh;
@@ -237,53 +211,6 @@ static void write_image_desc(VkDescriptorSet set, uint32_t binding, VkImageView 
 /* Shaders                                                                    */
 /* ------------------------------------------------------------------------- */
 
-/* Tracé d'un plan : même transformation et même lecture de l'atlas qu'en OpenGL. */
-static const char* kLayerVert =
-    "#version 450\n"
-    "layout(location = 0) in vec2 a_position;\n"
-    "layout(location = 1) in vec4 a_texcoord;\n"
-    "layout(location = 0) out vec4 v_texcoord;\n"
-    "layout(push_constant) uniform Push { mat4 u_mvpMatrix; float u_hratio; float u_emu_height; } pc;\n"
-    "void main() {\n"
-    "  gl_Position = vec4(a_position, 0.0, 1.0) * pc.u_mvpMatrix;\n"
-    "  gl_Position.y = -gl_Position.y;  /* Vulkan trace la ligne 0 en haut */\n"
-    "  v_texcoord = a_texcoord;\n"
-    "}\n";
-
-/* Yglprg_normal_f */
-static const char* kLayerNormalFrag =
-    "#version 450\n"
-    "layout(location = 0) in vec4 v_texcoord;\n"
-    "layout(location = 0) out vec4 fragColor;\n"
-    "layout(set = 0, binding = 0) uniform sampler2D s_texture;\n"
-    "void main() { fragColor = texelFetch(s_texture, ivec2(v_texcoord.xy), 0); }\n";
-
-/* Yglprg_normal_cram_f ; la ligne d'écran se lit directement (origine en haut). */
-static const char* kLayerCramFrag =
-    "#version 450\n"
-    "layout(location = 0) in vec4 v_texcoord;\n"
-    "layout(location = 0) out vec4 fragColor;\n"
-    "layout(set = 0, binding = 0) uniform sampler2D s_texture;\n"
-    "layout(set = 0, binding = 1) uniform sampler2D s_color;\n"
-    "layout(set = 0, binding = 2) uniform sampler2D s_color_map;\n"
-    "layout(push_constant) uniform Push { mat4 u_mvpMatrix; float u_hratio; float u_emu_height; } pc;\n"
-    "int getColorLine(int line){\n"
-    "  vec4 val = texelFetch(s_color_map, ivec2(line, 0), 0);\n"
-    "  return (int(val.g*255.0)<<8)|int(val.r*255.0);\n"
-    "}\n"
-    "void main() {\n"
-    "  int linepos = int(gl_FragCoord.y * pc.u_emu_height);\n"
-    "  vec4 txindex = texelFetch(s_texture, ivec2(v_texcoord.xy), 0);\n"
-    "  if (txindex.a == 0.0) { discard; }\n"
-    "  int msb = int(txindex.b * 255.0) & 0x1;\n"
-    /* adresse de couleur repliée sur les 2048 entrées de la table (CRAOFA/CRAOFB compris) */
-    "  int tx = (int(txindex.g*255.0)<<8 | int(txindex.r*255.0)) & 0x7FF;\n"
-    "  int ty = getColorLine(int(float(linepos)/pc.u_hratio));\n"
-    "  fragColor = texelFetch(s_color, ivec2(tx, ty), 0);\n"
-    "  int blue = int(fragColor.b * 255.0) & 0xFE;\n"
-    "  fragColor.b = float(blue|msb)/255.0;\n"
-    "  fragColor.a = txindex.a;\n"
-    "}\n";
 
 /* Composition : rectangle plein écran, mêmes sommets que YglBlitTexture. En
    Vulkan y = -1 est en haut : t = 0 tombe sur la ligne 0 des plans, tracés eux
@@ -449,27 +376,6 @@ static VkPipeline make_graphics(const KvkGraphicsDesc* d) {
   return p;
 }
 
-static VkPipeline make_layer_pipeline(const char* frag_src, const char* name) {
-  VkShaderModule vs = kvk_compile_glsl(kLayerVert, VK_SHADER_STAGE_VERTEX_BIT, "plan (sommets)");
-  VkShaderModule fs = kvk_compile_glsl(frag_src, VK_SHADER_STAGE_FRAGMENT_BIT, name);
-  VkPipeline p = VK_NULL_HANDLE;
-  if (vs && fs) {
-    VkVertexInputBindingDescription bind[2] = {{0, 2 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX},
-                                               {1, 4 * sizeof(float), VK_VERTEX_INPUT_RATE_VERTEX}};
-    VkVertexInputAttributeDescription attr[2] = {{0, 0, VK_FORMAT_R32G32_SFLOAT, 0},
-                                                 {1, 1, VK_FORMAT_R32G32B32A32_SFLOAT, 0}};
-    VkPipelineVertexInputStateCreateInfo vi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    vi.vertexBindingDescriptionCount = 2;
-    vi.pVertexBindingDescriptions = bind;
-    vi.vertexAttributeDescriptionCount = 2;
-    vi.pVertexAttributeDescriptions = attr;
-    KvkGraphicsDesc d = {vs, fs, &vi, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, R.layer_layout, R.layer_pass};
-    p = make_graphics(&d);
-  }
-  if (vs) vkDestroyShaderModule(g_vk.device, vs, NULL);
-  if (fs) vkDestroyShaderModule(g_vk.device, fs, NULL);
-  return p;
-}
 
 static VkPipeline compose_pipeline(int index) {
   for (int i = 0; i < R.ncompose; ++i)
@@ -682,15 +588,12 @@ static int ensure_targets(unsigned lw, unsigned lh, unsigned ow, unsigned oh) {
   vknbg_targets_lost();
   R.layer_gen++;
   for (int i = 0; i < SPRITE; ++i) {
-    if (R.layer_fb[i]) vkDestroyFramebuffer(g_vk.device, R.layer_fb[i], NULL);
-    R.layer_fb[i] = VK_NULL_HANDLE;
     kvk_image_destroy(&R.layer[i]);
     /* comme OpenGL : plans NBG à la taille de l'image Saturn, RBG à la taille de rendu */
     const int rbg = (i == RBG0 || i == RBG1);
     if (!kvk_image_create(&R.layer[i], rbg ? ow : lw, rbg ? oh : lh, VK_FORMAT_R8G8B8A8_UNORM,
                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT))
       return 0;
-    R.layer_fb[i] = make_fb(R.layer_pass, &R.layer[i]);
   }
   if (R.out_fb) vkDestroyFramebuffer(g_vk.device, R.out_fb, NULL);
   R.out_fb = VK_NULL_HANDLE;
@@ -713,27 +616,6 @@ static int ensure_targets(unsigned lw, unsigned lh, unsigned ow, unsigned oh) {
   return 1;
 }
 
-static int ensure_atlas(YglTextureManager* tm) {
-  if (R.atlas.image && R.atlas.width == tm->width && R.atlas.height == tm->height) return 1;
-  vkDeviceWaitIdle(g_vk.device);
-  kvk_image_destroy(&R.atlas);
-  if (!data_image(&R.atlas, tm->width, tm->height, VK_FORMAT_R8G8B8A8_UNORM)) return 0;
-  VkDeviceSize need = UP_ATLAS + (VkDeviceSize)tm->width * tm->height * 4;
-  for (unsigned f = 0; f < R.nframes; ++f) {
-    if (R.frame[f].upload.size >= need) continue;
-    buffer_destroy(&R.frame[f].upload);
-    if (!buffer_create(&R.frame[f].upload, need, VK_BUFFER_USAGE_TRANSFER_SRC_BIT)) {
-      /* mémoire refusée : l'image suivante réessaiera (sans atlas, ensure_atlas recommence) */
-      memset(&R.frame[f].upload, 0, sizeof(R.frame[f].upload));
-      kvk_image_destroy(&R.atlas);
-      return 0;
-    }
-  }
-  write_image_desc(R.layer_set, 0, R.atlas.view);
-  R.atlas_full = 1;
-  return 1;
-}
-
 static int vk_render_init(void) {
   if (R.ready) return 1;
   if (!g_vk.device || !g_vk.iface) return 0;
@@ -751,8 +633,7 @@ static int vk_render_init(void) {
   cai.commandBufferCount = 1;
   for (unsigned f = 0; f < R.nframes; ++f) {
     vkAllocateCommandBuffers(g_vk.device, &cai, &R.frame[f].cmd);
-    if (!buffer_create(&R.frame[f].upload, UP_ATLAS + 2048 * 1024 * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT) ||
-        !buffer_create(&R.frame[f].vertices, KVK_VERTEX_BYTES, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT) ||
+    if (!buffer_create(&R.frame[f].upload, UP_END, VK_BUFFER_USAGE_TRANSFER_SRC_BIT) ||
         !buffer_create(&R.frame[f].ubo, KVK_STRIPS * KVK_UBO_SLOT, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT))
       return 0;
   }
@@ -769,27 +650,12 @@ static int vk_render_init(void) {
       !data_image(&R.dummy, 1, 1, VK_FORMAT_R8G8B8A8_UNORM))
     return 0;
 
-  R.layer_pass = make_pass(VK_ATTACHMENT_LOAD_OP_CLEAR);
   R.final_pass = make_pass(VK_ATTACHMENT_LOAD_OP_DONT_CARE);
   R.out_pass = make_pass(VK_ATTACHMENT_LOAD_OP_LOAD);
 
-  /* Plans */
-  VkDescriptorSetLayoutBinding lb[3];
-  for (int i = 0; i < 3; ++i) {
-    VkDescriptorSetLayoutBinding b = {(uint32_t)i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
-    lb[i] = b;
-  }
   VkDescriptorSetLayoutCreateInfo dli = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-  dli.bindingCount = 3;
-  dli.pBindings = lb;
-  vkCreateDescriptorSetLayout(g_vk.device, &dli, NULL, &R.layer_set_layout);
-  VkPushConstantRange pr = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 18 * sizeof(float)};
   VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   pli.setLayoutCount = 1;
-  pli.pSetLayouts = &R.layer_set_layout;
-  pli.pushConstantRangeCount = 1;
-  pli.pPushConstantRanges = &pr;
-  vkCreatePipelineLayout(g_vk.device, &pli, NULL, &R.layer_layout);
 
   /* Filtre de sortie : une image lue, constantes poussées */
   {
@@ -857,16 +723,6 @@ static int vk_render_init(void) {
   VkDescriptorSetAllocateInfo dai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
   dai.descriptorPool = R.pool;
   dai.descriptorSetCount = 1;
-  dai.pSetLayouts = &R.layer_set_layout;
-  vkAllocateDescriptorSets(g_vk.device, &dai, &R.layer_set);
-  write_image_desc(R.layer_set, 1, R.cram.view);
-  write_image_desc(R.layer_set, 2, R.cmap.view);
-  for (unsigned f = 0; f < R.nframes; ++f)
-    for (int k = 0; k < 2; ++k) {
-      vkAllocateDescriptorSets(g_vk.device, &dai, &R.frame[f].rbg_set[k]);
-      write_image_desc(R.frame[f].rbg_set[k], 1, R.cram.view);
-      write_image_desc(R.frame[f].rbg_set[k], 2, R.cmap.view);
-    }
   dai.pSetLayouts = &R.blit_set_layout;
   for (unsigned f = 0; f < R.nframes; ++f) vkAllocateDescriptorSets(g_vk.device, &dai, &R.frame[f].blit_set);
   dai.pSetLayouts = &R.up_set_layout;
@@ -894,10 +750,8 @@ static int vk_render_init(void) {
     write_image_desc(set, 18, R.perline.view);
   }
 
-  R.pipe_normal = make_layer_pipeline(kLayerNormalFrag, "plan direct");
-  R.pipe_cram = make_layer_pipeline(kLayerCramFrag, "plan CRAM");
   R.comp_vs = kvk_compile_glsl(kComposeVert, VK_SHADER_STAGE_VERTEX_BIT, "composition (sommets)");
-  if (!R.pipe_normal || !R.pipe_cram || !R.comp_vs) return 0;
+  if (!R.comp_vs) return 0;
 
   /* Images de données : contenu initial nul, dans leur disposition de lecture. */
   VkCommandBuffer cmd = R.frame[0].cmd;
@@ -1072,13 +926,11 @@ static void vk_render_deinit(void) {
   buffer_destroy(&disp_stage);
   disp_pending = 0;
   if (!g_vk.device || !R.ready) return;
-  vkrbg_deinit();
   vk1_deinit();
   vkDeviceWaitIdle(g_vk.device);
   vknbg_deinit();
   VkDevice d = g_vk.device;
   for (int i = 0; i < SPRITE; ++i) {
-    if (R.layer_fb[i]) vkDestroyFramebuffer(d, R.layer_fb[i], NULL);
     kvk_image_destroy(&R.layer[i]);
   }
   if (R.out_fb) vkDestroyFramebuffer(d, R.out_fb, NULL);
@@ -1097,76 +949,23 @@ static void vk_render_deinit(void) {
   vkDestroyPipelineLayout(d, R.blit_layout, NULL);
   vkDestroyDescriptorSetLayout(d, R.blit_set_layout, NULL);
   vkDestroyRenderPass(d, R.final_pass, NULL);
-  KvkImage* imgs[] = {&R.out, &R.atlas, &R.cram, &R.cmap, &R.reg, &R.win[0], &R.win[1], &R.perline, &R.lncl, &R.back, &R.dummy};
+  KvkImage* imgs[] = {&R.out, &R.cram, &R.cmap, &R.reg, &R.win[0], &R.win[1], &R.perline, &R.lncl, &R.back, &R.dummy};
   for (unsigned i = 0; i < sizeof(imgs) / sizeof(imgs[0]); ++i) kvk_image_destroy(imgs[i]);
   for (unsigned f = 0; f < R.nframes; ++f) {
     buffer_destroy(&R.frame[f].upload);
-    buffer_destroy(&R.frame[f].vertices);
     buffer_destroy(&R.frame[f].ubo);
     vkFreeCommandBuffers(d, g_vk.pool, 1, &R.frame[f].cmd);
   }
   for (int i = 0; i < R.ncompose; ++i)
     if (R.compose[i].pipeline) vkDestroyPipeline(d, R.compose[i].pipeline, NULL);
   vkDestroyShaderModule(d, R.comp_vs, NULL);
-  vkDestroyPipeline(d, R.pipe_normal, NULL);
-  vkDestroyPipeline(d, R.pipe_cram, NULL);
-  vkDestroyPipelineLayout(d, R.layer_layout, NULL);
   vkDestroyPipelineLayout(d, R.comp_layout, NULL);
-  vkDestroyDescriptorSetLayout(d, R.layer_set_layout, NULL);
   vkDestroyDescriptorSetLayout(d, R.comp_set_layout, NULL);
   vkDestroyDescriptorPool(d, R.pool, NULL);
-  vkDestroyRenderPass(d, R.layer_pass, NULL);
   vkDestroyRenderPass(d, R.out_pass, NULL);
   vkDestroySampler(d, R.sampler, NULL);
   memset(&R, 0, sizeof(R));
 }
-/* ------------------------------------------------------------------------- */
-/* Crochets de la partie commune                                             */
-/* ------------------------------------------------------------------------- */
-
-/* Agrandir l'atlas : en Vulkan il vit en mémoire processeur ; l'image GPU suit
-   à la prochaine image (ensure_atlas). */
-static void vk_tm_realloc(YglTextureManager* tm, unsigned int width, unsigned int height) {
-  unsigned int* t = (unsigned int*)calloc((size_t)width * height, 4);
-  unsigned int rows = tm->height < height ? tm->height : height;
-  unsigned int cols = tm->width < width ? tm->width : width;
-  if (tm->texture)
-    for (unsigned int y = 0; y < rows; ++y) memcpy(t + (size_t)y * width, tm->texture + (size_t)y * tm->width, cols * 4);
-  free(tm->texture);
-  tm->texture = t;
-  tm->width = width;
-  tm->height = height;
-}
-
-/* Changer de programme : même gestion des listes que YglProgramChange, sans les
-   objets OpenGL ; prgid choisit le pipeline au moment du tracé. */
-static int vk_program_change(YglLevel* level, int prgid) {
-  if (level->prgcurrent >= level->prgcount) {
-    level->prgcount++;
-    YglProgram* tmp = (YglProgram*)calloc(level->prgcount, sizeof(YglProgram));
-    if (tmp == NULL) return -1;
-    memcpy(tmp, level->prg, sizeof(YglProgram) * (level->prgcount - 1));
-    free(level->prg);
-    level->prg = tmp;
-    YglProgram* p = &level->prg[level->prgcurrent];
-    p->currentQuad = 0;
-    p->maxQuad = 12 * 64;
-    p->quads = (float*)malloc(p->maxQuad * sizeof(float));
-    p->textcoords = (float*)malloc(p->maxQuad * sizeof(float) * 2);
-    p->vertexAttribute = (float*)malloc(p->maxQuad * sizeof(float) * 2);
-    if (!p->quads || !p->textcoords || !p->vertexAttribute) return -1;
-  }
-  YglProgram* current = &level->prg[level->prgcurrent];
-  current->systemClipX2 = Vdp1Regs->systemclipX2;
-  current->systemClipY2 = Vdp1Regs->systemclipY2;
-  current->prgid = prgid;
-  current->prg = 0;
-  current->vaid = 0;
-  current->setupUniform = NULL;
-  current->cleanupUniform = NULL;
-  return 0;
-}
-
 /* ------------------------------------------------------------------------- */
 /* Socle : mêmes noms que commongl.c (renommés vk_* par vk_snap_names.h)          */
 /* ------------------------------------------------------------------------- */
@@ -1175,9 +974,6 @@ int YglInit(int width, int height, unsigned int depth) {
   (void)width;
   (void)height;
   (void)depth;
-  g_ygl_backend.tm_realloc = vk_tm_realloc;
-  g_ygl_backend.program_change = vk_program_change;
-  g_ygl_backend.rbg_update = RBGGenerator_update;
   if (_Ygl == NULL) _Ygl = (Ygl*)calloc(1, sizeof(Ygl));
   else memset(_Ygl, 0, sizeof(Ygl));
   _Ygl->rwidth = 320;
@@ -1189,7 +985,6 @@ int YglInit(int width, int height, unsigned int depth) {
   _Ygl->resolution_mode = RES_ORIGINAL;
   _Ygl->vdp1IsNotEmpty[0] = -1;
   _Ygl->vdp1IsNotEmpty[1] = -1;
-  initLevels(&_Ygl->vdp2levels, SPRITE);
   _Ygl->mutex = YabThreadCreateMutex();
   _Ygl->crammutex = YabThreadCreateMutex();
   _Ygl->drawframe = 0;
@@ -1206,7 +1001,6 @@ int YglInit(int width, int height, unsigned int depth) {
      de textures, ici seulement 1 et 2 (vidcs.c les recopie dans useLineColorOffset). */
   _Ygl->linecolorcoef_tex[0] = 1;
   _Ygl->linecolorcoef_tex[1] = 2;
-  YglTM_vdp2 = YglTMInit(2048, 1024);
   if (!vk_render_init()) {
     YuiMsg("[vulkan] initialisation du rendu impossible\n");
     return -1;
@@ -1218,7 +1012,6 @@ int YglInit(int width, int height, unsigned int depth) {
 
 void YglDeInit(void) {
   vk_render_deinit();
-  if (YglTM_vdp2) YglTMDeInit(&YglTM_vdp2);
 }
 
 static int g_rebuild = 1;  /* rebuild_frame_buffer de commongl.c */
@@ -1249,12 +1042,6 @@ int VIDCSGenFrameBuffer(void) {
   return 0;
 }
 
-void YglReset(YglLevel level) {
-  level.prgcurrent = 0;
-  level.uclipcurrent = 0;
-  level.ux1 = level.uy1 = level.ux2 = level.uy2 = 0;
-  for (int j = 0; j < level.prgcount; j++) level.prg[j].currentQuad = 0;
-}
 
 void YglSetBackColor(float r, float g, float b) {
   _Ygl->last_back_color[0] = r;
@@ -1310,33 +1097,7 @@ void YglChangeResolution(int w, int h) {
 
 void YglCheckFBSwitch(int sync) { (void)sync; }
 
-YglTextureManager* YglTMInit(unsigned int w, unsigned int h) {
-  YglTextureManager* tm = (YglTextureManager*)calloc(1, sizeof(YglTextureManager));
-  tm->width = w;
-  tm->height = h;
-  tm->mtx = YabThreadCreateMutex();
-  tm->texture = (unsigned int*)calloc((size_t)w * h, 4);
-  return tm;
-}
 
-void YglTMDeInit(YglTextureManager** tm) {
-  free((*tm)->texture);
-  free(*tm);
-  *tm = NULL;
-}
-
-/* Fin du tracé processeur d'une image : on note les lignes de l'atlas à
-   transférer ; le rendu (composeFB) suit immédiatement et les recopie. */
-void YglTmPush(YglTextureManager* tm) {
-  WaitVdp2Async(1);
-  YabThreadLock(tm->mtx);
-  if (tm->yMax > R.atlas_rows) R.atlas_rows = tm->yMax;
-  YabThreadUnLock(tm->mtx);
-  YglTMReset(tm);
-  YglCacheReset(tm);
-}
-
-void YglTmPull(YglTextureManager* tm, u32 flg) { (void)tm; (void)flg; }
 
 /* Tampons par ligne : mémoire processeur (lus au rendu quand ils seront portés). */
 u32* YglGetBackColorPointer(void) { return _Ygl->backcolor_buf; }
@@ -1379,7 +1140,7 @@ static u32 pack_color(const float* c) {
 }
 
 /* Données par ligne de l'image (mêmes contenus que les textures OpenGL). */
-static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs, int new_atlas) {
+static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs) {
   u8* up = (u8*)fr->upload.mapped;
   VkBuffer buf = fr->upload.buffer;
   /* registres VDP2 par ligne (YglUpdateVdp2Reg) */
@@ -1421,18 +1182,6 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs, i
   } else
   for (unsigned y = 0; y < R.out_h && y < 1024; ++y)
     back[y] = (varVdp2Regs->BKTAU & 0x8000) ? _Ygl->backcolor_buf[y < 512 ? y : 511] : last;
-  /* atlas : lignes utilisées depuis la dernière image */
-  unsigned rows = (new_atlas || R.atlas_full) ? YglTM_vdp2->height : R.atlas_rows;
-  if (rows > YglTM_vdp2->height) rows = YglTM_vdp2->height;
-  memcpy(up + UP_ATLAS, YglTM_vdp2->texture, (size_t)YglTM_vdp2->width * rows * 4);
-
-  if (new_atlas) {
-    kvk_image_barrier(cmd, R.atlas.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0,
-                      VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
-  }
-  if (rows > 0) upload_image(cmd, buf, UP_ATLAS, &R.atlas, rows);
-  R.atlas_rows = 0;
-  R.atlas_full = 0;
   upload_image(cmd, buf, UP_REG, &R.reg, 512);
   upload_image(cmd, buf, UP_WIN0, &R.win[0], 1);
   upload_image(cmd, buf, UP_WIN1, &R.win[1], 1);
@@ -1456,86 +1205,6 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs, i
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 }
 
-/* DrawVDP2Screen : trace les quadrilatères d'un plan dans sa cible. Renvoie 1 si
-   quelque chose a été tracé (sinon la cible n'est même pas effacée, comme en
-   OpenGL, et le plan n'entre pas dans la composition). */
-static int draw_screen(VkCommandBuffer cmd, KvkFrame* fr, int id, size_t* voff) {
-  /* RBG : les quadrilatères lisent l'image calculée par rbg_compute (interuput_texture). */
-  YglLevel* level = &_Ygl->vdp2levels[id];
-  int ret = 0;
-  if (level->prgcurrent == 0) return 0;
-  int any = 0;
-  for (int j = 0; j < level->prgcurrent + 1 && j < level->prgcount; ++j)
-    if (level->prg[j].currentQuad != 0) any = 1;
-  if (any) {
-    VkClearValue clear = {{{0.0f, 0.0f, 0.0f, 0.0f}}};
-    VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    rbi.renderPass = R.layer_pass;
-    rbi.framebuffer = R.layer_fb[id];
-    const unsigned tw = R.layer[id].width, th = R.layer[id].height;
-    rbi.renderArea.extent.width = tw;
-    rbi.renderArea.extent.height = th;
-    rbi.clearValueCount = 1;
-    rbi.pClearValues = &clear;
-    vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-    VkViewport vp = {0.0f, 0.0f, (float)tw, (float)th, 0.0f, 1.0f};
-    VkRect2D sc = {{0, 0}, {tw, th}};
-    vkCmdSetViewport(cmd, 0, 1, &vp);
-    vkCmdSetScissor(cmd, 0, 1, &sc);
-    float push[18];
-    memcpy(push, &_Ygl->rbgModelView.m[0][0], 16 * sizeof(float));
-    push[16] = _Ygl->vdp2hdensity;
-    /* Ygl_uniformNormalCram : u_emu_height = rheight / height pour les RBG, 1 sinon */
-    push[17] = (id == RBG0 || id == RBG1) ? (float)_Ygl->rheight / (float)_Ygl->height : 1.0f;
-    for (int j = 0; j < level->prgcurrent + 1 && j < level->prgcount; ++j) {
-      YglProgram* p = &level->prg[j];
-      if (p->currentQuad == 0) continue;
-      if (p->band_y1 <= p->band_y0) continue;  /* bande vide (rendu par bandes) */
-      const size_t pos_bytes = (size_t)p->currentQuad * sizeof(float);
-      const size_t tc_bytes = pos_bytes * 2;
-      if (*voff + pos_bytes + tc_bytes > fr->vertices.size) break;  /* PROVISOIRE : tampon plein, le reste est perdu */
-      memcpy((char*)fr->vertices.mapped + *voff, p->quads, pos_bytes);
-      memcpy((char*)fr->vertices.mapped + *voff + pos_bytes, p->textcoords, tc_bytes);
-      const int cram = (p->prgid == PG_VDP2_NORMAL_CRAM || p->prgid == PG_VDP2_MOSAIC_CRAM);
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, cram ? R.pipe_cram : R.pipe_normal);
-      {
-        /* rendu par bandes : le programme ne trace que ses lignes */
-        VkRect2D bsc = sc;
-        if (p->band_y0 != 0 || p->band_y1 != YGL_BAND_ALL) {
-          const int lines = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
-          int y0 = (int)((long)th * p->band_y0 / lines), y1 = (int)((long)th * p->band_y1 / lines);
-          if (y0 < 0) y0 = 0;
-          if (y1 > (int)th) y1 = (int)th;
-          if (y1 < y0) y1 = y0;
-          bsc.offset.y = y0;
-          bsc.extent.height = (uint32_t)(y1 - y0);
-        }
-        vkCmdSetScissor(cmd, 0, 1, &bsc);
-      }
-      VkDescriptorSet set = p->interuput_texture ? fr->rbg_set[(p->interuput_texture - 1) & 1] : R.layer_set;
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, R.layer_layout, 0, 1, &set, 0, NULL);
-      vkCmdPushConstants(cmd, R.layer_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), push);
-      VkBuffer bufs[2] = {fr->vertices.buffer, fr->vertices.buffer};
-      VkDeviceSize offs[2] = {*voff, *voff + pos_bytes};
-      vkCmdBindVertexBuffers(cmd, 0, 2, bufs, offs);
-      vkCmdDraw(cmd, (uint32_t)(p->currentQuad / 2), 1, 0, 0);
-      *voff += (pos_bytes + tc_bytes + 255) & ~(size_t)255;
-      ret = 1;
-    }
-    vkCmdEndRenderPass(cmd);
-  }
-  for (int j = 0; j < level->prgcount; ++j) level->prg[j].currentQuad = 0;
-  level->prgcurrent = 0;
-  return ret;
-}
-
-static void clear_levels(void) {
-  for (int i = 0; i < SPRITE; ++i) {
-    YglLevel* level = &_Ygl->vdp2levels[i];
-    for (int j = 0; j < level->prgcount; ++j) level->prg[j].currentQuad = 0;
-    level->prgcurrent = 0;
-  }
-}
 
 /* Uniformes de YglBlitTexture. */
 static void fill_uniforms(KvkBlitUniforms* u, int nb_modes, const int* modescreens, const int* isRGB, const int* isBlur,
@@ -1693,22 +1362,11 @@ unsigned long long g_tm_render_ns[4];
 static unsigned long long rnd_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
 void VIDCSRender(Vdp2* varVdp2Regs) {
   unsigned long long rt0 = rnd_now(), rt1 = rt0, rt2 = rt0, rt3 = rt0;
-  if (!R.ready || !g_vk.iface || YglTM_vdp2 == NULL) {
-    clear_levels();
-    return;
-  }
+  if (!R.ready || !g_vk.iface) return;
   VIDCSGenFrameBuffer();
   const unsigned lw = (unsigned)_Ygl->rwidth, lh = (unsigned)_Ygl->rheight;
   const unsigned ow = (unsigned)_Ygl->width, oh = (unsigned)_Ygl->height;
-  if (!lw || !lh || !ow || !oh || !ensure_targets(lw, lh, ow, oh)) {
-    clear_levels();
-    return;
-  }
-  const int new_atlas = !R.atlas.image || R.atlas.width != YglTM_vdp2->width || R.atlas.height != YglTM_vdp2->height;
-  if (!ensure_atlas(YglTM_vdp2)) {
-    clear_levels();
-    return;
-  }
+  if (!lw || !lh || !ow || !oh || !ensure_targets(lw, lh, ow, oh)) return;
 
   /* Le tracé VDP1 en attente part avant la composition, qui le lit. */
   vk_vdp1_sync();
@@ -1756,37 +1414,23 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
 
   int composed = 0;
   if ((varVdp2Regs->TVMD & 0x8000) != 0) {
-    upload_frame(cmd, fr, varVdp2Regs, new_atlas);
+    upload_frame(cmd, fr, varVdp2Regs);
     rt3 = rnd_now();
 
-    for (int k = 0; k < 2; ++k)
-      write_image_desc_layout(fr->rbg_set[k], 0, vkrbg_view(k) ? vkrbg_view(k) : R.dummy.view,
-                              vkrbg_view(k) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     int drawScreen[enBGMAX] = {0};
-    size_t voff = 0;
-    /* Plans NBG calculés par le GPU, ligne par ligne (vk_nbg.c) ; sinon -1 : quadrilatères
-       préparés par le processeur. */
-    int nbg_mask = -1;
-    if (vknbg_active()) {
-      VkNbgTargets nt = {{R.layer[NBG0].view, R.layer[NBG1].view, R.layer[NBG2].view, R.layer[NBG3].view},
-                         R.layer[NBG0].width, R.layer[NBG0].height, R.layer_gen, R.cram.view, R.cmap.view, R.sampler,
-                         {R.layer[RBG0].view, R.layer[RBG1].view}, R.layer[RBG0].width, R.layer[RBG0].height};
-      nbg_mask = vknbg_render(cmd, (unsigned)(fr - R.frame), R.nframes, &nt);
-      if (nbg_mask >= 0 && vknbg_rbg_active()) {
-        /* couleur de ligne tirée des coefficients (KTCTL, KLCE) : 1 = RBG0, 2 = RBG1 */
-        const Vdp2* r1 = &Vdp2Lines[1];
-        _Ygl->useLineColorOffset[0] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[0] : 0;
-        _Ygl->useLineColorOffset[1] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[1] : 0;
-      }
+    /* Plans NBG et RBG calculés par le GPU, ligne par ligne (vk_nbg.c) ; -1 : rien de tracé. */
+    VkNbgTargets nt = {{R.layer[NBG0].view, R.layer[NBG1].view, R.layer[NBG2].view, R.layer[NBG3].view},
+                       R.layer[NBG0].width, R.layer[NBG0].height, R.layer_gen, R.cram.view, R.cmap.view, R.sampler,
+                       {R.layer[RBG0].view, R.layer[RBG1].view}, R.layer[RBG0].width, R.layer[RBG0].height};
+    const int nbg_mask = vknbg_render(cmd, (unsigned)(fr - R.frame), R.nframes, &nt);
+    if (nbg_mask >= 0) {
+      /* couleur de ligne tirée des coefficients (KTCTL, KLCE) : 1 = RBG0, 2 = RBG1 */
+      const Vdp2* r1 = &Vdp2Lines[1];
+      _Ygl->useLineColorOffset[0] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[0] : 0;
+      _Ygl->useLineColorOffset[1] = (r1->KTCTL & 0x1010) ? (int)_Ygl->linecolorcoef_tex[1] : 0;
     }
     for (int i = 0; i < SPRITE; i++) {
-      if (nbg_mask >= 0 && (i <= NBG3 || vknbg_rbg_active())) {
-        drawScreen[i] = (nbg_mask >> i) & 1;
-        YglLevel* lv = &_Ygl->vdp2levels[i];
-        for (int j = 0; j < lv->prgcount; ++j) lv->prg[j].currentQuad = 0;
-        lv->prgcurrent = 0;
-      } else
-        drawScreen[i] = draw_screen(cmd, fr, i, &voff);
+      drawScreen[i] = nbg_mask >= 0 ? (nbg_mask >> i) & 1 : 0;
       if ((Vdp2External.disptoggle & (1 << i)) == 0) drawScreen[i] = 0;
     }
 
@@ -1821,24 +1465,10 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     for (int i = 0; i < 6; ++i)
       write_image_desc(fr->comp_set, (uint32_t)(1 + i), prio_layer[i] ? R.layer[prio_layer[i] - 1].view : R.dummy.view);
     {
-      /* coefficients de couleur de ligne des RBG (YglBlitTexture : 1 = RBG0, 2 = RBG1) */
-      int use0 = 0, use1 = 0;
+      /* couleurs de ligne tirées des coefficients de RBG0 et RBG1 : cibles de vk_nbg.c */
       for (int k = 0; k < 2; ++k) {
-        const int lo = drawScreen[k ? RBG1 : RBG0] ? (int)_Ygl->useLineColorOffset[k] : 0;
-        if (lo && lo == (int)_Ygl->linecolorcoef_tex[0]) use0 = 1;
-        if (lo && lo == (int)_Ygl->linecolorcoef_tex[1]) use1 = 1;
-      }
-      if (nbg_mask >= 0 && vknbg_rbg_active()) {
-        /* RBG calculés par vk_nbg.c : leurs couleurs de ligne sont ses cibles */
-        for (int k = 0; k < 2; ++k) {
-          const int used = drawScreen[k ? RBG1 : RBG0] && _Ygl->useLineColorOffset[k] && vknbg_lncl_view(k);
-          write_image_desc(fr->comp_set, (uint32_t)(9 + k), used ? vknbg_lncl_view(k) : R.dummy.view);
-        }
-      } else {
-      write_image_desc_layout(fr->comp_set, 9, use0 && vkrbg_lncl_view(0) ? vkrbg_lncl_view(0) : R.dummy.view,
-                              use0 && vkrbg_lncl_view(0) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-      write_image_desc_layout(fr->comp_set, 10, use1 && vkrbg_lncl_view(1) ? vkrbg_lncl_view(1) : R.dummy.view,
-                              use1 && vkrbg_lncl_view(1) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        const int used = drawScreen[k ? RBG1 : RBG0] && _Ygl->useLineColorOffset[k] && vknbg_lncl_view(k);
+        write_image_desc(fr->comp_set, (uint32_t)(9 + k), used ? vknbg_lncl_view(k) : R.dummy.view);
       }
     }
     if (vk1_ready()) {
@@ -1878,8 +1508,6 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
       }
       if (began) vkCmdEndRenderPass(cmd);
     }
-  } else {
-    clear_levels();
   }
   if (!composed) {
     /* Écran éteint (ou composition impossible) : image noire, comme le tampon

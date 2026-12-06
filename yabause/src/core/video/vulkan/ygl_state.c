@@ -13,7 +13,6 @@
 #include "error.h"
 #include "yabause.h"
 #include "vdp1_compute.h"
-#include "ygl_backend.h"
 
 #define YGLDEBUG
 
@@ -83,60 +82,8 @@ void YglOrtho(YglMatrix *result, float left, float right, float bottom, float to
     YglMatrixMultiply(result, &ortho, result);
 }
 
-void YglTMReset(YglTextureManager * tm  ) {
-  YabThreadLock(tm->mtx);
-  tm->currentX = 0;
-  tm->currentY = 0;
-  tm->yMax = 0;
-  YabThreadUnLock(tm->mtx);
-}
 
-void deinitLevels(YglLevel * levels, int size) {
-  int i, j;
-  for (i = 0; i < (size); i++)
-  {
-    for (j = 0; j < levels[i].prgcount; j++)
-    {
-      if (levels[i].prg[j].quads)
-        free(levels[i].prg[j].quads);
-      if (levels[i].prg[j].textcoords)
-        free(levels[i].prg[j].textcoords);
-      if (levels[i].prg[j].vertexAttribute)
-        free(levels[i].prg[j].vertexAttribute);
-    }
-    free(levels[i].prg);
-  }
-  free(levels);
-}
 
-void initLevels(YglLevel** levels, int size) {
-  int i, j;
-
-  if ((*levels = (YglLevel *)malloc(sizeof(YglLevel) * (size))) == NULL){
-    return;
-  }
-
-  memset(*levels,0,sizeof(YglLevel) * size );
-  YglLevel* level = *levels;
-  for(i = 0;i < size ;i++) {
-    level[i].prgcurrent = 0;
-    level[i].uclipcurrent = 0;
-    level[i].prgcount = 1;
-    level[i].prg = (YglProgram*)malloc(sizeof(YglProgram)*level[i].prgcount);
-    memset(  level[i].prg,0,sizeof(YglProgram)*level[i].prgcount);
-    if (level[i].prg == NULL){
-      return;
-    }
-    for(j = 0;j < level[i].prgcount; j++) {
-      level[i].prg[j].prg=0;
-      level[i].prg[j].currentQuad = 0;
-      level[i].prg[j].maxQuad = 12 * 2000;
-      if ((level[i].prg[j].quads = (float *)malloc(level[i].prg[j].maxQuad * sizeof(float))) == NULL){ return; }
-      if ((level[i].prg[j].textcoords = (float *)malloc(level[i].prg[j].maxQuad * sizeof(float) * 2)) == NULL){ return; }
-      if ((level[i].prg[j].vertexAttribute = (float *)malloc(level[i].prg[j].maxQuad * sizeof(float) * 2)) == NULL){ return; }
-    }
-  }
-}
 
 static void updateColorOffset(Vdp2 *varVdp2Regs) {
   if (varVdp2Regs->CLOFEN & 0x40)

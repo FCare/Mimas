@@ -7,9 +7,10 @@ connaissent que Vulkan. Tout le rendu est dans `yabause/src/core/video/vulkan` :
 
 | Fichiers | Rôle |
 |---|---|
-| `vidcs.c`, `vidshared.c`, `yglcache.c`, `ygl_quads.c`, `ygl_state.c` | préparation des plans du VDP2 par le processeur (cellules, fenêtres, lignes), atlas, listes de quadrilatères, état `_Ygl` |
-| `vdp1_compute.c`, `rbg_compute.cpp` | découpage des commandes du VDP1, choix des programmes compute VDP1 et RBG |
-| `vk_core.c`, `vk_backend.c`, `vk_vdp1.c`, `vk_rbg.c` | socle Vulkan : images, transferts, passes des plans, composition, sortie, compute VDP1 et RBG |
+| `vk_nbg.c` | plans NBG0 à NBG3, RBG0 et RBG1 calculés par le GPU avec l'état de chaque ligne |
+| `vidcs.c`, `vidshared.c`, `ygl_state.c` | relevés par ligne (fond, couleur de ligne, fenêtres), aiguillage du VDP1, état `_Ygl` |
+| `vdp1_compute.c` | découpage des commandes du VDP1, choix des programmes compute du VDP1 |
+| `vk_core.c`, `vk_backend.c`, `vk_vdp1.c` | socle Vulkan : images, transferts, composition, sortie, compute du VDP1 |
 | `vk_vdp2_snap.c`, `vk_vdp1_fil.c` | fils VDP2 et VDP1 et leurs messageries ; `vk_snap_names.h`, `vk_live_*.h` : la préparation lit la copie de l'état VDP2 du fil, le reste l'état vivant |
 | `vdp2_compose_glsl.c`, `output_glsl.c`, `vdp1_prog_compute*.h`, `*_shader.h` | texte GLSL (compilé en SPIR-V par glslang à l'exécution) |
 
@@ -52,7 +53,11 @@ en 184 et 185, mot de l'écran de couleur de ligne en 186), coordonnées et coef
 dans le shader (`kRbgBody`), quatre cibles (RBG0, RBG1 et leurs couleurs de ligne). Le tracé
 des cellules par le processeur n'existe plus.
 
-Variables : `KRONOS_VDP2_RBG=cpu` (ancien calcul des RBG), `KRONOS_VDP2_COMPOSE=image`,
+L'ancien calcul des RBG (préparation par le processeur puis compute), l'atlas des motifs et
+les quadrilatères sont retirés depuis le 6 décembre 2026 (dernière version qui les contient :
+f73a85b40, `KRONOS_VDP2_RBG=cpu`).
+
+Variables : `KRONOS_VDP2_COMPOSE=image`,
 `KRONOS_VDP1_FLUSH=0`, `KRONOS_NBG_FULL=1` (toute la VRAM renvoyée à chaque image, pour
 chercher un défaut de suivi), `KRONOS_NBG_TRACE=N` (registres des plans à la N-ième image
 rendue), `KRONOS_TIMING=1` (temps GPU par tampon de commandes).
