@@ -556,6 +556,31 @@ change n'est pas forcément une régression : comparer les planches.
   - À FAIRE : SPIR-V mis en cache ; RBG sur le même principe ; retirer le tracé des cellules
     par le processeur quand Francois aura validé les images.
 
+- **RBG par ligne sur GPU, tracé des cellules retiré** (6 décembre 2026, demandes de Francois).
+  - RBG0 et RBG1 calculés par le même programme de fragment que les NBG (`vk_nbg.c`,
+    `kRbgBody`), d'après l'arithmétique du cœur MiSTer : virgule fixe 16.16 sur 32 bits,
+    chaque produit tronqué ; table de paramètres relue à chaque ligne par le fil VDP2
+    (`vknbg_rot_line`), Xst, Yst et l'adresse des coefficients accumulés ligne après ligne ;
+    coefficients par ligne ou par point, en VRAM ou en CRAM ; modes de paramètres 0 à 3 ;
+    hors zone (répétition, motif de dépassement, transparent, zone 512) ; bitmap ; couleur
+    de ligne tirée des coefficients. `KRONOS_VDP2_RBG=cpu` : ancien calcul (préparation par
+    le processeur puis compute), gardé comme référence.
+  - Le tracé des cellules des NBG par le processeur est retiré de `vidcs.c` (4900 → 2650
+    lignes) avec ses quadrilatères et son cache de motifs ; `KRONOS_VDP2_NBG` n'existe plus.
+  - Vérifié : banc matériel complet 945 → 1016 conformes sur 1139 (1019 sur 1148 en PAL),
+    aucune perdue ; les 66 scènes de rotation et de coefficients, toutes en écart avant, sont
+    conformes. Jeux : NiGHTS, VF2, Sega Rally, 3D Baseball changent d'un point au loin
+    (l'ancien calcul perdait un point passé le milieu de l'écran) ; sur 3D Baseball le
+    terrain montre maintenant une zone de terre à droite : **à montrer à Francois**.
+  - Mode 3 des coefficients sur un mot : format 1.12.2 du manuel (le cœur MiSTer range
+    autrement les deux bits de fraction) ; PROVISOIRE.
+  - Restent en écart au banc côté plans : bitmaps en palette quand l'adresse de CRAM
+    dépasse 3FFH en mode 0 (repli de la CRAM, corrigé par le fil du banc), 16 M de couleurs
+    (bit bas du bleu pris par le calcul de couleur), réduction 1/4 de NBG0/NBG1.
+  - À FAIRE : retirer l'ancien calcul RBG (rbg_compute.cpp, vk_rbg.c, atlas, quadrilatères,
+    suivi des pages lues) quand Francois aura validé les images ; fraction verticale en
+    agrandissement interne.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
