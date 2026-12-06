@@ -195,6 +195,12 @@ long vk_oracle_v1_comparer_tampon(int* px, int* py) {
 }
 
 int vk_oracle_v1_mode(void) { return B.etat == 1 ? 'B' : 'A'; }
+/* Mot `mot` du tampon affiché de l'oracle (mode B) ; 0 si le mode B ne sert pas. */
+int vk_oracle_v1_mot(unsigned mot, uint16_t* v) {
+  if (B.etat != 1 || !B.valide || !g_v1x_actif || !g_v1x_actif()) return 0;
+  *v = B.fb[_Ygl->readframe & 1][mot & 0x1FFFF];
+  return 1;
+}
 void vk_oracle_v1_bilan(FILE* log) {
   if (log && B.etat == 1)
     fprintf(log, "# VDP1 (mode B) : %ld lignes tracées, %ld écritures du processeur, %ld effacements\n", B.lignes, B.ecritures,
@@ -209,6 +215,7 @@ void vk_oracle_v1_effacer(int id) { (void)id; }
 const uint16_t* vk_oracle_v1_rangee(int y, int w) { (void)y; (void)w; return NULL; }
 long vk_oracle_v1_comparer_tampon(int* px, int* py) { (void)px; (void)py; return -1; }
 int vk_oracle_v1_mode(void) { return 'A'; }
+int vk_oracle_v1_mot(unsigned mot, uint16_t* v) { (void)mot; (void)v; return 0; }
 void vk_oracle_v1_bilan(FILE* log) { (void)log; }
 
 #endif
