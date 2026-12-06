@@ -949,3 +949,12 @@ Changements de CRAM en cours de ligne (`T CRAM MILIEU DE LIGNE`, `T IT SCU CRAM 
 différemment d'un lancement à l'autre (conformes ou non, nombre de points variable, déjà avant les ajouts
 de ce jour) ; marqués `~*` dans les références. PROVISOIRE : cause à chercher dans le relevé par ligne du
 rendu Vulkan.
+
+Corrigé dans Kronos le même soir (Francois : « oui corrige ») : formes et profondeurs des LFO, PLFO,
+SBCTL et SSCTL (bruit par le registre à 17 bits de Mednafen), MDL de 0 à 4 sans effet, enveloppe
+reprise de Mednafen (RunEG ; départ de l'attaque à 280H, EGHOLD et EGBP sur le volume ; les rustines
+« AR au moins 10H pour Darius Gaiden » et « EGHOLD force AR à 1FH » sont retirées), sortie MIDI vidée au
+rythme de la ligne, moniteur de tranche (SGC de 0 à 3, EG tenu à 0 par EGHOLD), DMA des registres vers la
+mémoire (adresses inversées) et DGATE. `TRANCHE ETAT APRES ATTAQUE` attend désormais 2 : avec DL = 0, la
+décroissance 1 s'arrête aussitôt (MiSTer et Mednafen). Tranche SCSP : 71 conformes sur 72 (la minuterie
+à deux cycles reste instable).

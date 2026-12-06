@@ -60,7 +60,9 @@ static void tranche(void) {
   attend_us(2000);
   SREG(0x408) = 0x0000;                                        // MSLC = 0
   v = SREG(0x408);
-  bm_verifie("TRANCHE ETAT APRES ATTAQUE", 1, (v >> 5) & 3);
+  // DL = 0 : le niveau 0 atteint DL dès la décroissance 1, qui passe aussitôt en décroissance 2 (MiSTer,
+  // SCSP.sv, et Mednafen comparent EG[9:5] à DL ; le manuel ne dit pas ce cas)
+  bm_verifie("TRANCHE ETAT APRES ATTAQUE", 2, (v >> 5) & 3);
   attend_us(140000 - 2000);                                    // 6174 échantillons : CA = 1
   bm_verifie("TRANCHE CA A 140 MS", 1, (SREG(0x408) >> 7) & 15);
   attend_us(330000 - 140000);                                  // 14 553 échantillons : CA = 3
