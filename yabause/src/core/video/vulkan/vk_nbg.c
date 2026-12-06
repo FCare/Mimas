@@ -718,6 +718,14 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
       }
   }
   /* VRAM : blocs des bandes, à la suite des registres */
+  if (N.need_full && !rec.overflow && rec.nband > 0) {
+    /* VRAM du GPU à remplir (premier rendu, chargement d'état) : si la bande de la ligne 0
+       contient déjà toute la VRAM (relevé complet demandé à la ligne 0), les bandes suffisent
+       et l'image garde la VRAM de chaque ligne au lieu de celle de fin d'image. */
+    u32 tot = 0;
+    for (u32 i = 0; i < rec.band[0].count; ++i) tot += rec.reg[rec.band[0].first + i].size;
+    if (tot >= NBG_VRAM_SIZE) N.need_full = 0;
+  }
   { static int dbg = -1; if (dbg < 0) dbg = getenv("KRONOS_NBG_FULL") != NULL; if (dbg) N.need_full = 1; }
   u32 base = NBG_REG_AREA;
   if (N.need_full) {
