@@ -151,8 +151,7 @@ entiers (même logique que l'oracle, écrite à part). Les plans calculés par `
 format exact (couleur 24 bits ou indice de CRAM, priorité, calcul permis, palette) au lieu d'une
 couleur déjà résolue avec le bit de calcul dans le bit bas du bleu ; la composition lit les
 registres de chaque rangée dans le même tampon que les plans (fenêtres, mots de couleur de ligne
-et de fond relevés à chaque ligne par `vidcs.c`). `KRONOS_VDP2_COMPOSE=ancienne` (ou
-`KRONOS_VDP2_RBG=cpu`) garde l'ancienne composition et l'ancien format.
+et de fond relevés à chaque ligne par `vidcs.c`). `KRONOS_VDP2_COMPOSE=ancienne` garde l'ancienne composition et l'ancien format.
 
 Autres écarts corrigés côté Vulkan : NBG éteints selon les couleurs et la réduction de NBG0/NBG1
 (MiSTer, que NBG0/NBG1 soient en service ou non) ; calcul spécial mode 3 toujours permis pour un

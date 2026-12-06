@@ -69,52 +69,6 @@ typedef struct {
   int idScreen;
 } YglSprite;
 
-typedef struct {
-	float x;
-	float y;
-} YglCache;
-
-typedef struct {
-	unsigned int * textdata;
-	unsigned int w;
-} YglTexture;
-
-#define HASHSIZE  (0xFFFF)
-typedef struct _YglCacheHash {
-	u64 addr;
-	float x;
-	float y;
-	struct _YglCacheHash * next;
-} YglCacheHash;
-
-typedef struct {
-	unsigned int currentX;
-	unsigned int currentY;
-	unsigned int yMax;
-	unsigned int * texture;
-	unsigned int width;
-	unsigned int height;
-        YabMutex *mtx;
-	YglCacheHash *HashTable[HASHSIZE+1];
-	YglCacheHash CashLink[HASHSIZE * 2+1];
-	u32 CashLink_index;
-	GLuint textureID;
-	GLuint pixelBufferID;
-} YglTextureManager;
-
-extern YglTextureManager * YglTM_vdp2;
-
-YglTextureManager * YglTMInit(unsigned int, unsigned int);
-void YglTMDeInit(YglTextureManager ** tm );
-void YglTMReset( YglTextureManager * tm );
-void YglTMReserve(YglTextureManager * tm, unsigned int w, unsigned int h);
-void YglTMAllocate(YglTextureManager * tm, YglTexture *, unsigned int, unsigned int, unsigned int *, unsigned int *);
-void YglTmPush(YglTextureManager * tm);
-void YglTmPull(YglTextureManager * tm, u32 flg);
-
-void YglCacheInit(YglTextureManager * tm);
-void YglCacheDeInit(YglTextureManager * tm);
-void YglCacheReset(YglTextureManager * tm);
 void setupMaxSize();
 
 void YglCheckFBSwitch(int sync);
@@ -141,18 +95,6 @@ enum
 
 
 
-typedef struct {
-    GLint  sprite;
-    GLint  fbo;
-    GLint  texsize;
-    GLuint mtxModelView;
-    GLuint sysclip;
-    GLuint expand;
-    GLuint tex0;
-    GLint vaid;
-    GLint vertexp;
-    GLint texcoordp;
-} YglVdp1CommonParam;
 
 // std140
 typedef struct  {
@@ -170,54 +112,6 @@ int SpecialColorCalMode; // (fixVdp2Regs->SPCTL >> 12) & 0x3;
 
 #define FRAME_BUFFER_UNIFORM_ID (5)
 
-typedef struct {
-   int prgid;
-   GLuint prg;
-   GLuint vertexBuffer;
-   float * quads;
-   float * textcoords;
-   float * vertexAttribute;
-   int currentQuad;
-   int maxQuad;
-   int vaid;
-   short ux1,uy1,ux2,uy2;
-   GLuint vertexp;
-   GLuint texcoordp;
-   GLuint mtxModelView;
-   GLuint color_offset;
-   GLuint tex0;
-   GLuint tex1;
-   int var1, var2, var3, var4, var5;
-   int (*setupUniform)(void *, YglTextureManager *tm, Vdp2* regs, int id);
-   int (*cleanupUniform)(void *, YglTextureManager *tm);
-   YglVdp1CommonParam * ids;
-   GLfloat* matrix;
-   int mosaic[2];
-   int id;
-   int colornumber;
-   float emu_height;
-   float vheight;
-   float emu_width;
-   float vwidth;
-   GLuint interuput_texture;
-   u16 systemClipX2;
-   u16 systemClipY2;
-   short band_y0, band_y1;  /* lignes [band_y0, band_y1) tracées par ce programme (rendu par bandes, Vulkan) */
-} YglProgram;
-
-/* Bande de lignes en cours de préparation (rendu Vulkan par bandes) : chaque programme
-   de quadrilatères la mémorise ; [0, YGL_BAND_ALL) veut dire « toute l'image ». */
-#define YGL_BAND_ALL 0x7FFF
-extern short g_ygl_band[2];
-extern unsigned g_ygl_rbg_updates;  /* nombre de calculs RBG lancés */
-
-typedef struct {
-   int prgcount;
-   int prgcurrent;
-   int uclipcurrent;
-   short ux1,uy1,ux2,uy2;
-   YglProgram * prg;
-} YglLevel;
 
 typedef struct
 {
@@ -411,9 +305,7 @@ typedef struct {
 
    YglMatrix rbgModelView;
 
-   YglProgram windowpg;
 
-   YglLevel * vdp2levels;
 
    // Thread
    YabMutex * mutex;
@@ -499,50 +391,19 @@ typedef struct {
 
 extern Ygl * _Ygl;
 
-// Rotate Screen
-typedef struct {
-  vdp2draw_struct info;
-  YglTexture texture;
-  Vdp2 *regs;
-  u8 order;
-} Vdp2Ctrl;
-
-typedef struct {
-  Vdp2Ctrl ctrl;
-  int useb;
-  int rbg_type;
-  int pagesize;
-  int patternshift;
-  u32 LineColorRamAdress;
-  YglCache c;
-  int vres;
-  int hres;
-  int async;
-  volatile int vdp2_sync_flg;
-  vdp2rotationparameter_struct  paraA;
-  vdp2rotationparameter_struct  paraB;
-  int alpha[270];
-} RBGDrawInfo;
 
 
 int YglInit(int, int, unsigned int);
 void YglDeInit(void);
-int YglQuadRbg0(RBGDrawInfo * rbg, YglTexture * output, YglCache * c, int rbg_type, YglTextureManager *tm, Vdp2 *varVdp2Regs);
-void YglReset(YglLevel level);
 void YglShowTexture(void);
 void YglChangeResolution(int, int);
-void YglCacheQuadGrowShading(YglSprite * input, float * colors, YglCache * cache, YglTextureManager *tm);
-int YglQuadGrowShading(YglSprite * input, YglTexture * output, float * colors,YglCache * c, YglTextureManager *tm);
 void YglSetBackColor(float r, float g, float b);
 void YglStartWindow( vdp2draw_struct * info, int win0, int logwin0, int win1, int logwin1, int mode );
 void YglEndWindow( vdp2draw_struct * info );
 
-int YglVDP1AllocateTexture(vdp1cmd_struct * input, YglTexture * output, YglTextureManager *tm);
 
 int YglInitShader(int id, const GLchar * vertex[], int vcount, const GLchar * frag[], int fcount);
 
-int YglTriangleGrowShading(YglSprite * input, YglTexture * output, float * colors, YglCache * c, YglTextureManager *tm);
-void YglCacheTriangleGrowShading(YglSprite * input, float * colors, YglCache * cache, YglTextureManager *tm);
 
 u32 * YglGetPerlineBuf(void);
 void YglSetPerlineBuf(u32 * pbuf);
@@ -594,12 +455,8 @@ void YglSetBackTextureColor(int size);
 void YglGetWindowPointer(int id);
 void YglSetWindow(int id);
 
-int Ygl_uniformWindow(void * p, YglTextureManager *tm, Vdp2 *varVdp2Regs, int id);
 int YglProgramInit();
-int YglProgramChange( YglLevel * level, int prgid );
-int Ygl_cleanupNormal(void * p, YglTextureManager *tm);
 
-int YglSetupWindow(YglProgram * prg);
 void Vdp2GenerateWindowInfo(Vdp2 *varVdp2Regs);
 
 void clearVDP1Framebuffer(int frame);
@@ -607,12 +464,6 @@ void clearVDP1Framebuffer(int frame);
 int VIDCSEraseWriteVdp1(int id);
 void VIDCSFrameChangeVdp1();
 
-extern void RBGGenerator_init(int width, int height);
-extern void RBGGenerator_resize(int width, int height);
-extern void RBGGenerator_update(RBGDrawInfo * rbg, Vdp2 *varVdp2Regs );
-extern GLuint RBGGenerator_getTexture( int id );
-extern GLuint RBGGenerator_getLnclTexture( int id );
-extern void RBGGenerator_onFinish();
 
 // Keep a way to switch to gles shaders for embedded devices
 #define SHADER_VERSION "#version 330 core \n"

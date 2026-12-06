@@ -24,8 +24,9 @@
     composition (couleur résolue par la CRAM, bit de calcul de couleur dans le bit bas du
     bleu, rapport et priorité dans l'alpha).
 
-    L'ancien tracé des cellules par le processeur (KRONOS_VDP2_NBG=cpu) a été retiré
-    (7cdae5e85) ; pour comparer, construire 7cc2e4720.
+    Les anciens calculs par le processeur ont été retirés : tracé des cellules des NBG en
+    7cdae5e85 (comparer avec 7cc2e4720), calcul des RBG en compute ensuite (comparer avec
+    f73a85b40 et KRONOS_VDP2_RBG=cpu).
 */
 #include <stdlib.h>
 #include <string.h>
@@ -54,17 +55,15 @@ extern u32 vk_cap_win[2][512], vk_cap_lcraw[512], vk_cap_bkraw[512];  /* vidcs.c
 #define NBG_VRAM_SIZE 0x100000u
 #define NBG_MAX_FRAMES 8
 
-int vknbg_active(void) { return 1; }
 
 /* Composition exacte (vk_compose_exacte.inc, d'après le cœur MiSTer) : 1 par défaut ;
-   KRONOS_VDP2_COMPOSE=ancienne, ou KRONOS_VDP2_RBG=cpu, gardent l'ancienne composition et
-   l'ancien format des cibles des plans. */
+   KRONOS_VDP2_COMPOSE=ancienne garde l'ancienne composition et l'ancien format des cibles des
+   plans. */
 int vk_compo_exacte(void) {
   static int on = -1;
   if (on < 0) {
     const char* e = getenv("KRONOS_VDP2_COMPOSE");
-    const char* r = getenv("KRONOS_VDP2_RBG");
-    on = !(e && !strcmp(e, "ancienne")) && !(r && !strcmp(r, "cpu"));
+    on = !(e && !strcmp(e, "ancienne"));
   }
   return on;
 }
@@ -166,14 +165,6 @@ void vknbg_rec_line(int line) {
    chaque produit tronqué à 16 bits de fraction (MultRC). Par jeu de paramètres (A, B), 16
    mots : Xsp, Ysp, Xp, Yp, dX, dY, kx, ky, KAst, KAy (bas, haut), DKAx. */
 int32_t vk_rot_rows[NBG_LINES][32];
-int vknbg_rbg_active(void) {
-  static int on = -1;
-  if (on < 0) {
-    const char* e = getenv("KRONOS_VDP2_RBG");
-    on = vknbg_active() && !(e && !strcmp(e, "cpu"));
-  }
-  return on;
-}
 static inline uint32_t snap32(uint32_t a) {
   const u8* m = vk_Vdp2RamSnap;
   a &= 0x7FFFF;
@@ -860,7 +851,7 @@ static int nbg_init(unsigned nframes) {
 
   VkShaderModule vs = kvk_compile_glsl(kNbgVert, VK_SHADER_STAGE_VERTEX_BIT, "plans NBG (sommets)");
   VkShaderModule rfs = VK_NULL_HANDLE;
-  if (vknbg_rbg_active()) {
+  {
     char* rsrc = (char*)malloc(sizeof(kPlaneCommon) + sizeof(kRbgBody) + 64);
     strcpy(rsrc, "#version 450\n");
     if (!vk_compo_exacte()) strcat(rsrc, "#define COMPO_ANCIENNE\n");
@@ -1008,7 +999,7 @@ static void nbg_flags(const Vdp2* r, uint32_t out[4]) {
 /* Rendu (fil principal, fil VDP2 arrêté)                                     */
 /* ------------------------------------------------------------------------- */
 int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const VkNbgTargets* t) {
-  if (!vknbg_active() || rec.nband == 0 || !nbg_init(nframes)) return -1;
+  if (rec.nband == 0 || !nbg_init(nframes)) return -1;
   if (frame >= nframes || frame >= NBG_MAX_FRAMES) frame = 0;
   if (!N.have_fb || N.fb_gen != t->gen || N.fb_w != t->w || N.fb_h != t->h) {
     nbg_drop_fb();
@@ -1050,7 +1041,7 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
   int nl = yabsys.VBlankLineCount < (int)NBG_LINES ? yabsys.VBlankLineCount : (int)NBG_LINES;
   if (nl < 1) nl = 1;
   int mask = 0, rbg_mask = 0;
-  const int rbg_on = vknbg_rbg_active() && N.rbg_pipe && t->rbg[0] && t->rbg[1] && t->rw && t->rh;
+  const int rbg_on = N.rbg_pipe && t->rbg[0] && t->rbg[1] && t->rw && t->rh;
   const int rsh = (_Ygl->rheight > 256) ? 1 : 0;
   /* La rangée r de l'image est affichée pendant la ligne r + 1 de l'émulation (la ligne 0
      précède l'image : 225 lignes relevées pour 224 affichées) : elle prend les registres

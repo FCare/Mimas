@@ -5,6 +5,4 @@
 #undef Vdp2Regs
 #undef Vdp2Lines
 #undef cell_scroll_data
-#undef Vdp2Ram_Updated
-#undef Vdp2RamIsUpdated
 #undef Vdp2External

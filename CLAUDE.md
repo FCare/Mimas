@@ -72,7 +72,7 @@ make -C yabause/src/libretro
 | `yabause/src/sys` | matériel émulé : SH-2, SCU, SCSP, SMPC, VDP1, VDP2, mémoire, BIOS |
 | `yabause/src/core` | cœurs interchangeables (SH-2 Kronos, 68000 Musashi, rendu Vulkan, CD libretro) |
 | `yabause/src/ctrl` | boucle de la machine (`yabause.c`), ST-V, fils d'exécution |
-| `yabause/src/core/video/vulkan` | tout le rendu : préparation des plans (`vidcs.c`, `vdp1_compute.c`, `rbg_compute.cpp`, `ygl_quads.c`, `ygl_state.c`), plans NBG calculés par le GPU ligne par ligne (`vk_nbg.c`), socle Vulkan (`vk_backend.c`, `vk_vdp1.c`, `vk_rbg.c`), fils VDP1 et VDP2 (`vk_vdp1_fil.c`, `vk_vdp2_snap.c`), texte GLSL (`*_glsl.c`, `*_shader.h`) ; voir `docs/modernisation/VULKAN.md` |
+| `yabause/src/core/video/vulkan` | tout le rendu : plans NBG et RBG calculés par le GPU ligne par ligne (`vk_nbg.c`), relevés par ligne et aiguillage du VDP1 (`vidcs.c`, `vdp1_compute.c`, `ygl_state.c`), socle Vulkan (`vk_backend.c`, `vk_vdp1.c`), fils VDP1 et VDP2 (`vk_vdp1_fil.c`, `vk_vdp2_snap.c`), texte GLSL (`*_glsl.c`, `*_shader.h`) ; voir `docs/modernisation/VULKAN.md` |
 | `yabause/src/libretro` | interface libretro (`libretro.c`), build CMake et Makefile |
 | `frontend/host` | hôte libretro commun |
 | `frontend/app` | interface autonome (SDL3 + Dear ImGui) |
