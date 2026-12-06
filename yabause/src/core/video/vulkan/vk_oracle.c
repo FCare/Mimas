@@ -261,6 +261,7 @@ void vk_oracle_rendre(long numero) {
   }
   const int huit = (Vdp1Regs->TVMR & 1) != 0;
   const uint16_t* regs0 = NULL, *rlast = NULL;
+  int derniere = -1;   /* dernière rangée rendue sur une fin de ligne */
   int nlignes = 224;
   for (size_t i = 0; i < fin; ++i) {
     const OMsg* m = &O.msg[i];
@@ -287,14 +288,19 @@ void vk_oracle_rendre(long numero) {
         }
         if (!regs0 || !rendre) break;
         rlast = r;
+        derniere = L - 1;
         rangee(L - 1, r, fb, fw, fh, huit, nlignes);
         break;
       }
       case O_FIN:
         /* dernière rangée : registres de la dernière ligne, mémoire de la fin d'image (comme le rendu
            Vulkan, vk_nbg.c, vknbg_fin_image) */
-        if (regs0 && rendre && rlast) rangee(nlignes - 1, rlast, fb, fw, fh, huit, nlignes);
+        /* seulement si aucune fin de ligne ne l'a rendue : en NTSC 224 lignes, la ligne 224 (la 225e,
+           VBlankLineCount = 225) rend déjà la rangée 223 ; la rendre une deuxième fois avancerait les
+           accumulateurs de rotation d'une ligne de trop (écart relevé au banc matériel, RBG0/RBG1) */
+        if (regs0 && rendre && rlast && derniere < nlignes - 1) rangee(nlignes - 1, rlast, fb, fw, fh, huit, nlignes);
         rlast = NULL;
+        derniere = -1;
         break;
       default:
         break;

@@ -81,26 +81,42 @@ coordonnées où la composition Vulkan le lit (`getFBCoord`, rapports `vdp1ratio
 comparaison porte alors sur le VDP2 et la composition, pas sur le tracé du VDP1 ni sur la
 disposition du tampon (8 bits, rotation, double entrelacement), qui restent ceux de Kronos.
 
-**Mode B (à brancher quand `vdp1-exact` sera fusionnée)** : la branche `vdp1-exact` a un port C
-vérifié de l'automate de tracé de MiSTer (`sys/vdp1/src/vdp1_exact.c`) et des crochets dans
-`vdp1.c` (`g_v1x_cmd_hook`, `g_v1x_ligne_hook`) qui rendent chaque ligne tracée sous forme d'un
-enregistrement (`V1xCmd`, `V1xLigne`). Le mode B n'écrit aucun tracé : il tient deux tampons de
-131 072 mots sur le processeur et
+**Mode B (écrit, `vulkan/vk_oracle_vdp1.c` ; actif dès que `vdp1-exact` est fusionnée)** : la
+branche `vdp1-exact` a un port C vérifié de l'automate de tracé de MiSTer (`sys/vdp1/src/vdp1_exact.c`)
+et des crochets dans `vdp1.c` (`g_v1x_cmd_hook`, `g_v1x_ligne_hook`) qui rendent chaque ligne
+tracée sous forme d'un enregistrement (`V1xCmd`, `V1xLigne`). Le mode B n'écrit aucun tracé : il
+tient deux tampons de 131 072 mots sur le processeur, en disposition matérielle, et
 
-1. trace chaque ligne reçue par les crochets dans son tampon de tracé avec `v1x_tracer_ligne(c, l,
-   &mem, perime, NULL, NULL, NULL)` (le même code que le modèle de référence du banc
-   `tests/vdp1`), au moment où le marcheur la rend (dans le fil des SH-2, donc avec la VRAM du
-   VDP1 de cet instant, comme MiSTer) ;
-2. reproduit l'effacement et l'échange des tampons (`VIDCSEraseWriteVdp1`,
-   `VIDCSFrameChangeVdp1`) et les écritures du processeur dans le tampon ;
-3. fournit à l'oracle les points de chaque rangée d'après la disposition matérielle du tampon
-   (mot `y × 512 + x` en 16 bits ; octet `y × 1024 + x` en 8 bits haute résolution, octet `2x` en
-   8 bits basse résolution ; une seule trame en double entrelacement ; rotation 8 bits par les
-   paramètres A de la ligne).
+1. s'intercale sur les crochets (les appels suivants du rendu Vulkan sont conservés) et trace chaque
+   ligne reçue dans son tampon de tracé avec `v1x_tracer_ligne(c, l, &mem, perime, NULL, …)` (le même
+   code que le modèle de référence du banc `tests/vdp1`), au moment où le marcheur la rend (dans le
+   fil des SH-2, donc avec la VRAM du VDP1 de cet instant, comme MiSTer) ;
+2. reçoit les écritures du processeur dans le tampon au moment où elles ont lieu, par un crochet
+   ajouté à `vdp1.c` (`g_vdp1_fb_hook(addr, val, taille)`, appelé par les six
+   `Vdp1FrameBuffer*Write*`) et les applique comme une mémoire (octet, mot, long ; un octet n'écrit
+   que sa moitié du mot, contrairement à Kronos qui remplace le mot) ;
+3. efface au moment où Kronos efface (`VIDCSEraseWriteVdp1`), sur la zone de MiSTer (`ERASE_HIT` :
+   X de X1 × 8 inclus à X3 × 8 exclu, en mots ; Y de Y1 à Y3 inclus), et suit l'échange de Kronos
+   (`_Ygl->drawframe` / `readframe`) ;
+4. reprend les deux tampons du rendu (`VIDCSStateVdp1FB`, vue de la machine) à chaque
+   resynchronisation (démarrage, chargement d'état, file pleine) ;
+5. fournit à l'oracle les points de chaque rangée d'après la disposition matérielle (`VDP1.sv`,
+   `FB_DISP_A`, `VOUTO`) : mot `y × 512 + x` en 16 bits, octet `y × 1024 + x` (mot `FFxx`) en 8 bits
+   haute résolution ; les coordonnées (x, y) sont celles que lit la composition Vulkan. Les modes à
+   rotation (TVM 2 et 3) et les listes tracées par l'ancien tracé (rendu agrandi) retombent en mode A,
+   compté dans le bilan ;
+6. compare à chaque image comparée son tampon affiché à celui du GPU, mot à mot (16 bits seulement :
+   en 8 bits le tampon du rendu n'a pas encore la disposition matérielle) : ligne « tampon du VDP1 :
+   n mots en écart » dans `oracle.log`. C'est une comparaison directe du tracé exact GPU contre le
+   tracé exact processeur.
 
-Ce qui dépend de `vdp1-exact` : `vdp1_exact.h` (types `V1xCmd`, `V1xLigne`, `V1xMemoire`,
-fonction `v1x_tracer_ligne`), les crochets `g_v1x_*` de `vdp1.c`. Rien dans l'oracle du VDP2 ne
-change : seul `vk_oracle.c` gagne une source de points.
+`KRONOS_ORACLE_VDP1=A` force le mode A.
+
+Ce qui dépend de `vdp1-exact` : `vdp1_exact.h` (types `V1xCmd`, `V1xLigne`, `V1xMemoire`, fonction
+`v1x_tracer_ligne`), les crochets `g_v1x_*` de `vdp1.c`. `vk_oracle_vdp1.c` teste la présence de
+l'en-tête (`__has_include`) : sans lui, il ne fournit que des fonctions vides et l'oracle reste en
+mode A ; rien d'autre ne change à la fusion. Essai : branche jetable `oracle-vdp1x-essai`
+(rendu-oracle + vdp1-exact, à ne pas fusionner), worktree `.worktrees/oracle-vdp1x-essai`.
 
 ## Validation de l'oracle sur les scènes du banc
 
