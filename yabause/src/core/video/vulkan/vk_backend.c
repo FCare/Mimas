@@ -69,7 +69,7 @@ extern void getVDP2DrawCode(int index, const char* out[18], const char* start[7]
 extern const char Yglprg_vdp2_drawfb_gl_cram_f[];
 /* ogl_shader.c : filtres de sortie (YglBlitFramebuffer) */
 extern const char fblit_img[], fblit_img_end[], fboadaptative_img[], fboadaptative_debug_img[], fbobob_img[];
-extern const char fblitnear_img[], fblitnear_interlace_img[];
+extern const char fblitnear_img[], fblitnear_interlace_img[], fblitbilinear_img[], fblitbicubic_img[];
 extern int WinS[enBGMAX + 1];       /* vidcs.c (renommés vk_*) */
 extern int WinS_mode[enBGMAX + 1];
 
@@ -512,11 +512,13 @@ static VkPipeline blit_pipeline(int aamode) {
     case AA_ADAPTATIVE_FILTER: filter = fboadaptative_img; break;
     case AA_ADAPTATIVE_DEBUG_FILTER: filter = fboadaptative_debug_img; break;
     case AA_BOB_FILTER: filter = fbobob_img; break;
+    case AA_BILINEAR_FILTER: filter = fblitbilinear_img; break;
+    case AA_BICUBIC_FILTER: filter = fblitbicubic_img; break;
     case AA_SCANLINE:
       filter = interlaced ? fblitnear_interlace_img : fblitnear_img;
       extra = interlaced ? Yglprg_blit_scanline_interlace_is_f : Yglprg_blit_scanline_is_f;
       break;
-    default: return VK_NULL_HANDLE;  /* À FAIRE : bilinéaire, bicubique (hors options libretro) */
+    default: return VK_NULL_HANDLE;
   }
   size_t len = strlen(kBlitHeader) + strlen(filter) + strlen(fblit_img) + strlen(extra) + strlen(fblit_img_end) + 1;
   char* src = (char*)malloc(len);
@@ -1931,7 +1933,12 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   /* Les lignes de balayage assombrissent une ligne de sortie sur deux : hors
      entrelacé, il faut une sortie deux fois plus grande que l'image (l'ancienne
      interface l'obtenait par la taille de sa fenêtre). */
-  const unsigned out_k = (aamode == AA_SCANLINE && _Ygl->interlace == NORMAL_INTERLACE) ? 2u : 1u;
+  unsigned out_k = (aamode == AA_SCANLINE && _Ygl->interlace == NORMAL_INTERLACE) ? 2u : 1u;
+  /* Bilinéaire et bicubique lissent l'agrandissement : sans agrandisseur, sortie de
+     quatre fois l'image (deux fois si elle a déjà plus de 300 lignes), pour que le
+     lissage se voie quelle que soit la mise à l'échelle du frontal. */
+  if ((aamode == AA_BILINEAR_FILTER || aamode == AA_BICUBIC_FILTER) && shown != &R.up)
+    out_k = shown->height > 300 ? 2u : 4u;
   if (blit && ensure_pass_target(&R.final, &R.final_fb, out_k * shown->width, out_k * shown->height)) {
     const unsigned fw = out_k * shown->width, fh = out_k * shown->height;
     write_image_desc(fr->blit_set, 0, shown->view);

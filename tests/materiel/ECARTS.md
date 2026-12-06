@@ -371,6 +371,13 @@ lieu de deux : MiSTer affiche une image partielle, Kronos autre chose (écart).
   d'écran couvrent 5 cellules du plan et le VDP2 n'en lit que 4 ; MiSTer affiche alors deux points sur huit
   tirés d'une autre cellule, quel que soit le placement des accès. Ces scènes prennent leur attendu de la
   simulation (`sc_modele_sim`).
+  Corrigé le 6 décembre 2026 (branche `filtres-reductions`) : l'explication par la cinquième cellule
+  est fausse, l'écart existe aussi à défilement aligné (`Z N0 016C X400 Y400 F`, défilement multiple de 8).
+  Règle retrouvée au point près sur les 8 scènes : dans chaque groupe de 8 points d'écran, la cellule
+  j = 2 (comptée depuis la cellule du premier point) prend la palette et le retournement horizontal de la
+  cellule j = 1 ; sur NBG1, la cellule j = 3 n'est pas affichée. Origine dans le cœur (`MISTER.md`) :
+  indice de place du nom de motif partagé avec la réduction à la moitié en 256 couleurs. Mednafen suit
+  le manuel comme Kronos : écart laissé ouvert, décision de Francois attendue.
 - Défilement vertical par colonne : la simulation tranche, une entrée par cellule du plan, la première pour
   la cellule en partie visible au bord gauche. Le modèle est aligné (plus de scène provisoire) ; l'écart de
   Kronos (entrée c + 1) est confirmé.
@@ -437,7 +444,9 @@ Vu aussi avec le cœur d'`ordonnanceur` (avant la reprise) : ce n'est pas la fus
 2 et par 4 tombent pile entre deux points du plan, le rendu dépend alors de l'arrondi du GPU, et cet
 arrondi ne serait pas reproductible (piste : coordonnées calculées en flottant, ordre des calculs).
 Dans les références, la dernière colonne de ces scènes vaut `~` : on n'y compare que le statut
-(`outils/reference.py`). À FAIRE : trouver la cause dans le rendu Vulkan.
+(`outils/reference.py`). Réglé par le calcul des NBG ligne par ligne sur le GPU (voir « Reprise de
+`modernisation` (b6fd2a833) » plus bas) ; cause et preuve du déterminisme : `docs/modernisation/ETAT.md`,
+« Réductions des NBG : déterminisme ».
 
 ### Calcul de couleur étendu en CRAM modes 1 et 2 (5 décembre, soir)
 
@@ -650,7 +659,7 @@ contre 6,8 s sans (moins d'attente du fil son en fin d'image), SH-2 et SCU incha
 |---|---|---|
 | Tracé du VDP1 (`V1`), y compris double entrelacement, rotation et 8 bits | 43 | tracé de Kronos (calcul sur GPU par figure) différent du matériel (lignes de Bresenham, anticrénelage) ; tampon de 512 x 256 agrandi au lieu des dispositions du matériel : réécriture du tracé |
 | `H8` (10), `8 BITS POINT` (3), `T908` | 14 | même cause (tampon du VDP1 en 8 bits) |
-| Réduction au quart (`Z`) | 8 | cycles d'accès VRAM de MiSTer, pas émulés |
+| Réduction au quart (`Z`) | 8 | MiSTer prend pour la 3e cellule de chaque groupe de 8 points les attributs de la 2e (erreur d'indice probable du cœur, voir `MISTER.md`) ; Mednafen et le manuel donnent l'image de Kronos |
 | Durées de tracé du VDP1 (`D`) | 7 | modèle de temps du VDP1 (marquées `~*`, non comparées) |
 | Compteurs (`VCNT` 6, `LIGNES` 4, `HBLANK` 2, `HCNT` 1) | 13 | 225 lignes affichées, pas de HBLANK pendant VBLANK ; convention « rangée r = ligne r + 1 » du rendu par ligne à revoir en même temps |
 | `FRT TICS PAR IMAGE A 1 %` | 1 | le FRT est juste ; la ligne NTSC de Kronos dure 1817 cycles (horloge de 352 points) au lieu de 1708 en 320 points : changement global de l'ordonnanceur (CKCHG320/352), non fait |
