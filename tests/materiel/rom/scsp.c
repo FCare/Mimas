@@ -1,0 +1,85 @@
+// SCSP (ST-077-R2) vu du SH-2 : mémoire du son, minuteries et drapeaux d'interruption vers le processeur
+// principal (MCIPD, MCIRE). Attendus du manuel : durée d'une minuterie = (FFH - TIM) x cycle de comptage,
+// cycle = 22,6757 µs x 2^TxCTL (table 4.36). Le 68000 est arrêté (SMPC, SNDOFF) pendant ces essais.
+#include "banc.h"
+
+#define SON(a)   REG32(0x25A00000 + (a))
+#define SREG(a)  REG16(0x25B00000 + (a))
+#define TIMA_    SREG(0x418)
+#define TIMB_    SREG(0x41A)
+#define MCIPD_   SREG(0x42C)
+#define MCIRE_   SREG(0x42E)
+#define FRC_H REG8(0xFFFFFE12)
+#define FRC_L REG8(0xFFFFFE13)
+#define TCR_ REG8(0xFFFFFE16)
+
+static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
+
+// durée en µs jusqu'à ce que le bit `bit` de MCIPD passe à 1 (FRT à φ/8, φ = 26,874 MHz)
+static u32 attend_bit(u16 bit) {
+  u32 t = 0;
+  u16 av = frc(), tt;
+  while (!(MCIPD_ & bit)) { tt = frc(); t += (u16)(tt - av); av = tt; if (t > 50000000u) break; }
+  return (u32)(((unsigned long long)bm_tics_vers_reels(t) * 8000000ull) / 26874000ull);
+}
+
+static void minuterie(const char *nom, volatile u16 *reg, u16 bit, u16 ctl, u16 tim) {
+  u32 attendu = (u32)((255u - tim) * 226757ull * (1u << ctl) / 10000u), mesure, marge = attendu / 10 + 25;
+  MCIRE_ = 0x07FF;
+  *reg = (u16)((ctl << 8) | tim);
+  mesure = attend_bit(bit);
+  bm_verifie(nom, attendu, (mesure + marge >= attendu && mesure <= attendu + marge) ? attendu : mesure);
+}
+
+void tests_scsp(void) {
+  static const u32 adr[4] = {0x00000, 0x12344, 0x40000, 0x7FFFC};
+  u32 i;
+  bm_section("SCSP");
+  bm_ref("SCSP ST-077");
+  REG8(0x20100063) = 1; REG8(0x2010001F) = 0x07;            // SNDOFF : le 68000 s'arrête
+  while (REG8(0x20100063) & 1) {}
+  // mémoire du son (512 Ko) : écriture et relecture en 32 bits, en 16 bits et en 8 bits
+  for (i = 0; i < 4; i++) SON(adr[i]) = 0xA5000000u | (i << 16) | 0x5AC3u;
+  for (i = 0; i < 4; i++) bm_verifie("SON 32 BITS", 0xA5000000u | (i << 16) | 0x5AC3u, SON(adr[i]));
+  REG16(0x25A00102) = 0x1357;
+  bm_verifie("SON 16 BITS", 0x1357, REG16(0x25A00102));
+  REG8(0x25A00203) = 0x9B;
+  bm_verifie("SON 8 BITS", 0x9B, REG8(0x25A00203));
+  bm_verifie("SON 8 BITS VOISIN INTACT", 0x00009B, REG32(0x25A00200) & 0xFF00FF);
+  // minuteries A et B : le drapeau de MCIPD (bits 6 et 7) monte au bout de (FFH - TIM) cycles
+  TCR_ = 0;
+  minuterie("MINUTERIE A TIM F0 CTL 0", &TIMA_, 0x0040, 0, 0xF0);
+  minuterie("MINUTERIE A TIM 80 CTL 0", &TIMA_, 0x0040, 0, 0x80);
+  minuterie("MINUTERIE A TIM FE CTL 3", &TIMA_, 0x0040, 3, 0xFE);
+  minuterie("MINUTERIE A TIM F8 CTL 7", &TIMA_, 0x0040, 7, 0xF8);
+  minuterie("MINUTERIE B TIM E0 CTL 1", &TIMB_, 0x0080, 1, 0xE0);
+  // MCIRE remet le drapeau à 0
+  MCIRE_ = 0x0040;
+  bm_verifie("MCIRE EFFACE LE DRAPEAU A", 0, (u32)(MCIPD_ & 0x0040));
+  MCIRE_ = 0x07FF;
+  // demande d'interruption vers le SH-2 : avec MCIEB bit 6, la minuterie A met à 1 le bit 6 (Sound
+  // Request) de l'état des interruptions du SCU (IST, ST-097) ; masquée dans IMS, elle ne part pas
+  {
+    u32 ims = REG32(0x25FE00A0);
+    REG32(0x25FE00A0) = ims | 0x40;
+    REG32(0x25FE00A4) = ~0x40u;                                // efface IST bit 6
+    SREG(0x42A) = 0x0040;                                      // MCIEB : minuterie A
+    MCIRE_ = 0x07FF;
+    TIMA_ = 0x00F0;
+    attend_bit(0x0040);
+    for (i = 0; i < 1000; i++) {}
+    bm_verifie("SCU IST SOUND REQUEST", 0x40, REG32(0x25FE00A4) & 0x40);
+    SREG(0x42A) = 0;
+    MCIRE_ = 0x07FF;
+    REG32(0x25FE00A4) = ~0x40u;
+    bm_verifie("SCU IST SANS MCIEB", 0, REG32(0x25FE00A4) & 0x40);
+    REG32(0x25FE00A0) = ims;
+  }
+  // bit 10 de MCIPD : un échantillon (22,7 µs) ; il remonte au plus un échantillon après son effacement
+  MCIRE_ = 0x0400;
+  {
+    u32 d = attend_bit(0x0400);
+    bm_verifie("MCIPD UN ECHANTILLON", 23, d <= 23 + 10 ? 23 : d);
+  }
+  MCIRE_ = 0x07FF;
+}

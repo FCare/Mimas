@@ -1169,14 +1169,15 @@ void VIDCSReadColorOffset(void) {
       a_cog |= 0xFFFFFF00;
     if (lVdp2Regs->COAB & 0x100)
       a_cob |= 0xFFFFFF00;
-    int colOffB =
-       (((int)(128.0f + (b_cob / 2.0)) & 0xFF) << 16)
-    | (((int)(128.0f + (b_cog / 2.0)) & 0xFF) << 8)
-    | (((int)(128.0f + (b_cor / 2.0)) & 0xFF) << 0);
-    int colOffA =
-      (((int)(128.0f + (a_cob / 2.0)) & 0xFF) << 16)
-    | (((int)(128.0f + (a_cog / 2.0)) & 0xFF) << 8)
-    | (((int)(128.0f + (a_cor / 2.0)) & 0xFF) << 0);
+    /* Décalage de couleur : 9 bits signés par composante (-256 à 255), rangés exactement dans
+       un texel : (valeur + 256) >> 1 dans chaque composante, les trois bits de poids faible dans
+       l'alpha (bits 0, 1, 2 pour R, V, B). Le shader de composition les relit en entiers : un
+       décalage nul ne change plus la couleur d'une unité (il valait 128/255 - 0,5). */
+#define KRONOS_COLOFF(r, g, b) \
+      (((((b) + 256) >> 1) & 0xFF) << 16 | ((((g) + 256) >> 1) & 0xFF) << 8 | ((((r) + 256) >> 1) & 0xFF) \
+       | (u32)((((r) + 256) & 1) | ((((g) + 256) & 1) << 1) | ((((b) + 256) & 1) << 2)) << 24)
+    int colOffB = (int)KRONOS_COLOFF(b_cor, b_cog, b_cob);
+    int colOffA = (int)KRONOS_COLOFF(a_cor, a_cog, a_cob);
     for(int id = 0; id<enBGMAX+1; id++){
       if (isEnabled(id,lVdp2Regs) == 0) {
         linebuf[line+512*id] = 0x0;
@@ -1795,6 +1796,36 @@ static int useRotWin = 0;
 int WinS[enBGMAX+1];
 int WinS_mode[enBGMAX+1];
 
+/* Fenêtre W0 ou W1 sur la ligne v de l'image : début et fin horizontaux (début dans les 16 bits
+   bas, fin dans les 16 bits hauts), ou 000000FFH quand aucun point de la ligne n'est dedans.
+   Règles du cœur MiSTer (VDP2.sv, W0_HIT et W1_HIT), y compris hors de l'écran, que le manuel ne
+   décrit pas (tickets 768, 888, 902, 1072, 1330) :
+   - coordonnées sur 10 bits en X et 9 bits en Y, table par ligne comprise ;
+   - un début >= 360H vaut « depuis le bord gauche » ; une fin >= 360H, ou égale à 2ECH, annule
+     la fenêtre sur la ligne ;
+   - en Y : début <= ligne <= fin, sauf début = 1FEH ou fin >= 1FEH ; hors double densité, une
+     fin de F0H (100H en 240 ou 256 lignes) à 1EDH couvre toutes les lignes. */
+static u32 Vdp2WindowLine(Vdp2 *regs, int v, int HShift, u32 lwta_u, u32 lwta_l, u16 sy, u16 ey, u16 sx, u16 ex) {
+  const int ddi = ((regs->TVMD >> 6) & 0x3) == 3;
+  const int vres = (regs->TVMD >> 4) & 0x3;
+  int in_y;
+  sy &= 0x1FF; ey &= 0x1FF;
+  in_y = (v >= sy && v <= ey && sy != 0x1FE && ey < 0x1FE)
+      || (ey >= (vres == 0 ? 0xF0 : 0x100) && ey <= 0x1ED && !ddi);
+  if (!in_y) return 0x000000FF;
+  if (lwta_u & 0x8000) {
+    const u32 a = (u32)((((lwta_u & 0x07) << 15) | (lwta_l >> 1)) << 2);
+    sx = Vdp2RamReadWord(NULL, Vdp2Ram, a + (v << 2));
+    ex = Vdp2RamReadWord(NULL, Vdp2Ram, a + (v << 2) + 2);
+  }
+  sx &= 0x3FF; ex &= 0x3FF;
+  if (HShift) { sx &= ~1; ex &= ~1; }   /* 320 ou 352 points : le bit 0 ne compte pas */
+  if (ex >= 0x360 || ex == 0x2EC) return 0x000000FF;
+  if (sx >= 0x360) sx = 0;
+  if (ex < sx) return 0x000000FF;
+  return (u32)((sx >> HShift) | ((ex >> HShift) << 16));
+}
+
 void Vdp2GenerateWindowInfo(Vdp2 *varVdp2Regs)
 {
   int HShift;
@@ -1915,81 +1946,15 @@ void Vdp2GenerateWindowInfo(Vdp2 *varVdp2Regs)
   HShift = 0;
   if (_Ygl->rwidth >= 640) HShift = 0; else HShift = 1;
 
-  int step = 1;
-  // Line Table mode
-  if ((varVdp2Regs->LWTA0.part.U & 0x8000))
-  {
-    // start address
-    LineWinAddr = (u32)((((varVdp2Regs->LWTA0.part.U & 0x07) << 15) | (varVdp2Regs->LWTA0.part.L >> 1)) << 2);
-    for (v = 0,p=0; p < _Ygl->rheight; v+=step, p++) {
-      if (v >= varVdp2Regs->WPSY0 && v <= varVdp2Regs->WPEY0) {
-        short HStart = Vdp2RamReadWord(NULL, Vdp2Ram, LineWinAddr + (v << 2)) & 0xFFFF;
-        short HEnd = Vdp2RamReadWord(NULL, Vdp2Ram, LineWinAddr + (v << 2) + 2) & 0xFFFF;
-        if ((HEnd < HStart) || (HEnd < 0)) val = 0x000000FF; //END < START
-        else {
-          val = (HStart>>HShift) | ((HEnd>>HShift) << 16);
-        }
-      } else {
-        val = 0x000000FF; //END < START
-      }
-      if (val != _Ygl->win[0][p]) {
-        _Ygl->win[0][p] = val;
-        _Ygl->needWinUpdate = 1;
-      }
-    }
-    // Parameter Mode
-  }
-  else {
-    for (v = 0,p=0; p < _Ygl->rheight; v+=step, p++) {
-      if (v >= varVdp2Regs->WPSY0 && v <= varVdp2Regs->WPEY0) {
-        if (((short)varVdp2Regs->WPEY0 < (short)varVdp2Regs->WPSY0)  || ((short)varVdp2Regs->WPEY0 < 0)) val = 0x000000FF; //END < START
-        else {
-          val = (varVdp2Regs->WPSX0 >>HShift) | ((varVdp2Regs->WPEX0>>HShift) << 16);
-        }
-      } else {
-        val = 0x000000FF; //END > START
-      }
-      if (val != _Ygl->win[0][p]) {
-        _Ygl->win[0][p] = val;
-        _Ygl->needWinUpdate = 1;
-      }
-    }
-  }
-  // Line Table mode
-  if ((varVdp2Regs->LWTA1.part.U & 0x8000))
-  {
-    // start address
-    LineWinAddr = (u32)((((varVdp2Regs->LWTA1.part.U & 0x07) << 15) | (varVdp2Regs->LWTA1.part.L >> 1)) << 2);
-    for (v = 0,p=0; p < _Ygl->rheight; v+=step, p++) {
-      if (v >= varVdp2Regs->WPSY1 && v <= varVdp2Regs->WPEY1) {
-        short HStart = Vdp2RamReadWord(NULL, Vdp2Ram, LineWinAddr + (v << 2)) & 0xFFFF;
-        short HEnd = Vdp2RamReadWord(NULL, Vdp2Ram, LineWinAddr + (v << 2) + 2) & 0xFFFF;
-        if ((HEnd < HStart) || (HEnd < 0)) val = 0x000000FF; //END < START
-        else {
-          val = (HStart>>HShift) | ((HEnd>>HShift) << 16);
-        }
-      } else {
-        val = 0x000000FF; //END < START
-      }
-      if (val != _Ygl->win[1][p]) {
-        _Ygl->win[1][p] = val;
-        _Ygl->needWinUpdate = 1;
-      }
-    }
-    // Parameter Mode
-  }
-  else {
-    for (v = 0,p=0; p < _Ygl->rheight; v+=step, p++) {
-      if (v >= varVdp2Regs->WPSY1 && v <= varVdp2Regs->WPEY1) {
-        if (((short)varVdp2Regs->WPEY1 < (short)varVdp2Regs->WPSY1) || ((short)varVdp2Regs->WPEY1 < 0)) val = 0x000000FF; //END < START
-        else {
-          val = (varVdp2Regs->WPSX1 >>HShift) | ((varVdp2Regs->WPEX1>>HShift) << 16);
-        }
-      } else {
-        val = 0x000000FF; //END < START
-      }
-      if (val != _Ygl->win[1][p]) {
-        _Ygl->win[1][p] = val;
+  for (int w = 0; w < 2; ++w) {
+    const u32 lu = w ? varVdp2Regs->LWTA1.part.U : varVdp2Regs->LWTA0.part.U;
+    const u32 ll = w ? varVdp2Regs->LWTA1.part.L : varVdp2Regs->LWTA0.part.L;
+    const u16 sy = w ? varVdp2Regs->WPSY1 : varVdp2Regs->WPSY0, ey = w ? varVdp2Regs->WPEY1 : varVdp2Regs->WPEY0;
+    const u16 sx = w ? varVdp2Regs->WPSX1 : varVdp2Regs->WPSX0, ex = w ? varVdp2Regs->WPEX1 : varVdp2Regs->WPEX0;
+    for (p = 0; p < _Ygl->rheight; p++) {
+      val = Vdp2WindowLine(varVdp2Regs, p, HShift, lu, ll, sy, ey, sx, ex);
+      if (val != _Ygl->win[w][p]) {
+        _Ygl->win[w][p] = val;
         _Ygl->needWinUpdate = 1;
       }
     }
@@ -2208,19 +2173,6 @@ u32 vk_cap_win[2][512], vk_cap_lcraw[512];  /* aussi lus par vk_nbg.c (RBG) */
 static int vk_cap_rows = 0;  /* rangées d'image relevées depuis la ligne 0 */
 int vk_back_captured = 0;    /* vk_backend.c : le fond de chaque rangée est dans backcolor_buf */
 
-static u32 vk_cap_window(int v, int HShift, u32 lwta_u, u32 lwta_l, u16 sy, u16 ey, u16 sx, u16 ex) {
-  if (!(v >= sy && v <= ey)) return 0x000000FF;
-  if (lwta_u & 0x8000) {
-    const u32 a = (u32)((((lwta_u & 0x07) << 15) | (lwta_l >> 1)) << 2);
-    const short HStart = Vdp2RamReadWord(NULL, Vdp2Ram, a + (v << 2)) & 0xFFFF;
-    const short HEnd = Vdp2RamReadWord(NULL, Vdp2Ram, a + (v << 2) + 2) & 0xFFFF;
-    if ((HEnd < HStart) || (HEnd < 0)) return 0x000000FF;
-    return (u32)((HStart >> HShift) | ((HEnd >> HShift) << 16));
-  }
-  if (((short)ey < (short)sy) || ((short)ey < 0)) return 0x000000FF;
-  return (u32)((sx >> HShift) | ((ex >> HShift) << 16));
-}
-
 static void vk_line_capture(int L) {
   if (vk_applied_tvmd < 0 || L < 0 || L >= 270) return;
   Vdp2* r = &Vdp2Lines[L];
@@ -2247,13 +2199,16 @@ static void vk_line_capture(int L) {
       vk_cap_back[p] = ((u32)ca << 24) | ((u32)(cb & 0xFF) << 16) | ((u32)(cg & 0xFF) << 8) | (cr & 0xFF);
     } else {
       dot = Vdp2RamReadWord(NULL, Vdp2Ram, scrAddr);
-      vk_cap_back[p] = ((u32)(0xF8 | NONE) << 24) | ((u32)(((dot & 0x7C00) >> 10) << 3) << 16) |
+      /* rapport de calcul du fond (BKCCRT), qui sert quand le fond est la deuxième image en mode
+         « rapport de la deuxième image » (manuel 12.1, registre CCRLB ; MiSTer, VDP2.sv, BKCCRT) :
+         il n'était appliqué qu'au fond par ligne */
+      vk_cap_back[p] = ((u32)(((~r->CCRLB & 0x1F00) >> 5) | NONE) << 24) | ((u32)(((dot & 0x7C00) >> 10) << 3) << 16) |
                        ((u32)(((dot & 0x3E0) >> 5) << 3) << 8) | (u32)((dot & 0x1F) << 3);
     }
     vk_cap_lcraw[p] = Vdp2RamReadWord(NULL, Vdp2Ram, lcAddr + ((r->LCTA.part.U & 0x8000) ? 2 * p : 0));
     vk_cap_lncl[p] = Vdp2ColorRamGetLineColor(vk_cap_lcraw[p], lcAlpha);
-    vk_cap_win[0][p] = vk_cap_window(p, HShift, r->LWTA0.part.U, r->LWTA0.part.L, r->WPSY0, r->WPEY0, r->WPSX0, r->WPEX0);
-    vk_cap_win[1][p] = vk_cap_window(p, HShift, r->LWTA1.part.U, r->LWTA1.part.L, r->WPSY1, r->WPEY1, r->WPSX1, r->WPEX1);
+    vk_cap_win[0][p] = Vdp2WindowLine(r, p, HShift, r->LWTA0.part.U, r->LWTA0.part.L, r->WPSY0, r->WPEY0, r->WPSX0, r->WPEX0);
+    vk_cap_win[1][p] = Vdp2WindowLine(r, p, HShift, r->LWTA1.part.U, r->LWTA1.part.L, r->WPSY1, r->WPEY1, r->WPSX1, r->WPEX1);
     vk_cap_rows = p + 1;
   }
 }

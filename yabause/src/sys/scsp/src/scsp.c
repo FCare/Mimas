@@ -5700,6 +5700,7 @@ static void* ScspHorizonThread(void* p) {
   (void)p;
   tls_sound_thread = 1;
   int seq = 0;
+  u64 carry = 0;  /* cycles de la ligne précédente pas encore joués (moins d'un échantillon) */
   for (;;) {
     hz_wait_until(&hz_job_seq, &hz_job_sleeper, ++seq);
     if (!thread_running) break;
@@ -5709,7 +5710,19 @@ static void* ScspHorizonThread(void* p) {
       sync_budget += hz_job_frame_add;
       sync_frame_done = 0;
     }
-    ScspSyncRun(hz_job_frame_end ? (u64)-1 : hz_job_cycles);
+    /* Le SCSP avance par échantillons de 256 cycles : ce qui reste d'une ligne (sa part
+       n'est pas un multiple de 256) passe à la ligne suivante. Sans ce report, chaque ligne
+       perdait jusqu'à 255 cycles (2 échantillons par ligne au lieu de 2,8 en NTSC) et le
+       retard de l'image était rattrapé d'un bloc à sa dernière ligne : minuteries, son et
+       interruptions du 68000 arrivaient en paquets (banc matériel, section SCSP). */
+    if (hz_job_frame_end) {
+      ScspSyncRun((u64)-1);
+      carry = 0;
+    } else {
+      const u64 m = hz_job_cycles + carry;
+      const u64 done = ScspSyncRun(m);
+      carry = sync_frame_done ? 0 : m - done;
+    }
     hz_post(&hz_done_seq, NULL, seq);
   }
   return NULL;
