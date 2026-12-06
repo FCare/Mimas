@@ -634,3 +634,13 @@ Deux défauts du banc trouvés au passage :
 | Gradation (`G`) | 5 | bord gauche : ce que MiSTer calcule avant le bord |
 | Calcul étendu sous l'écran de ligne (`LC ETENDU`, 4), `C ETENDU CONDITION FAUSSE`, ombre MSB (2), `C COULEUR 0 TYPE 0` | 8 | dans le shader de composition, où chaque cas porte des corrections tirées de jeux ; à reprendre un par un avec les jeux concernés sous les yeux |
 | `T CRAM` (2), `CY N0 256C UN SEUL MOTIF`, `P N0 16MC 2M0 2X2 PL0`, `CODE DE FIN RVB ECD 1` | 5 | un point de retard sur un changement de CRAM en cours d'image ; cycles VRAM ; donnée hors du manuel ; attendu du banc à refaire |
+
+## Reprises du fil des écarts (6 décembre, matin)
+
+- `CODE DE FIN RVB ECD 1` : le manuel trace 7FFFH quand ECD = 1, mais MiSTer (`VDP1.sv` : un point RVB
+  au bit 15 à 0 est transparent sans SPD) et Mednafen ne le tracent pas, et la ligne continue. Ils font
+  foi : l'attendu suit, et Kronos (qui trace 7FFFH, d'après le manuel) passe en écart sur cette ligne.
+- Scènes de durée du VDP1 (`D ...`) : leur verdict, à 10 % près, change d'un lancement à l'autre ; elles
+  sont marquées `~*` (rien de comparé) dans les références.
+- Passe partielle : `BANC_TRANCHES=<masque>` (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé, 32 cache,
+  64 SMPC, 128 CD, 256 SCSP) ; ses verdicts ne se comparent pas aux références.
