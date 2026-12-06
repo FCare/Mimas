@@ -261,18 +261,27 @@ void sc_modele_milieu(const char *nom, const char *ref, int ligne, int point, in
 static const u32 *it_adr;
 static const u16 *it_nouv;
 static int it_n;
+static volatile u32 it_compte, it_ligne;
 static void __attribute__((interrupt_handler)) it_t0(void) {
   int i;
+  (void)REG16(0x25F80002);                       // EXTEN fige HCNT et VCNT
+  it_ligne = REG16(0x25F8000A) & 0x3FF;
+  it_compte++;
   for (i = 0; i < it_n; i++) ecrit_coupe(it_adr[i], it_nouv[i]);
-  REG32(0x25FE00A4) = ~0x08u;                    // IST : minuterie 0 servie
+  REG32(0x25FE00A0) = 0xBFFF & ~0x08u;           // prise, l'interruption a remis IMS à BFFFH : on le récrit
+}
+// interruption restée présentée au SH-2 pendant qu'il la masquait : prise d'abord, elle remasque tout
+static void __attribute__((interrupt_handler)) it_autre(void) {
+  REG32(0x25FE00A0) = 0xBFFF & ~0x08u;
 }
 static u32 sr_lit(void) { u32 v; __asm__ volatile("stc sr,%0" : "=r"(v)); return v; }
 static void sr_ecrit(u32 v) { __asm__ volatile("ldc %0,sr" : : "r"(v)); }
 static u32 vbr_lit(void) { u32 v; __asm__ volatile("stc vbr,%0" : "=r"(v)); return v; }
 void sc_modele_it(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv) {
   volatile u32 *vbr = (volatile u32 *)vbr_lit();
-  u32 anc_v = vbr[0x43], sr = sr_lit(), ims = REG32(0x25FE00A0);
+  u32 anc_v[14], sr = sr_lit();
   int i, f;
+  for (i = 0; i < 14; i++) { anc_v[i] = vbr[0x40 + i]; vbr[0x40 + i] = (u32)it_autre; }
   sc_debut(nom, ref);
   sc->provisoire = modele_provisoire;
   sc->tolerance = modele_tolerance;
@@ -284,11 +293,12 @@ void sc_modele_it(const char *nom, const char *ref, int ligne, int n, const u32 
   REG16(BM_ETAT + 0x136) = (u16)n;
   for (i = 0; i < n; i++) { REG32(BM_ETAT + 0x138 + i * 8) = adr[i]; REG32(BM_ETAT + 0x13C + i * 8) = nouv[i]; }
   it_adr = adr; it_nouv = nouv; it_n = n;
+  it_compte = 0; it_ligne = 0xFFFF;
   vbr[0x43] = (u32)it_t0;
   REG32(0x25FE0090) = (u32)ligne;                // T0C
   REG32(0x25FE0098) = 1;                         // T1MD : minuteries en service
   REG32(0x25FE00A4) = ~0x08u;
-  REG32(0x25FE00A0) = ims & ~0x08u;              // minuterie 0 démasquée
+  REG32(0x25FE00A0) = 0xBFFF & ~0x08u;           // minuterie 0 seule démasquée (IMS n'est qu'en écriture)
   sr_ecrit((sr & ~0xF0u) | 0xB0u);               // masque 11 : le niveau 12 passe
   for (f = 0; f < 16; f++) {
     while (!(TVSTAT_C & 8)) {}
@@ -297,13 +307,14 @@ void sc_modele_it(const char *nom, const char *ref, int ligne, int n, const u32 
     if (f == 4) bm_scene_sans_attente(++numero);
   }
   sr_ecrit(sr | 0xF0u);
-  REG32(0x25FE00A0) = ims;
+  REG32(0x25FE00A0) = 0xBFFF;
   REG32(0x25FE0098) = 0;
-  vbr[0x43] = anc_v;
+  for (i = 0; i < 14; i++) vbr[0x40 + i] = anc_v[i];
   sr_ecrit(sr);
   while (!(TVSTAT_C & 8)) {}
   for (i = 0; i < n; i++) ecrit_coupe(adr[i], anc[i]);
-  REG32(BM_ETAT + 0x130) = 0;
+  REG32(BM_ETAT + 0x130) = 0;  bm_releve("IT SCU : INTERRUPTIONS", it_compte);
+  bm_releve("IT SCU : VCNT DANS L'IT", it_ligne);
 }
 
 // ---- mise en place des plans unis ------------------------------------------------------

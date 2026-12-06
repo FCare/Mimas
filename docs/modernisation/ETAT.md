@@ -946,6 +946,15 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
   dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
   BDCLMD 0 et 1 conformes ; jeux de référence identiques.
+- SCSP (6 décembre au soir, Francois : « oui corrige ») : enveloppe reprise de Mednafen (RunEG ; rustines
+  « Darius Gaiden » et « EGHOLD force AR » retirées : à vérifier dans Darius Gaiden), LFO, SBCTL, SSCTL,
+  MDL 0 à 4, sortie MIDI, moniteur de tranche, DMA des registres vers la mémoire. Tranche SCSP du banc :
+  71 conformes sur 72. Images des jeux de référence identiques avec et sans ces corrections.
+  PROVISOIRE : registre de bruit et compteurs du MIDI hors des sauvegardes d'état.
+- Banc matériel : scènes `T IT SCU` corrigées (le gestionnaire récrit IMS, remis à BFFFH à chaque prise) ;
+  Kronos applique le défilement écrit dans l'interruption HBLANK-IN une ligne trop tôt (relevé des
+  registres un pas après l'interruption) : PROVISOIRE. NTSC 1514 conformes sur 1597, PAL 1511 sur 1606 ;
+  deux passes de suite identiques.
 - Banc matériel, couverture (6 décembre au soir, demande de Francois : « un banc à 100 % ») : SH-2
   esclave (SSHON, SSHOFF, BCR1, diviseurs, MINIT et SINIT, caches indépendants), registres du bus A et
   version de la SCU, bit ID du cache, sortie des tranches du SCSP relue par le DSP (TL, enveloppe,

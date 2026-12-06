@@ -46,6 +46,46 @@ static void registres_bus(void) {
   bm_verifie("VERSION DE LA SCU", 4, REG32(0x25FE00C8));
 }
 
+// Interruption de la minuterie 0 reçue par le SH-2 (vecteur 43H, niveau 12) : IMS n'est qu'en écriture,
+// on le pose en entier (tout masqué sauf la minuterie 0)
+// Une interruption prise remet IMS à BFFFH (MiSTer et Mednafen) : chaque gestionnaire récrit IMS, comme
+// les jeux. Une interruption déjà présentée au SH-2 pendant qu'il la masquait part la première quand le
+// masque du SR baisse : les vecteurs 40H à 4DH reçoivent un gestionnaire qui ne fait que récrire IMS.
+static volatile u32 t0_compte, t0_ligne, t0_autres;
+static void __attribute__((interrupt_handler)) gest_t0(void) {
+  (void)EXTEN;
+  t0_ligne = VCNT & 0x3FF;
+  t0_compte++;
+  IMS = 0xBFFF & ~0x08u;
+}
+static void __attribute__((interrupt_handler)) gest_autre(void) {
+  t0_autres++;
+  IMS = 0xBFFF & ~0x08u;
+}
+static void it_minuterie0(void) {
+  volatile u32 *vbr;
+  u32 anc[14], sr, i;
+  __asm__ volatile("stc vbr,%0" : "=r"(vbr));
+  __asm__ volatile("stc sr,%0" : "=r"(sr));
+  for (i = 0; i < 14; i++) { anc[i] = vbr[0x40 + i]; vbr[0x40 + i] = (u32)gest_autre; }
+  bm_ref("SCU ST-097 IT");
+  vbr[0x43] = (u32)gest_t0;
+  t0_compte = 0; t0_ligne = 0xFFFF; t0_autres = 0;
+  T0C = 60; T1MD = 1;
+  IST = ~0x08u;
+  IMS = 0xBFFF & ~0x08u;
+  __asm__ volatile("ldc %0,sr" : : "r"((sr & ~0xF0u) | 0xB0u));
+  for (i = 0; i < 4; i++) attente_vblank();
+  __asm__ volatile("ldc %0,sr" : : "r"(sr | 0xF0u));
+  IMS = 0xBFFF;
+  T1MD = 0;
+  for (i = 0; i < 14; i++) vbr[0x40 + i] = anc[i];
+  __asm__ volatile("ldc %0,sr" : : "r"(sr));
+  bm_verifie("IT MINUTERIE 0 RECUES", 1, t0_compte >= 3 && t0_compte <= 5);
+  bm_releve("IT MINUTERIE 0 NOMBRE", t0_compte);
+  bm_verifie("IT MINUTERIE 0 A LA LIGNE 60", 60, (t0_ligne + 1 >= 60 && t0_ligne <= 61) ? 60 : t0_ligne);   // à une ligne près, comme T0 A LA LIGNE n
+}
+
 static void dma_scu(void) {
   volatile u32 *src = (volatile u32 *)0x060F0000;
   volatile u32 *tab = (volatile u32 *)0x060F1000;
@@ -142,4 +182,5 @@ void tests_scu(void) {
   IMS = ims;
   dma_scu();
   registres_bus();
+  it_minuterie0();
 }

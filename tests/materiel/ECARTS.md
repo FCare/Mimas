@@ -945,10 +945,20 @@ l'ALFO, FM à MDL 9 et A. Écarts de Kronos (`scsp.c`) :
 - MIDI : un octet écrit dans MOBUF ne part jamais (MOEMP reste à 0) ; Mednafen le fait partir au rythme
   du MIDI et la sortie redevient vide.
 
-Changements de CRAM en cours de ligne (`T CRAM MILIEU DE LIGNE`, `T IT SCU CRAM LIGNE 60`) : Kronos les rend
-différemment d'un lancement à l'autre (conformes ou non, nombre de points variable, déjà avant les ajouts
-de ce jour) ; marqués `~*` dans les références. PROVISOIRE : cause à chercher dans le relevé par ligne du
-rendu Vulkan.
+Correction du même soir : ces scènes ne sont pas instables. Deux passes complètes de suite donnent un
+rapport identique au caractère près ; leur verdict ne changeait qu'avec le contenu tiré au hasard, qui
+bouge quand on ajoute des scènes avant elles. Les marques `~*` sont retirées. Ce qui reste :
+- `T IT SCU ...` : le banc était faux. Quand le SH-2 prend une interruption de la SCU, IMS revient à
+  BFFFH (MiSTer et Mednafen) ; le gestionnaire ne récrivait pas IMS, et une interruption restée présentée
+  pendant le masque partait d'abord : la minuterie 0 n'arrivait jamais. Les gestionnaires récrivent
+  maintenant IMS, comme les jeux, et les vecteurs 40H à 4DH sont tenus pendant la scène. Nouvelle
+  vérification dans `rom/scu.c` (`IT MINUTERIE 0 RECUES`, à la ligne 60). `T IT SCU CRAM LIGNE 60` devient
+  conforme. `T IT SCU DEFILEMENT X 100` : Kronos applique le défilement écrit par le gestionnaire dès la
+  ligne 99 (le relevé des registres de la ligne vient un pas de ligne après l'interruption HBLANK-IN, et
+  prend l'écriture), le modèle à partir de la ligne 100. Avancer le relevé avant l'interruption décale
+  les scènes faites par attente active : PROVISOIRE, à reprendre avec l'ordonnanceur.
+- `T CRAM MILIEU DE LIGNE` : le rendu de Kronos relit la CRAM par ligne, pas par point ; un changement
+  au milieu de la ligne 100 vaut pour toute la ligne. Écart de fidélité, déterministe.
 
 Corrigé dans Kronos le même soir (Francois : « oui corrige ») : formes et profondeurs des LFO, PLFO,
 SBCTL et SSCTL (bruit par le registre à 17 bits de Mednafen), MDL de 0 à 4 sans effet, enveloppe
