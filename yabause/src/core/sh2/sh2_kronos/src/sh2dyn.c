@@ -117,6 +117,7 @@ typedef struct {
 #define OFF_MACL ((u32)offsetof(SH2_struct, regs.MACL))
 #define OFF_PR ((u32)offsetof(SH2_struct, regs.PR))
 #define OFF_PC ((u32)offsetof(SH2_struct, regs.PC))
+#define OFF_UNITSTART ((u32)offsetof(SH2_struct, unitStart))
 #define OFF_CYC ((u32)offsetof(SH2_struct, cycles))
 #define OFF_TGT ((u32)offsetof(SH2_struct, target_cycles))
 #define OFF_DNI ((u32)offsetof(SH2_struct, doNotInterrupt))
@@ -1011,6 +1012,7 @@ static Block *compileBlock(SH2_struct *ctx, u32 pc) {
   for (i = 0; i < n; i++) {
     b->off[i] = (u32)(E - b->code);
     tr.i = i; tr.pc = pc + 2u * (u32)i;
+    if (g_exact_mode) be_st_cyc(OFF_UNITSTART);   /* mode exact : début de l'instruction (aheadHook, yabause.c) */
     if (((tr.pc & 2) == 0) || isTarget[i]) emitFetch(tr.pc);
     else be_sti(OFF_FETCHNEXT, tr.pc + 2);   /* ce que ferait SH2CacheFetch : aucun accès, fetchNext suit */
     if ((ops[i] & 0xF0FF) == 0x4010 && i + 1 < n && kinds[i + 1] == K_BF && (ops[i + 1] & 0xFF) == 0xFD)
@@ -1099,6 +1101,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
       d->fromNative = 0;
       d->seqPC = pc + 2;
       SH2DynStat.interpreted++;
+      context->unitStart = context->cycles;
       SH2InstrFetch(context, pc);
       id = cacheId[(pc >> 20) & 0xFFF];
       cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
@@ -1140,6 +1143,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     d->fromNative = 0;
     d->seqPC = pc + 2;
     SH2DynStat.interpreted++;
+    context->unitStart = context->cycles;
     SH2InstrFetch(context, pc);   /* comme la boucle de l'interpréteur */
     id = cacheId[(pc >> 20) & 0xFFF];
     cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);

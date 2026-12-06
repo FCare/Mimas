@@ -277,12 +277,21 @@ registres, lectures des registres internes) ; la première qui sortirait sur le 
 attend. Si le maître écrit la capture d'entrée de l'esclave ou si la SCU lui présente un niveau
 d'interruption pendant ce temps, l'esclave revient à l'état copié au début de l'avance et l'effet
 est différé jusqu'à l'instant où il est arrivé. `KRONOS_SCHED_AHEAD=1` l'active ; elle n'est pas
-encore active par défaut. Avec elle, Burning Rangers (1500 images) et VF2 (600) sont identiques à la
-référence (Burning Rangers : 15,9 s de SH-2+SCU contre 44,0 s pour la référence) ; Sega Rally diverge
-à l'image 1076 et Astal à l'image 737 (la ligne de pile de l'esclave est dans son cache en mode
-exact et pas dans la référence : le retour arrière ou la reprise d'une instruction laisse un effet
-sur le cache, cause non trouvée ; piste : une interruption prise au milieu de la boucle de
-l'interpréteur rejouable, dont l'entrée n'est pas rejouable).
+encore active par défaut. Avec elle, Astal, Burning Rangers (1500 images) et VF2 (600) sont
+identiques à la référence (Burning Rangers : 18,3 s de SH-2+SCU contre 43,0 s pour la référence,
+Astal 12,0 s contre 35,2 s) ; Sega Rally diverge encore à l'image 1141.
+Défauts trouvés et corrigés en la validant :
+- le retour arrière ne doit avoir lieu que si l'esclave a exécuté quelque chose après l'instant de
+  l'effet (sinon le maître a pu agir sur le bus entre-temps) ;
+- l'arrêt de l'avance était effacé par un second accès de la même instruction
+  (`SH2UpdateABusAccess` puis `SH2UpdateBlockedState`) : un JSR était acquis sans le défaut de cache
+  de sa case de retard (Astal, image 738) ;
+- l'effet d'une capture d'entrée est daté du début de l'instruction qui écrit (`unitStart`, case de
+  retard comprise : la référence exécute l'instruction d'un bloc), tenu par l'interpréteur et par le
+  recompilateur (y compris ses instructions interprétées) ;
+- une instruction rejouée (avance arrêtée, attente d'un DMA de la SCU) retrouve son `fetchNext`.
+Après ces correctifs : mode exact sans avance identique à la référence sur les quatre jeux ; mode
+par défaut, les huit empreintes de référence inchangées.
 Correctif trouvé en chemin (tous modes) : un DMAC du SH-2 mis en marche au milieu d'un appel à
 `SH2Exec` ne compte que les cycles depuis l'écriture qui le met en marche (`dmacArm`) ; Sega Rally
 divergeait sinon à l'image 881 avec l'avance. Après ce correctif : mode exact sans avance identique à

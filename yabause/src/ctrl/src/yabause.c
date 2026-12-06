@@ -1080,7 +1080,10 @@ static u8 pendCap; static u32 capLim;        // capture d'entrée différée
 static u8 pendIrl, irlLevel, irlVec; static u32 irlLim;   // niveau d'interruption différé
 static int aheadHook(SH2_struct *t, int what, u32 lim, u8 irl, u8 vec) {
   if (t != SSH2 || !aheadValid) return 0;
-  if (exact_running && exact_running != t && (s32)(sh2Now(exact_running) - lim) > 0) lim = sh2Now(exact_running);
+  if (exact_running && exact_running != t && what == 1) { const u32 us = exact_running->unitStart + (u32)exact_running->frameOff; lim = us; }   // niveau changé par une écriture : visible dès le début de cette instruction (référence : instruction atomique)
+  /* l'esclave n'a rien exécuté qui commence après l'effet : il le verra à sa prochaine instruction,
+     comme dans la référence ; pas de retour arrière (le maître a pu agir sur le bus jusqu'ici) */
+  if ((s32)(sh2Now(t) - lim) <= 0) return 0;
   { static int at = -1; static u32 af;   // KRONOS_AHEAD_TRACE=image : retours arrière de l'avance (étude)
     if (at < 0) { const char *e = getenv("KRONOS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
     if (at && yabsys.frame_count == af)
@@ -1160,6 +1163,7 @@ static void sh2RunSpanExact(int nb_cycles) {
   const u32 end = ScuNow() + (u32)nb_cycles;
   /* avance privée : KRONOS_SCHED_AHEAD=1 tant qu'elle n'est pas validée partout (Sega Rally diverge) */
   if (ahead_on < 0) { const char *e = getenv("KRONOS_SCHED_AHEAD"); ahead_on = (e && *e == '1'); if (ahead_on) SH2AheadHook = aheadHook; }
+  { extern u8 g_ahead_nodata; static int nd = -1; if (nd < 0) { nd = getenv("KRONOS_AHEAD_NODATA") != NULL; g_ahead_nodata = (u8)nd; } }
   for (;;) {
     SH2_struct *sh = MSH2, *other = yabsys.IsSSH2Running ? SSH2 : NULL;
     u32 t, limit = end, h, sbound;

@@ -539,6 +539,7 @@ typedef struct SH2_struct_s
     // (frameOff posé au début de chaque image, yabause.c) ; une instruction dont l'accès au bus
     // tombe pendant un DMA qui tient le bus est rejouée à l'instant où il le rend (dmaStallTo).
     s32 frameOff;
+    u32 unitStart; // début de l'instruction en cours (et de sa case de retard) : mode exact, avance privée (yabause.c)
     u32 dmacArm;   // cycles à la dernière écriture d'un registre interne (mise en marche du DMAC en cours de tranche, SH2Exec)
     u32 instrStart;     // cycles au début de l'instruction en cours (ExecSave)
     u32 dmaStallTo;
