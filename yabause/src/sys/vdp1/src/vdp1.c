@@ -279,8 +279,13 @@ u32 FASTCALL Vdp1FrameBuffer16bReadLong(SH2_struct *context, u8* mem, u32 addr) 
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Rendu oracle (vk_oracle_vdp1.c, mode B) : écritures du processeur dans le tampon d'image,
+   en octets d'adresse et taille d'accès (1, 2, 4), au moment où elles ont lieu. */
+void (*g_vdp1_fb_hook)(u32 addr, u32 val, int size) = NULL;
+
 void FASTCALL Vdp1FrameBuffer16bWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
    addr &= 0x3FFFF;
+  if (g_vdp1_fb_hook) g_vdp1_fb_hook(addr, val, 1);
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr>>1;
    if (pixIdx/512 >= 256) return;
@@ -298,6 +303,7 @@ void FASTCALL Vdp1FrameBuffer16bWriteByte(SH2_struct *context, u8* mem, u32 addr
 
 void FASTCALL Vdp1FrameBuffer16bWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) {
   addr &= 0x3FFFF;
+  if (g_vdp1_fb_hook) g_vdp1_fb_hook(addr, val, 2);
   //Bad limitation, FB shall be different size depending mode
   u32 pixIdx = addr>>1;
   if (pixIdx/512 >= 256) return;
@@ -315,6 +321,7 @@ void FASTCALL Vdp1FrameBuffer16bWriteWord(SH2_struct *context, u8* mem, u32 addr
 
 void FASTCALL Vdp1FrameBuffer16bWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) {
   addr &= 0x3FFFF;
+  if (g_vdp1_fb_hook) g_vdp1_fb_hook(addr, val, 4);
   //Bad limitation, FB shall be different size depending mode
   u32 pixIdx = addr>>1;
   if (pixIdx/512 >= 256) return;
@@ -383,6 +390,7 @@ u32 FASTCALL Vdp1FrameBuffer8bReadLong(SH2_struct *context, u8* mem, u32 addr) {
 
 void FASTCALL Vdp1FrameBuffer8bWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
    addr &= 0x3FFFF;
+  if (g_vdp1_fb_hook) g_vdp1_fb_hook(addr, val, 1);
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr;
    if (pixIdx/512 >= 256) return;
@@ -400,6 +408,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteByte(SH2_struct *context, u8* mem, u32 addr,
 
 void FASTCALL Vdp1FrameBuffer8bWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) {
   addr &= 0x3FFFF;
+  if (g_vdp1_fb_hook) g_vdp1_fb_hook(addr, val, 2);
   //Bad limitation, FB shall be different size depending mode
   u32 pixIdx = addr;
   if (pixIdx/512 >= 256) return;
@@ -419,6 +428,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteWord(SH2_struct *context, u8* mem, u32 addr,
 
 void FASTCALL Vdp1FrameBuffer8bWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) {
   addr &= 0x3FFFF;
+  if (g_vdp1_fb_hook) g_vdp1_fb_hook(addr, val, 4);
   //Bad limitation, FB shall be different size depending mode
   u32 pixIdx = addr;
   if (pixIdx/512 >= 256) return;

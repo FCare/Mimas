@@ -59,6 +59,8 @@ tests/scsp-dsp/lancer.sh [--essais N] [copie]        # banc du DSP du SCSP (2 mi
 tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 s, 3 min la première fois) : Musashi contre FX68K de MiSTer simulé, erreurs d'adresse, interruptions et STOP compris ; à relancer après tout changement de Musashi
 tests/vdp1/lancer.sh [n] [graine] [famille]          # tracé exact du VDP1 (1 min pour 1000 états) : port C de l'automate contre le VDP1 de MiSTer simulé, écriture par écriture ; à relancer après tout changement de vdp1_exact.c (pour le shader vdp1x_glsl.h : banc matériel et jeux)
 tests/materiel/lancer.sh [--pal] [copie]   # banc matériel (2 min, --tout pour NTSC et PAL) : disque de test qui vérifie VDP1, fenêtres et sprites dans le VDP2 contre la doc Sega ; à relancer après tout changement du matériel émulé
+ORACLE=1 tests/materiel/lancer.sh                    # idem, chaque image aussi rendue par l'oracle logiciel et comparée au point près à Vulkan (docs/RENDU_ORACLE.md)
+tests/oracle/jeux.sh <sortie> [images] [pas] -- "<jeu>"...  # oracle contre Vulkan sur des jeux ; tests/oracle/lancer.sh : oracle contre MiSTer simulé sur les scènes du banc
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
 make -C yabause/src/libretro

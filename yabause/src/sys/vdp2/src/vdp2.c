@@ -670,6 +670,12 @@ void Vdp2HBlankIN(void) {
       cell_scroll_data[yabsys.LineCount].data[i] = Vdp2RamReadLong(NULL, Vdp2Ram, cell_scroll_table_start_addr + i * 4);
     }
     if (g_vdp2_line_hook) g_vdp2_line_hook(yabsys.LineCount);
+    /* RPRCTL (manuel corrigé, registre de commande de lecture des paramètres de rotation) : un bit
+       à 1 fait relire Xst, Yst ou KAst de la table à la lecture suivante des paramètres, puis
+       retombe à 0 (Mednafen de même ; MiSTer l'ignore : le manuel fait foi). La ligne relevée
+       ci-dessus porte la demande ; elle est consommée par cette lecture, sauf à la ligne 0 qui
+       précède l'image (la première rangée relit toujours la table). */
+    if (yabsys.LineCount >= 1 && (Vdp2Regs->BGON & 0x30) && (Vdp2Regs->TVMD & 0x8000)) Vdp2Regs->RPRCTL = 0;
   } else {
 // Fix : Function doesn't exist without those defines
   if (isSkipped == 0) {

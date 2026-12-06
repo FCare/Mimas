@@ -377,6 +377,10 @@ static VkPipeline make_graphics(const KvkGraphicsDesc* d) {
 }
 
 
+extern int vk_compo_exacte(void);
+extern VkBuffer vknbg_regs_buffer(unsigned frame);
+#include "vk_compose_exacte.inc"
+
 static VkPipeline compose_pipeline(int index) {
   for (int i = 0; i < R.ncompose; ++i)
     if (R.compose[i].index == index) return R.compose[i].pipeline;
@@ -883,6 +887,42 @@ int VIDCSStateDisplayRead(u8** pix, unsigned* w, unsigned* h) {
   return *pix != NULL;
 }
 
+/* Rendu oracle (vk_oracle.c) : copie de la sortie de la composition (RGBA, w x h), quel que
+   soit le mode d'affichage ; 0 si elle n'existe pas. */
+static int vk_out_lire(u8** pix, unsigned* w, unsigned* h) {
+  *pix = NULL;
+  *w = *h = 0;
+  if (!g_vk.device || !R.ready || !R.out.image || R.out_fresh) return 0;
+  const size_t bytes = (size_t)R.out.width * R.out.height * 4;
+  KvkBuffer b;
+  if (!buffer_create(&b, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT)) return 0;
+  vkDeviceWaitIdle(g_vk.device);
+  VkCommandBuffer cmd = disp_cmd_begin();
+  if (cmd == VK_NULL_HANDLE) { buffer_destroy(&b); return 0; }
+  kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                    VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+  VkBufferImageCopy region = {0};
+  region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  region.imageSubresource.layerCount = 1;
+  region.imageExtent.width = R.out.width;
+  region.imageExtent.height = R.out.height;
+  region.imageExtent.depth = 1;
+  vkCmdCopyImageToBuffer(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, b.buffer, 1, &region);
+  kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  disp_cmd_end(cmd);
+  *pix = (u8*)malloc(bytes);
+  if (*pix) {
+    memcpy(*pix, b.mapped, bytes);
+    *w = R.out.width;
+    *h = R.out.height;
+  }
+  buffer_destroy(&b);
+  return *pix != NULL;
+}
+
 /* Chargement : la sortie reprendra ces pixels à sa prochaine image (si sa taille est la
    même ; sinon elle part du noir). w = h = 0 : rien à reprendre. */
 void VIDCSStateDisplayRestore(const u8* pix, unsigned w, unsigned h) {
@@ -923,6 +963,7 @@ static int disp_restore(VkCommandBuffer cmd) {
 }
 
 static void vk_render_deinit(void) {
+  cx_deinit();
   buffer_destroy(&disp_stage);
   disp_pending = 0;
   if (!g_vk.device || !R.ready) return;
@@ -1360,8 +1401,22 @@ static void compose_state(ComposeState* st, Vdp2* regs, const int* drawScreen, i
    données par ligne, 3 enregistrement des plans et de la composition. */
 unsigned long long g_tm_render_ns[4];
 static unsigned long long rnd_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
+extern int vk_oracle_actif(void);
+extern void vk_oracle_rendre(long numero);
+extern void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero);
+extern void vk_oracle_bilan(void);
+static long g_compose_numero = 0;   /* images composées (rendu oracle) */
 void VIDCSRender(Vdp2* varVdp2Regs) {
   unsigned long long rt0 = rnd_now(), rt1 = rt0, rt2 = rt0, rt3 = rt0;
+  if (vk_oracle_actif() && g_compose_numero > 0) {
+    /* rendu oracle : sortie de l'image précédente, maintenant exécutée par le GPU */
+    u8* pix;
+    unsigned w, h;
+    if (vk_out_lire(&pix, &w, &h)) {
+      vk_oracle_comparer(pix, w, h, g_compose_numero);
+      free(pix);
+    }
+  }
   if (!R.ready || !g_vk.iface) return;
   VIDCSGenFrameBuffer();
   const unsigned lw = (unsigned)_Ygl->rwidth, lh = (unsigned)_Ygl->rheight;
@@ -1371,6 +1426,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   /* Le tracé VDP1 en attente part avant la composition, qui le lit. */
   vk_vdp1_sync();
   vk1_flush(0);
+  if (vk_oracle_actif()) vk_oracle_rendre(g_compose_numero + 1);
   rt1 = rnd_now();
   g_vk.iface->wait_sync_index(g_vk.iface->handle);
   rt2 = rnd_now();
@@ -1413,7 +1469,8 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   }
 
   int composed = 0;
-  if ((varVdp2Regs->TVMD & 0x8000) != 0) {
+  /* composition exacte : aussi affichage coupé (le fond si BDCLMD, MiSTer et Mednafen ; l'ancienne rendait du noir) */
+  if ((varVdp2Regs->TVMD & 0x8000) != 0 || vk_compo_exacte()) {
     upload_frame(cmd, fr, varVdp2Regs);
     rt3 = rnd_now();
 
@@ -1476,7 +1533,16 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
       write_image_desc_layout(fr->comp_set, 12, vk1_mesh_view(_Ygl->readframe), VK_IMAGE_LAYOUT_GENERAL);
     }
 
-    {
+    if (vk_compo_exacte() && nbg_mask >= 0 && ncs > 0) {
+      /* composition exacte (vk_compose_exacte.inc) : une passe, registres de chaque rangée */
+      int on = 0;
+      for (int i = 0; i < 6; ++i) if (drawScreen[i]) on |= 1 << i;
+      if (Vdp2External.disptoggle & (1 << SPRITE)) on |= 0x40;
+      const VkImageView l6[6] = {R.layer[NBG0].view, R.layer[NBG1].view, R.layer[NBG2].view, R.layer[NBG3].view,
+                                 R.layer[RBG0].view, R.layer[RBG1].view};
+      composed = cx_render(cmd, (unsigned)(fr - R.frame), ow, oh, on, l6, vknbg_lncl_view(0),
+                           vk1_ready() ? vk1_fb_view(_Ygl->readframe) : VK_NULL_HANDLE, &cst[0].u);
+    } else {
       const int nl = cstart[ncs];
       int began = 0;
       for (int k = 0; k < ncs; ++k) {
@@ -1588,6 +1654,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   }
   R.shown_w = shown->width;
   R.shown_h = shown->height;
+  g_compose_numero++;
   kvk_timer_end(&frame_timer[fr - R.frame], cmd);
   vkEndCommandBuffer(cmd);
 
@@ -1629,8 +1696,10 @@ static void vdp1_ensure(void) {
 GLuint GetCSVDP1fb(int id) { return (GLuint)(id == 0 ? get_vdp1_tex(_Ygl->readframe) : get_vdp1_mesh(_Ygl->readframe)); }
 
 /* Même logique que yglcs.c. */
+extern void vk_oracle_v1_effacer(int id);
 int VIDCSEraseWriteVdp1(int id) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
+  vk_oracle_v1_effacer(id);  /* rendu oracle, mode B (sans effet sinon) */
   float col[4] = {0.0f};
   if (!vk1_ready()) return 0;
   _Ygl->vdp1_stencil_mode = 0;
