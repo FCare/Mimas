@@ -636,6 +636,10 @@ rapport aux références du banc.
 | Diviseur : plus de division de l'hôte qui déborde (SIGFPE sur 80000000H / FFFFFFFFH), dépassement décidé sur les trois premiers pas | MiSTer (`DIVU.sv`, transcrit et comparé à Mednafen sur 24 millions de cas ; seul écart : un quotient de -2^31 exact en 64 bits, MiSTer l'emporte) | tranches 512 et 1024 : 117 sur 117 |
 | WDT : wdtcycles repart de zéro avec les cycles en début d'image (OVF montait à chaque image) | manuel SH7604, MiSTer (`WDT.sv`), Mednafen | `WDT OVF CKS 5`, `6`, `7` |
 
+Le correctif du bloc CD a d'abord laissé un transfert d'informations ouvert détourner les lectures 32
+bits des données : huit jeux de la campagne n'affichaient plus rien après 500 images. Un transfert de
+données ou End Data Transfer ferme maintenant le transfert d'informations (a6abe2eba, d'après Mednafen).
+
 `CODE DE FIN RVB ECD 1` est conforme avec le correctif du code transparent (7c226b1f3), sans autre
 changement. Vitesse : VF2, 1500 images, la boucle prend 6,2 s de processeur avec le correctif du SCSP
 contre 6,8 s sans (moins d'attente du fil son en fin d'image), SH-2 et SCU inchangés.

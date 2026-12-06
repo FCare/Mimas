@@ -798,3 +798,22 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   PAL (la durée d'une commande est comptée par pas de ligne, 20 cycles du SMPC de jeu).
 - Non traité ici : RBG (refaits par le fil « rendu Vulkan seul »), tracé exact du VDP1, tampon du VDP1
   en 8 bits, en rotation et en double entrelacement, compteurs H et V.
+- Suite (6 décembre, matin), après refusion de `modernisation` (RBG par ligne) et du banc à jour :
+  banc 1278 conformes sur 1384 (NTSC), 1282 sur 1393 (PAL), aucun recul. Corrigé : bloc CD (table
+  des matières et informations de fichier en 32 bits, Get Hardware Info, PROVISOIRE d'après
+  Mednafen ; un transfert de données ferme le transfert d'informations) ; registre TEMP du FRT
+  (une retenue entre les deux octets faussait FRC de 256 : c'était le « FRT 16 fois trop vite ») ;
+  SCSP qui perdait la part de ligne inférieure à un échantillon (2 échantillons par ligne au lieu de
+  2,8, rattrapage en fin d'image) ; diviseur du SH-2 (SIGFPE sur 80000000H / FFFFFFFFH, dépassement
+  comme le DIVU de MiSTer) ; WDT qui débordait à chaque image. Détail : `tests/materiel/ECARTS.md`.
+- Campagne des 36 jeux (`frontend/test/jeux-vdp2.txt`, 6000 images) : les 36 vont au bout, 1499 s
+  au total contre 2094 s avec les binaires de jeux-final (même machine, six jeux à la fois). Un jeu
+  prend de 26 à 59 s. `jeux.sh` lance au plus six jeux (borné par la mémoire disponible, 3 Go par
+  jeu ; un kronos-run prend 1,2 Go, stable), arrête un jeu au bout de 5 min (« DÉLAI DÉPASSÉ »),
+  relève la durée de chaque jeu, et ne prend le verrou commun que par lot.
+- Athlete Kings (Europe) : écran noir à partir de l'image 600, déjà avant ces correctifs (binaires
+  de `modernisation` et d'avant la branche). Le SH-2 attend « OK » (4F4BH en 3C2AH de la mémoire du
+  son) du pilote son chargé à l'image 622 ; le 68000 se perd une quarantaine d'images après SNDON.
+  Le jeu marche avec l'ancien fil son (KRONOS_SCSP_THREAD=1), pas en mode synchrone ni en horizons :
+  défaut du 68000 entrelacé avec les SH-2, À FAIRE (trace du 68000 comparée entre les deux modes).
+- Fins de ligne : deux commits (CD, SMPC) avaient converti des fichiers CRLF en LF ; rétablis.
