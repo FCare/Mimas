@@ -49,4 +49,24 @@ void tests_smpc(void) {
     }
   }
 #endif
+  // INTBACK des périphériques seuls (IREG1 = 0AH : PEN, OPE, ports en mode 15 octets). Attendu tiré du
+  // manuel (ST-169, données des périphériques) pour une manette numérique au repos sur chaque port, ce que
+  // kronos-run branche : état du port F1H (direct, un périphérique), identifiant 02H (manette numérique,
+  // 2 octets), puis FFFFH. À FAIRE : la simulation de MiSTer ne reconnaît pas encore la manette simulée.
+  {
+    static const u8 attendu[8] = {0xF1, 0x02, 0xFF, 0xFF, 0xF1, 0x02, 0xFF, 0xFF};
+    static const char *noms[8] = {"MANETTES PORT 1 ETAT", "MANETTES PORT 1 ID", "MANETTES PORT 1 DONNEE 1",
+                                  "MANETTES PORT 1 DONNEE 2", "MANETTES PORT 2 ETAT", "MANETTES PORT 2 ID",
+                                  "MANETTES PORT 2 DONNEE 1", "MANETTES PORT 2 DONNEE 2"};
+    u32 i, k;
+    bm_ref("SMPC INTBACK");
+    while (SMPC(0x63) & 1) {}
+    SMPC(0x01) = 0x00; SMPC(0x03) = 0x0A; SMPC(0x05) = 0xF0;
+    SMPC(0x63) = 1; SMPC(0x1F) = 0x10;
+    for (k = 0; k < 4; k++) attente_vblank();
+    for (i = 0; i < 8; i++) bm_verifie(noms[i], attendu[i], SMPC(0x21 + i * 2));
+    // fin : arrêt de la demande (IREG0 bit 6)
+    SMPC(0x01) = 0x40;
+    for (k = 0; k < 2; k++) attente_vblank();
+  }
 }

@@ -499,25 +499,26 @@ défilement X en quatre bandes et priorité avec défilement Y, conformes ; NBG1
 puis rallumé à la ligne 150, écart de 1731 points entre ces lignes ; huit couleurs de CRAM changées
 toutes les 24 lignes, 2 points en écart (même petit retard que `T CRAM LIGNE 112`).
 
-### VDP1 en double entrelacement (5 décembre, nuit)
+### VDP1 en double entrelacement (5 décembre, nuit ; revu le 6 décembre)
 
 Cinq scènes `V1 ENTRELACE ...` (polygones, déformés, lignes ; FBCR avec DIE, DIL à 0 ou 1), attendu
-du VDP1 de MiSTer simulé : la ligne y n'est tracée que si sa parité est celle de DIL, et elle va à la
-ligne y / 2 du tampon (le tampon ne garde que 112 lignes utiles). Kronos rend un tampon entièrement
-vide à la relecture. PROVISOIRE : la relecture du tampon par le processeur en double entrelacement
-reste à confirmer dans Kronos avant d'en conclure que le tracé lui-même est faux.
+du VDP1 de MiSTer simulé : seules les lignes de la parité de DIL sont tracées, rangées une ligne de
+tampon sur deux. Kronos trace toutes les lignes comme sans double entrelacement : écart sur presque tout
+le tampon. (Les premiers relevés, qui donnaient un tampon vide, venaient d'un défaut du banc : la scène
+écrivait FBCR = 0, et le tampon changeait pendant la relecture ; corrigé, commit adaee28c6.)
 
 Moniteur exclusif (HRESO 4 à 7, 480 lignes) : MiSTer a ces temps, mais ni le modèle ni la capture de
 la simulation ne les gèrent encore ; Kronos ne les annonce pas au frontal. Bordure (BDCLMD) : hors de la
 zone capturée par kronos-run et par la simulation, non testable par capture.
 
-### VDP1 en mode rotation et 8 bits (5 décembre, nuit)
+### VDP1 en mode rotation et 8 bits (5 décembre, nuit ; revu le 6 décembre)
 
 Quatre scènes (`V1 ROTATION ...` avec TVMR = 3, tampon de 512 x 512 points de 8 bits ; `V1 8 BITS
 DEFORMES 256C` avec TVMR = 1), attendu du VDP1 de MiSTer simulé, comparaison sur les mots bruts du
-tampon relu par le processeur. Kronos en écart sur les quatre (tampon vide sur une grande partie en
-rotation, contenu hors de la zone de MiSTer en 8 bits). PROVISOIRE : la disposition du tampon de 8 bits
-vue par le processeur n'est pas décrite en détail par le manuel ; à revoir avant de corriger Kronos.
+tampon relu par le processeur. Kronos s'en approche en rotation (1472 mots en écart sur les lignes,
+de 18 000 à 25 000 sur les polygones et les déformés) et s'en écarte en 8 bits (contenu hors de la zone
+de MiSTer passé l'octet 512 de la ligne). PROVISOIRE : la disposition du tampon de 8 bits vue par le
+processeur n'est pas décrite en détail par le manuel ; à revoir avant de corriger Kronos.
 
 ## SMPC (6 décembre, nuit)
 
@@ -526,6 +527,10 @@ microcontrôleur HMCS400 qui exécute le vrai programme du SMPC (`smpc.mif` de l
 dans le dépôt). Les scripts de `rom/smpc_scripts.h` sont joués à l'identique par la simulation, qui
 produit les attendus à la construction (`smpc_attendus.h`), et par le disque. Il faut au programme du
 SMPC plus de 0,2 s après le reset avant de servir vite les commandes : la simulation attend 1 s.
+
+Manettes (INTBACK des périphériques, 8 vérifications) : attendu du manuel (manette numérique au repos,
+F1H, 02H, FFH, FFH par port), Kronos conforme. À FAIRE : le programme du SMPC simulé ne reconnaît pas
+encore la manette que la simulation lui présente (ports lus F0H, aucun périphérique).
 
 33 vérifications, 12 conformes. Écarts de Kronos (confirmés dans `smpc.c`) :
 - SETTIME (16H) n'est pas traité : l'horloge relue par INTBACK reste l'heure de l'hôte (ces lignes,
