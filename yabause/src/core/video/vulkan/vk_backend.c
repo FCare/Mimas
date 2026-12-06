@@ -1734,12 +1734,20 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     clear_levels();
   }
   if (!composed) {
-    /* Écran éteint (ou composition impossible) : image noire, comme le tampon
-       OpenGL effacé. */
+    /* Écran éteint (ou composition impossible) : image noire, sauf écran éteint avec BDCLMD (TVMD bit 8) :
+       couleur de l'écran de fond (manuel VDP2 3.1 ; cœur MiSTer : BACK_DC gardé quand BDCLMD = 1). Couleur
+       lue à l'adresse de BKTA (première entrée de la table si une couleur par ligne). */
     kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
     VkClearColorValue black = {{0.0f, 0.0f, 0.0f, 1.0f}};
+    if (!(varVdp2Regs->TVMD & 0x8000) && (varVdp2Regs->TVMD & 0x0100)) {
+      const u32 adr = ((((u32)varVdp2Regs->BKTAU & 7) << 16) | varVdp2Regs->BKTAL) << 1;
+      const u16 c = Vdp2RamReadWord(NULL, Vdp2Ram, adr);
+      black.float32[0] = (float)((c & 0x1F) << 3) / 255.0f;
+      black.float32[1] = (float)(((c >> 5) & 0x1F) << 3) / 255.0f;
+      black.float32[2] = (float)(((c >> 10) & 0x1F) << 3) / 255.0f;
+    }
     VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdClearColorImage(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
     kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,

@@ -2436,8 +2436,10 @@ void VIDCSVdp2Draw(void)
     screenDirty = 1;
     vdp2busy = 1;
   } else {
-    if (screenDirty != 0)
-      vdp2busy = 1;
+    /* Écran éteint : on rend quand même chaque image (effacement au noir, ou à la couleur de l'écran de
+       fond si BDCLMD). On ne rendait que la première, avec les registres du début de cette image où
+       l'écran était encore allumé : l'image restait figée (banc matériel, E ECRAN ETEINT). */
+    vdp2busy = 1;
     screenDirty = 0;
   }
 }

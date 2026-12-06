@@ -798,7 +798,7 @@ l'écran de fond (celle de chaque ligne ici) si BDCLMD = 1, du noir sinon. La zo
 active, elle, n'est sortie ni par Kronos ni par MiSTer. Deux scènes `E ECRAN ETEINT BDCLMD 0` et `1`
 (`sc_modele_eteint` : attentes au FRT, TVSTAT n'étant plus un repère), attendu du modèle : la
 simulation de MiSTer, partie d'un reset avec l'écran déjà éteint, n'a jamais chargé de couleur de fond
-et rend du noir dans les deux cas. Kronos rend du noir dans les deux cas : écart sur BDCLMD = 1.
+et rend du noir dans les deux cas. Kronos rendait du noir dans les deux cas (écart sur BDCLMD = 1) ; corrigé le soir même (voir plus bas).
 Correction du banc au passage : la marque « SIM2 » d'une scène est effacée au début de la suivante
 (`bm_etat_scene`), plus à la fin de la sienne.
 
@@ -815,3 +815,13 @@ Quatre scènes en HRESO 4 à 7 ont été essayées puis retirées : Kronos sort 
 simulation du VDP2 de MiSTer ne sert pas la VRAM au bon moment à ce rythme de points (image noire, 160
 points par ligne), et le modèle ne couvre pas le mode : pas encore d'attendu sûr. À reprendre en réglant
 le service de la VRAM du montage pour HRESO[2] = 1.
+
+### Écran éteint dans Kronos : corrigé (6 décembre, demande de Francois)
+
+Deux défauts du rendu Vulkan : écran éteint, Kronos ne rendait que la première image, avec les registres
+du début de cette image où l'écran était encore allumé, si bien que l'image restait figée ; et il
+effaçait toujours au noir. Maintenant chaque image est rendue écran éteint, au noir, ou à la couleur de
+l'écran de fond si BDCLMD = 1 (`vidcs.c`, `vk_backend.c`). Les scènes de l'écran éteint passent en une
+seule couleur de fond (MiSTer garde la dernière couleur lue : sûr seulement avec une couleur pour tout
+l'écran). Les deux scènes sont conformes ; jeux de référence identiques (reference.sh, 6000 images).
+kronos-run : si le cœur ne rend plus d'image pendant 6 images, la capture prend la dernière.

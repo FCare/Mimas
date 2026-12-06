@@ -231,8 +231,13 @@ int main(int argc, char** argv) {
             banc_attente = 3;
           }
           if (banc_attente > 1) --banc_attente;
-          // Le cœur saute parfois une image : on attend la première image valide.
-          if (banc_capture && banc_attente == 1 && host.frame_valid()) {
+          // Le cœur saute parfois une image : on attend la première image valide. Écran éteint, le cœur ne
+          // rend plus d'image (le frontal garde la dernière) : après 6 images sans image valide, on prend
+          // la dernière image rendue.
+          static unsigned sans_image = 0;
+          if (banc_capture && banc_attente == 1 && !host.frame_valid()) ++sans_image; else sans_image = 0;
+          if (banc_capture && banc_attente == 1 && (host.frame_valid() || sans_image > 6)) {
+            sans_image = 0;
             banc_attente = 0;
             write_ppm(banc + ".scene-" + std::to_string(banc_capture) + ".ppm", host.read_rgb(), host.frame_width(), host.frame_height());
             // Image attendue de la scène, calculée par le programme de test (en-tête de 60 octets, puis plages).

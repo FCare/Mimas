@@ -747,6 +747,9 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   cache et du bus hors des sauvegardes. À FAIRE : le dynarec a perdu une partie de son avance
   (succès de cache des instructions et des données traités par appel de fonction).
 
+- Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
+  dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
+  BDCLMD 0 et 1 conformes ; jeux de référence identiques.
 - SMPC (6 décembre, demande de Francois) : SR après INTBACK reporte les modes des ports P2MD et P1MD
   d'IREG1 (Kronos les prenait d'IREG0, et pas du tout pour un INTBACK des périphériques seuls) ;
   vérifié par le banc matériel (`MANETTES 0 OCTET SR`).
