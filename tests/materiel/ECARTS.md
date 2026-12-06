@@ -700,3 +700,6 @@ Trois scènes `K CRAM ...` (CRKTE, CRAM mode 1, coefficients d'un mot dans la se
 lus à chaque point), attendu du VDP2 de MiSTer simulé : ce chemin du cœur (`CT_CRAM_Q`) ne passe pas par
 la validation `RBG_CT_EN` qui bloque les tables en VRAM, et l'image rendue suit bien la table. Kronos
 s'en écarte sur tout l'écran (62 000 à 69 000 points).
+Une quatrième, `K CRAM COULEUR DE LIGNE` (KLCE, coefficients de deux mots dont les bits 30-24 donnent le
+bas de l'adresse de la couleur de ligne, écran de couleur de ligne et calcul de couleur sous RBG0) :
+Kronos en écart sur tout l'écran.

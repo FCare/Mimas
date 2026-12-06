@@ -786,6 +786,9 @@ void tests_plans(void) {
         // la couvre pas, attendu du VDP2 de MiSTer simulé
         {"K CRAM 1 MOT", 0x03, 1, 0, 0, 0, 1}, {"K CRAM 1 MOT KX", 0x07, 1, 0, 0, 0, 1},
         {"K CRAM TRANSPARENCE", 0x03, 1, 1, 0, 0, 1},
+        // couleur de ligne tirée des coefficients (KLCE, deux mots : bits 30-24 = bas de l'adresse de la
+        // couleur de ligne), écran de couleur de ligne inséré sous RBG0 avec calcul de couleur
+        {"K CRAM COULEUR DE LIGNE", 0x11, 1, 0, 0, 0, 2},
       };
       static const s32 puissances[8] = {K / 2, K, 2 * K, K / 4, K, K, 2 * K, K / 2};
       for (k = 0; k < sizeof c / sizeof c[0]; k++) {
@@ -815,7 +818,8 @@ void tests_plans(void) {
             else REG32(VRAM2 + 0x60000 + i * 4) = (m << 31) | (((h >> 8) & 0x3FF) << 8);
           } else {
             u32 v = (u32)puissances[(h >> 8) & 7];
-            if (c[k].cram) REG16(CRAM + 0x800 + i * 2) = (u16)((m << 15) | (v >> 6));
+            if (c[k].cram == 2) { if (i < 512) REG32(CRAM + 0x800 + i * 4) = (m << 31) | ((h & 0x7F) << 24) | v; }
+            else if (c[k].cram) REG16(CRAM + 0x800 + i * 2) = (u16)((m << 15) | (v >> 6));
             else if (un_mot) REG16(VRAM2 + 0x60000 + i * 2) = (u16)((m << 15) | (v >> 6));
             else REG32(VRAM2 + 0x60000 + i * 4) = (m << 31) | v;
           }
@@ -839,11 +843,18 @@ void tests_plans(void) {
         v2w(0x20, 0x1010);                                        // RBG0, point 0 opaque : seuls les coefficients rendent transparent
         for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
         nom[i] = 0;
+        if (c[k].cram == 2) {
+          for (i = 0; i < 224; i++) REG16(VRAM2 + 0x61000 + i * 2) = (u16)(0x0080 | (hasard() & 0x380));   // table de couleur de ligne
+          v2w(0xA8, 0x8003); v2w(0xAA, 0x0800);                   // LCTA : 0x61000, une par ligne
+          v2w(0xE8, 0x0010);                                      // LNCLEN : RBG0
+          v2w(0xEC, 0x0010); v2w(0x10C, 0x000C); v2w(0x10E, 0x0008);   // calcul de couleur de RBG0, rapports
+        }
         if (c[k].cram) { sc_modele_sim(nom, "VDP2 6.4"); mode_cram = -1; }
         else sc_modele(nom, "VDP2 6.4");
         scene++;
       }
       v2w(0xB4, 0); v2w(0xB6, 0); v2w(0xD6, 0);
+      v2w(0xA8, 0); v2w(0xAA, 0); v2w(0xE8, 0); v2w(0xEC, 0); v2w(0x10C, 0); v2w(0x10E, 0);
       for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
     }
     // ---- RBG1 (6.2) : toujours le jeu B, registres de NBG0 ; RBG0 garde le jeu A. Banques fixées par
