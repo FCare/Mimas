@@ -658,7 +658,20 @@ Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé 
   la mémoire seulement après les pas impairs, mot lu converti à IWT selon le NOFL d'il y a
   deux pas, écriture qui charge le mot lu (PROVISOIRE), lecture repliée au-delà de 40000H
   mots, instruction armée par son dernier mot (DSP_MPRO_SET). Mednafen diffère maintenant.
-- **Sauvegardes** : section SCSP version 2 (`docs/SAVESTATE.md`).
+- **Sauvegardes** : section SCSP version 2 (`docs/SAVESTATE.md`) ; `savestate.sh` : VF2 et
+  Guardian Heroes identiques sur 300 images après chargement, aller-retour identique.
+- **Non-régression** (6000 images, contre la base d75bd894e) : NiGHTS, Daytona, Guardian Heroes,
+  Sega Rally, Virtual Hydlide, Alone in the Dark identiques ; VF2 (démo de combat, l'horloge du
+  combat décalée d'une image à partir de l'image 2500, même scène : planche
+  `~/workspace/kronos-deps/captures/son-68k-vf2-avant-apres.png`) et 3D Baseball (seule
+  l'image 6000 diffère, un joueur à une image d'écart : `son-68k-3dbaseball-avant-apres.png`)
+  décalés, dans les deux modes (exact et horizons) : l'effet vient des minuteries, des
+  interruptions ou du 68000, pas du rattrapage. Le son change sur tous les jeux.
+- **Banc matériel** (NTSC) : 1276 conformes sur 1384 contre 1278 pour la base ; seules
+  différences : MINUTERIE A TIM FE CTL 3 et TIM F8 CTL 7 passent en écart (le manuel compte
+  FFH - TIM cycles, MiSTer et Mednafen d'accord en comptent un de plus : écart à la doc
+  justifié, à reporter dans l'attendu du banc par le fil qui le tient) et FRT TICS PAR IMAGE
+  (relevé, 1 tic).
 
 ## En cours
 
