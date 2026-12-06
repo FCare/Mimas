@@ -145,7 +145,7 @@ refus est la liste de ce qui reste.
 | V2-4 | Défilement par ligne, zoom par ligne, défilement par colonne | fait (33 scènes, 15 écarts expliqués) |
 | V2-5 | Calcul de couleur dans le modèle (rapport, addition, par le dessus ou le dessous, étendu, fenêtre de calcul), décalage de couleur, ombres, croisés avec trois plans à contenu et des sprites | fait (26 scènes, 4 écarts) ; gradation, écran de ligne et fond par ligne faits le 5 décembre (17 scènes) |
 | V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale, calcul par le bit de CRAM | fait en cellules (11 scènes, 7 écarts de quelques cellules) et en bitmap (7 scènes, bits BMPR et BMCC de BMPNA, conformes) |
-| V2-7 | Sprites : types 8 à F, RVB et palette mêlés dans le modèle, conditions de calcul de couleur | fait côté VDP2 (15 scènes) ; reste le vrai tampon 8 bits du VDP1 (V1-3) |
+| V2-7 | Sprites : types 8 à F, RVB et palette mêlés dans le modèle, conditions de calcul de couleur | fait côté VDP2 (15 scènes) ; tampon 8 bits du VDP1 affiché : voir V1-3 |
 | V2-8 | RBG0 et RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres, 16 plans | première partie faite : RBG0 en cellules, paramètres A et B, transformations exactes, dépassements, tailles de plan (27 scènes). Deuxième partie faite : tables de coefficients, modes 2 et 3 (15 scènes). RBG1 (24 scènes) et RBG0 en bitmap (18 scènes) faits. Faits ensuite : coefficients en CRAM (`K CRAM`), couleur de ligne tirée des coefficients (KLCE), motif de dépassement, angles quelconques et perspective (`R ANGLE`, `R PERSPECTIVE`) |
 | V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | fait en partie (16 scènes : 352, 640, 704 points, 240 lignes, entrelacés simple et double densité, fenêtres ; kronos-run capturait déjà ces tailles) ; 256 lignes faites sur le disque PAL (`lancer.sh --pal`) ; sprites en double densité faits (3 scènes) ; BDCLMD fait (écran éteint) ; reste le moniteur exclusif |
 | V2-10 | Cycles d'accès VRAM : plans éteints ou dégradés quand les accès manquent | commencé : 9 scènes `CY ...` avec pour attendu le VDP2 du cœur MiSTer simulé (`modele/vdp2_mister`) ; contrôle croisé de la simulation et du modèle sur toutes les scènes (463 sur 552 identiques, écarts listés dans ECARTS.md) |
@@ -181,7 +181,7 @@ dans trois routines en assembleur alignées sur l'entrée 0 ; tout le reste se f
 | Bit OD ; éteindre le cache ne le vide pas | 8.2 | fait |
 | TAS | 8.4.4 | fait |
 | Mode deux voies | 8.5.4 | fait |
-| Bit ID et instructions en cache, indépendance des deux processeurs, coût d'un défaut | 8.2, 8.4.1 | à faire |
+| Bit ID et instructions en cache, indépendance des deux processeurs, coût d'un défaut | 8.2, 8.4.1, 8.5.3 | bit ID fait (4) ; deux caches indépendants faits avec l'esclave (`rom/esclave.c`, 3) ; coût d'un défaut sans attendu (il dépend de la mémoire de la Saturn, que le manuel du SH7604 ne donne pas) |
 
 ## Tickets de FCare/Kronos
 

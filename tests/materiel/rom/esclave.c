@@ -13,10 +13,13 @@
 #define DVCR     REG32(0xFFFFFF08)
 #define FTCSR    REG8(0xFFFFFE11)
 #define MINIT    REG16(0x21000000)
+#define CCR      REG8(0xFFFFFE92)
+// donnée de l'essai des deux caches : entrée 31H, hors de celles du code de l'esclave le plus souvent
+#define X_CACHE  (0x060C0000u + (0x31u << 4))
 #define SINIT    REG16(0x21800000)
 
 // échanges entre les deux processeurs, lus et écrits hors cache (adresse + 20000000H)
-enum { E_DEPARTS, E_BCR1, E_DIVU, E_PRET, E_ICF, E_ICF_APRES, E_GO, E_ICF_SINIT, E_COMPTEUR, E_N };
+enum { E_DEPARTS, E_BCR1, E_DIVU, E_PRET, E_ICF, E_ICF_APRES, E_GO, E_ICF_SINIT, E_COMPTEUR, E_CMD, E_FAIT, E_LU, E_N };
 static volatile u32 echanges[E_N];
 #define E(i) (*(volatile u32 *)(((u32)&echanges[(i)]) | 0x20000000u))
 
@@ -57,6 +60,22 @@ void esclave_principal(void) {
   SINIT = 0xFFFF;
   for (i = 0; i < 100; i++) {}
   E(E_ICF_SINIT) = FTCSR & 0x80;
+  // cache de l'esclave (SH7604 8.5.3 : chaque processeur a le sien, sans espionnage du bus) :
+  // 1 purge et lecture cachée, 2 relecture cachée, 3 purge associative de la ligne et relecture
+  {
+    u32 ccr = CCR, c, fait = 0;
+    for (i = 0; i < ATTENTE * 4 && fait < 3; i++) {
+      c = E(E_CMD);
+      if (c == fait + 1) {
+        if (c == 1) { CCR = 0; CCR = 0x10; CCR = 0x01; }
+        if (c == 3) REG32(0x40000000u | X_CACHE) = 0;
+        E(E_LU) = REG32(X_CACHE);
+        E(E_FAIT) = c;
+        fait = c;
+      }
+    }
+    CCR = (u8)(ccr & ~0x10);
+  }
   for (;;) E(E_COMPTEUR) = E(E_COMPTEUR) + 1;
 }
 
@@ -106,6 +125,21 @@ void tests_esclave(void) {
   if (FTCSR & 0x80) FTCSR = (u8)(FTCSR & ~0x80);
   attend(10000);
   bm_verifie("SINIT LAISSE L'ESCLAVE", 0, E(E_ICF_SINIT));
+  // deux caches indépendants : l'esclave garde sa copie quand le maître écrit hors cache et purge le sien
+  bm_ref("SH7604 8.5.3");
+  REG32(X_CACHE | 0x20000000u) = 0x5A5A0001u;
+  E(E_CMD) = 1;
+  for (i = 0; i < ATTENTE && E(E_FAIT) != 1; i++) {}
+  bm_verifie("ESCLAVE : LECTURE CACHEE", 0x5A5A0001u, E(E_LU));
+  REG32(X_CACHE | 0x20000000u) = 0x5A5A0002u;
+  { u8 c = CCR; CCR = (u8)((c & ~0x01) | 0x10); CCR = c; }   // purge du cache du maître
+  E(E_CMD) = 2;
+  for (i = 0; i < ATTENTE && E(E_FAIT) != 2; i++) {}
+  bm_verifie("ESCLAVE GARDE SA COPIE", 0x5A5A0001u, E(E_LU));
+  E(E_CMD) = 3;
+  for (i = 0; i < ATTENTE && E(E_FAIT) != 3; i++) {}
+  bm_verifie("ESCLAVE APRES SA PURGE", 0x5A5A0002u, E(E_LU));
+  bm_ref("SCU SINIT");
   // l'esclave tourne ; SSHOFF l'arrête ; SSHON le relance depuis son entrée
   bm_ref("SMPC SSHOFF");
   a = E(E_COMPTEUR); attend(20000); b = E(E_COMPTEUR);

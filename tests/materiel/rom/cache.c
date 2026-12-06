@@ -203,5 +203,21 @@ void tests_cache(void) {
     bm_verifie("CODE, CACHE ETEINT : MEMOIRE", 5, cp_appel(code, CCR, 0x00));
   }
 
+  // Bit ID (8.2) : les instructions ne remplacent plus de ligne ; les données si
+  bm_ref("SH7604 8.2 ID");
+  {
+    const u32 code = 0x060C0000u + (0x20u << 4);
+    REG32(HORS(code)) = 0xE006000Bu;
+    REG32(HORS(code) + 4) = 0x00090009u;
+    purge();
+    bm_verifie("ID : CODE EXECUTE", 6, cp_appel(code, CCR, 0x03));
+    REG32(HORS(code)) = 0xE007000Bu;
+    bm_verifie("ID : CODE NON GARDE", 7, cp_appel(code, CCR, 0x03));
+    REG32(HORS(A(0))) = 0x66666666u;
+    purge();
+    bm_verifie("ID : DONNEE LUE", 0x66666666u, cp_lit(A(0), CCR, 0x03));
+    bm_verifie("ID : DONNEE GARDEE", 3, voie(A(0)));
+  }
+
   purge();
 }
