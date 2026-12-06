@@ -361,7 +361,6 @@ static const char kNbgBody[] =
     "  bool mosaic = ((mz >> n) & 1u) != 0u;\n"
     "  if (mosaic) { x -= x % (((mz >> 8) & 15u) + 1u); y -= y % (((mz >> 12) & 15u) + 1u); }\n"
     "  uint X, Y, hpx = x, sxi;\n"
-    "  uint qj = 8u;\n"
     "  bool lscroll = false;\n"
     "  if (n < 2u) {\n"
     /* 5.2 : coordonnée affichée = incrément x compteur + défilement (8 bits de fraction) */
@@ -394,20 +393,6 @@ static const char kNbgBody[] =
     "    hpx = (zx * x) >> 8;\n"
     "    X = (sx + zx * x) >> 8;\n"
     "    Y = (sy + zy * since) >> 8;\n"
-    /* ÉCART À LA DOC, aligné sur le cœur MiSTer par décision de Francois (6 décembre 2026) : en
-       réduction au quart (ZMCTL), 16 couleurs, chaque groupe de 8 points d'écran lit les noms de
-       motif des cellules j = 0 à 3 comptées depuis la cellule du premier point, rangés aux places 0,
-       4, 2, 6 (VDP2.sv 2336) ; les données de la cellule j = 2 prennent la palette, le retournement
-       horizontal, la priorité et le calcul de couleur de la place 4, soit de la cellule j = 1 (VDP2.sv
-       2501-2504 pour NBG0, 2401-2405 pour NBG1). C'est probablement une erreur d'indice de MiSTer
-       (code partagé avec la réduction à la moitié en 256 couleurs, où la place 4 est juste) ; le
-       manuel et Mednafen afficheraient la cellule lue. Sur NBG1, avec les accès aux motifs en T0, T1,
-       T2, T7 (scènes du banc), la cellule j = 3 n'est pas affichée. Vérifié au point près sur les 8
-       scènes Z ... X400 et X2AB du banc matériel. */
-    "    if (((R(0x98u) >> (n * 8u)) & 2u) != 0u && colors == 0u && bitmap == 0u) {\n"
-    "      qj = (X >> 3) - (((sx + zx * (x & ~7u)) >> 8) >> 3);\n"
-    "      if (n == 1u && qj == 3u) return vec4(0.0);\n"
-    "    }\n"
     "  } else {\n"
     "    sxi = R(n == 2u ? 0x90u : 0x94u) & 0x7FFu;\n"
     "    X = sxi + x;\n"
@@ -444,10 +429,6 @@ static const char kNbgBody[] =
     "    uint mot = v16(pn), mot2 = 0u, car, hf, vf;\n"
     "    if (!one) mot2 = v16(pn + 2u);\n"
     "    pname(pncn, big, colors, one, mot, mot2, car, pal, hf, vf, spr, scc);\n"
-    "    if (qj == 2u) {\n"
-    "      uint pa = pnadr(n, X - 8u, Y, big, pncn), ca, va;\n"
-    "      pname(pncn, big, colors, one, v16(pa), one ? 0u : v16(pa + 2u), ca, pal, hf, va, spr, scc);\n"
-    "    }\n"
     "    uint pm = pw - 1u;\n"
     "    X &= pm; Y &= pm;\n"
     "    if (hf != 0u) X = pm - X;\n"
