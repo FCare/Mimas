@@ -26,6 +26,7 @@
 "layout(std430, binding = 6) buffer CU { uint cursor[]; };\n" \
 "layout(std430, binding = 7) buffer BS { uint blocks[]; };\n" \
 "layout(rgba8, binding = 8) uniform image2D fb;\n" \
+"layout(std430, binding = 9) buffer GR { uint nbig; uint big[]; };\n" \
 "layout(push_constant) uniform P { uint nlines; uint cap; uint tvm; uint nwords; } pc;\n" \
 "uint mk(uint v, int b) { return v & ((1u << b) - 1u); }\n" \
 "int sx(uint v, int b) { return int(v << (32 - b)) >> (32 - b); }\n" \
@@ -262,10 +263,46 @@
 "  if (i < pc.nwords) offsets[i] += blocks[i >> 10];\n" \
 "}\n"
 
-/* Résolution : une invocation par mot du tampon. */
+/* Résolution. Seuls la demi-transparence, l'ombre et MSB On lisent le fond (CCB bit 0, MON) :
+   en 16 bits, on part de la dernière écriture qui ne le lit pas (sa valeur ne dépend que d'elle)
+   et on n'ordonne que celles qui la suivent. Jusqu'à 32, l'invocation du mot les trie elle-même ;
+   au-delà, le mot passe à la passe VDP1X_GLSL_GROS (un groupe par mot, tri en mémoire partagée).
+   Clé d'une écriture : rang de la ligne (16 bits) << 14 | rang dans la ligne. */
+#define VDP1X_GLSL_RESOL_COMMUN \
+"uint rd(ivec2 p) { vec4 v = imageLoad(fb, p); return uint(v.r * 255.0 + 0.5) | (uint(v.g * 255.0 + 0.5) << 8); }\n" \
+"uint cle(uint j) { return (frags[j * 3u] << 14) | frags[j * 3u + 1u]; }\n" \
+"bool opaque(uint j) { uint pm = cmds[lines[frags[j * 3u] * 40u] * 22u + 1u]; return (pm & 0x8001u) == 0u; }\n" \
+"uint appliquer(uint j, uint fond, bool octets) {\n" \
+"  uint pay = frags[j * 3u + 2u];\n" \
+"  uint pmod = cmds[lines[frags[j * 3u] * 40u] * 22u + 1u];\n" \
+"  uint mon = (pmod >> 15) & 1u, ccb = pmod & 7u, orig = pay & 0xFFFFu, gour = (pay >> 16) & 0x7FFFu, xp = pay >> 31;\n" \
+"  uint calc = mon != 0u ? fond : (!octets ? color_calc(orig, fond, gour, ccb) : orig), d, wb;\n" \
+"  if (!octets) { d = calc | (mon << 15); wb = 3u; }\n" \
+"  else { d = ((calc & 0xFFu) << 8) | (calc & 0xFFu) | (mon << 15); wb = (((xp ^ 1u) << 1) | xp) | (mon != 0u ? 3u : 0u); }\n" \
+"  if ((wb & 2u) != 0u) fond = (fond & 0x00FFu) | (d & 0xFF00u);\n" \
+"  if ((wb & 1u) != 0u) fond = (fond & 0xFF00u) | (d & 0x00FFu);\n" \
+"  return fond;\n" \
+"}\n" \
+"bool pixels(uint w, out ivec2 p0, out ivec2 p1) {\n" \
+"  uint tvm = pc.tvm & 7u;\n" \
+"  if ((tvm & 1u) == 0u) { p0 = ivec2(int(w & 511u), int(w >> 9)); p1 = p0; return true; }\n" \
+"  uint y = (tvm & 3u) == 1u ? (w >> 9) : (w >> 8), xw = (tvm & 3u) == 1u ? (w & 511u) : (w & 255u);\n" \
+"  p0 = ivec2(int(xw * 2u), int(y)); p1 = ivec2(int(xw * 2u + 1u), int(y));\n" \
+"  ivec2 sz = imageSize(fb);\n" \
+"  return p1.x < sz.x && p1.y < sz.y;\n" \
+"}\n" \
+"uint lire(ivec2 p0, ivec2 p1, bool octets) { return !octets ? rd(p0) : (((rd(p0) & 0xFFu) << 8) | (rd(p1) & 0xFFu)); }\n" \
+"void ecrire(ivec2 p0, ivec2 p1, bool octets, uint fond) {\n" \
+"  if (!octets) imageStore(fb, p0, vec4(float(fond & 0xFFu) / 255.0, float(fond >> 8) / 255.0, 0.0, 0.0));\n" \
+"  else {\n" \
+"    imageStore(fb, p0, vec4(float(fond >> 8) / 255.0, 0.0, 0.0, 0.0));\n" \
+"    imageStore(fb, p1, vec4(float(fond & 0xFFu) / 255.0, 0.0, 0.0, 0.0));\n" \
+"  }\n" \
+"}\n"
+
 #define VDP1X_GLSL_RESOLUTION \
 "layout(local_size_x = 64) in;\n" \
-"uint rd(ivec2 p) { vec4 v = imageLoad(fb, p); return uint(v.r * 255.0 + 0.5) | (uint(v.g * 255.0 + 0.5) << 8); }\n" \
+VDP1X_GLSL_RESOL_COMMUN \
 "void main() {\n" \
 "  uint w = gl_GlobalInvocationID.x;\n" \
 "  if (w >= pc.nwords) return;\n" \
@@ -273,44 +310,110 @@
 "  if (n == 0u) return;\n" \
 "  uint off = offsets[w];\n" \
 "  if (off + n > pc.cap) return;\n" \
-"  uint tvm = pc.tvm & 7u;\n" \
+"  bool octets = (pc.tvm & 1u) != 0u;\n" \
 "  ivec2 p0, p1;\n" \
-"  bool octets = (tvm & 1u) != 0u, dedans = true;\n" \
-"  uint fond;\n" \
-"  if (!octets) { p0 = ivec2(int(w & 511u), int(w >> 9)); fond = rd(p0); }\n" \
-"  else {\n" \
-"    uint y = (tvm & 3u) == 1u ? (w >> 9) : (w >> 8), xw = (tvm & 3u) == 1u ? (w & 511u) : (w & 255u);\n" \
-"    p0 = ivec2(int(xw * 2u), int(y)); p1 = ivec2(int(xw * 2u + 1u), int(y));\n" \
-"    ivec2 sz = imageSize(fb);\n" \
-"    dedans = p1.x < sz.x && p1.y < sz.y;\n" \
-"    if (!dedans) return;\n" \
-"    fond = ((rd(p0) & 0xFFu) << 8) | (rd(p1) & 0xFFu);\n" \
+"  if (!pixels(w, p0, p1)) return;\n" \
+"  uint fond = lire(p0, p1, octets);\n" \
+"  uint coupe = 0u, jc = 0u;\n" \
+"  bool a_coupe = false;\n" \
+"  if (!octets)\n" \
+"    for (uint j = off; j < off + n; j++)\n" \
+"      if (opaque(j)) { uint k = cle(j); if (!a_coupe || k > coupe) { coupe = k; jc = j; a_coupe = true; } }\n" \
+"  if (a_coupe) fond = appliquer(jc, fond, octets);\n" \
+"  uint ks[32], is[32], m = 0u;\n" \
+"  bool gros = false;\n" \
+"  for (uint j = off; j < off + n; j++) {\n" \
+"    uint k = cle(j);\n" \
+"    if (a_coupe && k <= coupe) continue;\n" \
+"    if (m == 32u) { gros = true; break; }\n" \
+"    uint i = m++;\n" \
+"    while (i > 0u && ks[i - 1u] > k) { ks[i] = ks[i - 1u]; is[i] = is[i - 1u]; i--; }\n" \
+"    ks[i] = k; is[i] = j;\n" \
 "  }\n" \
-"  uint dl = 0u, dr = 0u;\n" \
-"  bool premier = true;\n" \
-"  for (uint k = 0u; k < n; k++) {\n" \
-"    uint bi = 0xFFFFFFFFu, bl = 0xFFFFFFFFu, br = 0xFFFFFFFFu;\n" \
-"    for (uint j = 0u; j < n; j++) {\n" \
-"      uint fl = frags[(off + j) * 3u], fr = frags[(off + j) * 3u + 1u];\n" \
-"      bool apres = premier || fl > dl || (fl == dl && fr > dr);\n" \
-"      bool mieux = fl < bl || (fl == bl && fr < br);\n" \
-"      if (apres && mieux) { bi = j; bl = fl; br = fr; }\n" \
+"  if (gros) {\n" \
+"    /* plus de 32 écritures à ordonner : le fond (après la coupe) est rangé, la passe des\n" \
+"       gros mots fait le reste */\n" \
+"    ecrire(p0, p1, octets, fond);\n" \
+"    uint b = atomicAdd(nbig, 1u);\n" \
+"    big[b * 2u] = w; big[b * 2u + 1u] = a_coupe ? coupe + 1u : 0u;\n" \
+"    return;\n" \
+"  }\n" \
+"  for (uint i = 0u; i < m; i++) fond = appliquer(is[i], fond, octets);\n" \
+"  ecrire(p0, p1, octets, fond);\n" \
+"}\n"
+
+/* Gros mots : un groupe de 256 invocations par mot ; jusqu'à 2048 écritures triées (tri
+   bitonique en mémoire partagée), au-delà sélection du minimum suivant par réduction. */
+#define VDP1X_GLSL_GROS \
+"layout(local_size_x = 256) in;\n" \
+VDP1X_GLSL_RESOL_COMMUN \
+"shared uint sk[2048];\n" \
+"shared uint si[2048];\n" \
+"shared uint sm;\n" \
+"shared uint red_k[256];\n" \
+"shared uint red_i[256];\n" \
+"void main() {\n" \
+"  uint t = gl_LocalInvocationID.x;\n" \
+"  for (uint b = gl_WorkGroupID.x; b < nbig; b += gl_NumWorkGroups.x) {\n" \
+"    uint w = big[b * 2u], c1 = big[b * 2u + 1u];\n" \
+"    uint n = counts[w], off = offsets[w];\n" \
+"    bool octets = (pc.tvm & 1u) != 0u;\n" \
+"    ivec2 p0, p1;\n" \
+"    pixels(w, p0, p1);\n" \
+"    if (t == 0u) sm = 0u;\n" \
+"    barrier();\n" \
+"    for (uint j = off + t; j < off + n; j += 256u) {\n" \
+"      uint k = cle(j);\n" \
+"      if (c1 != 0u && k <= c1 - 1u) continue;\n" \
+"      uint i = atomicAdd(sm, 1u);\n" \
+"      if (i < 2048u) { sk[i] = k; si[i] = j; }\n" \
 "    }\n" \
-"    premier = false; dl = bl; dr = br;\n" \
-"    uint pay = frags[(off + bi) * 3u + 2u];\n" \
-"    uint c = lines[bl * 40u];\n" \
-"    uint pmod = cmds[c * 22u + 1u];\n" \
-"    uint mon = (pmod >> 15) & 1u, ccb = pmod & 7u, orig = pay & 0xFFFFu, gour = (pay >> 16) & 0x7FFFu, xp = pay >> 31;\n" \
-"    uint calc = mon != 0u ? fond : (!octets ? color_calc(orig, fond, gour, ccb) : orig), d, wb;\n" \
-"    if (!octets) { d = calc | (mon << 15); wb = 3u; }\n" \
-"    else { d = ((calc & 0xFFu) << 8) | (calc & 0xFFu) | (mon << 15); wb = (((xp ^ 1u) << 1) | xp) | (mon != 0u ? 3u : 0u); }\n" \
-"    if ((wb & 2u) != 0u) fond = (fond & 0x00FFu) | (d & 0xFF00u);\n" \
-"    if ((wb & 1u) != 0u) fond = (fond & 0xFF00u) | (d & 0x00FFu);\n" \
-"  }\n" \
-"  if (!octets) imageStore(fb, p0, vec4(float(fond & 0xFFu) / 255.0, float(fond >> 8) / 255.0, 0.0, 0.0));\n" \
-"  else {\n" \
-"    imageStore(fb, p0, vec4(float(fond >> 8) / 255.0, 0.0, 0.0, 0.0));\n" \
-"    imageStore(fb, p1, vec4(float(fond & 0xFFu) / 255.0, 0.0, 0.0, 0.0));\n" \
+"    barrier();\n" \
+"    uint m = sm;\n" \
+"    if (m <= 2048u) {\n" \
+"      uint p = 1u;\n" \
+"      while (p < m) p <<= 1;\n" \
+"      for (uint i = m + t; i < p; i += 256u) { sk[i] = 0xFFFFFFFFu; si[i] = 0u; }\n" \
+"      barrier();\n" \
+"      for (uint k2 = 2u; k2 <= p; k2 <<= 1)\n" \
+"        for (uint j2 = k2 >> 1; j2 > 0u; j2 >>= 1) {\n" \
+"          for (uint i = t; i < p; i += 256u) {\n" \
+"            uint l = i ^ j2;\n" \
+"            if (l > i) {\n" \
+"              bool asc = (i & k2) == 0u;\n" \
+"              if ((sk[i] > sk[l]) == asc) { uint a = sk[i]; sk[i] = sk[l]; sk[l] = a; a = si[i]; si[i] = si[l]; si[l] = a; }\n" \
+"            }\n" \
+"          }\n" \
+"          barrier();\n" \
+"        }\n" \
+"      if (t == 0u) {\n" \
+"        uint fond = lire(p0, p1, octets);\n" \
+"        for (uint i = 0u; i < m; i++) fond = appliquer(si[i], fond, octets);\n" \
+"        ecrire(p0, p1, octets, fond);\n" \
+"      }\n" \
+"    } else {\n" \
+"      uint fond = 0u, der = c1 != 0u ? c1 - 1u : 0u;\n" \
+"      bool premier = c1 == 0u;\n" \
+"      if (t == 0u) fond = lire(p0, p1, octets);\n" \
+"      for (uint e = 0u; e < m; e++) {\n" \
+"        uint bk = 0xFFFFFFFFu, bi = 0u;\n" \
+"        for (uint j = off + t; j < off + n; j += 256u) {\n" \
+"          uint k = cle(j);\n" \
+"          if ((premier || k > der) && k < bk) { bk = k; bi = j; }\n" \
+"        }\n" \
+"        red_k[t] = bk; red_i[t] = bi;\n" \
+"        barrier();\n" \
+"        for (uint s2 = 128u; s2 > 0u; s2 >>= 1) {\n" \
+"          if (t < s2 && red_k[t + s2] < red_k[t]) { red_k[t] = red_k[t + s2]; red_i[t] = red_i[t + s2]; }\n" \
+"          barrier();\n" \
+"        }\n" \
+"        der = red_k[0]; premier = false;\n" \
+"        if (t == 0u) fond = appliquer(red_i[0], fond, octets);\n" \
+"        barrier();\n" \
+"      }\n" \
+"      if (t == 0u) ecrire(p0, p1, octets, fond);\n" \
+"    }\n" \
+"    barrier();\n" \
 "  }\n" \
 "}\n"
 

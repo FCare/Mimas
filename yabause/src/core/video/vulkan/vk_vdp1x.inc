@@ -19,11 +19,11 @@
 typedef char vk1x_ligne_check[(sizeof(V1xLigne) == VK1X_LIGNE_MOTS * 4) ? 1 : -1];
 typedef char vk1x_cmd_check[(sizeof(V1xCmd) == VK1X_CMD_MOTS * 4) ? 1 : -1];
 
-enum { X_COMPTE = 0, X_SOMME1, X_SOMME2, X_SOMME3, X_DEPOT, X_RESOLUTION, X_NB };
+enum { X_COMPTE = 0, X_SOMME1, X_SOMME2, X_SOMME3, X_DEPOT, X_RESOLUTION, X_GROS, X_NB };
 
 static struct {
   int ready, failed;
-  Vk1Buffer cmds, lines, counts, offsets, frags, cursor, blocks;
+  Vk1Buffer cmds, lines, counts, offsets, frags, cursor, blocks, gros;
   VkDescriptorSetLayout set_layout;
   VkPipelineLayout layout;
   VkDescriptorPool pool;
@@ -44,7 +44,7 @@ static struct {
 typedef struct { u32 nlines, cap, tvm, nwords; } Vk1xPush;
 
 static VkPipeline vk1x_pipeline(int id) {
-  static const char* noms[X_NB] = {"VDP1X compte", "VDP1X somme 1", "VDP1X somme 2", "VDP1X somme 3", "VDP1X dépôt", "VDP1X résolution"};
+  static const char* noms[X_NB] = {"VDP1X compte", "VDP1X somme 1", "VDP1X somme 2", "VDP1X somme 3", "VDP1X dépôt", "VDP1X résolution", "VDP1X gros mots"};
   const char* corps;
   char* src;
   size_t n;
@@ -55,6 +55,7 @@ static VkPipeline vk1x_pipeline(int id) {
     case X_SOMME1: corps = VDP1X_GLSL_SOMME1; break;
     case X_SOMME2: corps = VDP1X_GLSL_SOMME2; break;
     case X_SOMME3: corps = VDP1X_GLSL_SOMME3; break;
+    case X_GROS: corps = VDP1X_GLSL_GROS; break;
     default: corps = VDP1X_GLSL_RESOLUTION; break;
   }
   n = strlen(VDP1X_GLSL_COMMUN) + strlen(corps) + 1;
@@ -86,10 +87,11 @@ static int vk1x_init(void) {
       !vk1_buffer(&X.lines, (VkDeviceSize)VK1X_LIGNES_MAX * sizeof(V1xLigne), su, dl) ||
       !vk1_buffer(&X.counts, VK1X_MOTS * 4, su, dl) || !vk1_buffer(&X.offsets, VK1X_MOTS * 4, su, dl) ||
       !vk1_buffer(&X.cursor, VK1X_MOTS * 4, su, dl) || !vk1_buffer(&X.blocks, 1024 * 4, su, dl) ||
-      !vk1_buffer(&X.frags, (VkDeviceSize)VK1X_FRAGS_MAX * 12, su, dl))
+      !vk1_buffer(&X.frags, (VkDeviceSize)VK1X_FRAGS_MAX * 12, su, dl) ||
+      !vk1_buffer(&X.gros, 4 + (VkDeviceSize)VK1X_MOTS * 8, su, dl))
     return 0;
   {
-    VkDescriptorSetLayoutBinding b[9];
+    VkDescriptorSetLayoutBinding b[10];
     for (int i = 0; i < 8; ++i) {
       b[i].binding = (uint32_t)i;
       b[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -102,8 +104,10 @@ static int vk1x_init(void) {
     b[8].descriptorCount = 1;
     b[8].stageFlags = cs;
     b[8].pImmutableSamplers = NULL;
+    b[9] = b[0];
+    b[9].binding = 9;
     VkDescriptorSetLayoutCreateInfo dli = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dli.bindingCount = 9;
+    dli.bindingCount = 10;
     dli.pBindings = b;
     vkCreateDescriptorSetLayout(g_vk.device, &dli, NULL, &X.set_layout);
     VkPushConstantRange pr = {cs, 0, sizeof(Vk1xPush)};
@@ -113,7 +117,7 @@ static int vk1x_init(void) {
     pli.pushConstantRangeCount = 1;
     pli.pPushConstantRanges = &pr;
     vkCreatePipelineLayout(g_vk.device, &pli, NULL, &X.layout);
-    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2}};
+    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 20}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2}};
     VkDescriptorPoolCreateInfo dpi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dpi.maxSets = 2;
     dpi.poolSizeCount = 2;
@@ -133,6 +137,7 @@ static int vk1x_init(void) {
       write_buffer(X.set[f], 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, X.frags.buffer, X.frags.size);
       write_buffer(X.set[f], 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, X.cursor.buffer, X.cursor.size);
       write_buffer(X.set[f], 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, X.blocks.buffer, X.blocks.size);
+      write_buffer(X.set[f], 9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, X.gros.buffer, X.gros.size);
     }
   }
   for (int i = 0; i < X_NB; ++i)
@@ -200,6 +205,7 @@ void vk1x_flush_lot(void) {
   cmd = begin()->cmd;
   vkCmdFillBuffer(cmd, X.counts.buffer, 0, VK_WHOLE_SIZE, 0);
   vkCmdFillBuffer(cmd, X.cursor.buffer, 0, VK_WHOLE_SIZE, 0);
+  vkCmdFillBuffer(cmd, X.gros.buffer, 0, 4, 0);
   barrier(cmd);
   pc.nlines = X.n_lines;
   pc.cap = VK1X_FRAGS_MAX;
@@ -221,6 +227,8 @@ void vk1x_flush_lot(void) {
   vk1x_disp(cmd, X_DEPOT, X.frame, &pc, (X.n_lines + 63) / 64);
   barrier(cmd);
   vk1x_disp(cmd, X_RESOLUTION, X.frame, &pc, VK1X_MOTS / 64);
+  barrier(cmd);
+  vk1x_disp(cmd, X_GROS, X.frame, &pc, 64);
   barrier(cmd);
   X.n_cmds = X.n_lines = 0;
   memset(X.blocs, 0, sizeof(X.blocs));
@@ -287,6 +295,7 @@ static void vk1x_deinit(void) {
   vk1_buffer_destroy(&X.frags);
   vk1_buffer_destroy(&X.cursor);
   vk1_buffer_destroy(&X.blocks);
+  vk1_buffer_destroy(&X.gros);
   free(X.lot_cmds);
   free(X.lot_lines);
   memset(&X, 0, sizeof(X));
