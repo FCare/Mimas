@@ -583,8 +583,11 @@ Delete Sector Data. Écarts de Kronos :
 - Sprites en double densité : le VDP1 trace une trame sur deux (DIE, DIL alterné à chaque trame) et le
   VDP2 les entrelace ; il faut une scène sur deux trames, côté modèle et côté simulation.
 - Manette dans le SMPC simulé : le programme du SMPC ne reconnaît pas la manette présentée par
-  `smpcsim` (ports lus F0H) ; il faut trouver ce qu'il attend des lignes TH, TR, TL au démarrage. En
-  attendant, les manettes sont vérifiées d'après le manuel.
+  `smpcsim` (ports lus F0H). Constaté : il pilote TH une seule fois au démarrage, puis plus jamais, même
+  pendant un INTBACK des périphériques, avec le retour vertical (INT2) et le bouton de reset (D3)
+  branchés. Piste : le SMPC_HLE de MiSTer ne lit les manettes qu'à un moment calculé d'après la durée
+  mesurée du retour vertical (INTBACK_OPTIM_TIME, INTBACK_NOT_OPTIM_TIME) ; le programme réel attend
+  sans doute une condition semblable. En attendant, les manettes sont vérifiées d'après le manuel.
 
 ## SCSP vu du SH-2 (6 décembre)
 
