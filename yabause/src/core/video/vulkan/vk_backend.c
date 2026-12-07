@@ -1108,6 +1108,9 @@ int VIDCSGenFrameBuffer(void) {
        moitié basse d'un tampon de 8 bits en haute résolution (banc : scènes H8) */
     g_rebuild = 0;
     _Ygl->needWinUpdate = 1;
+    /* les copies de relecture gardées ont la disposition de l'ancien mode (rangées de 512 ou 1024
+       points) : à relire (banc : V1 8 BITS DEFORMES après les scènes de rotation) */
+    _Ygl->vdp1fb_read_buf[0] = _Ygl->vdp1fb_read_buf[1] = NULL;
     return 0;
   }
   if (getenv("KRONOS_VK_TRACE")) YuiMsg("[vulkan] tampons VDP1 recréés (%dx%d)\n", _Ygl->vdp1width, _Ygl->vdp1height);
