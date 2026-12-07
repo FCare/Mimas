@@ -900,7 +900,11 @@ void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
       const uint32_t cthd = bprev1 ? prev1 : cthd_raw;
       const uint32_t cfth = bprev2 ? prev2 : cfth_raw;
       const int bok = sec.boken && crmd == 0;
-      const int rtsec = (sec.cc && !(crmd && thd.pal) && excc) || bok;
+      /* sprite en deuxième image : seul SPCCEN compte pour le calcul étendu, pas la condition de calcul
+         des sprites (relevé sur console, ticket 812 de Kronos, scène « T812 » du banc ; MiSTer prend la
+         condition : l'observation du matériel l'emporte) */
+      const int sec_cc = sec.couche == VDP2O_SPRITE ? (spccen && !ccw) : sec.cc;
+      const int rtsec = (sec_cc && !(crmd && thd.pal) && excc) || bok;
       const int rtthd = (thd.cc && fst.lcen && excc) || bok;
       if (!rtsec) csec = csec_raw;
       else if (!rtthd) csec = demi(csec_raw) + demi(cthd);

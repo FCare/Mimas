@@ -58,9 +58,9 @@ static const char kComposeExacte[] =
     "  if (swe) { v = wn != ((r & 0x10u) != 0u); et = et && v; ou = ou || v; }\n"
     "  return (r & 0x80u) != 0u ? et : ou;\n"
     "}\n"
-    "struct Px { bool on; uint prio; bool pal; uvec3 rgb; uint idx; bool cc; bool ccm3; uint ratio; bool coen; bool cosl; bool sd; bool lcen; bool boken; };\n"
+    "struct Px { bool on; uint prio; bool pal; uvec3 rgb; uint idx; bool cc; bool ccm3; uint ratio; bool coen; bool cosl; bool sd; bool lcen; bool boken; bool sp; bool spcce; };\n"
     "Px vide() { Px p; p.on = false; p.prio = 0u; p.pal = false; p.rgb = uvec3(0u); p.idx = 0u; p.cc = false; p.ccm3 = false; p.ratio = 0u;"
-    " p.coen = false; p.cosl = false; p.sd = false; p.lcen = false; p.boken = false; return p; }\n"
+    " p.coen = false; p.cosl = false; p.sd = false; p.lcen = false; p.boken = false; p.sp = false; p.spcce = false; return p; }\n"
     /* point d'un plan (n : bits des registres, 0 à 3 NBG, 4 RBG0) lu dans sa cible */
     "Px plan(vec4 t, uint n, uint x, bool wn, bool ccw, bool sdot, uint sprin) {\n"
     "  Px p = vide();\n"
@@ -157,6 +157,8 @@ static const char kComposeExacte[] =
     "  uint cs = (spctl >> 12) & 3u, cn = (spctl >> 8) & 7u;\n"
     "  sx.cc = (ccctl & 0x40u) != 0u && !ccw && (cs == 0u ? sprin <= cn : cs == 1u ? sprin == cn : cs == 2u ? sprin >= cn : true);\n"
     "  sx.ccm3 = cs == 3u;\n"
+    "  sx.sp = true;\n"
+    "  sx.spcce = (ccctl & 0x40u) != 0u && !ccw;\n"
     "  sx.ratio = (R(0x100u + (s.cc >> 1) * 2u) >> ((s.cc & 1u) * 8u)) & 31u;\n"
     "  sx.coen = (R(0x110u) & 0x40u) != 0u; sx.cosl = (R(0x112u) & 0x40u) != 0u;\n"
     "  sx.sd = s.sd;\n"
@@ -249,7 +251,10 @@ static const char kComposeExacte[] =
     "      if (x >= 2u) { Pile p2 = pile(x - 2u, y); if (p2.sec.boken) cfth = couleur(p2.sec, m2); }\n"
     "    }\n"
     "    bool bok = p.sec.boken && crmd == 0u;\n"
-    "    bool rtsec = (p.sec.cc && !(crmd != 0u && p.thd.pal) && excc) || bok;\n"
+    /* sprite en deuxième image : seul SPCCEN compte pour le calcul étendu, pas la condition de
+       calcul des sprites (relevé sur console, ticket 812 ; MiSTer prend la condition) */
+    "    bool sec_cc = p.sec.sp ? p.sec.spcce : p.sec.cc;\n"
+    "    bool rtsec = (sec_cc && !(crmd != 0u && p.thd.pal) && excc) || bok;\n"
     "    bool rtthd = (p.thd.cc && p.fst.lcen && excc) || bok;\n"
     "    if (!rtsec) csec = csecr;\n"
     "    else if (!rtthd) csec = (csecr >> 1) + (cthd >> 1);\n"
