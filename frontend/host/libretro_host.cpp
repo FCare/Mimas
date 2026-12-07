@@ -121,6 +121,12 @@ bool LibretroHost::load_game(const std::string& path, std::string* error) {
     return false;
   }
   api_->get_system_av_info(&av_);
+  // KRONOS_WAV=fichier.wav : enregistre toute la sortie son du cœur (un fichier par
+  // exécution ; un deuxième disque chargé dans la même exécution s'ajoute au même fichier).
+  if (const char* wav = std::getenv("KRONOS_WAV"); wav && *wav && !wav_.is_open()) {
+    if (!wav_.open(wav, static_cast<unsigned>(av_.timing.sample_rate + 0.5)))
+      std::fprintf(stderr, "kronos : impossible d'écrire %s\n", wav);
+  }
   if (hw_.context_type != RETRO_HW_CONTEXT_VULKAN) {
     if (error) *error = "le cœur n'a pas demandé de contexte Vulkan";
     return false;
@@ -297,10 +303,12 @@ void LibretroHost::video_cb(const void* data, unsigned w, unsigned h, size_t) {
 
 void LibretroHost::audio_sample_cb(int16_t l, int16_t r) {
   const int16_t s[2] = {l, r};
+  g_host->wav_.write(s, 1);
   if (g_host->audio_) g_host->audio_(s, 1);
 }
 
 size_t LibretroHost::audio_batch_cb(const int16_t* data, size_t frames) {
+  g_host->wav_.write(data, frames);
   if (g_host->audio_) g_host->audio_(data, frames);
   return frames;
 }
