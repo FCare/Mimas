@@ -888,12 +888,13 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   ou un Photo CD (photos une à une, diaporama ; Kodak Photo Sampler et un Portfolio vérifiés) ;
   menus des Video CD 2.0 (PSD : listes de lecture, de choix, de fin, segments, points d'entrée),
   chapitres. Vérifié aussi sur Flashdance et Crocodile Dundee II.
-- Carte : Lunar MPEG-ban ne gèle plus quand on appuie sur START pendant une vidéo (registre 06H du
-  décodeur, bit 14 « au repos », lu par AFH ; PROVISOIRE).
+- Carte : Lunar MPEG-ban ne gèle plus quand on appuie sur START pendant une vidéo : registres du
+  décodeur selon les sources de la bibliothèque MPEG de Sega (SBL 6.01) : 06H bit 14 = VBV vide,
+  1AH bits 12 et 13 = remises à zéro du VBV et du décodage.
 - Carte : flux d'une seule image (images fixes des menus) affiché ; transfert lancé dès qu'un
   secteur de fin est arrivé ; fin de flux aussi sur le bit EOF (PROVISOIRE).
-  Sécurité et codes de zone recopiés du BIOS de l'utilisateur. PROVISOIRE : BIOS v1.01 seul vérifié ;
-  son arrêté pendant la pause de la carte.
+  Sécurité et codes de zone recopiés du BIOS de l'utilisateur (BIOS v1.01 multinorme, États-Unis v1.00,
+  Europe, Japon v1.00 et v1.01 vérifiés). PROVISOIRE : son arrêté pendant la pause de la carte.
 - Fichiers .cue à un seul fichier pour plusieurs pistes (`cdbase.c`, `cd-libretro.c`) : les temps
   d'INDEX s'additionnaient d'une piste à l'autre (table des matières fausse après la piste 2) ;
   corrigé (temps comptés depuis le début du fichier, PREGAP ajoutés).
