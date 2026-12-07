@@ -1578,28 +1578,58 @@ extern void vk_cram_convert(const u8* cram, int mode, u32* buf);  /* ygl_state.c
 static u32* vk_cram_buf = NULL;                   /* rangées converties de l'image en cours */
 static int vk_cram_map[512];                      /* ligne de l'émulation -> rangée de vk_cram_buf */
 static int vk_cram_n = 0, vk_cram_lines = 0, vk_cram_mode = -1;
+/* CRAM changée pendant le tracé d'une rangée (banc : T CRAM MILIEU DE LIGNE) : la rangée prend la CRAM
+   d'avant la première écriture à gauche du point où elle tombe, la nouvelle à partir de ce point.
+   vk_cram_split[L] : rangée d'avant | (point << 16), point en points de la rangée, 0 sans coupure.
+   PROVISOIRE : une seule coupure par rangée (la première écriture). */
+static int vk_cram_split[512];
+static int vk_cram_cut_point = -1, vk_cram_cut_row = 0;
+
+/* Fil VDP2 : écriture en CRAM au point point de la rangée en cours, avant qu'elle ne soit faite dans
+   la copie (vk_vdp2_snap.c). */
+void vk_cram_midline(int point) {
+  if (vk_cram_cut_point >= 0 || vk_cram_n == 0 || !vk_cram_buf) return;
+  if (vk_cram_dirty && vk_cram_n < 512) {
+    /* écritures d'avant celle-ci, dans la même rangée : elles sont à gauche de la coupure */
+    vk_cram_convert(Vdp2ColorRam, vk_cram_mode, vk_cram_buf + 2048 * vk_cram_n);
+    vk_cram_n++;
+    vk_cram_dirty = 0;
+  }
+  vk_cram_cut_row = vk_cram_n - 1;
+  vk_cram_cut_point = point;
+}
 
 static void vk_cram_line(int L, int mode) {
   if (!vk_cram_buf) vk_cram_buf = (u32*)calloc(2048 * 512, 4);
-  if (L == 0) { vk_cram_n = 0; vk_cram_lines = 0; }
+  if (L == 0) { vk_cram_n = 0; vk_cram_lines = 0; vk_cram_cut_point = -1; }
   if (vk_cram_n == 0 || ((vk_cram_dirty || mode != vk_cram_mode) && vk_cram_n < 512)) {
     vk_cram_convert(Vdp2ColorRam, mode, vk_cram_buf + 2048 * vk_cram_n);
     vk_cram_n++;
     vk_cram_dirty = 0;
     vk_cram_mode = mode;
   }
-  if (L < 512) { vk_cram_map[L] = vk_cram_n - 1; vk_cram_lines = L + 1; }
+  if (L < 512) {
+    vk_cram_map[L] = vk_cram_n - 1;
+    vk_cram_lines = L + 1;
+    /* coupure en points de la rangée (haute résolution : deux par point du repère) */
+    const int p = vk_cram_cut_point > 0 ? vk_cram_cut_point << ((Vdp2Lines[L].TVMD & 2) ? 1 : 0) : 0;
+    vk_cram_split[L] = (L > 0 && p > 0 && vk_cram_cut_row != vk_cram_n - 1) ? (vk_cram_cut_row | (p << 16)) : 0;
+  }
+  vk_cram_cut_point = -1;
 }
 
 /* Fin d'image : la table de couleurs relevée devient celle du rendu ; sans relevé depuis la
    ligne 0, une seule rangée, d'après la CRAM de fin d'image. */
 static void vk_cram_apply(int captured, int mode) {
-  if (!captured || vk_cram_lines == 0) { vk_cram_n = 0; vk_cram_dirty = 1; vk_cram_line(0, mode); }
+  if (!captured || vk_cram_lines == 0) { vk_cram_n = 0; vk_cram_dirty = 1; vk_cram_line(0, mode); vk_cram_split[0] = 0; }
   YabThreadLock(_Ygl->crammutex);
   u32* t = _Ygl->cram_tex_buf;
   _Ygl->cram_tex_buf = vk_cram_buf;
   vk_cram_buf = t;
-  for (int i = 0; i < 512; ++i) _Ygl->colorRamIndexFull[i] = vk_cram_map[i < vk_cram_lines ? i : vk_cram_lines - 1];
+  for (int i = 0; i < 512; ++i) {
+    _Ygl->colorRamIndexFull[i] = vk_cram_map[i < vk_cram_lines ? i : vk_cram_lines - 1];
+    _Ygl->colorRamSplit[i] = i < vk_cram_lines ? vk_cram_split[i] : 0;
+  }
   _Ygl->colorRamIndex = vk_cram_n - 1;
   _Ygl->ColorRamNeedSync = 1;
   YabThreadUnLock(_Ygl->crammutex);

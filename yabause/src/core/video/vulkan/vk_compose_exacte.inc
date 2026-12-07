@@ -227,6 +227,9 @@ static const char kComposeExacte[] =
     "  g_word = g_base + 184u + ((dbl != 0 && (y & 1u) != 0u) ? 4u : 0u);\n"
     "  vec4 cl = texelFetch(s_color_map, ivec2(int(float(y) / pc.hratio), 0), 0);\n"
     "  g_row = (int(cl.g * 255.0 + 0.5) << 8) | int(cl.r * 255.0 + 0.5);\n"
+    "  { vec4 cs = texelFetch(s_color_map, ivec2(int(float(y) / pc.hratio), 1), 0);\n"
+    "    uint sp = (uint(cs.a * 255.0 + 0.5) << 8) | uint(cs.b * 255.0 + 0.5);\n"
+    "    if (x < sp) g_row = (int(cs.g * 255.0 + 0.5) << 8) | int(cs.r * 255.0 + 0.5); }\n"
     "  if ((R(0x00u) & 0x8000u) == 0u) {\n"
     /* affichage coupé : couleur du fond si BDCLMD, sinon noir */
     "    finalColor = (R(0x00u) & 0x100u) != 0u ? vec4(vec3(c555(regs[g_word + 3u])) / 255.0, 1.0) : vec4(0.0, 0.0, 0.0, 1.0);\n"
