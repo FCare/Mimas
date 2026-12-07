@@ -60,7 +60,6 @@ typedef struct {
 extern void vk1x_cmd(const V1xCmd* c);
 extern void vk1x_ligne(const V1xLigne* l);
 extern void vk1x_flush_lot(void);
-extern int vk1x_lot_vide(void);
 extern void vk1x_note_coupe_vram(void);
 extern int vk1x_vram_lue(u32 adr, int taille);
 

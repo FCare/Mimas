@@ -980,34 +980,6 @@ int LoadMDSTracks(const char *mds_filename, RFILE *iso_file, mds_session_struct 
             }
 
             filestream_seek(iso_file, footer.filename_offset, RETRO_VFS_SEEK_POSITION_START);
-#if 0
-            if (footer.is_widechar)
-            {
-               wchar_t filename[512];
-               wchar_t img_filename[512];
-               memset(img_filename, 0, 512 * sizeof(wchar_t));
-
-               if (fwscanf(iso_file, L"%512c", img_filename) != 1)
-               {
-                  YabSetError(YAB_ERR_FILEREAD, mds_filename);
-                  free(session->track);
-                  return -1;
-               }
-
-               if (wcsncmp(img_filename, L"*.", 2) == 0)
-               {
-                  wchar_t *ext;
-                  swprintf(filename, sizeof(filename)/sizeof(wchar_t), L"%S", mds_filename);
-                  ext = wcsrchr(filename, '.');
-                  wcscpy(ext, img_filename+1);
-               }
-               else
-                  wcscpy(filename, img_filename);
-               fp = filestream_open(filename, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
-            }
-            else
-            {
-#endif
                char filename[512];
                char img_filename[512];
                memset(img_filename, 0, 512);
@@ -1037,9 +1009,6 @@ int LoadMDSTracks(const char *mds_filename, RFILE *iso_file, mds_session_struct 
                   strcpy(filename, img_filename);
 
                fp = filestream_open(filename, RETRO_VFS_FILE_ACCESS_READ, RETRO_VFS_FILE_ACCESS_HINT_NONE);
-#if 0
-            }
-#endif
 
             if (fp == NULL)
             {

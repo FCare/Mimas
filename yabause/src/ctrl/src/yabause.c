@@ -729,34 +729,8 @@ void YabauseResetNoLoad(void) {
 
 int YabauseExec(void) {
   TRACE_EMULATOR("YabauseExec");
-#if 0
-	//automatically advance lag frames, this should be optional later
-	if (FrameAdvanceVariable > 0 && LagFrameFlag == 1){
-		FrameAdvanceVariable = NeedAdvance; //advance a frame
-		YabauseEmulate();
-		FrameAdvanceVariable = Paused; //pause next time
-		return(0);
-	}
-
-	if (FrameAdvanceVariable == Paused){
-		ScspMuteAudio(SCSP_MUTE_SYSTEM);
-		return(0);
-	}
-
-	if (FrameAdvanceVariable == NeedAdvance){  //advance a frame
-		FrameAdvanceVariable = Paused; //pause next time
-		ScspUnMuteAudio(SCSP_MUTE_SYSTEM);
-		YabauseEmulate();
-	}
-
-	if (FrameAdvanceVariable == RunNormal ) { //run normally
-		ScspUnMuteAudio(SCSP_MUTE_SYSTEM);
-		YabauseEmulate();
-	}
-#else
   // ScspUnMuteAudio(SCSP_MUTE_SYSTEM);
   YabauseEmulate();
-#endif
 	return 0;
 }
 

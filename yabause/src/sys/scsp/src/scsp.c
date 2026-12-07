@@ -115,9 +115,6 @@
 #endif
 
 
-#if 0
-#include "windows/aviout.h"
-#endif
 
 #ifdef PSP
 # include "psp/common.h"
@@ -870,51 +867,6 @@ void keyon(struct Slot * slot)
         slot->regs.sa &= 0xFFFFFE ;
       }
 
-#if 0
-      LOG("kx:%d kb:%d sbctl:%d ssctl:%d lpctl:%d pcm8b:%d"
-        " sa:%X lsa:%d, lea:%d d2r:%d d1r:%d hold:%d"
-        " ar:%d ls:%d krs:%d dl:%d rr:%d si:%d sd:%d tl:%X"
-        " mdl:%d mdxsl:%d mdysl:%d oct:%d fns:%d re:%d lfof:%d"
-        " plfows:%d plfos:%d alfows:%d alfos:%d isel:%d imxl:%d disdl:%d"
-        " dipan:%d efsdl:%d efpan:%d",
-        slot->regs.kx,
-        slot->regs.kb,
-        slot->regs.sbctl,
-        slot->regs.ssctl,
-        slot->regs.lpctl,
-        slot->regs.pcm8b,
-        slot->regs.sa,
-        slot->regs.lsa,
-        slot->regs.lea,
-        slot->regs.d2r,
-        slot->regs.d1r,
-        slot->regs.hold,
-        slot->regs.ar,
-        slot->regs.ls,
-        slot->regs.krs,
-        slot->regs.dl,
-        slot->regs.rr,
-        slot->regs.si,
-        slot->regs.sd,
-        slot->regs.tl,
-        slot->regs.mdl,
-        slot->regs.mdxsl,
-        slot->regs.mdysl,
-        slot->regs.oct,
-        slot->regs.fns,
-        slot->regs.re,
-        slot->regs.lfof,
-        slot->regs.plfows,
-        slot->regs.plfos,
-        slot->regs.alfows,
-        slot->regs.alfos,
-        slot->regs.isel,
-        slot->regs.imxl,
-        slot->regs.disdl,
-        slot->regs.dipan,
-        slot->regs.efsdl,
-        slot->regs.efpan);
-#endif
 
       if (new_scsp.debug_mode)
          scsp_debug_add_instrument(slot->regs.sa);
@@ -4569,15 +4521,6 @@ scsp_init (u8 *scsp_ram, void (*sint_hand)(u32), void (*mint_hand)(void))
       scsp_decay_rate[i] = scsp_decay_rate[63];
       scsp_null_rate[i - 64] = 0;
     }
-#if 0
-  for(i = 0; i < 96; i++)
-    {
-      SCSPLOG ("attack rate[%d] = %.8X -> %.8X\n", i, scsp_attack_rate[i],
-               scsp_attack_rate[i] >> SCSP_ENV_LB);
-      SCSPLOG ("decay rate[%d] = %.8X -> %.8X\n", i, scsp_decay_rate[i],
-               scsp_decay_rate[i] >> SCSP_ENV_LB);
-    }
-#endif
   for(i = 0; i < 256; i++)
     scsp_tl_table[i] = scsp_round(pow(10, ((double)i * -0.3762) / 20) * 1024.0);
 
@@ -5392,12 +5335,6 @@ void ScspOutputAudio(void)
     }
      scspsoundoutleft -= audiosize;
 
-#if 0
-     ScspConvert32uto16s(&scspchannel[0].data32[outstart],
-        &scspchannel[1].data32[outstart],
-        (s16 *)stereodata16, audiosize);
-     DRV_AviSoundUpdate(stereodata16, audiosize);
-#endif
 }
 }
 
@@ -5758,12 +5695,6 @@ void ScspExecAsync() {
     }
      scspsoundoutleft -= audiosize;
 
-#if 0
-     ScspConvert32uto16s(&scspchannel[0].data32[outstart],
-        &scspchannel[1].data32[outstart],
-        (s16 *)stereodata16, audiosize);
-     DRV_AviSoundUpdate(stereodata16, audiosize);
-#endif
 }
 
 #ifdef USE_SCSPMIDI

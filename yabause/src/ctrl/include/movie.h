@@ -63,7 +63,6 @@ extern int LagFrameFlag;
 extern int lagframecounter;
 extern char MovieStatus[40];
 extern char InputDisplayString[40];
-extern int FrameAdvanceVariable;
 
 #ifdef __cplusplus
 }

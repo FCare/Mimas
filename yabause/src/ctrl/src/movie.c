@@ -39,7 +39,6 @@ char MovieStatus[40];
 int framecounter;
 int lagframecounter;
 int LagFrameFlag;
-int FrameAdvanceVariable=0;
 
 int headersize=512;
 

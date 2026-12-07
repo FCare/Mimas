@@ -361,22 +361,6 @@ static void FASTCALL BiosRomMemoryWriteLong(SH2_struct *context, UNUSED u8* memo
 
 static u8 FASTCALL BupRamMemoryReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
 {
-#if 0
-  // maped memory is better
-  if (BupRam == NULL) {
-    if ((addr&0x0FFFFFFF) >= tweak_backup_file_addr) {
-      addr = (addr & 0x0FFFFFFF) - tweak_backup_file_addr;
-      if (addr >= tweak_backup_file_size) {
-        return 0;
-      }
-    }
-    else {
-      addr = (addr & 0xFFFF);
-    }
-    fseek(pbackup, addr, 0);
-    return fgetc(pbackup);
-  }
-#endif
   addr = addr & ((backup_file_size<<1) - 1);
   if (addr & 0x1) {
     return T1ReadByte(memory, addr>>1);
@@ -406,23 +390,6 @@ static u32 FASTCALL BupRamMemoryReadLong(SH2_struct *context, UNUSED u8* memory,
 //////////////////////////////////////////////////////////////////////////////
 static void FASTCALL BupRamMemoryWriteByte(SH2_struct *context, UNUSED u8* memory, u32 addr, u8 val)
 {
-#if 0
-  // maped memory is better
-  if (BupRam == NULL) {
-    if ((addr & 0x0FFFFFFF) >= tweak_backup_file_addr) {
-      addr = ((addr & 0x0FFFFFFF) - tweak_backup_file_addr)|0x01;
-    }else {
-      addr = (addr & 0xFFFF) | 0x1;
-    }
-    fseek(pbackup, addr, 0);
-    fputc(val, pbackup);
-    fflush(pbackup);
-  }
-  else {
-    T1WriteByte(BupRam, (addr & 0xFFFF) | 0x1, val);
-    BupRamWritten = 1;
-  }
-#endif
   addr = addr & ((backup_file_size<<1) - 1);
   if (addr & 0x1) {
     T1WriteByte(memory, addr>>1, val);

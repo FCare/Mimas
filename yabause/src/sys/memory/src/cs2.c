@@ -617,20 +617,6 @@ int Cs2Init(int coreid, const char *cdpath, const char *mpegpath) {
      last = blckNb[i];
    }
 
-#if 0
-   // This stuff need to go elsewhere
-   // If Modem is connected, set the registers
-   if(Cs2Area->carttype == CART_NETLINK)
-   {
-      if ((ret = NetlinkInit(modemip, modemport)) != 0)
-         return ret;
-   }
-   else if (Cs2Area->carttype == CART_JAPMODEM)
-   {
-      if ((ret = JapModemInit(modemip, modemport)) != 0)
-         return ret;
-   }
-#endif
 
    if ((cdip = (ip_struct *) calloc(sizeof(ip_struct), 1)) == NULL)
       return -1;
@@ -699,13 +685,6 @@ void Cs2DeInit(void) {
          Cs2Area->cdi->DeInit();
       }
 
-#if 0
-      // This stuff need to go elsewhere
-      if(Cs2Area->carttype == CART_NETLINK)
-         NetlinkDeInit();
-      else if (Cs2Area->carttype == CART_JAPMODEM)
-         JapModemDeInit();
-#endif
 
       free(Cs2Area);
    }
@@ -1120,13 +1099,6 @@ static void Cs2Exec_unit(u32 timing) {
       Cs2SetIRQ(CDB_HIRQ_SCDQ);
    }
 
-#if 0
-   // This stuff need to go elsewhere
-   if(Cs2Area->carttype == CART_NETLINK)
-      NetlinkExec(timing);
-   else if (Cs2Area->carttype == CART_JAPMODEM)
-      JapModemExec(timing);
-#endif
 }
 
 void Cs2Exec(u32 timing) {
@@ -2364,14 +2336,6 @@ void Cs2CalculateActualSize(void) {
   u16 cassectoffset;
   u16 casnumsect;
 
-#if 0
-  if (Cs2Area->status == CDB_STAT_SEEK){
-	  Cs2Area->calcsize = CDC_ACTSIZ_ERR;
-	  doCDReport(Cs2Area->status);
-	  Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK;
-	  return;
-  }
-#endif
 
   cassectoffset = Cs2Area->reg.CR2;
   casbufno = Cs2Area->reg.CR3 >> 8;

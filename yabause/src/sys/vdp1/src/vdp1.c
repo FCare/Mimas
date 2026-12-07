@@ -1433,18 +1433,6 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
 
   if ((Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_IDLE) {
     FRAMELOG("Start vdp1 Draw %d(%d)\n", yabsys.LineCount, yabsys.DecilineCount);
-    #if 0
-    int newHash = EvaluateCmdListHash(regs);
-    // Breaks megamanX4
-    if (newHash == lastHash) {
-      #ifdef DEBUG_CMD_LIST
-      YuiMsg("Abort same command %x %x (%d) (%d)\n", newHash, lastHash, _Ygl->drawframe, yabsys.LineCount);
-      #endif
-      return;
-    }
-    lastHash = newHash;
-    YuiMsg("The last list is 0x%x (%d) (%d)\n", newHash, _Ygl->drawframe, yabsys.LineCount);
-    #endif
     #ifdef DEBUG_CMD_LIST
     debugCmdList();
     #endif
