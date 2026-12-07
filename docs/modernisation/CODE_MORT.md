@@ -28,17 +28,20 @@ peut y figurer quand le compilateur a prouvé la branche morte (`infoFile` de cd
 | Éditeur de liens | 805 sections retirées dans le cœur, dont 345 dans les sources de Kronos (le reste : bibliothèques tierces, pl_mpeg, Musashi) |
 | Fichiers | 1063 sources suivies jamais compilées ni incluses : 735 dans les dépendances de libchdr, 261 dans libretro-common, 28 sources de Kronos, le reste dans mini18n, nanovg, GLEW et Musashi |
 | cppcheck | 536 `unusedFunction`, dont 334 hors bibliothèques tierces (sh2_opcodes.c exclu : trop long pour cppcheck) |
-| clang-tidy | 42 fonctions inutilisées, 16 globales écrites jamais lues, 2454 includes superflus, 587 déclarations redondantes, 18 includes en double |
+| clang-tidy | 42 fonctions inutilisées, 16 globales écrites jamais lues, 587 déclarations redondantes, 18 includes en double ; misc-include-cleaner : 2454 remarques, dont 123 includes inutilisés (68 dans Kronos) et 2331 « aucun en-tête inclus directement ne fournit X » (à ajouter, pas à retirer) |
 
 ## Après nettoyage (même analyse)
 
 | Outil | Avant | Après |
 |---|---|---|
 | Sources jamais compilées ni incluses | 1063 | 5 (gardées : `m68k_in.c`, `m68kdasm.c`, `sh2dyn_a64.h`, `cdbase.c`, `debug.c`) |
-| Sections retirées par l'éditeur de liens (sources de Kronos) | 345 | 92 (gardées, voir plus bas) |
-| `-Wunused-function` / `-Wunused-variable` / `-Wunused-macros` | 38 / 117 / 49 | 20 / 27 / 35 |
-| cppcheck `unusedFunction` (hors tiers) | 334 | 184 |
-| clang-tidy déclarations redondantes | 587 | 238 |
+| Sections retirées par l'éditeur de liens (sources de Kronos) | 345 | 44 (gardées, voir plus bas) |
+| `-Wunused-function` / `-Wunused-variable` / `-Wunused-macros` | 38 / 117 / 49 | 16 / 27 / 32 |
+| cppcheck `unusedFunction` (hors tiers) | 334 | 169 |
+| clang-tidy déclarations redondantes | 587 | 226 |
+| Includes inutilisés (Kronos) | 68 | 7 (gardés, voir plus bas) |
+
+Chiffres « après » mesurés sur la branche rebasée sur modernisation 52abb180e.
 
 ## Lots (un commit chacun)
 
@@ -55,6 +58,14 @@ peut y figurer quand le compilateur a prouvé la branche morte (`infoFile` de cd
 7. Variables locales inutilisées.
 8. Prototypes sans définition, macros inutilisées.
 9. Includes en double.
+10. Cartouches modem (Netlink, modem japonais) : netlink.c, japmodem.c, sock.h, leurs cas dans cs0.c,
+    modemip/modemport, fils NETLINK* (décision de Francois du 7 décembre).
+11. Ancien moteur de voix du SCSP : scsp_update, table scsp_slot_update_p et ses 25 fonctions,
+    macros de rendu, accès aux registres de voix, déclenchement des notes, enveloppes, constantes
+    (décision de Francois). La structure slot_t et le SCSP exact ne sont pas touchés.
+12. Includes inutilisés (misc-include-cleaner, `outils/code-mort/includes.sh`) : 64 dans 32 fichiers,
+    puis opcode_functions_define.h, plus inclus par personne (décision de Francois). Vérifié en
+    remplaçant les includes par des lignes vides : objets identiques octet pour octet.
 
 ## Gardé volontairement
 
@@ -68,16 +79,13 @@ peut y figurer quand le compilateur a prouvé la branche morte (`infoFile` de cd
   les aides d'affichage de débogage (`showCPUState`, `trace_prog`, `printCommand`).
 - `ScuSendExternalInterrupt01..15` (famille d'interruptions externes, 00 et 12 servent).
 - Périphériques non branchés à libretro (pistolet, manches, souris).
-- netlink.c, japmodem.c et sock.h : cartouches modem, jamais initialisées depuis que leur appel
-  dans cs2.c est en `#if 0` (retiré au lot 5). **À décider par Francois** : les retirer en entier.
-- L'ancien moteur de voix du SCSP (`scsp_slot_update_*`, tables et enveloppes, `scsp_update`,
-  `scsp_slot_[sg]et_*`) : jamais atteint, mais imbriqué dans scsp.c ; **à retirer avec l'accord
-  de Francois** (ou par le fil du son).
 - Constantes qui décrivent le matériel (états du bloc CD, bits de la carte MPEG), table des
   paramètres de fréquence du SCSP, `MIN_STEP_RUN` (cité par les commentaires).
 - Variables locales écrites jamais lues et celles initialisées par un appel (`cylesPerLine`).
-- Les includes jugés superflus par `misc-include-cleaner` (environ 2450) : appliquer toucherait
-  presque tous les fichiers et entrerait en conflit avec les autres fils ; à décider.
+- Sept includes que misc-include-cleaner juge inutiles : `vk_snap_names.h` dans vdp1_compute.c,
+  vk_backend.c et vk_vdp1.c (en-tête de renommage : sans lui, un nom renommé lirait l'état vivant
+  au lieu de l'instantané) ; ceux de latence.cpp et cs2.c (sans eux, ces fichiers ne compilent pas :
+  l'outil ne voit pas l'usage par les macros).
 - Deux blocs `#if 0` qui documentent une disposition (champ `shift` du DSP du SCSP, bouton
   multicartouche ST-V).
 
@@ -90,7 +98,7 @@ peut y figurer quand le compilateur a prouvé la branche morte (`infoFile` de cd
   compilée avant ce nettoyage : l'option ne se lie pas, ni avant ni après.
 - `debug.c` n'est pas dans CMakeLists.txt : définir `DEBUG` casse l'édition de liens (déjà avant).
 
-## Non-régression (7 décembre 2026)
+## Non-régression des lots 1 à 9 (7 décembre 2026)
 
 Binaires du build CMake officiel ; base de comparaison : modernisation c1fd83c8c (plus les outils
 d'analyse), compilée de la même façon.
@@ -107,3 +115,17 @@ d'analyse), compilée de la même façon.
   interpréteur) : identiques, aller-retour identique.
 - Builds : CMake officiel (cœur, kronos, kronos-run, test-manettes), `make -C yabause/src/libretro`,
   lecteur VCD (en-tête de ROM inchangé), constructions des bancs.
+
+## Non-régression après les lots 10 à 12 et le rebase sur modernisation 52abb180e (7 décembre 2026, soir)
+
+Base de comparaison : modernisation 52abb180e compilée de la même façon (build CMake officiel).
+
+- 8 jeux, 6000 images : empreintes identiques à la base et à `empreintes-reference.txt`,
+  48 captures identiques octet pour octet.
+- Bancs : SH-2 (interpréteur et dynarec), ARM64 sous qemu (dynarec et interpréteur), SCU, DSP de la
+  SCU, DSP du SCSP, 68000, VDP1 (1000 sur 1000), carte MPEG (19 sur 19) : identiques à leur référence.
+- Banc matériel `--tout` : identique à la référence, NTSC 1860 vérifications, 1854 conformes ;
+  PAL 1869, 1863.
+- Sauvegardes d'état : 6 essais sur 6 identiques (VF2, Guardian Heroes, Daytona ; dynarec et
+  interpréteur).
+- Builds : CMake officiel, `make -C yabause/src/libretro`, lecteur VCD (en-tête inchangé), bancs.
