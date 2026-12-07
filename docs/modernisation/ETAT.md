@@ -778,6 +778,12 @@ la ligne du VDP2 commence à la déciligne 12 (`VLINE_STEP`, `yabause.c`), aprè
   conformes en 224 et 240 lignes ; scènes T conformes.
 - À FAIRE : trames de 262 et 263 lignes en entrelacé ; écran exclusif (HRESO 4 à 7) ; géométrie de la
   ligne (1817 cycles quel que soit le nombre de points).
+- Rendu (branche `cram-ligne`, 7 décembre 2026) : la CRAM par ligne est relevée par le fil VDP2 avec
+  les registres de la ligne, au HBLANK-IN (`vidcs.c`, `vk_cram_line`), et non plus au début de la ligne
+  précédente par le fil principal (`Vdp2StartVisibleLine`). Avec le changement de ligne après
+  HBLANK-IN, une écriture en CRAM tombait une rangée après les registres écrits au même moment (banc :
+  T CRAM LIGNE 112 et T CRAM 8 LIGNES, de nouveau conformes). 8 jeux de référence et 36 jeux
+  identiques au point près ; oracle sur 19 jeux : mêmes écarts qu'avant.
 
 ## Bus au cycle et étape D (branche `bus-cycle-exact`, 6 décembre 2026)
 
