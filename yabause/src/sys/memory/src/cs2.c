@@ -916,6 +916,16 @@ static int Cs2Exec_CMD_unit(u32 timing) {
 // un secteur de sous-code ; unités de 44 100 x 256 par seconde, un secteur en double vitesse = 75 264) ; sous la
 // borne du manuel matériel de Sega (accès moyen sur un tiers de course : 500 ms au plus). En microsecondes.
 static int cs2_recherche_pause;   /* commande Seek : l'état passe à PAUSE à la fin de la recherche */
+/* Recherche en cours : temps restant (µs x 3). Pendant une recherche, le bloc CD continue son rapport
+   périodique et lève SCDQ toutes les 16,7 ms (Mednafen, cdb.cpp : PeriodicIdleCounter compté quelle que
+   soit la phase du lecteur). Le GFS de la bibliothèque Sega attend SCDQ après le lancement d'une lecture
+   (lecteur Video CD de la carte MPEG) : sans ce rapport, la lecture abandonne et garde le lecteur réservé. */
+static u32 cs2_recherche_reste;
+static void cs2_recherche_debut(u32 us) {
+  cs2_recherche_reste = us * 3;
+  Cs2Area->_periodiccycles = 0;
+  Cs2Area->_periodictiming = cs2_recherche_reste < 50000 ? cs2_recherche_reste : 50000;
+}
 static u32 cs2_duree_recherche_us(u32 de, u32 vers) {
   long long d = (long long)vers - (long long)(de == 0xFFFFFFFF ? 150 : de);
   unsigned long long u = 255500ull + 12ull * 75264ull + (unsigned long long)(d < 0 ? -d : d) * (d < 0 ? 28u : 26u)
@@ -957,6 +967,7 @@ static void Cs2Exec_unit(u32 timing) {
 
    if (Cs2Area->_periodiccycles >= Cs2Area->_periodictiming)
    {
+      const u32 ecoule = Cs2Area->_periodictiming;
       Cs2Area->_periodiccycles -= Cs2Area->_periodictiming;
 
       Cs2Area->_periodictiming = 0;
@@ -1066,6 +1077,12 @@ static void Cs2Exec_unit(u32 timing) {
          }
          case CDB_STAT_SEEK:
     		 {
+    			 if (cs2_recherche_reste > ecoule) {   /* recherche pas finie : rapport périodique seul */
+    				 cs2_recherche_reste -= ecoule;
+    				 Cs2Area->_periodictiming = cs2_recherche_reste < 50000 ? cs2_recherche_reste : 50000;
+    				 break;
+    			 }
+    			 cs2_recherche_reste = 0;
     			 if (cs2_recherche_pause) {   /* fin d'une commande Seek */
     				 cs2_recherche_pause = 0;
     				 setStatus(CDB_STAT_PAUSE);
@@ -1836,6 +1853,7 @@ void Cs2PlayDisc(void) {
     // Simulate a wait time - need for batman forever texture loading
     Cs2SetTiming(0); //Need a big delay to restart
     Cs2Area->_seekToStop = 0;
+    cs2_recherche_reste = 0;
   } else {
     // Calculate Seek time
     // A CD is 74 min = 74*4500 = 333000 FAD Max
@@ -1865,8 +1883,7 @@ void Cs2PlayDisc(void) {
     CDLOG("FAD and playendFad are separated from %f µm\n", abs(nbFAD-nbplayendFAD) * 1.6);
     (void)nbFAD; (void)nbplayendFAD;
     /* temps de recherche de la position courante à la position de départ (modèle de Mednafen) */
-    Cs2Area->_periodiccycles = 0;
-    Cs2Area->_periodictiming = cs2_duree_recherche_us(current_fad, Cs2Area->FAD) * 3;
+    cs2_recherche_debut(cs2_duree_recherche_us(current_fad, Cs2Area->FAD));
     cs2_recherche_pause = 0;
     CDLOG("Wait %d ms\n", Cs2Area->_periodictiming);
   }
@@ -1914,8 +1931,7 @@ void Cs2SeekDisc(void) {
       /* la recherche prend du temps : état SEEK, puis PAUSE à la fin (Cs2Exec_unit) */
       const u32 us = cs2_duree_recherche_us(Cs2Area->FAD, sdFAD);
       setStatus(CDB_STAT_SEEK);
-      Cs2Area->_periodiccycles = 0;
-      Cs2Area->_periodictiming = us * 3;
+      cs2_recherche_debut(us);
       cs2_recherche_pause = 1;
     }
     // piste qui contient le FAD demandé (la boucle d'avant prenait l'indice de la première entrée de la
@@ -4352,6 +4368,9 @@ void Cs2StateSync(StateIO *io) {
    ST8(io, c->_seekToStop); ST8(io, c->nextStatus);
 
    STS32(io, lastfad); ST16(io, group);
+   if (io->version >= 2) {   /* recherche en cours (section CS2 version 2) */
+      STS32(io, cs2_recherche_pause); ST32(io, cs2_recherche_reste);
+   }
 }
 
 u32 Cs2GetMasterStackAdress(){ if (cdip) return cdip->msh2stack; else return 0x6002000; }

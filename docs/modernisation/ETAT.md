@@ -877,8 +877,12 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
 - Homebrew `tests/mpeg/lancer.sh` : 19 vérifications conformes ; oracle = Vulkan (démo, intro de Lunar).
 - Sauvegarde en pleine vidéo : aller-retour identique, 300 images identiques après chargement.
 - Sans carte : 8 jeux de référence identiques (image et son).
-- Lecteur Video CD de la ROM (E2H, `KRONOS_MPEG_ROM`) : démarre et reconnaît un VCD fait par
-  `tests/mpeg/vcd.py`, mais attend après la connexion (pas de lecture du disque) : À FAIRE.
+- Lecteur Video CD de la ROM (E2H, `KRONOS_MPEG_ROM`) : joue le VCD de `tests/mpeg/vcd.py` seul
+  (Play, compteur, vidéo, Stop à la fin). Il attendait faute d'un rapport périodique du bloc CD
+  pendant les recherches : corrigé dans `cs2.c` (rapport et SCDQ toutes les 16,7 ms pendant une
+  recherche, comme Mednafen ; section `CS2` version 2). Sans carte : 6 jeux de référence identiques,
+  NiGHTS et Virtua Fighter 2 décalés dans le temps (temps des chargements), même niveau ; banc
+  matériel sans écart nouveau ; sauvegarde prise pendant une recherche : 600 images identiques.
 - À FAIRE : A7H-AAH (images fixes, tampon de secteurs), interpolation et flou, recherche d'image,
   lecteur Video CD maison (sans ROM).
 

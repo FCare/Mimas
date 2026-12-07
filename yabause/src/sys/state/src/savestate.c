@@ -67,7 +67,7 @@ static const Unit units[] = {
   {"SYS ", 2, YabauseStateSync, 1},   /* 2 : bus partagé des SH-2 (bus-cycle-exact) */
   {"MEM ", 1, MemoryStateSync, 1},
   {"CART", 1, CartStateSync, 1},
-  {"CS2 ", 1, Cs2StateSync, 1},
+  {"CS2 ", 2, Cs2StateSync, 1},   /* 2 : recherche en cours (rapport périodique pendant la recherche) */
   {"MPEG", 1, MpegCarteStateSync, 1},
   {"MSH2", 2, msh2_sync, 1},
   {"SSH2", 2, ssh2_sync, 1},

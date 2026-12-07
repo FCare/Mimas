@@ -49,9 +49,6 @@ Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sor
 - A7H-AAH (copies d'images et de secteurs, mode tampon de secteurs), image fixe : rejetées.
 - Interpolation et flou (A4H) ; recherche d'image (« picture search »).
 - Lecteur Video CD maison (quand pas de ROM).
-- Lecteur Video CD de la ROM : il démarre (menu, puis lecteur chargé par E2H) et reconnaît le VCD de
-  `tests/mpeg/vcd.py`, mais après sa connexion (9AH, recherche d'image) il ne lance pas la lecture
-  du disque : cause à trouver (état attendu de la carte, ou VCD incomplet).
 
 ## Vérifications
 
@@ -61,5 +58,10 @@ Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sor
 - Sans carte : jeux de référence (`frontend/test/reference.sh`) identiques (image et son).
 - Gungriffon (Japon), Moon Cradle, Vatlva : vidéos jouées.
 - Homebrew `tests/mpeg/lancer.sh` (voir son LISEZMOI) : 19 vérifications conformes.
+- Lecteur Video CD de la ROM (Hitachi v1.011) sur le VCD de `tests/mpeg/vcd.py` : le bouton Play
+  (manette, C) lance la lecture ; vidéo et compteur jusqu'à la fin, puis Stop. Il fallait que le bloc
+  CD fasse son rapport périodique (et lève SCDQ) pendant une recherche : sans cela, la lecture de
+  fichier du GFS (bibliothèque Sega) abandonne en gardant le lecteur réservé, et le serveur de flux
+  (STM) refuse ensuite de lancer la lecture.
 - Oracle (`KRONOS_ORACLE`) : l'écran externe y est, calculé en entiers comme le programme des plans ;
   identique au rendu Vulkan sur la démo (1296 images) et l'intro de Lunar (1048 images).
