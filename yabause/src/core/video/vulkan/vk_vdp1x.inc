@@ -71,7 +71,7 @@ static VkPipeline vk1x_pipeline(int id) {
   cpi.stage.module = cs;
   cpi.stage.pName = "main";
   cpi.layout = X.layout;
-  vkCreateComputePipelines(g_vk.device, VK_NULL_HANDLE, 1, &cpi, NULL, &X.pipe[id]);
+  if (vkCreateComputePipelines(g_vk.device, g_vk.pcache, 1, &cpi, NULL, &X.pipe[id]) == VK_SUCCESS) kvk_pipeline_created();
   vkDestroyShaderModule(g_vk.device, cs, NULL);
   return X.pipe[id];
 }

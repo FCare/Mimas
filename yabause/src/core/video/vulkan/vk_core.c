@@ -8,8 +8,184 @@
 
 #include "yui.h"
 
+#ifdef _WIN32
+#include <process.h>
+#define kvk_getpid _getpid
+#else
+#include <unistd.h>
+#define kvk_getpid getpid
+#endif
+
 KronosVk g_vk;
 static int g_glslang_ready = 0;
+
+/* ------------------------------------------------------------------------- */
+/* Cache des programmes sur disque                                            */
+/* ------------------------------------------------------------------------- */
+/* Deux étages, tous deux sans effet sur l'image (mêmes programmes, mêmes octets) :
+   - SPIR-V produit par glslang, rangé sous l'empreinte du texte GLSL ; le texte entier est
+     gardé dans le fichier et comparé à la relecture (une collision d'empreinte retombe sur
+     une compilation) ;
+   - VkPipelineCache du pilote, relu à l'initialisation et réécrit à la fin, s'il vient du
+     même GPU et du même pilote.
+   Écritures dans un fichier temporaire puis renommage : plusieurs kronos-run peuvent partager
+   le dossier. (Khronos, « Pipeline Management » : créer les pipelines tôt, garder le cache
+   d'une session à l'autre.) */
+static char g_cache_dir[1024];
+static int g_cache_dirty = 0;  /* pipelines créés depuis la relecture du cache */
+unsigned long long g_tm_glsl_ns, g_glsl_compiled, g_glsl_cached;
+
+static int cache_on(void) {
+  static int on = -1;
+  if (on < 0) {
+    const char* e = getenv("KRONOS_VK_CACHE");
+    on = !(e && *e == '0');
+  }
+  return on && g_cache_dir[0];
+}
+
+void kvk_set_cache_dir(const char* dir) {
+  const char* e = getenv("KRONOS_VK_CACHE_DIR");  /* kronos-run : son dossier de sauvegarde est temporaire */
+  if (e && *e) dir = e;
+  if (!dir) dir = "";
+  snprintf(g_cache_dir, sizeof(g_cache_dir), "%s", dir);
+}
+
+static void* read_file(const char* path, size_t* size) {
+  FILE* f = fopen(path, "rb");
+  if (!f) return NULL;
+  void* data = NULL;
+  if (fseek(f, 0, SEEK_END) == 0) {
+    long n = ftell(f);
+    if (n > 0 && fseek(f, 0, SEEK_SET) == 0) {
+      data = malloc((size_t)n);
+      if (data && fread(data, 1, (size_t)n, f) != (size_t)n) { free(data); data = NULL; }
+      else *size = (size_t)n;
+    }
+  }
+  fclose(f);
+  return data;
+}
+
+/* Écriture atomique : fichier temporaire propre au processus, puis renommage. */
+static void write_file(const char* path, const void* a, size_t na, const void* b, size_t nb) {
+  char tmp[1100];
+  snprintf(tmp, sizeof(tmp), "%s.%d.tmp", path, (int)kvk_getpid());
+  FILE* f = fopen(tmp, "wb");
+  if (!f) return;
+  int ok = fwrite(a, 1, na, f) == na && (!nb || fwrite(b, 1, nb, f) == nb);
+  ok = (fclose(f) == 0) && ok;
+#ifdef _WIN32
+  if (ok) remove(path);
+#endif
+  if (!ok || rename(tmp, path) != 0) remove(tmp);
+}
+
+static void pcache_path(char* out, size_t n) { snprintf(out, n, "%s/pipelines.bin", g_cache_dir); }
+
+static void pcache_create(void) {
+  VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+  void* data = NULL;
+  size_t size = 0;
+  if (cache_on()) {
+    char path[1100];
+    pcache_path(path, sizeof(path));
+    data = read_file(path, &size);
+    if (data) {
+      /* en-tête VkPipelineCacheHeaderVersionOne : on ne rend au pilote que son propre cache */
+      VkPhysicalDeviceProperties pp;
+      vkGetPhysicalDeviceProperties(g_vk.gpu, &pp);
+      const uint32_t* h = (const uint32_t*)data;
+      if (size < 16 + VK_UUID_SIZE || h[0] < 16 + VK_UUID_SIZE || h[1] != VK_PIPELINE_CACHE_HEADER_VERSION_ONE ||
+          h[2] != pp.vendorID || h[3] != pp.deviceID || memcmp((const char*)data + 16, pp.pipelineCacheUUID, VK_UUID_SIZE)) {
+        free(data);
+        data = NULL;
+        size = 0;
+      }
+    }
+  }
+  ci.initialDataSize = size;
+  ci.pInitialData = data;
+  if (vkCreatePipelineCache(g_vk.device, &ci, NULL, &g_vk.pcache) != VK_SUCCESS) {
+    ci.initialDataSize = 0;
+    ci.pInitialData = NULL;
+    if (vkCreatePipelineCache(g_vk.device, &ci, NULL, &g_vk.pcache) != VK_SUCCESS) g_vk.pcache = VK_NULL_HANDLE;
+  }
+  free(data);
+  g_cache_dirty = 0;
+}
+
+void kvk_pipeline_created(void) { g_cache_dirty = 1; }
+
+/* Cache du pilote réécrit sur disque s'il a reçu des pipelines depuis la relecture. */
+void kvk_pipeline_cache_save(void) {
+  if (!g_vk.pcache || !g_cache_dirty || !cache_on()) return;
+  size_t size = 0;
+  if (vkGetPipelineCacheData(g_vk.device, g_vk.pcache, &size, NULL) != VK_SUCCESS || size == 0) return;
+  void* data = malloc(size);
+  if (data && vkGetPipelineCacheData(g_vk.device, g_vk.pcache, &size, data) == VK_SUCCESS) {
+    char path[1100];
+    pcache_path(path, sizeof(path));
+    write_file(path, data, size, NULL, 0);
+    g_cache_dirty = 0;
+  }
+  free(data);
+}
+
+static unsigned long long fnv64(const void* p, size_t n, unsigned long long h) {
+  const unsigned char* c = (const unsigned char*)p;
+  for (size_t i = 0; i < n; ++i) h = (h ^ c[i]) * 1099511628211ull;
+  return h;
+}
+
+/* Fichier SPIR-V : "KSPV", étape, longueur du texte, texte, puis les mots SPIR-V. */
+static void spirv_path(char* out, size_t n, const char* source, uint32_t stage) {
+  unsigned long long h = fnv64(&stage, sizeof(stage), 14695981039346656037ull);
+  h = fnv64(source, strlen(source), h);
+  snprintf(out, n, "%s/spirv-%016llx.bin", g_cache_dir, h);
+}
+
+static VkShaderModule spirv_load(const char* source, uint32_t stage) {
+  if (!cache_on()) return VK_NULL_HANDLE;
+  char path[1100];
+  spirv_path(path, sizeof(path), source, stage);
+  size_t size = 0;
+  unsigned char* d = (unsigned char*)read_file(path, &size);
+  if (!d) return VK_NULL_HANDLE;
+  VkShaderModule m = VK_NULL_HANDLE;
+  const size_t len = strlen(source);
+  uint32_t hdr[3];
+  if (size >= 12) memcpy(hdr, d, 12);
+  if (size > 12 + len && memcmp(hdr, "KSPV", 4) == 0 && hdr[1] == stage && hdr[2] == len && memcmp(d + 12, source, len) == 0 &&
+      (size - 12 - len) % 4 == 0) {
+    VkShaderModuleCreateInfo smi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+    smi.codeSize = size - 12 - len;
+    uint32_t* code = (uint32_t*)malloc(smi.codeSize);  /* aligné sur 4 octets */
+    if (code) {
+      memcpy(code, d + 12 + len, smi.codeSize);
+      smi.pCode = code;
+      if (vkCreateShaderModule(g_vk.device, &smi, NULL, &m) != VK_SUCCESS) m = VK_NULL_HANDLE;
+      free(code);
+    }
+  }
+  free(d);
+  return m;
+}
+
+static void spirv_store(const char* source, uint32_t stage, const void* code, size_t bytes) {
+  if (!cache_on()) return;
+  char path[1100];
+  spirv_path(path, sizeof(path), source, stage);
+  const size_t len = strlen(source);
+  unsigned char* buf = (unsigned char*)malloc(12 + len);
+  if (!buf) return;
+  uint32_t hdr[3] = {0, stage, (uint32_t)len};
+  memcpy(hdr, "KSPV", 4);
+  memcpy(buf, hdr, 12);
+  memcpy(buf + 12, source, len);
+  write_file(path, buf, 12 + len, code, bytes);
+  free(buf);
+}
 
 int kvk_init(const struct retro_hw_render_interface_vulkan* iface) {
   memset(&g_vk, 0, sizeof(g_vk));
@@ -27,6 +203,7 @@ int kvk_init(const struct retro_hw_render_interface_vulkan* iface) {
   pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   pci.queueFamilyIndex = g_vk.queue_family;
   if (vkCreateCommandPool(g_vk.device, &pci, NULL, &g_vk.pool) != VK_SUCCESS) return 0;
+  pcache_create();
   if (!g_glslang_ready) g_glslang_ready = glslang_initialize_process();
   return 1;
 }
@@ -34,6 +211,10 @@ int kvk_init(const struct retro_hw_render_interface_vulkan* iface) {
 void kvk_deinit(void) {
   if (!g_vk.device) return;
   vkDeviceWaitIdle(g_vk.device);
+  if (g_vk.pcache) {
+    kvk_pipeline_cache_save();
+    vkDestroyPipelineCache(g_vk.device, g_vk.pcache, NULL);
+  }
   if (g_vk.pool) vkDestroyCommandPool(g_vk.device, g_vk.pool, NULL);
   memset(&g_vk, 0, sizeof(g_vk));
 }
@@ -110,7 +291,22 @@ void kvk_image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, V
   vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, NULL, 0, NULL, 1, &b);
 }
 
+#include <time.h>
+static unsigned long long core_now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
+static VkShaderModule compile_glsl(const char* source, VkShaderStageFlagBits stage, const char* name);
 VkShaderModule kvk_compile_glsl(const char* source, VkShaderStageFlagBits stage, const char* name) {
+  const unsigned long long t0 = core_now_ns();
+  VkShaderModule m = spirv_load(source, (uint32_t)stage);
+  if (m) g_glsl_cached++;
+  else {
+    m = compile_glsl(source, stage, name);
+    if (m) g_glsl_compiled++;
+  }
+  g_tm_glsl_ns += core_now_ns() - t0;
+  return m;
+}
+
+static VkShaderModule compile_glsl(const char* source, VkShaderStageFlagBits stage, const char* name) {
   glslang_stage_t gstage = stage == VK_SHADER_STAGE_COMPUTE_BIT  ? GLSLANG_STAGE_COMPUTE
                            : stage == VK_SHADER_STAGE_VERTEX_BIT ? GLSLANG_STAGE_VERTEX
                                                                  : GLSLANG_STAGE_FRAGMENT;
@@ -143,7 +339,10 @@ VkShaderModule kvk_compile_glsl(const char* source, VkShaderStageFlagBits stage,
     VkShaderModuleCreateInfo smi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     smi.codeSize = glslang_program_SPIRV_get_size(prog) * sizeof(unsigned int);
     smi.pCode = glslang_program_SPIRV_get_ptr(prog);
-    vkCreateShaderModule(g_vk.device, &smi, NULL, &module);
+    if (vkCreateShaderModule(g_vk.device, &smi, NULL, &module) == VK_SUCCESS)
+      spirv_store(source, (uint32_t)stage, smi.pCode, smi.codeSize);
+    else
+      module = VK_NULL_HANDLE;
   }
   glslang_program_delete(prog);
   glslang_shader_delete(sh);
@@ -189,6 +388,8 @@ void kvk_timer_end(KvkGpuTimer* t, VkCommandBuffer cmd) {
   if (timer_on > 0 && t->pool && t->pending) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, t->pool, 1);
 }
 void kvk_timer_report(void) {
+  YuiMsg("[temps] programmes GLSL : %llu compilés, %llu repris du cache sur disque, %.3f s\n", g_glsl_compiled, g_glsl_cached,
+         (double)g_tm_glsl_ns / 1e9);
   if (timer_on <= 0) return;
   for (int k = 0; k < 2; ++k)
     if (timer_n[k])

@@ -21,9 +21,20 @@ typedef struct {
   uint32_t queue_family;
   VkPhysicalDeviceMemoryProperties mem_props;
   VkCommandPool pool;
+  VkPipelineCache pcache;  /* cache des pipelines, gardé d'une session à l'autre (kvk_set_cache_dir) */
 } KronosVk;
 
 extern KronosVk g_vk;
+
+/* Dossier du cache des programmes (SPIR-V et cache de pipelines du pilote), à donner avant
+   kvk_init ; NULL ou vide : pas de cache sur disque. KRONOS_VK_CACHE=0 le coupe aussi ;
+   KRONOS_VK_CACHE_DIR=<dossier> le remplace (kronos-run, dont le dossier de sauvegarde est temporaire). */
+void kvk_set_cache_dir(const char* dir);
+
+/* À appeler après chaque création de pipeline avec g_vk.pcache : le cache sera réécrit. */
+void kvk_pipeline_created(void);
+/* Réécrit le cache du pilote s'il a changé (aussi fait par kvk_deinit). */
+void kvk_pipeline_cache_save(void);
 
 /* Appelé depuis context_reset : récupère l'interface et charge les fonctions. */
 int kvk_init(const struct retro_hw_render_interface_vulkan* iface);

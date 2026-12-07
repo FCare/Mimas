@@ -372,7 +372,7 @@ static VkPipeline make_graphics(const KvkGraphicsDesc* d) {
   gpi.layout = d->layout;
   gpi.renderPass = d->pass;
   VkPipeline p = VK_NULL_HANDLE;
-  vkCreateGraphicsPipelines(g_vk.device, VK_NULL_HANDLE, 1, &gpi, NULL, &p);
+  if (vkCreateGraphicsPipelines(g_vk.device, g_vk.pcache, 1, &gpi, NULL, &p) == VK_SUCCESS) kvk_pipeline_created();
   return p;
 }
 
@@ -1075,6 +1075,14 @@ int YglInit(int width, int height, unsigned int depth) {
     return -1;
   }
   vdp1_ensure();
+  /* Pipelines de chaque image créés dès maintenant plutôt qu'à la première image (Khronos,
+     « Pipeline Management ») ; ceux du VDP1 viennent du cache sur disque à leur premier lot. */
+  {
+    extern void vknbg_prechauffer(unsigned nframes);
+    if (vk_compo_exacte()) cx_init();
+    vknbg_prechauffer(R.nframes);
+    kvk_pipeline_cache_save();
+  }
   YuiMsg("[vulkan] rendu Vulkan prêt\n");
   return 0;
 }

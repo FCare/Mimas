@@ -952,10 +952,10 @@ static int nbg_init(unsigned nframes) {
     gpi.pDynamicState = &ds;
     gpi.layout = N.layout;
     gpi.renderPass = N.pass_first;
-    vkCreateGraphicsPipelines(g_vk.device, VK_NULL_HANDLE, 1, &gpi, NULL, &N.pipe);
+    if (vkCreateGraphicsPipelines(g_vk.device, g_vk.pcache, 1, &gpi, NULL, &N.pipe) == VK_SUCCESS) kvk_pipeline_created();
     if (rfs) {
       st[1].module = rfs;
-      vkCreateGraphicsPipelines(g_vk.device, VK_NULL_HANDLE, 1, &gpi, NULL, &N.rbg_pipe);
+      if (vkCreateGraphicsPipelines(g_vk.device, g_vk.pcache, 1, &gpi, NULL, &N.rbg_pipe) == VK_SUCCESS) kvk_pipeline_created();
     }
   }
   if (rfs) vkDestroyShaderModule(g_vk.device, rfs, NULL);
@@ -967,6 +967,9 @@ static int nbg_init(unsigned nframes) {
   N.ready = 1;
   return 1;
 }
+
+/* Création anticipée (YglInit) : mêmes objets qu'au premier rendu. */
+void vknbg_prechauffer(unsigned nframes) { nbg_init(nframes); }
 
 static void nbg_drop_fb(void) {
   if (N.fb_first) vkDestroyFramebuffer(g_vk.device, N.fb_first, NULL);

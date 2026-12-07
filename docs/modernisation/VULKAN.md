@@ -24,6 +24,22 @@ OpenGL de `libretro.c`, EGL dans `kronos-run`, le chemin OpenGL de l'interface (
 Vérifié : huit jeux de référence identiques sur 6000 images avant et après, banc matériel
 identique à sa référence.
 
+## Bonnes pratiques Vulkan (7 décembre 2026, branche `vulkan-pratiques`)
+
+Analyse : rapport « Pipeline Vulkan de Kronos : pistes d'efficacité » (Claude Doc). Sur Sega Rally le
+rendu pèse moins de 1 % de la boucle principale ; ces changements visent les à-coups, le GPU
+mobile et la sobriété, sans changer un point de l'image.
+
+**Cache des programmes** (`vk_core.c`) : le SPIR-V de glslang est rangé sous l'empreinte du texte
+GLSL (texte gardé dans le fichier et comparé à la relecture), et le `VkPipelineCache` du pilote est
+relu à l'initialisation (s'il vient du même GPU et du même pilote) et réécrit à la fin. Dossier :
+`<sauvegardes>/kronos/vulkan` ; `KRONOS_VK_CACHE_DIR=<dossier>` le remplace (kronos-run, dont le
+dossier de sauvegarde est temporaire), `KRONOS_VK_CACHE=0` le coupe. Écritures par fichier
+temporaire puis renommage (plusieurs kronos-run peuvent partager le dossier). Les pipelines de la
+composition exacte et des plans NBG/RBG sont créés dans `YglInit` au lieu de la première image.
+Sega Rally : 15 programmes, 0,164 s de glslang au premier lancement, 0,001 s ensuite ; images
+identiques (1500 images, cinq captures) sans cache, cache froid et cache chaud.
+
 ## Rendu par ligne (5 décembre 2026)
 
 Principe : le GPU calcule chaque point avec l'état que le VDP2 avait à cette ligne, sans
