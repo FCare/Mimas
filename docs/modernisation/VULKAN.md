@@ -50,6 +50,22 @@ sont pas des compilations de pipelines (faites par le processeur, hors de ces ho
 disposition en une barrière avant leurs copies et une après, au lieu de deux par image (16 appels).
 Gain GPU négligeable sur PC (la passe prend 0,012 ms) ; images identiques.
 
+Horodatages aussi dans les lots du VDP1 exact (premier lot de chaque tampon de commandes). Sega
+Rally, 2500 images : remise à zéro 0,030 ms, compte 0,575 ms, sommes préfixes 0,076 ms, dépôt
+0,756 ms, résolution 0,245 ms, gros mots 0,009 ms en moyenne.
+
+**Passe unique des plans NBG et RBG** (`vknbg_render`, `vw` dans `kPlaneCommon`) : au lieu d'une
+passe de rendu par bande (copie de ses blocs de VRAM, barrière, passe), les blocs écrits après la
+ligne 0 vont d'un coup dans un tampon de versions (`N.delta`), avec une table (`N.hist`) qui donne
+la bande de chaque rangée (plans NBG, puis plans RBG à leur taille) et, pour chaque bloc de 256
+octets, ses versions dans l'ordre des bandes. Chaque point lit la dernière version d'une bande qui
+n'est pas après la sienne, sinon la VRAM de la carte : mêmes octets qu'avec une passe par bande.
+La VRAM de la carte reçoit les blocs des bandes après la passe, pour l'image suivante ; la bande 0
+(écritures d'avant la ligne 0) y est copiée avant, comme avant, et sans autre bande le shader ne
+consulte pas la table. Vérifié : huit jeux de référence, 36 jeux (3000 images, captures et
+empreintes) identiques. Temps GPU des plans, mesurés dos à dos : Sega Rally 0,348 → 0,105 ms en
+moyenne (pic 72 → 1,4 ms), Panzer Dragoon II Zwei 0,210 → 0,087 ms (pic 35 → 0,3 ms).
+
 ## Rendu par ligne (5 décembre 2026)
 
 Principe : le GPU calcule chaque point avec l'état que le VDP2 avait à cette ligne, sans
