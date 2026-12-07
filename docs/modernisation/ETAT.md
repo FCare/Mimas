@@ -893,8 +893,8 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   1AH bits 12 et 13 = remises à zéro du VBV et du décodage.
 - Carte : flux d'une seule image (images fixes des menus) affiché ; transfert lancé dès qu'un
   secteur de fin est arrivé ; fin de flux aussi sur le bit EOF (PROVISOIRE).
-  Sécurité et codes de zone recopiés du BIOS de l'utilisateur. PROVISOIRE : BIOS v1.01 seul vérifié ;
-  son arrêté pendant la pause de la carte.
+  Sécurité et codes de zone recopiés du BIOS de l'utilisateur (BIOS v1.01 multinorme, États-Unis v1.00,
+  Europe, Japon v1.00 et v1.01 vérifiés). PROVISOIRE : son arrêté pendant la pause de la carte.
 - Fichiers .cue à un seul fichier pour plusieurs pistes (`cdbase.c`, `cd-libretro.c`) : les temps
   d'INDEX s'additionnaient d'une piste à l'autre (table des matières fausse après la piste 2) ;
   corrigé (temps comptés depuis le début du fichier, PREGAP ajoutés).

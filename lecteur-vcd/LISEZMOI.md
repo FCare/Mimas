@@ -80,10 +80,11 @@ textes). Le reste de la ROM n'est que notre code.
 - Video CD et Photo CD : la carte ne décode que le MPEG-1 (pas de Super Video CD) ; pas de CD-i.
 - Photo CD : ni le son ni les listes de lecture des Portfolio, ni les résolutions au-delà de Base/4,
   ni les disques à plusieurs sessions (images ajoutées après la première). À FAIRE.
-- PROVISOIRE : vérifié sur le BIOS v1.01 seulement (adresses de la zone du lecteur du BIOS, place
-  des blocs de sécurité dans les autres versions).
-- Vérifié sur Flashdance (France, Video CD 1.1, 9 chapitres), Crocodile Dundee II (UK, 10
-  chapitres), des disques faits par vcdimager (pistes, menus avec image fixe), le Kodak Photo
-  Sampler et un Photo CD Portfolio.
+- BIOS vérifiés : v1.01 multinorme, États-Unis v1.00, Europe, Japon v1.00 et v1.01 (bloc de sécurité
+  au même endroit dans tous).
+- Vérifié sur Flashdance (France, 9 chapitres), Crocodile Dundee II (UK, 10 chapitres), Les
+  Incorruptibles (France, 14 chapitres), Atlantic Video CD Demo (3 pistes), COOL (4 pistes), SpyFamily
+  (Video CD 2.0, listes de lecture), des disques faits par vcdimager (menus avec image fixe), le Kodak
+  Photo Sampler et un Photo CD Portfolio.
 - Fin d'une piste : retour de la carte à l'arrêt, ou disque en pause en fin de piste et image fixe
   depuis 2 s (flux sans bit EOR ni code de fin dans les secteurs vidéo, comme ceux de vcdimager).
