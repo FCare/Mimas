@@ -194,6 +194,8 @@ int main(int argc, char** argv) {
       fclose(o);
     }
   }
+  for (i = 0; i < n && i < j.n; i++)
+    if (r[i].a != j.v[i].adr || r[i].we != j.v[i].we || r[i].d != j.v[i].val) break;
   if (i == n && i == j.n) {
     if (argc > 3 && !strcmp(argv[3], "gpu")) {
       long g = mode_gpu();

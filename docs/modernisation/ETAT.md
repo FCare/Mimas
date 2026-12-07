@@ -743,6 +743,7 @@ multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Prop
   de motifs estimée pour les rangées d'un motif.
 - Section VDP1 des sauvegardes d'état en version 5.
 - Règle de Francois du 6 décembre au soir (manuel corrigé d'abord) : demi-transparence en `(a + b) / 2` (manuel et Mednafen contre MiSTer), dans le tracé exact et dans la simulation de MiSTer du banc ; anticrénelage des lignes gardé (manuel muet, MiSTer). Banc : 1331 conformes sur 1384.
+- 7 décembre : COPR posé quand la commande commence (il avançait avant que la précédente ait fini son temps ; correctif trouvé par le banc matériel) ; modèle de temps recalé (point écrit 2 cycles pour les polygones et les lignes, lu puis écrit 3 de plus : « D POLYGONES DEMI TRANSP » durait 17 % de trop peu). Les 9 scènes de durée du banc sont conformes ; banc 1343 conformes sur 1384. Le banc `tests/vdp1` ne comparait plus que le nombre d'écritures quand il lisait un journal complet (boucle perdue le 6 décembre) : rétablie, 1000 sur 1000.
 - Restent en écart (comme avant) : tampon du VDP1 en 8 bits et en rotation, scènes de double
   entrelacement du banc.
 
@@ -757,6 +758,16 @@ multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Prop
   - Vérifié : images identiques avant/après sur les 8 jeux de référence (6000 images) et les
     36 jeux de `JEUX_DE_TEST.md` (4000 images) ; banc matériel identique (1323 conformes sur
     1384) ; déterminisme stable.
+
+## Fin du drapeau HBLANK (branche `hblank-fin`, 7 décembre 2026)
+
+Le drapeau HBLANK de TVSTAT retombait au début de la ligne suivante de Kronos (déciligne 1), une
+trentaine de points trop tard (banc : 69 tics du FRT au lieu de 53). Il retombe maintenant 107 points
+après HBLANK-IN en 320 points, 103 en 352 (VDP2.sv de MiSTer : HBLANK de HCT 144H/164H à HCT 4 de
+la ligne suivante ; Mednafen en diffère de quelques points, le manuel ne date pas la fin), vu par le
+SH-2 qui lit TVSTAT à partir de cet instant (`hblankEnd`, `vdp2.c`). Mode exact identique à la
+référence à un cycle sur huit jeux ; la référence change sur Astal, Burning Rangers et Quake (traces
+réenregistrées) ; mode par défaut : huit empreintes inchangées ; banc (tranches 4, 8, 2048) inchangé.
 
 ## Durée de la ligne selon l'horloge (branche `horloge-ligne`, 7 décembre 2026)
 
