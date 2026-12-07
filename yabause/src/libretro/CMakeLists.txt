@@ -37,14 +37,12 @@ set(SOURCES
   ${SRC}/sys/memory/src/decrypt.c
   ${SRC}/sys/memory/src/eeprom.c
   ${SRC}/utils/src/error.c
-  ${SRC}/utils/src/japmodem.c
   ${SRC}/tools/junzip/junzip.c
   ${SRC}/sys/memory/src/memory.c
   ${SRC}/sys/state/src/savestate.c
   ${SRC}/sys/state/src/savestate_io.c
   ${SRC}/sys/state/src/savestate_info.c
   ${SRC}/ctrl/src/movie.c
-  ${SRC}/utils/src/netlink.c
   ${SRC}/core/peripheral/common/peripheral.c
   ${SRC}/sys/scsp/src/scspdsp.c
   ${SRC}/sys/scsp/src/scsp.c
@@ -162,7 +160,7 @@ target_include_directories(kronos_libretro PRIVATE
   ${SRC}/sys/bios/include ${SRC}/sys/vdp1/include ${SRC}/sys/vdp2/include ${SRC}/sys/sh2/include
   ${SRC}/sys/memory/include ${SRC}/sys/state/include ${KRONOS_GIT_INFO_DIR} ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
   ${SRC}/core/sh2/sh2_kronos/include ${SRC}/core/video ${SRC}/core/video/vulkan
-  ${SRC}/core/peripheral/common ${SRC}/core/net ${SRC}/core/m68k ${SRC}/core/osd/include
+  ${SRC}/core/peripheral/common ${SRC}/core/m68k ${SRC}/core/osd/include
   ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads
   ${RETRO}/include ${MUSASHI} ${CHDR}/src ${LZMA}/C ${CHDR}/deps/crypto ${FLAC}/include ${FLAC}/src/libFLAC/include ${ZLIB})
 

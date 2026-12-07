@@ -50,8 +50,6 @@ typedef struct
    const char *stvgamepath;
    const char *supportdir;
    const char *eepromdir;
-   const char *modemip;
-   const char *modemport;
    int vsyncon; //This shall be renamed as out of sync
    int clocksync;  // 1 = sync internal clock to emulation, 0 = realtime clock
    u32 basetime;   // Initial time in clocksync mode (0 = start w/ system time)
