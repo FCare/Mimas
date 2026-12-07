@@ -37,7 +37,6 @@ set(SOURCES
   ${SRC}/sys/memory/src/decrypt.c
   ${SRC}/sys/memory/src/eeprom.c
   ${SRC}/utils/src/error.c
-  ${SRC}/utils/src/gameinfo.c
   ${SRC}/utils/src/japmodem.c
   ${SRC}/tools/junzip/junzip.c
   ${SRC}/sys/memory/src/memory.c

@@ -80,14 +80,6 @@
 #include "psp/common.h"
 #endif
 
-
-#ifdef SYS_PROFILE_H
- #include SYS_PROFILE_H
-#else
- #define DONT_PROFILE
- #include "profile.h"
-#endif
-
 #if HAVE_GDBSTUB
     #include "gdb/stub.h"
 #endif
@@ -1308,9 +1300,7 @@ static void sh2RunSpan(int nb_cycles) {
         tm_slices_ssh2++;
       }
       }
-      PROFILE_START("SCU");
       ScuExec(cycles_to_run);
-      PROFILE_STOP("SCU");
       /* Son (mode exact) : rattrapé jusqu'à la fin de la tranche, pour que ses interruptions
          vers la SCU partent au plus tard ici (les accès des SH-2 le rattrapent eux-mêmes). */
       if (g_scsp_exact) ScspExactSyncTo(sh2Now(MSH2));
@@ -1386,7 +1376,6 @@ int YabauseEmulate(void) {
      if (tm_on > 1) { n_ = tm_cpu_now(); tm_cpu_ns[k] += n_ - tm_c; tm_c = n_; } } } while (0)
    while (yabsys.LineCount < yabsys.MaxLineCount)
    {
-      PROFILE_START("Total Emulation");
       VIDCore->setupFrame();
 #ifdef YAB_STATICS
 		 u64 current_cpu_clock = YabauseGetTicks();
@@ -1398,25 +1387,19 @@ int YabauseEmulate(void) {
     if (yabsys.DecilineCount == 0) Vdp2BusLineStart(ScuNow(), yabsys.LineCount);   // attentes de la VRAM du VDP2 (vdp2.c)
     if (yabsys.DecilineCount == HBLANKOUT_STEP)
     {
-      PROFILE_START("hblankout");
       Vdp1StartVisibleLine();
       Vdp2StartVisibleLine();
-      PROFILE_STOP("hblankout");
     }
     if(yabsys.DecilineCount == HBLANKIN_IT_STEP) //Hblankin
     {
       // HBlankIN
-      PROFILE_START("hblankin");
       Vdp2HBlankIN_It();
-      PROFILE_STOP("hblankin");
     }
     if(yabsys.DecilineCount == HBLANKIN_STEP) //Hblankin
     {
       // HBlankIN
-      PROFILE_START("hblankin");
       Vdp1HBlankIN();
       Vdp2HBlankIN();
-      PROFILE_STOP("hblankin");
     }
     /* VBLANK-IN : début de la ligne VBL du VDP2 (224, 240 ou 256), c'est-à-dire déciligne VLINE_STEP de
        la ligne de Kronos VBlankLineCount - 1, juste après la copie des registres de la dernière rangée
@@ -1425,22 +1408,18 @@ int YabauseEmulate(void) {
     if ((yabsys.DecilineCount == VBLANKIN_IT_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount - 1))
     {
 
-      PROFILE_START("vblankin");
       // VBlankIN
       SmpcINTBACKEnd();
       Vdp2VBlankIN_It();
       Vdp1VBlankIN_It();
-      PROFILE_STOP("vblankin");
     }
     if ((yabsys.DecilineCount == VBLANKIN_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount - 1))
     {
-      PROFILE_START("vblankin_out");
       Vdp2VBlankIN();
       Vdp1VBlankIN();
       /* intervalle de la carte MPEG, un par VSYNC (PROVISOIRE : moment non mesuré) ; après la fin
          d'image du VDP2 : l'image choisie ici sera celle de l'image suivante */
       MpegCarteIntervalle();
-      PROFILE_STOP("vblankin_out");
       CheatDoPatches(MSH2);
     }
 
@@ -1455,17 +1434,13 @@ int YabauseEmulate(void) {
     if ((yabsys.DecilineCount == VDP1_FRAME_CHANGE_STEP) && (yabsys.LineCount == 0)) Vdp1FrameChange();
     if ((yabsys.DecilineCount == VBLANKOUT_IT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-1))) {
       // VBlankOUT
-      PROFILE_START("VDP2");
       Vdp2VBlankOUT_It();
-      PROFILE_STOP("VDP2");
     }
 
     if ((yabsys.DecilineCount == VBLANKOUT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-1))) {
       // VBlankOUT
-      PROFILE_START("VDP2");
       Vdp2VBlankOUT();
       Vdp1VBlankOUT();
-      PROFILE_STOP("VDP2");
     }
 
     TM_MARK(0);
@@ -1494,12 +1469,8 @@ int YabauseEmulate(void) {
     }
 
     TM_MARK(2);
-    PROFILE_START("SMPC");
     SmpcExec(cycles[yabsys.DecilineCount][1][clockCol()]);
-    PROFILE_STOP("SMPC");
-    PROFILE_START("CDB");
     Cs2Exec(cycles[yabsys.DecilineCount][1][clockCol()]);
-    PROFILE_STOP("CDB");
     // }
       // printf("Deciline %d line %d\n", yabsys.DecilineCount, yabsys.LineCount);
       TM_MARK(3);
@@ -1507,7 +1478,6 @@ int YabauseEmulate(void) {
       if (yabsys.DecilineCount == 0) {
         yabsys.LineCount++;
       }
-      PROFILE_STOP("Total Emulation");
    }
 
    if (g_scsp_exact) ScspExactFrameEnd();
