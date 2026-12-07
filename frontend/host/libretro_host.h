@@ -133,7 +133,9 @@ class LibretroHost {
   unsigned frame_w_ = 0, frame_h_ = 0;
   uint16_t buttons_[2] = {0, 0};
   int16_t analog_[2][4] = {};
-  unsigned port_device_[2] = {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD};
+  // ports 0 et 1 : manette numérique ; 2 à 11 (adaptateurs 6 joueurs) : laissés au cœur tant qu'on ne les
+  // pose pas (~0u)
+  unsigned port_device_[12] = {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
   AudioSink audio_;
   WavWriter wav_;   // KRONOS_WAV=fichier.wav : copie de toute la sortie son
   std::map<std::string, std::string> options_;

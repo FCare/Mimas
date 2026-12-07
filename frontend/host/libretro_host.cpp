@@ -135,6 +135,8 @@ bool LibretroHost::load_game(const std::string& path, std::string* error) {
   // Manette numérique standard sur les deux ports (sans quoi le cœur ignore les boutons).
   api_->set_controller_port_device(0, port_device_[0]);
   api_->set_controller_port_device(1, port_device_[1]);
+  for (unsigned p = 2; p < 12; ++p)
+    if (port_device_[p] != ~0u) api_->set_controller_port_device(p, port_device_[p]);
   if (hw_.context_reset) hw_.context_reset();
   game_loaded_ = true;
   return true;
@@ -330,7 +332,7 @@ int16_t LibretroHost::input_state_cb(unsigned port, unsigned device, unsigned in
 }
 
 void LibretroHost::set_port_device(unsigned port, unsigned device) {
-  if (port > 1 || port_device_[port] == device) return;
+  if (port > 11 || port_device_[port] == device) return;
   port_device_[port] = device;
   if (game_loaded_) api_->set_controller_port_device(port, device);
 }
