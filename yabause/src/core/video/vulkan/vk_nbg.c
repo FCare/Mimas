@@ -718,6 +718,10 @@ static const char kRbgBody[] =
     "  { vec4 cs = texelFetch(s_color_map, ivec2(int(float(y) / pc.hratio), 1), 0);\n"
     "    uint sp = (uint(cs.a * 255.0 + 0.5) << 8) | uint(cs.b * 255.0 + 0.5);\n"
     "    if (x < sp) g_row = (int(cs.g * 255.0 + 0.5) << 8) | int(cs.r * 255.0 + 0.5); }\n"
+    /* haute résolution (640 ou 704 points) : RBG calculés sur 320 ou 352 points, chaque point
+       doublé (Mednafen, vdp2_render.cpp : rbg_w et Doubleize ; l'oracle prend aussi x >> 1).
+       Athlete Kings, départ du 100 m : sol deux fois trop serré en largeur. */
+    "  if ((R(0x00u) & 2u) != 0u) { x >>= 1; xf = pc.sx == 1.0 ? int(x) << 16 : (xf >> 1); }\n"
     "  o0 = rbg(0u, x, xf);\n"
     "  o2 = g_lncl;\n"
     "  o1 = rbg(1u, x, xf);\n"
