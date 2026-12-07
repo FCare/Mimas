@@ -28,6 +28,8 @@ Dernière mise à jour : 4 décembre 2026.
   arrêter), Affichage (plein écran, échelle entière, images par seconde), Réglages (BIOS,
   cœur), glisser-déposer d'un disque, clavier et manettes, son par flux SDL. Réglages dans
   `~/.config/kronos/kronos.ini` ; le BIOS est lié (pas copié) dans `~/.config/kronos/system`.
+  Latence d'entrée mesurée le 7 décembre 2026 (`docs/modernisation/LATENCE.md`, outil
+  `KRONOS_LATENCE`) : 1,6 à 2,4 images de plus que la console en MAILBOX, machine calme (estimé).
   Vérifié sur Sega Rally (capture après 1500 images).
   - **Manettes** (`frontend/app/input.{h,cpp}`, fenêtre `input_ui.cpp`, 5 décembre 2026) :
     manettes reconnues par l'API gamepad de SDL, branchées et débranchées à chaud (message dans
