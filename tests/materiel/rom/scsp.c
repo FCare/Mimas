@@ -25,20 +25,25 @@ static u32 attend_bit(u16 bit) {
   u32 t = 0;
   u16 av = frc(), tt;
   while (!(MCIPD_ & bit)) { tt = frc(); t += (u16)(tt - av); av = tt; if (t > 50000000u) break; }
-  return (u32)(((unsigned long long)bm_tics_vers_reels(t) * 8000000ull) / 26874000ull);
+  return (u32)(((unsigned long long)bm_tics_vers_reels(t) * 8000000ull) / (unsigned long long)bm_phi_hz());
 }
 
+// TIM n'est chargé qu'au premier coup de l'horloge de la minuterie (tous les 2^CTL échantillons, sur le
+// compteur d'échantillons), puis le compteur avance à chaque coup et lève le drapeau à FFH (Mednafen,
+// scsp.inc, RunSample ; MiSTer SCSP.sv pareil) : la durée tombe entre (FFH - TIM) cycles plus un échantillon
+// et (100H - TIM) cycles, selon l'instant de l'écriture dans le cycle. Marge : 3 % et 25 µs (sondage).
 static void minuterie(const char *nom, volatile u16 *reg, u16 bit, u16 ctl, u16 tim) {
-  u32 attendu = (u32)((256u - tim) * 226757ull * (1u << ctl) / 10000u), mesure, marge = attendu / 10 + 25;
+  u32 haut = (u32)((256u - tim) * 226757ull * (1u << ctl) / 10000u);
+  u32 bas = (u32)(((255u - tim) * (1ull << ctl) + 1u) * 226757ull / 10000u), mesure, marge = haut / 33 + 25;
   MCIRE_ = 0x07FF;
   *reg = (u16)((ctl << 8) | tim);
   mesure = attend_bit(bit);
-  bm_verifie(nom, attendu, (mesure + marge >= attendu && mesure <= attendu + marge) ? attendu : mesure);
+  bm_verifie(nom, haut, (mesure + marge >= bas && mesure <= haut + marge) ? haut : mesure);
 }
 
 // attente de `us` microsecondes de temps émulé (FRT ramené au temps émulé)
 static void attend_us(u32 us) {
-  u32 t = 0, cible = (u32)(((unsigned long long)us * 26874000ull) / 8000000ull);
+  u32 t = 0, cible = (u32)(((unsigned long long)us * (unsigned long long)bm_phi_hz()) / 8000000ull);
   u16 av = frc(), tt;
   while (bm_tics_vers_reels(t) < cible) { tt = frc(); t += (u16)(tt - av); av = tt; }
 }

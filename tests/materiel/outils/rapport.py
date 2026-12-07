@@ -124,10 +124,11 @@ def comparer_une_scene(prefixe, modele, n):
             if etat[0x10:0x14] == b"DUR1":
                 # scène de durée (V1-5) : durée mesurée (tics du FRT / tics par image) contre cycles du VDP1
                 # simulé / cycles par image ; écart admis : 10 %
-                mesure, image = struct.unpack(">II", etat[0x14:0x1C])
+                mesure, image, par_image = struct.unpack(">III", etat[0x14:0x20])
                 cycles = int(sortie_std.split()[1]) if sortie_std.startswith("cycles") else 0
                 mesure_i = mesure / image if image else 0.0       # en images
-                attendu_i = cycles / 898408.0                      # 263 lignes de 3416 cycles
+                # cycles du VDP1 par image rangés par le disque (norme et horloge) ; sinon 263 lignes de 3416
+                attendu_i = cycles / float(par_image or 898408)
                 r["ecarts"] = 0 if attendu_i and abs(mesure_i - attendu_i) <= 0.1 * attendu_i else 1
                 r["detail"] = "" if r["ecarts"] == 0 else "durée mesurée %.3f image, attendu %.3f (%d cycles du VDP1)" % (mesure_i, attendu_i, cycles)
                 return r

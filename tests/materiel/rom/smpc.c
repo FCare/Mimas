@@ -42,7 +42,7 @@ static void joue(void) {
       u16 av = frc(), tt;
       while (SMPC(0x63) & 1) { tt = frc(); t += (u16)(tt - av); av = tt; if (t > 50000000u) break; }
       tt = frc(); t += (u16)(tt - av);
-      c = (u32)(((unsigned long long)bm_tics_vers_reels(t) * 32000000ull) / 26874000ull);
+      c = (u32)(((unsigned long long)bm_tics_vers_reels(t) * 32000000ull) / (unsigned long long)bm_phi_hz());
       if (o->nom) {
         u32 a = smpc_attendu[n];
         // à 25 % près (et au moins 40 cycles : la lecture de SF en boucle a son propre temps)

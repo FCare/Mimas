@@ -67,6 +67,8 @@ void bm_fin(void);
 
 void attente_vblank(void);
 u32 bm_tics_vers_reels(u32 t);
+u32 bm_tics_nominaux(void);
+u32 bm_phi_hz(void);          // fréquence de l'horloge du système (φ) selon la norme et l'horloge   // tics du FRT par image selon la norme et l'horloge (320 ou 352)
 void bm_attend_images(u32 n);              // attente au FRT (écran éteint)
 void sc_modele_eteint(const char *nom, const char *ref, u16 tvmd);   // scène écran éteint (DISP = 0)            // tics du FRT mesurés -> tics nominaux (rythme du FRT de l'émulateur corrigé)               // attend le début du prochain retour de trame
 void ecrit(int col, int lig, int palette, const char *texte);

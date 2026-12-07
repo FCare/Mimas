@@ -134,6 +134,7 @@ void bm_init(void) {
   bloc[0] = 0x4B424D31;                         // "KBM1"
   bm_affichage();
   ecrit(1, 1, 0, "BANC MATERIEL KRONOS");
+  (void)bm_tics_nominaux();                     // horloge 320 ou 352 relevée dès le départ (INTBACK, état seul)
 }
 
 void bm_section(const char *nom) {
@@ -259,6 +260,26 @@ void principal(void) {
 // bon rythme (vérifié à part, « FRT TICS PAR IMAGE ») ; on mesure ses tics sur deux images et on rapporte
 // chaque durée aux tics nominaux d'une image (263 ou 313 lignes de 427 points de 4 φ).
 static u32 tics_par_image;
+// Tics nominaux d'une image : 263 ou 313 lignes de 427 points (horloge du système en mode 320) ou de 455
+// points (mode 352, après CKCHG352 : le BIOS peut laisser l'une ou l'autre), 4 φ par point, FRT à φ/8.
+// Le mode vient du bit DOTSEL d'OREG10 (INTBACK, état seul ; manuel du SMPC).
+static int horloge_352 = -1;
+u32 bm_tics_nominaux(void) {
+  if (horloge_352 < 0) {
+    while (REG8(0x20100063) & 1) {}
+    REG8(0x20100001) = 0x01; REG8(0x20100003) = 0x00; REG8(0x20100005) = 0xF0;
+    REG8(0x20100063) = 1; REG8(0x2010001F) = 0x10;
+    while (REG8(0x20100063) & 1) {}
+    horloge_352 = (REG8(0x20100035) >> 6) & 1;
+  }
+  return ((REG16(0x25F80004) & 1) ? 313u : 263u) * (horloge_352 ? 455u : 427u) / 2u;
+}
+// Fréquence φ de l'horloge du système (SH-2) : NTSC 26,874 ou 28,636 MHz, PAL 26,6875 ou 28,4375 MHz
+u32 bm_phi_hz(void) {
+  (void)bm_tics_nominaux();
+  if (REG16(0x25F80004) & 1) return horloge_352 ? 28437500u : 26687500u;
+  return horloge_352 ? 28636360u : 26874100u;
+}
 u32 bm_tics_vers_reels(u32 t) {
   if (!tics_par_image) {
     u32 tot = 0, j;
@@ -273,7 +294,7 @@ u32 bm_tics_vers_reels(u32 t) {
     }
     tics_par_image = tot / 2 ? tot / 2 : 1;
   }
-  return (u32)(((unsigned long long)t * ((REG16(0x25F80004) & 1) ? 66826u : 56150u)) / tics_par_image);
+  return (u32)(((unsigned long long)t * bm_tics_nominaux()) / tics_par_image);
 }
 
 // Attend `n` images au FRT, sans regarder TVSTAT (écran éteint : VBLANK peut rester à 1)

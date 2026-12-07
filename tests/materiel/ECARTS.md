@@ -1006,3 +1006,17 @@ Virtua Fighter 2 et Sega Rally (jeux en 352 points) démarrent un peu plus tard 
   Les scènes `T IT SCU` posent T0C = ligne + 1. Tout est conforme avec le cadencement des lignes fusionné.
 - `K CRAM` : attendu de l'oracle du rendu (manuel et Mednafen ; la simulation de MiSTer s'en écarte),
   décision de Francois. Nouvelle marque ORA1 (`sc_modele_oracle`), oracle construit par `construire.sh`.
+
+### Minuteries du SCSP, durées au FRT, horloge (7 décembre, matin)
+
+- Minuteries A, B, C : TIM n'est chargé qu'au premier coup de l'horloge de la minuterie (tous les 2^CTL
+  échantillons), puis le drapeau monte à FFH (Mednafen, MiSTer) : la durée tombe entre (FFH - TIM) cycles
+  plus un échantillon et (100H - TIM) cycles. Attendu en fenêtre : les 6 vérifications sont conformes et
+  stables, marques `~*` retirées.
+- Les durées mesurées au FRT sont rapportées aux tics nominaux de la norme et de l'horloge (bit DOTSEL
+  d'OREG10, relevé par un INTBACK au départ : 427 ou 455 points par ligne) et converties en µs avec la
+  fréquence φ correspondante ; les scènes de durée du VDP1 rangent les cycles par image dans leur état.
+  PAL : `FRT TICS PAR IMAGE` et les 8 durées du VDP1 deviennent conformes.
+- NTSC : le FRT compte 59 730 tics par image au lieu de 56 150 alors que le SMPC dit horloge 320 : la table
+  `cycles` de `yabause.c` est choisie par la norme (colonne NTSC à 1817 cycles par ligne, horloge 352) et non
+  par l'horloge (`CurSH2FreqType`, jamais lu). Signalé au fil du bus au cycle, qui tient la boucle des lignes.

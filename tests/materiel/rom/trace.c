@@ -155,6 +155,7 @@ static void scene_duree(const char *nom) {
   REG32(BM_ETAT + 0x10) = 0x44555231;                     // "DUR1" : scène de durée
   REG32(BM_ETAT + 0x14) = total;
   REG32(BM_ETAT + 0x18) = tics_image;
+  REG32(BM_ETAT + 0x1C) = bm_tics_nominaux() * 16;        // cycles du VDP1 (2 φ) par image : norme et horloge
   REG32(BM_ETAT) = 0x4B425631;
   // PROVISOIRE : le banc de simulation sert la VRAM et le tampon sans attente, la durée du cœur réel peut
   // être plus longue ; et la mesure dépend du FRT de l'émulateur, dont le rythme est vérifié à part
@@ -300,9 +301,11 @@ void tests_trace(void) {
         while (!(REG16(0x25F80004) & 8)) { tt = frc(); tot += (u16)(tt - av); av = tt; }
         while (REG16(0x25F80004) & 8) { tt = frc(); tot += (u16)(tt - av); av = tt; }
       }
-      // une image NTSC de 224 lignes = 263 lignes de 427 points de 4 φ = 449 204 φ, soit 56 150 tics à φ/8
+      // une image NTSC = 263 lignes de 427 points de 4 φ (449 204 φ, 56 150 tics à φ/8) ; 313 lignes en PAL,
+      // 455 points en horloge 352 (bm_tics_nominaux)
       bm_ref("SH2 FRT");
-      bm_verifie("FRT TICS PAR IMAGE A 1 %", 1, (u32)(tot / 2 >= 55589 && tot / 2 <= 56712));
+      { u32 nom_ = bm_tics_nominaux();
+        bm_verifie("FRT TICS PAR IMAGE A 1 %", 1, (u32)(tot / 2 >= nom_ - nom_ / 100 && tot / 2 <= nom_ + nom_ / 100)); }
       bm_releve("FRT TICS PAR IMAGE", tot / 2);
       tics_image = tot / 2;
     }

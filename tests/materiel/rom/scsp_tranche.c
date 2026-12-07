@@ -24,9 +24,9 @@
 static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
 
 // temps émulé en µs depuis `*av` (FRT à φ/8, rythme de l'émulateur corrigé), cumulé dans *t
-static u32 tics_us(u32 t) { return (u32)(((unsigned long long)bm_tics_vers_reels(t) * 8000000ull) / 26874000ull); }
+static u32 tics_us(u32 t) { return (u32)(((unsigned long long)bm_tics_vers_reels(t) * 8000000ull) / (unsigned long long)bm_phi_hz()); }
 static void attend_us(u32 us) {
-  u32 t = 0, cible = (u32)(((unsigned long long)us * 26874000ull) / 8000000ull);
+  u32 t = 0, cible = (u32)(((unsigned long long)us * (unsigned long long)bm_phi_hz()) / 8000000ull);
   u16 av = frc(), tt;
   while (bm_tics_vers_reels(t) < cible) { tt = frc(); t += (u16)(tt - av); av = tt; }
 }
@@ -100,7 +100,7 @@ static u32 eg_duree(struct eg *g, u16 cible, u32 max) {
 // ---- Mesures --------------------------------------------------------------------------------------
 // µs jusqu'à EFREG0 == cible (au plus `max_us`)
 static u32 attend_efreg(u16 cible, u32 max_us) {
-  u32 t = 0, lim = (u32)(((unsigned long long)max_us * 26874000ull) / 8000000ull);
+  u32 t = 0, lim = (u32)(((unsigned long long)max_us * (unsigned long long)bm_phi_hz()) / 8000000ull);
   u16 av = frc(), tt;
   while (EFREG0 != cible) { tt = frc(); t += (u16)(tt - av); av = tt; if (bm_tics_vers_reels(t) > lim) break; }
   return tics_us(t);
