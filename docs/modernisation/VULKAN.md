@@ -66,6 +66,15 @@ consulte pas la table. Vérifié : huit jeux de référence, 36 jeux (3000 image
 empreintes) identiques. Temps GPU des plans, mesurés dos à dos : Sega Rally 0,348 → 0,105 ms en
 moyenne (pic 72 → 1,4 ms), Panzer Dragoon II Zwei 0,210 → 0,087 ms (pic 35 → 0,3 ms).
 
+Pistes non faites :
+- coût des lots du VDP1 exact proportionnel à la zone touchée : la partie à taille fixe (remise à
+  zéro, sommes préfixes, mots vides de la résolution) pèse environ 0,1 ms par lot ; le reste
+  (compte, dépôt, tri des écritures) est le travail du tracé ;
+- sémaphore de chronologie et descripteurs poussés (rendu dynamique aussi) : capacités de Vulkan
+  1.2, 1.3 ou d'extensions que le périphérique créé par le frontal (RetroArch, interface autonome)
+  n'active pas ; il faudrait que le cœur crée lui-même son périphérique (`create_device` de
+  l'interface de négociation libretro). Gain : simplification du code, pas de vitesse.
+
 ## Rendu par ligne (5 décembre 2026)
 
 Principe : le GPU calcule chaque point avec l'état que le VDP2 avait à cette ligne, sans
