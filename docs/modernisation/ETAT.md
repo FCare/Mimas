@@ -1281,3 +1281,17 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   Résultat : `EXC ADRESSE CPU` (vecteur, PC suivant) et `EXC ADRESSE DMAC` conformes avec l'interpréteur et
   le recompilateur ; banc SH-2 (`tests/sh2`) inchangé ; 8 jeux de référence identiques.
 
+## Carte MPEG : copies A7H-AAH (branche `banc-materiel`, 7 décembre 2026)
+
+- Francois : « ok vas y » (A7H-AAH après le tampon de secteurs). `mpeg_carte.c` : travaux de la tâche 9
+  (lecture et écriture d'image, lecture et écriture du tampon de secteurs MPEG de 256 secteurs), un
+  secteur par passage, MPED à la fin ; formats des registres pris dans les fonctions du SBL 6 désassemblées
+  (`CDC_MpReadImg`, `CDC_MpWriteImg`, `CDC_MpReadSct`, `CDC_MpWriteSct`), déroulement d'après la
+  rétro-ingénierie de la carte. Section `MPEG` des sauvegardes d'état en version 2.
+- PROVISOIRE (détail dans `docs/modernisation/CARTE_MPEG.md`) : durée d'un passage, tampon de secteurs
+  séparé des bancs d'images, plans Cr et Cb non vérifiés sur console.
+- Banc `tests/mpeg` : 16 vérifications de plus (rejets, fins, secteurs retirés ou gardés, données relues,
+  position et nombre FFFFH), toutes conformes ; référence mise à jour.
+- Disque de démonstration (`tests/mpeg/rom/effets.c`, Francois : « mets à jour le bin de test pour montrer
+  les capacités », légende de cinq mots par test) : parties 6 à 8 après la vidéo (bancs lus par A7H, image
+  miroir écrite par A8H, tampon de secteurs par AAH puis A9H) ; BIN et CUE de `tests/mpeg/disques` refaits.

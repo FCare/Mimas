@@ -59,6 +59,29 @@ de sécurité et les codes de zone sont recopiés du BIOS de l'utilisateur : rie
 - Fondu : octet bas du gain = luminance, octet haut = chrominance (ordre des octets de CR2 non
   vérifié).
 
+- Copies A7H-AAH (tâche 9 de la carte) : un secteur par passage de `MpegCarteExec`, sans durée ;
+  tampon de secteurs MPEG (512 Ko) séparé des bancs d'images (sur la carte, la même mémoire) ; bancs
+  réduits à l'image décodée (hors d'elle, A7H lit 0 et A8H n'écrit rien ; banc jamais décodé : 352 × 240) ;
+  plans Cr et Cb pris en (x / 2, y / 2) de la fenêtre, à demi-taille, sans vérification sur console.
+
+## Copies d'images et de secteurs (A7H-AAH)
+
+Formats des registres : ceux que remplissent `CDC_MpReadImg`, `CDC_MpWriteImg`, `CDC_MpReadSct` et
+`CDC_MpWriteSct` (`cdc_mfb.o`, `cdc_mbu.o` de `SEGA_CDC.A`, SBL 6) :
+- A7H : CR1 bas = filtre Y, CR2 = filtres Cr (haut) et Cb (bas), CR3 haut = banc ;
+- A8H : CR1 bas = partition Y, CR2 = partitions Cr et Cb, CR3 = banc (haut) et mode d'effacement (bas) ;
+- A9H : CR1 bas = filtre, CR3 = premier secteur MPEG, CR4 = nombre ;
+- AAH : CR1 bas = partition, CR2 = position (FFFFH : la dernière), CR3 = premier secteur MPEG,
+  CR4 = nombre (FFFFH : jusqu'à vider la partition).
+Conditions et déroulement d'après la rétro-ingénierie (`mpeg-card/commands.md` « Image and sector jobs »,
+`task-9.md` « Jobs ») : rejet si un travail est en cours ou un paramètre hors limites (filtres et
+partitions 0-23, bancs 0-3, A9H/AAH : premier + nombre ≤ 256, position < 199), A7H/A8H seulement en image
+fixe hors tampon de secteurs et fenêtre dans 352 × 240, A9H/AAH seulement en tampon de secteurs ; réponse
+d'état puis MPED à la fin ; un travail attend (tampon plein, partition vide) sans finir ; 93H l'arrête
+sans MPED. Secteurs rangés comme E2H (24 octets d'en-tête à 0, données de 2048 octets), plans Y puis Cr
+puis Cb rangée par rangée, dernier secteur d'un plan complété de zéros. Sauvegardes d'état : section
+`MPEG` version 2 (travail en cours et tampon de secteurs).
+
 ## Registres du décodeur (AEH, AFH)
 
 Sens tirés des sources de la bibliothèque MPEG de Sega (SBL 6.01, `SEGALIB/MPG/MPG_SYS.C` et
@@ -73,7 +96,6 @@ Les autres registres ne sont pas émulés (lecture : 0, écriture : ignorée).
 
 ## À FAIRE
 
-- A7H-AAH (copies d'images et de secteurs, mode tampon de secteurs), image fixe : rejetées.
 - Interpolation et flou (A4H) ; recherche d'image (« picture search »).
 - Lecteur de Kronos : son des Photo CD Portfolio ; limites dans `lecteur-vcd/LISEZMOI.md`.
 

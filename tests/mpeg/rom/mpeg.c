@@ -17,7 +17,9 @@
 #define CR2    REG16(0x2589001C)
 #define CR3    REG16(0x25890020)
 #define CR4    REG16(0x25890024)
+#define DONNEE16 REG16(0x25890000)   // port de données du bloc CD en 16 bits
 #define CMOK   0x0001
+#define DRDY   0x0002
 #define MPED   0x0800
 #define MPCM   0x1000
 #define MPST   0x2000
@@ -55,6 +57,100 @@ static u32 attend_hirq(u16 bit, u32 n) {
     attente_vblank();
   }
   return n + 1;
+}
+
+// Put Sector Data (64H) : un secteur de 2048 octets dans la partition, mot k = base + k × pas
+static void depose(u8 part, u16 base, u16 pas) {
+  u32 i, k;
+  HIRQ = (u16)~DRDY;
+  commande(0x6400, 0, (u16)(part << 8), 1);
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  for (k = 0; k < 1024; k++) DONNEE16 = (u16)(base + k * pas);
+  commande(0x0600, 0, 0, 0);
+}
+
+// Get Then Delete Sector Data (63H) du premier secteur de la partition : mots égaux à base + k × pas
+// pour k < n, à 0 ensuite ; rend le nombre de mots conformes (1024 : tout le secteur)
+static u32 reprend(u8 part, u16 base, u16 pas, u32 n) {
+  u32 i, k, egaux = 0;
+  HIRQ = (u16)~DRDY;
+  commande(0x6300, 0, (u16)(part << 8), 1);
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  for (k = 0; k < 1024; k++) egaux += DONNEE16 == (k < n ? (u16)(base + k * pas) : 0);
+  commande(0x0600, 0, 0, 0);
+  return egaux;
+}
+
+static u32 secteurs(u8 part) { commande(0x5100, 0, (u16)(part << 8), 0); return r[3]; }
+
+// commande d'un travail de copie (A7H à AAH) puis sa fin (MPED) ; rend 0 si MPED est venu, FFH si la
+// commande est rejetée, 1FFH si MPED n'est pas venu
+static u32 travail(u16 c1, u16 c2, u16 c3, u16 c4) {
+  u32 statut;
+  HIRQ = (u16)~MPED;
+  commande(c1, c2, c3, c4);
+  statut = r[0] >> 8;
+  if (statut == 0xFF) return statut;
+  return attend_hirq(MPED, 60) > 60 ? 0x1FF : 0;
+}
+
+// Copies d'images (A7H, A8H) et tampon de secteurs MPEG (A9H, AAH) : guide 6.2.2 et 6.3, formats des
+// registres pris dans les fonctions du SBL (CDC_MpReadImg, CDC_MpWriteImg, CDC_MpReadSct,
+// CDC_MpWriteSct), déroulement d'après la rétro-ingénierie de la carte (task-9.md « Jobs »).
+static void copies(void) {
+  u32 st;
+  int i;
+  bm_section("CARTE MPEG : COPIES");
+  bm_ref("CDMP 6.2.2");
+  // filtres 13 à 15 sans condition vers les partitions 13 à 15 ; partitions 10 à 15 vidées
+  for (i = 10; i < 16; i++) commande(0x4800, 0, (u16)(i << 8), 0);   // Reset Selector : partition i vidée
+  for (i = 13; i < 16; i++) { commande(0x4400, 0, (u16)(i << 8), 0); commande(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
+
+  // fenêtre d'image du banc 3 : 64 × 32 points en (16, 8) ; Y 2048 octets, Cr et Cb 512
+  commande(0xA600, 0x0003, 16, 8);
+  commande(0xA601, 0x0003, 64, 32);
+  // en mode film : rejet (guide tableau 6.1)
+  bm_verifie("A7 EN MODE FILM : REJET", 0xFF, travail(0xA70D, 0x0E0F, 0x0300, 0));
+  commande(0x9401, 0x8080, 0x8000, 0);            // image fixe
+  // A8H : Y, Cr et Cb depuis les partitions 10, 11 et 12, mode d'effacement 1 (secteurs retirés)
+  depose(10, 0x1100, 3); depose(11, 0x2200, 5); depose(12, 0x3300, 7);
+  st = travail(0xA80A, 0x0B0C, 0x0301, 0);
+  bm_verifie("A8 ECRIRE IMAGE : FIN", 0, st);
+  bm_verifie("A8 SECTEURS RETIRES", 0, secteurs(10) + secteurs(11) + secteurs(12));
+  // A7H : la même fenêtre relue par les filtres 13 (Y), 14 (Cr), 15 (Cb), un secteur par plan
+  st = travail(0xA70D, 0x0E0F, 0x0300, 0);
+  bm_verifie("A7 LIRE IMAGE : FIN", 0, st);
+  bm_verifie("A7 SECTEURS PAR PLAN", 0x010101, (secteurs(13) << 16) | (secteurs(14) << 8) | secteurs(15));
+  bm_verifie("A7 PLAN Y RELU", 1024, reprend(13, 0x1100, 3, 1024));
+  bm_verifie("A7 PLAN CR RELU, FIN A ZERO", 1024, reprend(14, 0x2200, 5, 256));
+  bm_verifie("A7 PLAN CB RELU, FIN A ZERO", 1024, reprend(15, 0x3300, 7, 256));
+  // mode 0 : les secteurs restent dans les partitions
+  depose(10, 0x4400, 1); depose(11, 0x5500, 1); depose(12, 0x6600, 1);
+  bm_verifie("A8 MODE 0 : FIN", 0, travail(0xA80A, 0x0B0C, 0x0300, 0));
+  bm_verifie("A8 MODE 0 : SECTEURS GARDES", 3, secteurs(10) + secteurs(11) + secteurs(12));
+  for (i = 10; i < 13; i++) commande(0x4800, 0, (u16)(i << 8), 0);
+
+  bm_ref("CDMP 6.3");
+  bm_verifie("A9 HORS TAMPON DE SECTEURS : REJET", 0xFF, travail(0xA90D, 0, 0, 1));
+  commande(0x9404, 0x8080, 0x8000, 0);            // tampon de secteurs MPEG
+  bm_verifie("A7 EN TAMPON DE SECTEURS : REJET", 0xFF, travail(0xA70D, 0x0E0F, 0x0300, 0));
+  bm_verifie("A9 AU DELA DE 256 : REJET", 0xFF, travail(0xA90D, 0, 250, 10));
+  // AAH : deux secteurs de la partition 10 (depuis la position 0) vers les secteurs MPEG 5 et 6
+  depose(10, 0x7000, 11); depose(10, 0x7800, 13);
+  bm_verifie("AA ECRIRE SECTEURS : FIN", 0, travail(0xAA0A, 0x0000, 5, 2));
+  bm_verifie("AA SECTEURS RETIRES", 0, secteurs(10));
+  // A9H : relus dans l'ordre par le filtre 13
+  bm_verifie("A9 LIRE SECTEURS : FIN", 0, travail(0xA90D, 0, 5, 2));
+  bm_verifie("A9 SECTEURS RANGES", 2, secteurs(13));
+  bm_verifie("A9 SECTEUR 5 RELU", 1024, reprend(13, 0x7000, 11, 1024));
+  bm_verifie("A9 SECTEUR 6 RELU", 1024, reprend(13, 0x7800, 13, 1024));
+  // position FFFFH (le dernier) et nombre FFFFH (jusqu'à vider la partition) : ordre inversé
+  depose(10, 0x1000, 1); depose(10, 0x2000, 2); depose(10, 0x3000, 3);
+  bm_verifie("AA DERNIER, JUSQU AU BOUT : FIN", 0, travail(0xAA0A, 0xFFFF, 20, 0xFFFF));
+  bm_verifie("A9 TROIS SECTEURS : FIN", 0, travail(0xA90D, 0, 20, 3));
+  bm_verifie("AA DERNIER : ORDRE INVERSE", 3 * 1024,
+             reprend(13, 0x3000, 3, 1024) + reprend(13, 0x2000, 2, 1024) + reprend(13, 0x1000, 1, 1024));
+  commande(0x9401, 0x8080, 0x8000, 0);
 }
 
 void principal(void) {
@@ -203,6 +299,7 @@ void principal(void) {
   bm_verifie("FLUX SUIVANT VIDEO RELU", 0x0304, r[3]);
   commande(0x9B00, 0, 0, 0);
   bm_verifie("CONNEXION EN COURS INTACTE", 0x07, r[0] & 0xFF);
+  copies();
   for (i = 0; i < 30; i++) attente_vblank();
   bm_fin();
 }

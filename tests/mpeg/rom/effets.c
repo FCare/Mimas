@@ -1,5 +1,6 @@
 // Démonstration de la carte MPEG : cinq effets avec l'écran externe (EXBG) du VDP2, sur une vidéo
-// libre (piste 2, faite par ffmpeg : effets.sh).
+// libre (piste 2, faite par ffmpeg : effets.sh), puis trois démonstrations des copies de la carte. Chaque
+// partie écrit en bas de l'image, en cinq mots, ce qu'elle teste.
 //
 //   1. une planète à anneau faite de carrés : d'abord la vidéo vue à travers (fenêtre de sprite, SPWINEN,
 //      bit 15 posé par MSB ON, sur NBG1 qui est l'écran externe), puis la forme explose et chaque carré
@@ -12,7 +13,12 @@
 //   4. la vidéo plaquée sur un cube qui tourne : la carte rend l'image au processeur (94H sortie hôte, A5H
 //      puis registre MPEGRGB), copiée en texture du VDP1 (couleurs directes) et tracée en sprites déformés ;
 //   5. la vidéo en drapeau : même voie, grille de 8 x 6 sprites déformés dont les sommets ondulent, ombrés
-//      par le dégradé de Gouraud du VDP1 selon la pente de la vague, le tout qui zoome et tourne.
+//      par le dégradé de Gouraud du VDP1 selon la pente de la vague, le tout qui zoome et tourne ;
+//   6. après la vidéo, en image fixe : les quatre bancs d'images de la carte lus par A7H (plans Y, Cr, Cb
+//      dans des secteurs du bloc CD), remis en couleurs par le processeur et montrés en photos ;
+//   7. le banc 0 retourné en miroir par le processeur, écrit dans le banc 1 par A8H, relu par A7H ;
+//   8. en tampon de secteurs MPEG : le plan Y écrit dans la mémoire de la carte (AAH), relu (A9H) et
+//      montré en gris.
 // Registres : manuel VDP2 corrigé (2.5, 8, 9, 11, 12), VDP1 ; commandes de la carte : guide Sega
 // « CD communication I/F (MPEG part) ». Sur console : graver effets-pal.cue (ou effets.cue) avec la carte.
 #include "banc.h"
@@ -25,6 +31,8 @@
 #define MPEGRGB REG16(0x2589002A)
 #define CMOK   0x0001
 #define MPED   0x0800
+#define DRDY   0x0002
+#define DONNEE16 REG16(0x25890000)
 #define PISTE2 (150u + 4096u)
 #define TVSTAT REG16(0x25F80004)
 #define VRAM1  0x25C00000
@@ -327,6 +335,150 @@ static void titre(const char *t) {
   ecrit(1, 25, 3, t);
 }
 
+// ---- copies de la carte (A7H, A8H, A9H, AAH) après la vidéo ----------------------------------------------
+// Fenêtre d'image : tout le banc, 352 x 240 ; plans Y (84480 octets, 42 secteurs), Cr et Cb (21120
+// octets, 11 secteurs chacun) rangés par les filtres 13, 14, 15 dans les partitions 13, 14, 15 (A7H) ou
+// pris dans les partitions 10, 11, 12 (A8H). Copies du processeur en mémoire de travail basse.
+#define IW 352
+#define IH 240
+#define NY 42
+#define NC 11
+#define BUF_Y  ((u8 *)0x20200000)                      // plan Y du banc 0 (84480 octets)
+#define BUF_CR ((u8 *)0x20220000)
+#define BUF_CB ((u8 *)0x20228000)
+#define PHOTO 0x50000                                  // photos en VRAM du VDP1 : 176 x 120 points directs
+#define PW 176
+#define PH 120
+static void attend_drdy(void) { u32 i; for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break; }
+// Get Then Delete Sector Data (63H) : n secteurs de la partition vers dst
+static void prend(u8 part, u32 n, u8 *dst) {
+  u32 k;
+  HIRQ = (u16)~DRDY;
+  commande(0x6300, 0, (u16)(part << 8), (u16)n);
+  attend_drdy();
+  for (k = 0; k < n * 1024; k++) { u16 w = DONNEE16; if (dst) { dst[2 * k] = (u8)(w >> 8); dst[2 * k + 1] = (u8)w; } }
+  commande(0x0600, 0, 0, 0);
+}
+// Put Sector Data (64H) : n secteurs de src dans la partition
+static void depose(u8 part, u32 n, const u8 *src) {
+  u32 k;
+  HIRQ = (u16)~DRDY;
+  commande(0x6400, 0, (u16)(part << 8), (u16)n);
+  attend_drdy();
+  for (k = 0; k < n * 1024; k++) DONNEE16 = (u16)((src[2 * k] << 8) | src[2 * k + 1]);
+  commande(0x0600, 0, 0, 0);
+}
+static void attend_mped(u16 c1, u16 c2, u16 c3, u16 c4) {
+  HIRQ = (u16)~MPED;
+  commande(c1, c2, c3, c4);
+  attend_hirq(MPED, 300);
+}
+// photo k (176 x 120) depuis les plans : Y à pleine taille (un point sur deux), Cr et Cb à demi-taille
+static void photo(int k, const u8 *py, const u8 *pcr, const u8 *pcb) {
+  int x, y;
+  for (y = 0; y < PH; y++)
+    for (x = 0; x < PW; x++) {
+      const int Y = py[(2 * y) * IW + 2 * x], cr = pcr ? pcr[y * PW + x] - 128 : 0, cb = pcb ? pcb[y * PW + x] - 128 : 0;
+      int r = Y + ((359 * cr) >> 8), g = Y - ((88 * cb + 183 * cr) >> 8), b = Y + ((454 * cb) >> 8);
+      r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b;
+      REG16(VRAM1 + PHOTO + k * PW * PH * 2 + (y * PW + x) * 2) = (u16)(0x8000 | (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10));
+    }
+}
+// A7H : le banc entier lu dans les partitions 13 à 15, puis repris par le processeur
+static void lit_banc(int banc, u8 *py, u8 *pcr, u8 *pcb) {
+  commande(0xA600, (u16)banc, 0, 0);
+  commande(0xA601, (u16)banc, IW, IH);
+  attend_mped(0xA70D, 0x0E0F, (u16)(banc << 8), 0);
+  prend(13, NY, py); prend(14, NC, pcr); prend(15, NC, pcb);
+}
+// sprite déformé de la photo k, centre (cx, cy), demi-taille (w, h), penché de a
+static void montre(int k, int cx, int cy, int w, int h, int a) {
+  volatile u16 *c = cmd(2);
+  static const signed char coin[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+  int i;
+  c[2] = 0x00A8;
+  c[4] = (u16)((PHOTO + k * PW * PH * 2) / 8); c[5] = (u16)(((PW / 8) << 8) | PH);
+  for (i = 0; i < 4; i++) {
+    const int x = coin[i][0] * w, y = coin[i][1] * h;
+    c[6 + i * 2] = (u16)(cx + ((x * cs(a) - y * sn(a)) >> 14));
+    c[7 + i * 2] = (u16)(cy + ((x * sn(a) + y * cs(a)) >> 14));
+  }
+}
+static void fond(int t) {
+  v2w(0x0E, 0x030C); v2w(0x2A, 0x1200); v2w(0x3E, 0x0001); v2w(0xBC, 0x0003); v2w(0xBE, 0xF800);
+  v2w(0xE6, 0x0001); v2w(0xFC, 0x0003); rbg0_angle(t / 2, 48);
+}
+static void copies(void) {
+  const int ips = (TVSTAT & 1) ? 50 : 60;
+  u8 ligne[IW];
+  int t, k, i, x, y;
+  v2w(0x02, 0); v2w(0x20, 0x0011); v2w(0xE0, 0x0020); v2w(0xEC, 0); v2w(0xD0, 0); v2w(0xD6, 0); v2w(0x110, 0);
+  // filtres 13 à 15 sans condition vers les partitions 13 à 15
+  for (i = 13; i < 16; i++) { commande(0x4400, 0, (u16)(i << 8), 0); commande(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
+  commande(0x9401, 0x8080, 0x8000, 0);                 // image fixe
+
+  // 6 : les quatre bancs (le banc 0 gardé pour la suite)
+  titre("6 A7H LIT LES QUATRE BANCS");
+  for (k = 3; k >= 0; k--) {
+    lit_banc(k, BUF_Y, BUF_CR, BUF_CB);
+    photo(k, BUF_Y, BUF_CR, BUF_CB);
+  }
+  for (t = 0; t < 6 * ips; t++) {
+    attente_vblank();
+    fond(t);
+    liste_debut();
+    for (k = 0; k < 4; k++) montre(k, 84 + (k & 1) * 152, 58 + (k >> 1) * 104, 70, 48, sn(t * 2 + k * 64) >> 11);
+    liste_fin();
+  }
+
+  // 7 : le banc 0 en miroir, écrit dans le banc 1 (A8H, mode d'effacement 1), relu (A7H)
+  titre("7 A8H ECRIT UNE IMAGE MIROIR");
+  for (y = 0; y < IH; y++) {
+    for (x = 0; x < IW; x++) ligne[x] = BUF_Y[y * IW + IW - 1 - x];
+    for (x = 0; x < IW; x++) BUF_Y[y * IW + x] = ligne[x];
+  }
+  for (y = 0; y < IH / 2; y++) {
+    u8 *l[2] = {BUF_CR + y * PW, BUF_CB + y * PW};
+    for (i = 0; i < 2; i++) {
+      for (x = 0; x < PW; x++) ligne[x] = l[i][PW - 1 - x];
+      for (x = 0; x < PW; x++) l[i][x] = ligne[x];
+    }
+  }
+  depose(10, NY, BUF_Y); depose(11, NC, BUF_CR); depose(12, NC, BUF_CB);
+  commande(0xA600, 1, 0, 0);
+  commande(0xA601, 1, IW, IH);
+  attend_mped(0xA80A, 0x0B0C, 0x0101, 0);
+  lit_banc(1, BUF_Y, BUF_CR, BUF_CB);
+  photo(1, BUF_Y, BUF_CR, BUF_CB);
+  for (t = 0; t < 6 * ips; t++) {
+    attente_vblank();
+    fond(t);
+    liste_debut();
+    montre(0, 84, 112, 72, 50, 0);
+    montre(1, 236, 112, 72 * cs(t * 2) >> 14, 50, 0);   // la copie miroir tourne sur elle-même
+    liste_fin();
+  }
+
+  // 8 : tampon de secteurs MPEG : le plan Y (relu du banc 1) écrit dans la mémoire de la carte (AAH),
+  // la copie du processeur effacée, puis relu (A9H) et montré en gris
+  titre("8 TAMPON DE SECTEURS A9H AAH");
+  commande(0x9404, 0x8080, 0x8000, 0);
+  depose(10, NY, BUF_Y);
+  attend_mped(0xAA0A, 0x0000, 0, NY);
+  for (i = 0; i < IW * IH; i++) BUF_Y[i] = 0;
+  attend_mped(0xA90D, 0, 0, NY);
+  prend(13, NY, BUF_Y);
+  photo(2, BUF_Y, 0, 0);
+  for (t = 0; t < 6 * ips; t++) {
+    attente_vblank();
+    fond(t);
+    liste_debut();
+    montre(2, 160, 112, 120 + (sn(t * 2) >> 11), 82 + (sn(t * 2) >> 12), sn(t) >> 12);
+    liste_fin();
+  }
+  titre("FIN");
+}
+
 #define TEX 0x10000            // texture du cube vidéo en VRAM du VDP1 (128 x 88 points directs)
 #define TW 128
 #define TH 88
@@ -337,7 +489,7 @@ void principal(void) {
 
   bm_init();
   for (i = 1; i < 28; i++) ecrit(1, i, 0, "                                      ");
-  ecrit(1, 1, 0, "CARTE MPEG : CINQ EFFETS");
+  ecrit(1, 1, 0, "CARTE MPEG : HUIT EFFETS");
   ecrit(1, 26, 0, "BIG BUCK BUNNY (C) BLENDER FOUNDATION");
   ecrit(1, 27, 0, "CC BY 3.0  BIGBUCKBUNNY.ORG");
   rbg0_prepare();
@@ -366,25 +518,25 @@ void principal(void) {
         v2w(0x02, 0x0001);
       }
       switch (seg) {
-        case 0: titre("LA VIDEO, TELLE QUELLE"); break;
-        case 1: titre("1 VUE A TRAVERS, PUIS EN MORCEAUX"); pieces_prepare(); break;
-        case 2: titre("2 TRANSPARENTE SUR RBG0 QUI TOURNE"); break;
-        case 3: titre("3 BORDS ONDULES (FENETRE PAR LIGNE)"); break;
+        case 0: titre("0 VIDEO SUR ECRAN EXTERNE EXBG"); break;
+        case 1: titre("1 FENETRE SPRITE PUIS TEXTURES VIDEO"); pieces_prepare(); break;
+        case 2: titre("2 VIDEO TRANSPARENTE SUR RBG0 TOURNANT"); break;
+        case 3: titre("3 FENETRE PAR LIGNE SUR EXBG"); break;
         case 4:
-          titre("4 PLAQUEE SUR UN CUBE (SORTIE HOTE)");
+          titre("4 SORTIE HOTE EN TEXTURE CUBE");
           commande(0x9480, 0x8001, 0x8000, 0);           // sortie vers l'hôte
           commande(0xA100, 0x0001, 112, 76);             // fenêtre de l'image rendue : 128 x 88 au centre
           commande(0xA103, 0x0001, TW, TH);
           v2w(0x02, 0); v2w(0x20, 0x0011);               // plus d'écran externe ; RBG0 derrière
           break;
         case 5:
-          titre("5 EN DRAPEAU (SORTIE HOTE, GOURAUD)");
+          titre("5 TEXTURE VIDEO DEFORMEE ET GOURAUD");
           commande(0x9480, 0x8001, 0x8000, 0);
           commande(0xA100, 0x0001, 112, 72);             // 128 x 96 au centre
           commande(0xA103, 0x0001, DNX * 16, DNY * 16);
           v2w(0x02, 0); v2w(0x20, 0x0011);
           break;
-        default: titre("FIN"); break;
+        default: titre("FIN DE LA VIDEO"); break;
       }
     }
     liste_debut();
@@ -499,6 +651,7 @@ void principal(void) {
     if (seg == 4 && !(t & 1) && commande(0xA500, 0, 0, 0))
       for (i = 0; i < TW * TH; i++) REG16(VRAM1 + TEX + i * 2) = (u16)(MPEGRGB | 0x8000);
   }
+  copies();
   bm_releve("IMAGES", t);
   bm_fin();
   for (;;) attente_vblank();

@@ -63,7 +63,7 @@ static const Unit units[] = {
   {"MEM ", 1, MemoryStateSync, 1},
   {"CART", 1, CartStateSync, 1},
   {"CS2 ", 2, Cs2StateSync, 1},   /* 2 : recherche en cours (rapport périodique pendant la recherche) */
-  {"MPEG", 1, MpegCarteStateSync, 1},
+  {"MPEG", 2, MpegCarteStateSync, 1},   /* 2 : copies A7H-AAH et tampon de secteurs MPEG */
   {"MSH2", 3, msh2_sync, 1},   /* 3 : erreur d'adresse en attente */
   {"SSH2", 3, ssh2_sync, 1},
   {"SCSP", 2, SoundStateSync, 1},   /* 2 : SCSP au cycle (son-68k) */

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Démonstration des cinq effets de l'écran externe (rom/effets.c) : disques NTSC et PAL, passage dans
+# Démonstration des cinq effets de l'écran externe et des copies de la carte (rom/effets.c) : disques NTSC et PAL, passage dans
 # Kronos avec la carte MPEG, vidéos MP4 et images pour ODE (un BIN et sa CUE, ode.py).
 #
 #   tests/mpeg/effets.sh [dossier de sortie, défaut mpeg-effets-build] [durée de la vidéo en s, défaut 62]
@@ -30,7 +30,7 @@ for region in ntsc pal; do
   python3 "$ici/ode.py" "$d/$nom.iso" "$d/$nom-piste2.bin" "$sortie/ode/effets-$region"
   # images une sur deux (30 ou 25 par seconde) et son, puis MP4
   ips=30; [ $region = pal ] && ips=25
-  images=$(( (duree + 12) * ips * 2 ))
+  images=$(( (duree + 44) * ips * 2 ))   # vidéo, puis les copies de la carte (6 à 8)
   rm -rf "$d/v" && mkdir -p "$d/v"
   KRONOS_RTC=915148800 KRONOS_MPEG_CARTE=1 KRONOS_WAV="$d/son.wav" "${VERROU[@]}" "$depot/build/frontend/kronos-run" \
     --core "$depot/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" --disc "$d/$nom.cue" \

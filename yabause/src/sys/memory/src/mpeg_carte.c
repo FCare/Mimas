@@ -168,6 +168,27 @@ static struct {
    u32 rgb_pos, rgb_nb;
 } C;
 
+/* Travaux de copie A7H à AAH (RE mpeg-card/task-9.md « Jobs ») : un seul à la fois, un secteur par
+   passage de MpegCarteExec (la tâche 9 de la carte en déplace un par tour de sa boucle).
+   PROVISOIRE : la durée d'un passage n'est pas mesurée (la carte fait 4 blocs de 512 octets par
+   secteur, mot par mot, à travers la fenêtre de sa mémoire). */
+static struct {
+   u8  type;                     /* 0 aucun, sinon la commande (A7H à AAH) */
+   u8  sel[3];                   /* filtres (A7H, A9H) ou partitions (A8H, AAH) : Y, Cr, Cb */
+   u8  banc, efface;             /* A7H, A8H : banc d'images ; A8H : mode d'effacement */
+   u16 pos;                      /* AAH : position dans la partition (FFFFH : la dernière) */
+   u16 msp, nb, fait;            /* secteur MPEG suivant, nombre demandé (AAH FFFFH : jusqu'au bout), faits */
+   u8  plan;                     /* A7H : plan en cours */
+   u32 off[3];                   /* octets copiés de chaque plan */
+   u16 pris[3];                  /* A8H, mode 0 : secteurs pris dans la partition de chaque plan */
+} T;
+
+/* Tampon de secteurs MPEG (guide 6.3) : 256 secteurs de 2048 octets, le secteur n à l'octet
+   2048 × n de la mémoire de la carte. PROVISOIRE : sur la carte, la même mémoire porte les bancs
+   d'images ; ici les deux sont séparés (le mode tampon de secteurs n'affiche rien). */
+#define MSP_NB 256
+static u8 memoire[MSP_NB * 2048];
+
 static u8 *rom;                  /* ROM de la carte (512 Ko), facultative */
 static u8 *rom_kronos(void);     /* ROM du lecteur Video CD de Kronos (sans ROM fournie) */
 static MpegSortie sortie;
@@ -768,6 +789,8 @@ void MpegCarteIntervalle(void) {
    son_intervalle();
 }
 
+static void travail(void);
+
 void MpegCarteExec(void) {
    int p;
    if (!C.presente || !C.active) return;
@@ -775,6 +798,7 @@ void MpegCarteExec(void) {
       if (C.etat[p] == E_PREP1) prepare(p, 0);
       if (C.suivant[p] && !(C.prepare[p] & 2)) prepare(p, 1);
    }
+   if (T.type) travail();
 }
 
 /* ------------------------------------------------------------------------ */
@@ -831,6 +855,7 @@ static void etat_initial(void) {
    C.son_frac = 0;
    C.rgb_pos = C.rgb_nb = 0;
    C.vbv_vide = 0;
+   memset(&T, 0, sizeof(T));     /* 93H efface les demandes de travaux : pas de MPED */
    MpegDecVideoRaz();
    MpegDecSonRaz();
 }
@@ -1195,6 +1220,175 @@ static void cmd_ae_af(u8 cmd) {
    Cs2LeveIRQ(HIRQ_CMOK);
 }
 
+/* ---- A7H à AAH : copies d'images et de secteurs (RE mpeg-card/commands.md « Image and sector
+   jobs », task-9.md « Jobs » ; guide 6.2.2, 6.3, 8.2.4 et 8.2.5). Formats des registres : ceux
+   que remplissent CDC_MpReadImg, CDC_MpWriteImg, CDC_MpReadSct et CDC_MpWriteSct du SBL 6
+   (cdc_mfb.o, cdc_mbu.o de SEGA_CDC.A). ---- */
+
+/* Range 2048 octets dans le tampon du bloc CD à travers un filtre, comme E2H range les pages de la
+   ROM : en-tête et fin à zéro, données à +24 (guide 6.2.2 : « les 24 premiers octets à 0 »). */
+static void classe(const u8 *src, u8 filtre) {
+   memset(Cs2Area->workblock.data, 0, sizeof(Cs2Area->workblock.data));
+   Cs2Area->workblock.data[15] = 2;
+   memcpy(Cs2Area->workblock.data + 24, src, 2048);
+   Cs2Area->workblock.size = Cs2Area->getsectsize;
+   Cs2Area->workblock.FAD = 0;
+   Cs2Area->workblock.fn = Cs2Area->workblock.cn = Cs2Area->workblock.sm = Cs2Area->workblock.ci = 0;
+   if (Cs2FilterData(&Cs2Area->filter[filtre], 0)) Cs2LeveIRQ(HIRQ_CSCT);
+}
+
+static void fin_travail(void) {
+   LOG("%02X : fini (%u secteurs)\n", T.type, T.fait);
+   T.type = 0;
+   Cs2LeveIRQ(HIRQ_MPED);
+}
+
+/* Fenêtre d'image d'un plan (0 Y, 1 Cr, 2 Cb) : Cr et Cb à demi-largeur et demi-hauteur. */
+static void plan_fenetre(int p, int *x0, int *y0, int *w, int *h) {
+   int d = p ? 2 : 1;
+   *x0 = C.img[T.banc][0][0] / d; *y0 = C.img[T.banc][0][1] / d;
+   *w = C.img[T.banc][1][0] / d;  *h = C.img[T.banc][1][1] / d;
+}
+static u32 plan_taille(int p) { int x, y, w, h; plan_fenetre(p, &x, &y, &w, &h); return (u32)(w * h); }
+
+/* Point du plan p du banc, NULL hors de l'image que le banc porte. PROVISOIRE : sur la carte, la
+   mémoire du banc existe en entier (256 rangées de 512 octets) ; ici seule l'image décodée. */
+static u8 *plan_point(MpegImage *im, int p, int x, int y) {
+   int l = p ? im->largeur / 2 : im->largeur, h = p ? im->hauteur / 2 : im->hauteur;
+   u8 *b = p == 0 ? im->y : p == 1 ? im->cr : im->cb;
+   if (!b || x < 0 || y < 0 || x >= l || y >= h) return NULL;
+   return b + y * l + x;
+}
+
+/* A7H : pixels de la fenêtre, rangée par rangée, dans des secteurs de 2048 octets ; le dernier
+   secteur d'un plan finit par des zéros. */
+static void passe_a7(void) {
+   MpegImage *im = MpegDecBanc(T.banc);
+   u8 buf[2048];
+   int x0, y0, w, h, k;
+   while (T.plan < 3 && T.off[T.plan] >= plan_taille(T.plan)) T.plan++;
+   if (T.plan >= 3) { fin_travail(); return; }
+   if (Cs2Area->blockfreespace == 0) return;      /* tampon plein : attend */
+   plan_fenetre(T.plan, &x0, &y0, &w, &h);
+   for (k = 0; k < 2048; k++) {
+      u32 i = T.off[T.plan] + (u32)k;
+      u8 *pt = i < (u32)(w * h) ? plan_point(im, T.plan, x0 + (int)(i % (u32)w), y0 + (int)(i / (u32)w)) : NULL;
+      buf[k] = pt ? *pt : 0;
+   }
+   classe(buf, T.sel[T.plan]);
+   T.off[T.plan] += 2048;
+   T.fait++;
+}
+
+/* A8H : chaque plan depuis sa partition ; un passage prend un secteur pour le premier plan pas fini
+   dont la partition en a un, sinon attend. */
+static void passe_a8(void) {
+   MpegImage *im = MpegDecBanc(T.banc);
+   int p, fini = 1;
+   for (p = 0; p < 3; p++) {
+      partition_struct *pt;
+      block_struct *b;
+      const u8 *d;
+      u32 len, total = plan_taille(p), n, k;
+      int x0, y0, w, h, i;
+      if (T.off[p] >= total) continue;
+      fini = 0;
+      pt = partition(T.sel[p]);
+      i = T.efface ? 0 : T.pris[p];
+      if (!pt || i >= pt->numblocks || !pt->block[i]) continue;
+      b = pt->block[i];
+      d = donnees(b, &len);
+      plan_fenetre(p, &x0, &y0, &w, &h);
+      n = total - T.off[p] < len ? total - T.off[p] : len;
+      for (k = 0; k < n; k++) {
+         u32 j = T.off[p] + k;
+         u8 *q = plan_point(im, p, x0 + (int)(j % (u32)w), y0 + (int)(j / (u32)w));
+         if (q) *q = d[k];
+      }
+      T.off[p] += n;
+      if (T.efface) retire_secteur(pt, i); else T.pris[p]++;
+      T.fait++;
+      return;
+   }
+   if (fini) fin_travail();
+}
+
+/* A9H : le secteur MPEG suivant, rangé à travers le filtre. */
+static void passe_a9(void) {
+   if (T.fait >= T.nb) { fin_travail(); return; }
+   if (Cs2Area->blockfreespace == 0) return;
+   classe(memoire + 2048 * (u32)T.msp, T.sel[0]);
+   T.msp++; T.fait++;
+   if (T.fait >= T.nb) fin_travail();
+}
+
+/* AAH : le secteur à la position sort de la partition, ses 2048 premiers octets de données (à +16
+   en mode 1, +24 sinon) vont au secteur MPEG suivant. */
+static void passe_aa(void) {
+   partition_struct *pt = partition(T.sel[0]);
+   block_struct *b;
+   const u8 *d;
+   u32 len;
+   int i;
+   if ((T.nb != 0xFFFF && T.fait >= T.nb) || T.msp >= MSP_NB) { fin_travail(); return; }
+   if (!pt || pt->numblocks == 0) { if (T.nb == 0xFFFF) fin_travail(); return; }
+   i = T.pos == 0xFFFF ? pt->numblocks - 1 : T.pos;
+   if (i >= pt->numblocks || !pt->block[i]) return;
+   b = pt->block[i];
+   d = donnees(b, &len);
+   memcpy(memoire + 2048 * (u32)T.msp, d, 2048);
+   retire_secteur(pt, i);
+   T.msp++; T.fait++;
+   if ((T.nb != 0xFFFF && T.fait >= T.nb) || T.msp >= MSP_NB) fin_travail();
+}
+
+static void travail(void) {
+   switch (T.type) {
+      case 0xA7: passe_a7(); break;
+      case 0xA8: passe_a8(); break;
+      case 0xA9: passe_a9(); break;
+      case 0xAA: passe_aa(); break;
+      default: T.type = 0; break;
+   }
+}
+
+/* Fenêtre du banc dans 352 × 240 (RE commands.md ; la carte de version 1 ne connaît pas la haute
+   définition ici). */
+static int fenetre_valide(u8 banc) {
+   return C.img[banc][0][0] + C.img[banc][1][0] <= 352 && C.img[banc][0][1] + C.img[banc][1][1] <= 240;
+}
+
+static void cmd_a7_a8(u8 cmd) {
+   u8 s0 = Cs2Area->reg.CR1 & 0xFF, s1 = Cs2Area->reg.CR2 >> 8, s2 = Cs2Area->reg.CR2 & 0xFF;
+   u8 banc = Cs2Area->reg.CR3 >> 8;
+   if (T.type || s0 >= MAX_SELECTORS || s1 >= MAX_SELECTORS || s2 >= MAX_SELECTORS || banc > 3 ||
+       (C.mode & MO_FILM) || C.tampon_secteurs || !fenetre_valide(banc)) { rejet(); return; }
+   memset(&T, 0, sizeof(T));
+   T.sel[0] = s0; T.sel[1] = s1; T.sel[2] = s2;
+   T.banc = banc;
+   T.efface = (u8)(Cs2Area->reg.CR3 & 1);
+   if (cmd == 0xA8) {
+      /* banc jamais décodé : il prend la taille d'une image de Video CD */
+      MpegImage *im = MpegDecBanc(banc);
+      if (im->largeur == 0 || im->hauteur == 0) { im->largeur = 352; im->hauteur = 240; }
+   }
+   T.type = cmd;
+   rapport_ok();
+}
+
+static void cmd_a9_aa(u8 cmd) {
+   u8 s = Cs2Area->reg.CR1 & 0xFF;
+   u16 pos = Cs2Area->reg.CR2, msp = Cs2Area->reg.CR3, nb = Cs2Area->reg.CR4;
+   if (T.type || s >= MAX_SELECTORS || !C.tampon_secteurs || msp >= MSP_NB) { rejet(); return; }
+   if (cmd == 0xA9 && (u32)msp + nb > MSP_NB) { rejet(); return; }
+   if (cmd == 0xAA && ((pos != 0xFFFF && pos >= 199) || (nb != 0xFFFF && (u32)msp + nb > MSP_NB))) { rejet(); return; }
+   memset(&T, 0, sizeof(T));
+   T.sel[0] = s;
+   T.pos = pos; T.msp = msp; T.nb = nb;
+   T.type = cmd;
+   rapport_ok();
+}
+
 /* ---- E0H, E1H, E2H, sous-code 1 (RE extensions.md « MPEG card requests ») ---- */
 
 static void cmd_e0(void) {
@@ -1285,13 +1479,14 @@ int MpegCarteCommande(u8 cmd) {
       case 0xA4: cmd_a4(); break;
       case 0xA5: cmd_a5(); break;
       case 0xA6: cmd_a6(); break;
+      case 0xA7: case 0xA8: cmd_a7_a8(cmd); break;
+      case 0xA9: case 0xAA: cmd_a9_aa(cmd); break;
       case 0xAE: case 0xAF: cmd_ae_af(cmd); break;
       case 0xAB: case 0xAC: case 0xAD:
          Cs2Area->reg.CR1 = Cs2Area->reg.CR2 = Cs2Area->reg.CR3 = Cs2Area->reg.CR4 = 0xFFFF;
          Cs2LeveIRQ(HIRQ_CMOK);
          break;
       default:
-         /* A7H-AAH : copies d'images et de secteurs. À FAIRE. */
          LOG("commande %02x non émulée\n", cmd);
          rejet();
          break;
@@ -1410,8 +1605,9 @@ void MpegCarteReset(void) {
    C.version = 0;
 }
 
-/* Section « MPEG » des sauvegardes d'état (version 1) : la carte (structure entière, sans
-   pointeur) puis les décodeurs. Carte absente : un octet. */
+/* Section « MPEG » des sauvegardes d'état : la carte (structure entière, sans pointeur) puis les
+   décodeurs ; depuis la version 2, le travail A7H-AAH en cours et le tampon de secteurs MPEG.
+   Carte absente : un octet. */
 void MpegCarteStateSync(struct StateIO *io) {
    u8 presente = C.presente;
    ST8(io, presente);
@@ -1428,4 +1624,8 @@ void MpegCarteStateSync(struct StateIO *io) {
    }
    STBYTES(io, &C, sizeof(C));
    MpegDecStateSync(io);
+   if (io->version >= 2) {
+      STBYTES(io, &T, sizeof(T));
+      STBYTES(io, memoire, sizeof(memoire));
+   } else if (io->loading) memset(&T, 0, sizeof(T));
 }
