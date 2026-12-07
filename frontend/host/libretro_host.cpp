@@ -294,6 +294,7 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
 }
 
 void LibretroHost::video_cb(const void* data, unsigned w, unsigned h, size_t) {
+  if (hook_video) hook_video();
   if (data && g_host->vk_has_image_) {
     g_host->frame_w_ = w;
     g_host->frame_h_ = h;
@@ -317,6 +318,7 @@ void LibretroHost::input_poll_cb() {}
 
 int16_t LibretroHost::input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
   if (port > 1) return 0;
+  if (hook_input_read && port == 0) hook_input_read();
   if ((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG) {
     const int16_t* a = g_host->analog_[port];
     if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT) return id == RETRO_DEVICE_ID_ANALOG_X ? a[0] : id == RETRO_DEVICE_ID_ANALOG_Y ? a[1] : 0;

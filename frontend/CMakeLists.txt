@@ -40,7 +40,7 @@ if(KRONOS_BUILD_APP)
   target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
   target_link_libraries(imgui PUBLIC SDL3::SDL3-static Vulkan::Vulkan)
 
-  add_executable(kronos app/main.cpp app/settings.cpp app/vk_display.cpp app/input.cpp app/input_ui.cpp)
+  add_executable(kronos app/main.cpp app/settings.cpp app/vk_display.cpp app/input.cpp app/input_ui.cpp app/latence.cpp)
   target_link_libraries(kronos PRIVATE libretro_host imgui)
   target_compile_options(kronos PRIVATE -Wall -Wextra)
 

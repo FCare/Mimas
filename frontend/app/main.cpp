@@ -17,6 +17,7 @@
 
 #include "app/input.h"
 #include "app/input_ui.h"
+#include "app/latence.h"
 #include "app/settings.h"
 #include "app/vk_display.h"
 #include "host/libretro_host.h"
@@ -252,13 +253,16 @@ struct App {
 
   // État des deux ports, lu juste avant chaque image émulée. Le clavier ne joue pas
   // pendant qu'une fenêtre de l'interface a la saisie.
-  void feed_input() {
+  uint16_t feed_input() {
     const bool keyboard = !ImGui::GetIO().WantCaptureKeyboard;
+    uint16_t any = 0;  // boutons des deux ports (mesure de latence)
     for (unsigned p = 0; p < 2; ++p) {
       const kronos::PortState st = input.state(p, keyboard);
       host->set_buttons(p, st.buttons);
       host->set_analog(p, st.x, st.y, st.l, st.r);
+      any |= st.buttons;
     }
+    return any;
   }
 
   // Fait avancer l'émulation au rythme du cœur (59,94 ou 50 images par seconde),
@@ -273,8 +277,10 @@ struct App {
     accumulator = no_vsync() ? frame : std::min(accumulator + dt, frame * 4);
     unsigned run = 0;
     while (accumulator >= frame && run < 3) {
-      feed_input();
+      const uint16_t buttons = feed_input();
+      if (kronos::latence::actif()) kronos::latence::debut_image(buttons);
       host->run_frame();
+      if (kronos::latence::actif()) kronos::latence::fin_image();
       accumulator -= frame;
       ++run;
       ++frames_counted;
@@ -567,6 +573,11 @@ int main(int argc, char** argv) {
     return 1;
   }
   trace("SDL initialisée");
+  kronos::latence::demarrer();
+  if (kronos::latence::actif()) {
+    kronos::LibretroHost::hook_input_read = kronos::latence::lecture_entree;
+    kronos::LibretroHost::hook_video = kronos::latence::image_rendue;
+  }
   app.window = SDL_CreateWindow("Kronos", app.settings.window_w, app.settings.window_h,
                                 SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE |
                                     SDL_WINDOW_HIGH_PIXEL_DENSITY);
@@ -615,6 +626,7 @@ int main(int argc, char** argv) {
   if (std::getenv("KRONOS_TRACE") && loops % 120 == 0) std::fprintf(stderr, "[interface] boucle %u, images %u\n", loops, app.total_frames);
     SDL_Event e;
     while (SDL_PollEvent(&e)) app.handle_event(e);
+    if (kronos::latence::actif()) kronos::latence::debut_boucle(0);
     app.poll_dialog();
 
     if (resize_at && app.total_frames >= resize_at && resize_w > 0 && resize_h > 0) {
@@ -660,6 +672,7 @@ int main(int argc, char** argv) {
   }
 
   app.stop_game();
+  kronos::latence::arreter();
   app.settings.save();
   app.input.shutdown();
   ImGui_ImplSDL3_Shutdown();

@@ -4,8 +4,14 @@
 #include <imgui_impl_sdl3.h>
 #include <imgui_impl_vulkan.h>
 
+#include <condition_variable>
 #include <cstring>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <vector>
+
+#include "app/latence.h"
 
 namespace kronos {
 
@@ -29,6 +35,31 @@ struct VkDisplay::Impl {
   uint32_t last_index = 0;
   bool no_vsync = false;
 
+  // Mesure de latence (KRONOS_LATENCE) : identifiant de présentation et attente de son
+  // affichage par VK_KHR_present_wait, dans un fil à part pour ne pas changer le rythme.
+  bool present_wait = false;
+  PFN_vkWaitForPresentKHR wait_for_present = nullptr;
+  uint64_t present_id = 0;
+  std::thread waiter;
+  std::mutex wait_mutex;
+  std::condition_variable wait_cv;
+  std::deque<std::pair<VkSwapchainKHR, uint64_t>> wait_queue;
+  bool wait_stop = false;
+  void wait_loop() {
+    for (;;) {
+      std::pair<VkSwapchainKHR, uint64_t> w;
+      {
+        std::unique_lock l(wait_mutex);
+        wait_cv.wait(l, [this] { return wait_stop || !wait_queue.empty(); });
+        if (wait_stop) return;
+        w = wait_queue.front();
+        wait_queue.pop_front();
+      }
+      if (wait_for_present(device, w.first, w.second, 200000000ull) == VK_SUCCESS)
+        latence::present_affiche(w.second, latence::maintenant());
+    }
+  }
+
   // Mode de présentation retenu pour le réglage courant.
   // Avec synchro, l'interface ne bloque pas non plus sur la synchronisation verticale :
   // c'est la boucle de main.cpp qui cadence l'émulation (MAILBOX d'abord, comme avant).
@@ -36,6 +67,11 @@ struct VkDisplay::Impl {
   VkPresentModeKHR pick_present_mode() const {
     static const VkPresentModeKHR normal[] = {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR};
     static const VkPresentModeKHR fast[] = {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR};
+    const int impose = latence::mode_impose();
+    if (impose >= 0) {
+      const VkPresentModeKHR m = static_cast<VkPresentModeKHR>(impose);
+      return ImGui_ImplVulkanH_SelectPresentMode(gpu, surface, &m, 1);
+    }
     return ImGui_ImplVulkanH_SelectPresentMode(gpu, surface, no_vsync ? fast : normal, 3);
   }
 
@@ -90,15 +126,43 @@ bool VkDisplay::init(SDL_Window* window, std::string* error) {
   qci.queueFamilyIndex = d.family;
   qci.queueCount = 1;
   qci.pQueuePriorities = &prio;
-  const char* dev_ext[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+  const char* dev_ext[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PRESENT_ID_EXTENSION_NAME, VK_KHR_PRESENT_WAIT_EXTENSION_NAME};
+  uint32_t n_dev_ext = 1;
+  VkPhysicalDevicePresentIdFeaturesKHR present_id_f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
+  VkPhysicalDevicePresentWaitFeaturesKHR present_wait_f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
+  if (latence::actif()) {
+    // Seulement pour la mesure : le périphérique reste celui de toujours sinon.
+    uint32_t n = 0;
+    vkEnumerateDeviceExtensionProperties(d.gpu, nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> props(n);
+    vkEnumerateDeviceExtensionProperties(d.gpu, nullptr, &n, props.data());
+    bool has_id = false, has_wait = false;
+    for (const VkExtensionProperties& p : props) {
+      has_id |= !std::strcmp(p.extensionName, VK_KHR_PRESENT_ID_EXTENSION_NAME);
+      has_wait |= !std::strcmp(p.extensionName, VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
+    }
+    if (has_id && has_wait) {
+      n_dev_ext = 3;
+      present_id_f.presentId = VK_TRUE;
+      present_wait_f.presentWait = VK_TRUE;
+      present_id_f.pNext = &present_wait_f;
+      d.present_wait = true;
+    }
+  }
   VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+  if (d.present_wait) dci.pNext = &present_id_f;
   dci.queueCreateInfoCount = 1;
   dci.pQueueCreateInfos = &qci;
-  dci.enabledExtensionCount = 1;
+  dci.enabledExtensionCount = n_dev_ext;
   dci.ppEnabledExtensionNames = dev_ext;
   dci.pEnabledFeatures = &features;
   if (vkCreateDevice(d.gpu, &dci, nullptr, &d.device) != VK_SUCCESS) return fail("vkCreateDevice a échoué");
   vkGetDeviceQueue(d.device, d.family, 0, &d.queue);
+  if (d.present_wait) {
+    d.wait_for_present = reinterpret_cast<PFN_vkWaitForPresentKHR>(vkGetDeviceProcAddr(d.device, "vkWaitForPresentKHR"));
+    if (d.wait_for_present) d.waiter = std::thread([&d] { d.wait_loop(); });
+    else d.present_wait = false;
+  }
 
   VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 64};
   VkDescriptorPoolCreateInfo dpi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
@@ -258,8 +322,24 @@ void VkDisplay::render(ImDrawData* draw_data) {
   pi.swapchainCount = 1;
   pi.pSwapchains = &wd->Swapchain;
   pi.pImageIndices = &wd->FrameIndex;
+  VkPresentIdKHR pid{VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
+  const uint64_t id = ++d.present_id;
+  if (d.present_wait) {
+    pid.swapchainCount = 1;
+    pid.pPresentIds = &id;
+    pi.pNext = &pid;
+  }
+  const uint64_t t_avant = latence::actif() ? latence::maintenant() : 0;
   err = vkQueuePresentKHR(d.queue, &pi);
   lock.unlock();
+  if (latence::actif()) {
+    latence::present_soumis(id, t_avant, latence::maintenant(), present_mode_name());
+    if (d.present_wait && err == VK_SUCCESS) {
+      std::lock_guard l(d.wait_mutex);
+      d.wait_queue.emplace_back(wd->Swapchain, id);
+      d.wait_cv.notify_one();
+    }
+  }
   if (err == VK_ERROR_OUT_OF_DATE_KHR || err == VK_SUBOPTIMAL_KHR) d.rebuild = true;
   wd->SemaphoreIndex = (wd->SemaphoreIndex + 1) % wd->SemaphoreCount;
 }
@@ -340,6 +420,14 @@ bool VkDisplay::capture(std::vector<uint8_t>* rgb, int* out_w, int* out_h) {
 void VkDisplay::shutdown() {
   if (!impl_) return;
   Impl& d = *impl_;
+  if (d.waiter.joinable()) {
+    {
+      std::lock_guard l(d.wait_mutex);
+      d.wait_stop = true;
+    }
+    d.wait_cv.notify_one();
+    d.waiter.join();
+  }
   if (d.device) {
     std::lock_guard lock(LibretroHost::vulkan_queue_mutex());
     vkDeviceWaitIdle(d.device);
