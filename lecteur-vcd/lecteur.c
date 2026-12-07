@@ -1,4 +1,4 @@
-// Lecteur Video CD de Kronos : programme chargé par le module (module.c) depuis la ROM de la carte.
+// Lecteur Video CD et Photo CD de Kronos : programme chargé par le module (module.c) depuis la ROM de la carte.
 //
 // Il prend toute la console : affichage par le VDP2 (texte sur NBG0, vidéo de la carte par l'écran
 // externe EXBG à la place de NBG1), manette du port 1 par le SMPC, disque et carte par le bloc CD.
@@ -316,6 +316,186 @@ static void arreter(void) {
   ecran_arret();
 }
 
+
+// ---------------------------------------------------------------- Photo CD
+// Disque Photo CD : signature « PPPPHHHHOOOOTTTTOOOO____CCCCDDDD » à l'octet 64 du secteur 0 (FAD 150),
+// images dans /PHOTO_CD/IMAGES/IMGnnnn.PCD (ISO 9660). Dans chaque fichier : attribut de rotation à
+// l'octet E02H (2 bits), image Base/4 (384 x 256) au secteur 23, en PhotoYCC : pour chaque paire de
+// lignes, deux lignes de luminance puis une ligne de chaque chrominance (demi-largeur).
+// Affichage : NBG1 en image point par point 512 x 256, 32 768 couleurs, en VRAM 40000H (banques B0, B1).
+#define MAX_PHOTOS 999
+#define BASE4 (384 * 256 * 3 / 2)
+static u32 photos[MAX_PHOTOS];     // FAD du début de chaque fichier
+static u32 n_photos;
+static u32 ycc[(BASE4 + 2047) / 2048 * 512];
+
+// Lit n secteurs de 2048 octets depuis fad dans dst (par lots, au fil de leur arrivée).
+static int lit_secteurs(u32 fad, u32 n, u32 *dst) {
+  u32 fait = 0, attente = 0;
+  commande(0x48FC, 0, 0, 0);
+  commande(0x3000, 0, 0x0000, 0);
+  commande(0x4603, 0x00FF, 0x0000, 0);
+  commande(0x6000, 0, 0, 0);
+  commande((u16)(0x1080 | ((fad >> 16) & 0x7F)), (u16)fad, (u16)(0x0080 | ((n >> 16) & 0x7F)), (u16)n);
+  while (fait < n) {
+    u32 k;
+    commande(0x5100, 0, 0x0000, 0);
+    k = rep[3];
+    if (k > n - fait) k = n - fait;
+    if (!k) { if (++attente > 600) return 0; attente_vblank(); continue; }
+    attente = 0;
+    if (!prend_secteurs(0, k, dst)) return 0;
+    dst += k * 512;
+    fait += k;
+  }
+  return 1;
+}
+
+// Entrée de répertoire ISO 9660 nommée nom (sans « ;1 ») dans le répertoire (étendue, taille) ;
+// rend l'étendue (LBA) ou 0. Les images IMG*.PCD sont rangées dans photos[] quand avec_images.
+static u32 cherche(u32 lba, u32 taille, const char *nom, int avec_images, u32 *taille_trouvee) {
+  u32 s, o, trouve = 0;
+  for (s = 0; s < (taille + 2047) / 2048 && s < 16; s++) {
+    const u8 *d = (const u8 *)secteur;
+    if (!lit_secteur(150 + lba + s)) return 0;
+    for (o = 0; o < 2048 && d[o]; o += d[o]) {
+      const u8 *e = d + o;
+      u32 ext = e[2] | (e[3] << 8) | (e[4] << 16) | ((u32)e[5] << 24), nl = e[32], k;
+      const char *n = (const char *)e + 33;
+      for (k = 0; nom[k] && k < nl && n[k] == nom[k]; k++) {}
+      if (nom[k] == 0 && (k == nl || n[k] == ';')) {
+        trouve = ext;
+        if (taille_trouvee) *taille_trouvee = e[10] | (e[11] << 8) | (e[12] << 16) | ((u32)e[13] << 24);
+      }
+      if (avec_images && nl >= 7 && n[0] == 'I' && n[1] == 'M' && n[2] == 'G' && n_photos < MAX_PHOTOS)
+        photos[n_photos++] = 150 + ext;
+    }
+  }
+  return trouve;
+}
+
+static int photocd_lit_liste(void) {
+  const u8 *d = (const u8 *)secteur;
+  u32 racine, taille, pcd, img, t_pcd = 2048, t_img = 2048;
+  if (!lit_secteur(150 + 16)) return 0;                     // descripteur de volume
+  racine = d[156 + 2] | (d[156 + 3] << 8) | (d[156 + 4] << 16);
+  taille = d[156 + 10] | (d[156 + 11] << 8) | (d[156 + 12] << 16);
+  pcd = cherche(racine, taille, "PHOTO_CD", 0, &t_pcd);
+  if (!pcd) return 0;
+  img = cherche(pcd, t_pcd, "IMAGES", 0, &t_img);
+  if (!img) return 0;
+  n_photos = 0;
+  cherche(img, t_img, "", 1, 0);
+  return n_photos > 0;
+}
+
+static void affichage_photo(void) {
+  u32 i;
+  v2w(0x02, 0x0000);                  // EXTEN : pas d'écran externe
+  v2w(0x28, 0x3200);                  // CHCTLA : NBG1 en image point par point, 512 x 256, 32 768 couleurs
+  v2w(0x3C, 0x0020);                  // MPOFN : image de NBG1 en VRAM 40000H
+  v2w(0x18, 0x5555); v2w(0x1A, 0xFFFF);   // CYCB0, CYCB1 : quatre accès de NBG1 par banque
+  v2w(0x1C, 0x5555); v2w(0x1E, 0xFFFF);
+  v2w(0xAC, 0x0001);                  // couleur de fond déplacée en 3FFFEH (fin de la banque A1)
+  v2w(0xAE, 0xFFFF);
+  REG16(VDP2_VRAM + 0x3FFFE) = 0;
+  for (i = 0; i < 512 * 256; i++) REG16(VDP2_VRAM + 0x40000 + i * 2) = 0;
+}
+
+static u16 ycc_rvb(int Y, int c1, int c2) {
+  // PhotoYCC vers RVB (Kodak) : L = 1,3584 Y ; C1 = 2,2179 (c1 - 156) ; C2 = 1,8215 (c2 - 137) ;
+  // R = L + C2, V = L - 0,194 C1 - 0,509 C2, B = L + C1 ; en entiers sur 256
+  int L = Y * 348, a = c1 - 156, b = c2 - 137;
+  int r = (L + 466 * b) >> 8, g = (L - 110 * a - 237 * b) >> 8, bl = (L + 568 * a) >> 8;
+  r = r < 0 ? 0 : (r > 255 ? 255 : r);
+  g = g < 0 ? 0 : (g > 255 ? 255 : g);
+  bl = bl < 0 ? 0 : (bl > 255 ? 255 : bl);
+  return (u16)(0x8000 | ((bl >> 3) << 10) | ((g >> 3) << 5) | (r >> 3));
+}
+
+// Point (x, y) de l'image Base/4 (384 x 256)
+static u16 ycc_point(u32 x, u32 y) {
+  const u8 *d = (const u8 *)ycc + (y >> 1) * 384 * 3;
+  return ycc_rvb(d[(y & 1) * 384 + x], d[768 + (x >> 1)], d[768 + 192 + (x >> 1)]);
+}
+
+// Image n : Base/4 réduite pour tenir en 352 x 240 (paysage : 352 x 234 ; portrait : 160 x 240)
+static int montre_photo(u32 n) {
+  u32 x, y, rot, w, h;
+  volatile u16 *bm = (volatile u16 *)(VDP2_VRAM + 0x40000);
+  if (!lit_secteurs(photos[n] + 1, 1, (u32 *)secteur)) return 0;
+  rot = ((const u8 *)secteur)[0x602] & 3;
+  if (!lit_secteurs(photos[n] + 23, (BASE4 + 2047) / 2048, ycc)) return 0;
+  for (y = 0; y < 256; y++) for (x = 0; x < 512; x++) bm[y * 512 + x] = 0;
+  if (rot & 1) { w = 160; h = 240; } else { w = 352; h = 234; }
+  for (y = 0; y < h; y++) {
+    volatile u16 *l = bm + (y + (240 - h) / 2) * 512 + (352 - w) / 2;
+    for (x = 0; x < w; x++) {
+      u32 sx, sy;
+      if (!(rot & 1)) { sx = x * 384 / w; sy = y * 256 / h; if (rot == 2) { sx = 383 - sx; sy = 255 - sy; } }
+      else {
+        u32 u = x * 256 / w, v = y * 384 / h;      // u : 0..255 (largeur affichée), v : 0..383
+        if (rot == 1) { sx = 383 - v; sy = u; }     // quart de tour vers la gauche
+        else { sx = v; sy = 255 - u; }
+      }
+      l[x] = ycc_point(sx, sy);
+    }
+  }
+  return 1;
+}
+
+static void osd_photo(u32 n, int diapo, int visible) {
+  char l[COLONNES + 1];
+  efface_ligne(1);
+  efface_ligne(27);
+  efface_ligne(28);
+  if (!visible) return;
+  memset(l, ' ', sizeof(l));
+  memcpy(l, "PHOTO ", 6);
+  num(l + 6, n + 1, 3);
+  l[9] = '/';
+  num(l + 10, n_photos, 3);
+  if (diapo) memcpy(l + 16, "DIAPORAMA", 9);
+  l[25] = 0;
+  ecrit(2, 27, BLANC, l);
+  ecrit(2, 28, GRIS, "L/R PHOTO  START DIAPORAMA  C INFOS");
+}
+
+static void photocd(void) {
+  u16 avant = 0xFFFF, b, nouveau;
+  u32 n = 0, compte = 0, osd_n = 180;
+  int diapo = 0, cache = 0;
+  efface_tout();
+  ecrit(2, 1, JAUNE, "KRONOS PHOTO CD");
+  if (!photocd_lit_liste()) {
+    ecrit(2, 4, BLANC, "PAS D'IMAGE");
+    for (;;) attente_vblank();
+  }
+  affichage_photo();
+  for (;;) {
+    efface_ligne(27);
+    ecrit(2, 27, GRIS, "CHARGEMENT");
+    if (!montre_photo(n)) { ecrit(2, 27, BLANC, "IMAGE ILLISIBLE"); }
+    compte = 0;
+    osd_n = 180;
+    osd_photo(n, diapo, !cache);
+    for (;;) {
+      attente_vblank();
+      b = manette();
+      nouveau = (u16)(b & ~avant);
+      avant = b;
+      if (nouveau) osd_n = 180;
+      if (nouveau & (B_R | B_DROITE)) { n = (n + 1) % n_photos; break; }
+      if (nouveau & (B_L | B_GAUCHE)) { n = (n + n_photos - 1) % n_photos; break; }
+      if (nouveau & (B_START | B_A)) { diapo = !diapo; compte = 0; }
+      if (nouveau & B_C) cache = !cache;
+      if (diapo && ++compte >= 300) { n = (n + 1) % n_photos; break; }   // diaporama : 5 s par photo
+      if (osd_n) osd_n--;
+      osd_photo(n, diapo, !cache && (osd_n || !diapo));
+    }
+  }
+}
+
 void principal(void) {
   u16 avant = 0xFFFF, b, nouveau;
   u32 i;
@@ -323,7 +503,18 @@ void principal(void) {
   REG16(0x25C00000) = 0x8000;                   // VDP1 : liste de commandes vide (fin)
   affichage();
   ecrit(2, 1, JAUNE, "KRONOS VIDEO CD");
-  if (!lit_toc() || !lit_secteur(300)) {
+  if (!lit_toc()) {
+    ecrit(2, 4, BLANC, "DISQUE ILLISIBLE");
+    for (;;) attente_vblank();
+  }
+  // Photo CD (signature du secteur 0, comme le module) ou Video CD
+  if (lit_secteur(150)) {
+    static const char sig[] = "PPPPHHHHOOOOTTTTOOOO____CCCCDDDD";
+    const u8 *d = (const u8 *)secteur + 64;
+    for (i = 0; i < 32 && d[i] == (u8)sig[i]; i++) {}
+    if (i == 32) photocd();
+  }
+  if (!lit_secteur(300)) {
     ecrit(2, 4, BLANC, "DISQUE ILLISIBLE");
     for (;;) attente_vblank();
   }

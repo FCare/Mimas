@@ -3,8 +3,8 @@
 // Le BIOS lit les pages 0 et 1 de la ROM de la carte (en-tête comme celui d'un disque, bloc de
 // sécurité et codes de zone), puis les pages 2 et 3 en 0x00200000, et appelle ce module à son
 // début : module(fonction, argument).
-//   fonction 0 : reconnaître le disque du lecteur ; rend 5 pour un Video CD (0 sinon) ;
-//   fonction 1 : lancer le programme pour le type rendu (5) ; ne revient pas.
+//   fonction 0 : reconnaître le disque du lecteur ; rend 5 pour un Video CD, 4 pour un Photo CD (0 sinon) ;
+//   fonction 1 : lancer le programme pour le type rendu (5 ou 4) ; ne revient pas.
 // Interface relevée sur le BIOS v1.01 (appels du lecteur CD du BIOS, docs/modernisation/LECTEUR_VCD.md).
 //
 // Le lancement charge le lecteur (pages 4 et suivantes de la ROM, commande E2H de la carte) en
@@ -58,12 +58,21 @@ static int reconnait(void) {
   __asm__ volatile("ldc %0, sr" :: "r"(sr | 0xF0u));
   ok = lit_secteur(300);
   __asm__ volatile("ldc %0, sr" :: "r"(sr));
-  if (!ok) return 0;
-  if (!egal(d, "VIDEO_CD", 8) && !egal(d, "SUPERVCD", 8) && !egal(d, "HQ-VCD  ", 8)) return 0;
-  // octet 2 de la zone du lecteur du BIOS (registre GBR) : type de disque reconnu, comme le module
-  // de la carte d'origine (45H : vidéo)
-  __asm__ volatile("mov #0x45, r0\n\tmov.b r0, @(2, gbr)" ::: "r0");
-  return 5;
+  if (ok && (egal(d, "VIDEO_CD", 8) || egal(d, "SUPERVCD", 8) || egal(d, "HQ-VCD  ", 8))) {
+    // octet 2 de la zone du lecteur du BIOS (registre GBR) : type de disque reconnu, comme le module
+    // de la carte d'origine (45H : vidéo, 44H : photo)
+    __asm__ volatile("mov #0x45, r0\n\tmov.b r0, @(2, gbr)" ::: "r0");
+    return 5;
+  }
+  // Photo CD : signature à l'octet 64 du secteur 0 (FAD 150)
+  __asm__ volatile("ldc %0, sr" :: "r"(sr | 0xF0u));
+  ok = lit_secteur(150);
+  __asm__ volatile("ldc %0, sr" :: "r"(sr));
+  if (ok && egal(d + 64, "PPPPHHHHOOOOTTTTOOOO____CCCCDDDD", 32)) {
+    __asm__ volatile("mov #0x44, r0\n\tmov.b r0, @(2, gbr)" ::: "r0");
+    return 4;
+  }
+  return 0;
 }
 
 static void lance(void) {
@@ -97,6 +106,6 @@ static void lance(void) {
 
 __attribute__((section(".entree"))) int module(int fonction, int argument) {
   if (fonction == 0) return reconnait();
-  if (fonction == 1 && argument == 5) lance();
+  if (fonction == 1 && (argument == 5 || argument == 4)) lance();
   return 0;
 }

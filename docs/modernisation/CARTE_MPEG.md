@@ -32,7 +32,8 @@ Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sor
 
 ROM libre servie par `mpeg_carte.c` quand aucune ROM n'est fournie (`lecteur-vcd/`, voir son
 `LISEZMOI.md`) : en-tête, module appelé par le lecteur CD du BIOS (reconnaît le Video CD, charge le
-lecteur) et lecteur (liste des pistes, lecture, pause, pistes suivante et précédente, arrêt). Le bloc
+lecteur) et lecteur (Video CD : liste des pistes, lecture, pause, pistes suivante et précédente,
+arrêt ; Photo CD : photos une à une et diaporama). Le bloc
 de sécurité et les codes de zone sont recopiés du BIOS de l'utilisateur : rien de Sega dans Kronos.
 
 ## PROVISOIRE (non mesuré sur console)

@@ -1,4 +1,4 @@
-# Lecteur Video CD de Kronos
+# Lecteur Video CD et Photo CD de Kronos
 
 ROM libre pour la carte MPEG (Video CD) émulée : quand aucune ROM de carte Sega n'est fournie,
 Kronos sert celle-ci, et le BIOS lance notre lecteur quand on met un Video CD. Programme écrit pour
@@ -22,6 +22,15 @@ disque et lance le lecteur, qui joue la première piste tout seul.
 Les pistes s'enchaînent ; après la dernière, le lecteur revient à la liste. Numérotation du Video
 CD : la piste 2 du disque est la piste 1.
 
+Photo CD (Kodak, Portfolio compris) : les photos de `/PHOTO_CD/IMAGES` s'affichent une à une, en
+384 x 256 (Base/4) ramené à l'écran, tournées selon leur attribut de rotation.
+
+| Touche | Photo CD |
+|---|---|
+| R ou droite, L ou gauche | photo suivante, précédente (en boucle) |
+| START ou A | diaporama (5 s par photo), marche ou arrêt |
+| C | affiche ou cache les informations |
+
 ## Construction
 
 ```bash
@@ -44,8 +53,9 @@ v1.01 ; la commande E2H de la carte lit la page n à l'octet 5000H + 2048 n.
 | 4- | lecteur (`lecteur.c`), en 06040000H | le module |
 
 Le lecteur CD du BIOS appelle le module à son début : `module(0, 0)` pour reconnaître le disque
-(rend 5 pour un Video CD, d'après `INFO.VCD` au FAD 300, et met 45H à l'octet 2 de sa zone, GBR),
-puis `module(1, 5)` pour lancer le lecteur. Le module charge le lecteur par E2H et y saute,
+(rend 5 pour un Video CD, d'après `INFO.VCD` au FAD 300, ou 4 pour un Photo CD, d'après la
+signature `PPPPHHHHOOOOTTTTOOOO____CCCCDDDD` à l'octet 64 du secteur 0 ; met 45H ou 44H à l'octet 2
+de sa zone, GBR), puis `module(1, type)` pour lancer le lecteur, qui regarde lui-même le disque. Le module charge le lecteur par E2H et y saute,
 interruptions masquées ; le lecteur prend alors toute la console.
 
 Le bloc de sécurité et les codes de zone sont des octets de Sega que le BIOS exige : ils ne sont
@@ -57,7 +67,9 @@ textes). Le reste de la ROM n'est que notre code.
 
 - Pas de contrôle de lecture (PSD : menus des Video CD 2.0), pas de saut par point d'entrée
   (`ENTRIES.VCD`) : lecture piste par piste. À FAIRE.
-- Video CD seuls : la carte ne décode que le MPEG-1 (pas de Super Video CD), ni Photo CD ni CD-i.
+- Video CD et Photo CD : la carte ne décode que le MPEG-1 (pas de Super Video CD) ; pas de CD-i.
+- Photo CD : ni le son ni les listes de lecture des Portfolio, ni les résolutions au-delà de Base/4,
+  ni les disques à plusieurs sessions (images ajoutées après la première). À FAIRE.
 - PROVISOIRE : vérifié sur le BIOS v1.01 seulement (adresses de la zone du lecteur du BIOS, place
   des blocs de sécurité dans les autres versions).
 - Fin d'une piste : retour de la carte à l'arrêt, ou disque en pause en fin de piste et image fixe

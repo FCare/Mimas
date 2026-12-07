@@ -884,7 +884,8 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   NiGHTS et Virtua Fighter 2 décalés dans le temps (temps des chargements), même niveau ; banc
   matériel sans écart nouveau ; sauvegarde prise pendant une recherche : 600 images identiques.
 - Lecteur Video CD de Kronos (branche `lecteur-vcd`, 7 décembre) : ROM libre servie sans ROM de
-  carte (`lecteur-vcd/`) ; le BIOS la lance sur un Video CD ; lecture, pause, pistes, arrêt, liste.
+  carte (`lecteur-vcd/`) ; le BIOS la lance sur un Video CD (lecture, pause, pistes, arrêt, liste)
+  ou un Photo CD (photos une à une, diaporama ; Kodak Photo Sampler et un Portfolio vérifiés).
   Sécurité et codes de zone recopiés du BIOS de l'utilisateur. PROVISOIRE : BIOS v1.01 seul vérifié ;
   son arrêté pendant la pause de la carte.
 - Fichiers .cue à un seul fichier pour plusieurs pistes (`cdbase.c`, `cd-libretro.c`) : les temps
