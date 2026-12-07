@@ -243,7 +243,7 @@ void principal(void) {
   }
   if (BM_TRANCHES & 2) tests_scenes();
   if (BM_TRANCHES & 4) tests_plans();
-  if (BM_TRANCHES & 8) tests_registres();
+  if (BM_TRANCHES & 8) { tests_registres(); tests_sauvegarde(); tests_cartouche(); }
   if (BM_TRANCHES & 16) tests_trace();
   if (BM_TRANCHES & 32) tests_cache();
   if (BM_TRANCHES & 64) tests_smpc();

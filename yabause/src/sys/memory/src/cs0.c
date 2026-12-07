@@ -888,220 +888,40 @@ static void FASTCALL DevCs1WriteLong(SH2_struct *context, UNUSED u8* memory, u32
 }
 
 //////////////////////////////////////////////////////////////////////////////
-// 4 Mbit Backup Ram
+// Cartouches de sauvegarde (4, 8, 16 et 32 Mbit), d'après Mednafen (cart/backup.cpp) : un octet par mot,
+// aux adresses impaires ; l'octet haut se relit FFH ; une écriture de mot range son octet bas ; un accès
+// de 32 bits passe en deux mots ; l'identifiant (21H à 24H) se lit dans le mot en FFFFFEH (banc matériel,
+// rom/cartouche.c). Avant : identifiant jamais rendu (on lisait la mémoire), mots et 32 bits sans effet.
 //////////////////////////////////////////////////////////////////////////////
 
-static u8 FASTCALL BUP4MBITCs1ReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
+static INLINE u16 BupCartWord(u32 addr, u32 size)
 {
-   addr = addr & ((CART_BUP4MBIT_SIZE<<1) - 1);
-   if (addr & 0x1) {
-      return T1ReadByte(CartridgeArea->bupram, addr>>1);
-   }
-   else
-      return 0xFF;
+   if ((addr & 0xFFFFFE) == 0xFFFFFE) return CartridgeArea->cartid;
+   return (u16)(0xFF00 | T1ReadByte(CartridgeArea->bupram, (addr & ((size << 1) - 1)) >> 1));
+}
+static INLINE void BupCartWriteW(u32 addr, u32 size, u8 val)
+{
+   T1WriteByte(CartridgeArea->bupram, (addr & ((size << 1) - 1)) >> 1, val);
 }
 
-//////////////////////////////////////////////////////////////////////////////
+#define BUP_CART(N, SIZE) \
+static u8 FASTCALL BUP##N##MBITCs1ReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr) \
+{ u16 w = BupCartWord(addr & ~1u, SIZE); return (addr & 1) ? (u8)w : (u8)(w >> 8); } \
+static u16 FASTCALL BUP##N##MBITCs1ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr) \
+{ return BupCartWord(addr, SIZE); } \
+static u32 FASTCALL BUP##N##MBITCs1ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr) \
+{ return ((u32)BupCartWord(addr, SIZE) << 16) | BupCartWord(addr + 2, SIZE); } \
+static void FASTCALL BUP##N##MBITCs1WriteByte(SH2_struct *context, UNUSED u8* memory, u32 addr, u8 val) \
+{ if (addr & 1) BupCartWriteW(addr, SIZE, val); } \
+static void FASTCALL BUP##N##MBITCs1WriteWord(SH2_struct *context, UNUSED u8* memory, u32 addr, u16 val) \
+{ BupCartWriteW(addr, SIZE, (u8)val); } \
+static void FASTCALL BUP##N##MBITCs1WriteLong(SH2_struct *context, UNUSED u8* memory, u32 addr, u32 val) \
+{ BupCartWriteW(addr, SIZE, (u8)(val >> 16)); BupCartWriteW(addr + 2, SIZE, (u8)val); }
 
-static u16 FASTCALL BUP4MBITCs1ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   LOGBUP("bup\t: BUP4MBIT read word - %08X\n", addr);
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static u32 FASTCALL BUP4MBITCs1ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   LOGBUP("bup\t: BUP4MBIT read long - %08X\n", addr);
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP4MBITCs1WriteByte(SH2_struct *context, UNUSED u8* memory, u32 addr, u8 val)
-{
-   addr = addr & ((CART_BUP4MBIT_SIZE<<1) - 1);
-   if (addr & 0x1) {
-      T1WriteByte(CartridgeArea->bupram, addr>>1, val);
-   }
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP4MBITCs1WriteWord(SH2_struct *context, UNUSED u8* memory, u32 addr, u16 val)
-{
-   LOGBUP("bup\t: BUP4MBIT write word - %08X\n", addr);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP4MBITCs1WriteLong(SH2_struct *context, UNUSED u8* memory, u32 addr, u32 val)
-{
-   LOGBUP("bup\t: BUP4MBIT write long - %08X\n", addr);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-// 8 Mbit Backup Ram
-//////////////////////////////////////////////////////////////////////////////
-
-static u8 FASTCALL BUP8MBITCs1ReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   addr = addr & ((CART_BUP8MBIT_SIZE<<1) - 1);
-   if (addr & 0x1) {
-      return T1ReadByte(CartridgeArea->bupram, addr>>1);
-   }
-   else
-      return 0xFF;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static u16 FASTCALL BUP8MBITCs1ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   LOGBUP("bup\t: BUP8MBIT read word - %08X\n", addr);
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static u32 FASTCALL BUP8MBITCs1ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   LOGBUP("bup\t: BUP8MBIT read long - %08X\n", addr);
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP8MBITCs1WriteByte(SH2_struct *context, UNUSED u8* memory, u32 addr, u8 val)
-{
-   addr = addr & ((CART_BUP8MBIT_SIZE<<1) - 1);
-   if (addr & 0x1) {
-      T1WriteByte(CartridgeArea->bupram, addr>>1, val);
-   }
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP8MBITCs1WriteWord(SH2_struct *context, UNUSED u8* memory, u32 addr, u16 val)
-{
-   LOGBUP("bup\t: BUP8MBIT write word - %08X\n", addr);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP8MBITCs1WriteLong(SH2_struct *context, UNUSED u8* memory, u32 addr, u32 val)
-{
-   LOGBUP("bup\t: BUP8MBIT write long - %08X\n", addr);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-// 16 Mbit Backup Ram
-//////////////////////////////////////////////////////////////////////////////
-
-static u8 FASTCALL BUP16MBITCs1ReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   addr = addr & ((CART_BUP16MBIT_SIZE<<1) - 1);
-   if (addr & 0x1) {
-      return T1ReadByte(CartridgeArea->bupram, addr>>1);
-   }
-   else
-      return 0xFF;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static u16 FASTCALL BUP16MBITCs1ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   LOGBUP("bup\t: BUP16MBIT read word - %08X\n", addr);
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static u32 FASTCALL BUP16MBITCs1ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   LOGBUP("bup\t: BUP16MBIT read long - %08X\n", addr);
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP16MBITCs1WriteByte(SH2_struct *context, UNUSED u8* memory, u32 addr, u8 val)
-{
-   addr = addr & ((CART_BUP16MBIT_SIZE<<1) - 1);
-   if (addr & 0x1) {
-      T1WriteByte(CartridgeArea->bupram, addr>>1, val);
-   }
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP16MBITCs1WriteWord(SH2_struct *context, UNUSED u8* memory, u32 addr, u16 val)
-{
-   LOGBUP("bup\t: BUP16MBIT write word - %08X\n", addr);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP16MBITCs1WriteLong(SH2_struct *context, UNUSED u8* memory, u32 addr, u32 val)
-{
-   LOGBUP("bup\t: BUP16MBIT write long - %08X\n", addr);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-// 32 Mbit Backup Ram
-//////////////////////////////////////////////////////////////////////////////
-
-static u8 FASTCALL BUP32MBITCs1ReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   addr = addr & ((CART_BUP32MBIT_SIZE<<1) - 1);
-   if (addr & 0x1) {
-      return T1ReadByte(CartridgeArea->bupram, addr>>1);
-   }
-   else
-      return 0xFF;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static u16 FASTCALL BUP32MBITCs1ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   LOGBUP("bup\t: BUP32MBIT read word - %08X\n", addr);
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static u32 FASTCALL BUP32MBITCs1ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr)
-{
-   LOGBUP("bup\t: BUP32MBIT read long - %08X\n", addr);
-   return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP32MBITCs1WriteByte(SH2_struct *context, UNUSED u8* memory, u32 addr, u8 val)
-{
-   addr = addr & ((CART_BUP32MBIT_SIZE<<1) - 1);
-   if (addr & 0x1) {
-      T1WriteByte(CartridgeArea->bupram, addr>>1, val);
-   }
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP32MBITCs1WriteWord(SH2_struct *context, UNUSED u8* memory, u32 addr, u16 val)
-{
-   LOGBUP("bup\t: BUP32MBIT write word - %08X\n", addr);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void FASTCALL BUP32MBITCs1WriteLong(SH2_struct *context, UNUSED u8* memory, u32 addr, u32 val)
-{
-   LOGBUP("bup\t: BUP32MBIT write long - %08X\n", addr);
-}
+BUP_CART(4, CART_BUP4MBIT_SIZE)
+BUP_CART(8, CART_BUP8MBIT_SIZE)
+BUP_CART(16, CART_BUP16MBIT_SIZE)
+BUP_CART(32, CART_BUP32MBIT_SIZE)
 
 //////////////////////////////////////////////////////////////////////////////
 // 128 Mbit Backup Ram

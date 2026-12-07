@@ -1181,6 +1181,8 @@ u8 FASTCALL OnchipReadByte(SH2_struct *context, u32 addr) {
          return context->onchip.WTCSR; // & 0x18;
       case 0x081:
          return context->onchip.WTCNT;
+      case 0x083:
+         return context->onchip.RSTCSR;   // RSTCSR se lit en FFFFFE83H (manuel du SH7604, 12.2.3)
       case 0x092:
          return context->onchip.CCR;
       case 0x0E0:
@@ -2374,8 +2376,9 @@ void WDTExec(SH2_struct *context) {
         }
         else
         {
-          // Watchdog Timer Mode(untested)
-          YabErrorMsg("Watchdog timer(WDT mode) overflow not implemented\n");
+          // Mode chien de garde : WOVF (RSTCSR bit 7) monte (manuel du SH7604, 12.3.1 ; banc matériel,
+          // rom/sh2_suite.c). À FAIRE : la remise à zéro du processeur quand RSTE vaut 1.
+          context->onchip.RSTCSR |= 0x80;
         }
       }
    }

@@ -86,6 +86,68 @@ static u32 mednafen_us(int delta) {
   return (u32)(u * 1000000ull / 11289600ull);
 }
 
+// Commandes restantes (ST-038), formats de réponse de Mednafen (cdb.cpp)
+static void autres_commandes(void) {
+  u32 i, k, egaux;
+  // Get Subcode Q/RW (20H) : 5 mots pour Q, 12 pour RW, transfert ouvert ; Q commence par CTRL/ADR et le
+  // numéro de piste (la tête est sur la piste de données 1 après la dernière recherche : 41H, 01H)
+  bm_ref("CD ST-038 20");
+  commande(0x2000, 0, 0, 0);
+  bm_verifie("CD SOUS-CODE Q : MOTS", 5, r[1]);
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  { u16 q0 = DONNEE16; for (k = 1; k < 5; k++) (void)DONNEE16; bm_verifie("CD SOUS-CODE Q : CTRL ET PISTE", 0x4101, q0); }
+  commande(0x0600, 0, 0, 0);
+  commande(0x2001, 0, 0, 0);
+  bm_verifie("CD SOUS-CODE RW : MOTS", 12, r[1]);
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  for (k = 0; k < 12; k++) (void)DONNEE16;
+  commande(0x0600, 0, 0, 0);
+  // Put Sector Data (64H) : un secteur de 2048 octets écrit par le port de données dans la partition 5,
+  // relu à l'identique par Get Then Delete Sector Data
+  bm_ref("CD ST-038 64");
+  commande(0x48FC, 0, 0, 0);
+  commande(0x6400, 0, 0x0500, 1);
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  for (k = 0; k < 1024; k++) DONNEE16 = (u16)(0xA500 + k * 7);
+  commande(0x0600, 0, 0, 0);
+  commande(0x5100, 0, 0x0500, 0);
+  bm_verifie("CD ECRITURE : 1 SECTEUR", 1, r[3]);
+  commande(0x6300, 0, 0x0500, 1);
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  for (egaux = 0, k = 0; k < 1024; k++) egaux += DONNEE16 == (u16)(0xA500 + k * 7);
+  commande(0x0600, 0, 0, 0);
+  bm_verifie("CD ECRITURE : RELU", 1024, egaux);
+  // Read Directory (71H) vers le filtre 17H, puis Get File System Scope : les mêmes 4 fichiers
+  bm_ref("CD ST-038 71");
+  HIRQ = (u16)~0x0200;
+  commande(0x7100, 0, 0x1700, 0x0002);
+  for (i = 0; i < 2000; i++) { if (HIRQ & 0x0200) break; attente_vblank(); }
+  bm_verifie("CD LIRE REPERTOIRE : FIN", 0x0200, HIRQ & 0x0200);
+  commande(0x7200, 0, 0, 0);
+  bm_verifie("CD LIRE REPERTOIRE : FICHIERS", 4, r[1]);
+  // Scan (12H) vers l'avant : état SCAN (05H), puis pause par Seek vers FFFFFFH
+  bm_ref("CD ST-038 12");
+  commande(0x1200, 0, 0, 0);
+  for (k = 0, i = 0; i < 60; i++) { attente_vblank(); commande(0x0000, 0, 0, 0); if (((r[0] >> 8) & 0x0F) == 0x05) { k = 1; break; } }
+  bm_verifie("CD BALAYAGE : ETAT SCAN", 1, k);
+  commande(0x11FF, 0xFFFF, 0xFFFF, 0xFFFF);
+  // Is Device Authenticated (E1H) : type du disque d'après le BIOS, relevé (disque gravé)
+  bm_ref("CD ST-038 E1");
+  commande(0xE100, 0, 0, 0);
+  bm_releve("CD AUTHENTIFICATION : TYPE", r[1]);
+  // Initialize CD System (04H) avec remise à zéro logicielle : tampons libérés, filtres remis
+  bm_ref("CD ST-038 04");
+  commande(0x6400, 0, 0x0600, 1);                            // un secteur occupé avant
+  for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+  for (k = 0; k < 1024; k++) DONNEE16 = 0;
+  commande(0x0600, 0, 0, 0);
+  commande(0x0401, 0, 0, 0);
+  for (i = 0; i < 30; i++) attente_vblank();
+  commande(0x5000, 0, 0, 0);
+  bm_verifie("CD REMISE A ZERO : TAMPONS LIBRES", 200, r[1]);
+  bm_ref("CD ST-038");
+}
+
 void tests_cd(void) {
   u32 i, toc[102];
   bm_section("BLOC CD");
@@ -176,6 +238,14 @@ void tests_cd(void) {
     commande(0x7000, 0, 0x00FF, 0xFFFF);
     for (i = 0; i < 2000; i++) { if (HIRQ & 0x0200) break; attente_vblank(); }
     bm_verifie("CD REPERTOIRE RACINE", 0x0200, HIRQ & 0x0200);
+    // Get File System Scope (72H) : quatre fichiers (0BANC.BIN, ABS.TXT, BIB.TXT, CPY.TXT), tous lus (bit
+    // « fin » à 1), le premier au rang 2 (Mednafen, cdb.cpp, COMMAND_GET_FSSCOPE)
+    commande(0x7200, 0, 0, 0);
+    bm_ref("CD ST-038 72");
+    bm_verifie("CD PORTEE : FICHIERS", 4, r[1]);
+    bm_verifie("CD PORTEE : FIN ET PREMIER", 0x0100, r[2]);
+    bm_verifie("CD PORTEE : RANG DU PREMIER", 2, r[3]);
+    bm_ref("CD ST-038");
     commande(0x7300, 0, 0x0000, 0x0002);
     bm_verifie("CD INFO FICHIER MOTS", 6, r[1]);
     for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
@@ -227,6 +297,43 @@ void tests_cd(void) {
     { u32 h = DONNEE16; p2 = (h << 16) | DONNEE16; for (i = 2; i < 1024; i++) (void)DONNEE16; }
     commande(0x0600, 0, 0, 0);
     bm_verifie("CD PREMIER FAUX = RANG 1", 0x4D320001, p2);
+    // partitions 0 (rangs pairs, fichier 1) et 1 (rangs impairs, fichier 2) pleines de 4 secteurs chacune ;
+    // formats de réponse de Mednafen (cdb.cpp)
+    bm_ref("CD ST-038 54");
+    commande(0x5400, 0x0000, 0x0100, 0);                       // Get Sector Info : partition 1, secteur 0
+    bm_verifie("CD INFO SECTEUR FAD", PISTE2 + 1, ((u32)(r[0] & 0xFF) << 16) | r[1]);
+    bm_verifie("CD INFO SECTEUR FICHIER CANAL", 0x0201, r[2]);
+    bm_verifie("CD INFO SECTEUR SOUS-MODE", 0x0800, r[3]);
+    bm_ref("CD ST-038 52");
+    commande(0x5200, 0x0000, 0x0100, 0x0002);                  // Calculate Actual Size : 2 secteurs
+    for (i = 0; i < 1000; i++) { if (HIRQ & 0x0040) break; attente_vblank(); }
+    commande(0x5300, 0, 0, 0);                                 // Get Actual Size : 2 x 1024 mots
+    bm_verifie("CD TAILLE REELLE 2 SECTEURS", 2048, ((u32)(r[0] & 0xFF) << 16) | r[1]);
+    bm_ref("CD ST-038 55");
+    commande(0x5500, 0x0000, (u16)(0x0100 | ((PISTE2 + 4) >> 16)), (u16)(PISTE2 + 4));   // Execute FAD Search
+    for (i = 0; i < 1000; i++) { if (HIRQ & 0x0040) break; attente_vblank(); }
+    commande(0x5600, 0, 0, 0);                                 // Get FAD Search Results
+    bm_verifie("CD RECHERCHE FAD : RANG", 1, r[1]);
+    bm_verifie("CD RECHERCHE FAD : PARTITION", 0x0100, r[2] & 0xFF00);
+    bm_verifie("CD RECHERCHE FAD : FAD", PISTE2 + 3, ((u32)(r[2] & 0xFF) << 16) | r[3]);
+    bm_ref("CD ST-038 32");
+    commande(0x3200, 0, 0, 0);                                 // Get Last Buffer Destination : rang 7, partition 1
+    bm_verifie("CD DERNIERE DESTINATION", 0x0100, r[2] & 0xFF00);
+    bm_ref("CD ST-038 31");
+    commande(0x3000, 0, 0x0200, 0);                            // connexion du CD vers le filtre 2, relue
+    commande(0x3100, 0, 0, 0);
+    bm_verifie("CD CONNEXION RELUE", 0x0200, r[2] & 0xFF00);
+    commande(0x3000, 0, 0x0000, 0);
+    // Set Sector Length (60H) : lecture en 2352 octets, le secteur commence par la synchro 00 FF FF ...
+    bm_ref("CD ST-038 60");
+    commande(0x6003, 0xFF00, 0, 0);
+    commande(0x6100, 0, 0x0000, 1);
+    for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+    { u32 h = DONNEE16, b = DONNEE16, k; for (k = 2; k < 1176; k++) (void)DONNEE16; p2 = (h << 16) | b; }
+    commande(0x0600, 0, 0, 0);
+    bm_verifie("CD SECTEUR 2352 : SYNCHRO", 0x00FFFFFF, p2);
+    commande(0x6000, 0xFF00, 0, 0);
+    bm_ref("CD ST-038");
     commande(0x6502, 0x0000, 0x0100, 0x0002);                  // copie de 2 secteurs vers le filtre 2
     for (i = 0; i < 100; i++) attente_vblank();
     commande(0x5100, 0, 0x0200, 0); p2 = r[3];
@@ -239,6 +346,15 @@ void tests_cd(void) {
     commande(0x5100, 0, 0x0100, 0); p1 = r[3];
     bm_verifie("CD DEPLACER : PARTITION 2", 4, p2);
     bm_verifie("CD DEPLACER : SOURCE", 2, p1);
+    bm_ref("CD ST-038 67");
+    commande(0x6700, 0, 0, 0);                                 // Get Copy Error : aucune
+    bm_verifie("CD ERREUR DE COPIE", 0, r[0] & 0xFF);
+    bm_ref("CD ST-038 62");
+    commande(0x6200, 0x0000, 0x0100, 0x0001);                  // Delete Sector Data : 1 secteur de la partition 1
+    for (i = 0; i < 1000; i++) { if (HIRQ & 0x0040) break; attente_vblank(); }
+    commande(0x5100, 0, 0x0100, 0);
+    bm_verifie("CD SUPPRESSION : RESTE", 1, r[3]);
+    bm_ref("CD ST-038");
     commande(0x48FC, 0, 0, 0);
   }
   // débit de lecture : en vitesse double (150 secteurs par seconde, manuel), les 8 secteurs de la piste 2
@@ -276,4 +392,5 @@ void tests_cd(void) {
       bm_verifie(k == 0 ? "CD RECHERCHE +10 SOUS 500 MS" : k == 1 ? "CD RECHERCHE +4096 SOUS 500 MS" : "CD RECHERCHE -4096 SOUS 500 MS", 1, (u32)(us <= 500000));
     }
   }
+  autres_commandes();
 }

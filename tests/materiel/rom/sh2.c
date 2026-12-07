@@ -305,5 +305,6 @@ void tests_sh2(void) {
   divu();
   wdt();
   intc();
+  tests_sh2_suite();
   tests_esclave();
 }

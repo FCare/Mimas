@@ -1024,3 +1024,19 @@ Virtua Fighter 2 et Sega Rally (jeux en 352 points) démarrent un peu plus tard 
   avance pour toutes les tranches, remis à zéro tant que LFORE vaut 1, comme Mednafen). Jeux de référence
   identiques. `T0 A LA LIGNE 40` attend une sortie du retour vertical après TENB (qui remet la minuterie 0 à
   zéro à l'instant de l'écriture).
+
+### Sauvegarde, cartouches, SH-2 (7 décembre)
+
+- Mémoire sauvegardée interne (`rom/sauvegarde.c`) : octets impairs, mots (octet bas, octet haut relu FFH),
+  accès de 32 bits en deux mots (Mednafen ; MiSTer range aussi la donnée dans l'octet bas). Kronos corrigé
+  (`memory.c`) : le mot relu portait l'octet en haut, l'écriture de mot rangeait l'octet haut, la lecture de
+  32 bits rendait 0 ou 1.
+- Bibliothèque de sauvegarde du BIOS (celle des jeux) : écriture, lecture, vérification, répertoire,
+  suppression, dans la mémoire interne et dans la cartouche, et persistance d'un lancement à l'autre
+  (kronos-run `--sauvegardes`, dossier `banc-materiel-build/<copie>/sauvegardes-<rendu>`) : conformes.
+- Cartouches (`rom/cartouche.c`, `CARTOUCHE=...` pour lancer.sh, sauvegarde de 512 Ko par défaut) : Kronos
+  corrigé (`cs0.c`) : l'identifiant des cartouches de sauvegarde n'était jamais rendu, les accès de 16 et 32
+  bits étaient sans effet. Extensions de RAM de 1 et 4 Mo conformes.
+- SH-2 (`rom/sh2_suite.c`) : FRT (comparaison B, CCLRA, débordement), DMAC (octets, unités de 16 octets,
+  source fixe), WDT en chien de garde (Kronos corrigé : WOVF jamais levé, RSTCSR illisible en FFFFFE83H ;
+  À FAIRE : la remise à zéro quand RSTE vaut 1). UBC et SCI hors du banc (décision de Francois).

@@ -31,6 +31,9 @@ if [ "${1:-}" = "--tout" ]; then
   [ $c1 -ne 0 ] && exit $c1; exit $c2
 fi
 enregistrer=0; rendu=vulkan; opt="--vulkan"; pal=""; disque=banc.cue
+# CARTOUCHE=<valeur de kronos_addon_cartridge> : autre cartouche (rom/cartouche.c s'adapte à son identifiant)
+# par défaut, la cartouche de sauvegarde de 512 Ko (valeur par défaut du cœur libretro)
+opt="$opt --option kronos_addon_cartridge=${CARTOUCHE:-512K_backup_ram}"
 while [ "${1:-}" = "--enregistrer" ] || [ "${1:-}" = "--vulkan" ] || [ "${1:-}" = "--pal" ]; do
   [ "$1" = "--enregistrer" ] && enregistrer=1
   [ "$1" = "--pal" ] && { pal="-pal"; disque=banc-pal.cue; }
@@ -48,7 +51,7 @@ oracle=()
 if [ -n "${ORACLE:-}" ]; then rm -rf "$sortie/oracle-$rendu"; oracle=(env KRONOS_ORACLE="$sortie/oracle-$rendu"); fi
 "${verrou[@]}" "${oracle[@]}" "$racine/build/frontend/kronos-run" --quiet $opt \
   --core "$racine/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" \
-  --disc "$sortie/$disque" --frames 60000 --option kronos_usecache=enabled --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
+  --disc "$sortie/$disque" --frames 60000 --option kronos_usecache=enabled --sauvegardes "$sortie/sauvegardes-$rendu" --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
 # pas de bloc de résultats : kronos-run s'est arrêté net (plantage de l'émulateur)
 [ -f "$sortie/$rendu.bin" ] || { echo "kronos-run n'a pas écrit de résultats (arrêt brutal de l'émulateur ?)"; exit 3; }
 python3 "$ici/outils/rapport.py" "$sortie/$rendu.bin" --releves --scenes "$sortie/$rendu" --modele "$sortie/vdp2ref" --tsv "$sortie/$rendu.tsv" > "$sortie/rapport-$rendu.txt"

@@ -118,7 +118,7 @@ void usage(const char* argv0) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string core, bios, disc, shot, banc, state_in, state_out;
+  std::string core, bios, disc, shot, banc, state_in, state_out, sauvegardes;
   unsigned state_at = 120, state_every = 0;
   struct Tap { unsigned mask, debut, periode; };
   std::vector<Tap> taps;
@@ -142,6 +142,9 @@ int main(int argc, char** argv) {
     else if (a == "--screenshot-every") shot_every = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--tap-start") tap_start = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--banc") banc = next();
+    // --sauvegardes <dossier> : fichiers de sauvegarde du cœur repris de ce dossier au départ et rangés à la fin
+    // (persistance de la mémoire sauvegardée d'un lancement à l'autre ; banc matériel)
+    else if (a == "--sauvegardes") sauvegardes = next();
     else if (a == "--state") state_in = next();
     else if (a == "--state-at") state_at = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--state-out") state_out = next();
@@ -203,6 +206,13 @@ int main(int argc, char** argv) {
   const fs::path tmp = fs::temp_directory_path() / ("kronos-run-" + std::to_string(getpid()));
   fs::create_directories(tmp / "kronos");
   fs::create_symlink(fs::absolute(bios), tmp / "kronos" / "saturn_bios.bin");
+  // le cœur range ses sauvegardes dans <dossier de sauvegarde>/kronos/saturn (libretro.c)
+  if (!sauvegardes.empty() && fs::is_directory(sauvegardes)) {
+    std::error_code e;
+    fs::create_directories(tmp / "kronos" / "saturn", e);
+    for (const auto& f : fs::directory_iterator(sauvegardes, e))
+      if (f.is_regular_file()) fs::copy_file(f.path(), tmp / "kronos" / "saturn" / f.path().filename(), fs::copy_options::overwrite_existing, e);
+  }
 
   kronos::LibretroHost::VulkanSetup vk;
   if (!make_vulkan(&vk, quiet)) {
@@ -410,6 +420,11 @@ int main(int argc, char** argv) {
     std::printf("\n");
   }
   std::error_code ec;
+  if (!sauvegardes.empty()) {
+    fs::create_directories(sauvegardes, ec);
+    for (const auto& f : fs::directory_iterator(tmp / "kronos" / "saturn", ec))
+      if (f.is_regular_file()) fs::copy_file(f.path(), fs::path(sauvegardes) / f.path().filename(), fs::copy_options::overwrite_existing, ec);
+  }
   fs::remove_all(tmp, ec);
   return 0;
 }
