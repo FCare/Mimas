@@ -74,12 +74,25 @@ def main():
         os.makedirs(os.path.join(racine, "VCD"))
         open(os.path.join(racine, "VCD", "INFO.VCD"), "wb").write(info)
         open(os.path.join(racine, "VCD", "ENTRIES.VCD"), "wb").write(ent)
+        # MPEGAV/AVSEQ01.DAT : fichier provisoire, son entrée de répertoire est ensuite pointée sur les
+        # données de la piste 2 (le lecteur ouvre le film par le système de fichiers)
+        os.makedirs(os.path.join(racine, "MPEGAV"))
+        open(os.path.join(racine, "MPEGAV", "AVSEQ01.DAT"), "wb").write(b"\0" * 2048)
         iso = os.path.join(t, "p1.iso")
         subprocess.run(["xorriso", "-as", "mkisofs", "-quiet", "-V", "VIDEOCD", "-sysid", "CD-RTOS CD-BRIDGE",
                         "-o", iso, racine], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         p1 = open(iso, "rb").read()
     assert len(p1) <= PISTE1 * 2048
     p1 = bytearray(p1.ljust(PISTE1 * 2048, b"\0"))
+    # entrée AVSEQ01.DAT : étendue = premier secteur de données de la piste 2 (LBA = FAD - 150),
+    # taille = secteurs x 2048, comme vcdimager
+    nom = b"AVSEQ01.DAT;1"
+    k = p1.find(bytes([len(nom)]) + nom)
+    assert k > 33, "entrée AVSEQ01.DAT introuvable"
+    r = k - 32                                 # début de l'enregistrement de répertoire
+    lba, taille = donnees2 - 150, len(paquets) * 2048
+    p1[r + 2:r + 6] = lba.to_bytes(4, "little"); p1[r + 6:r + 10] = lba.to_bytes(4, "big")
+    p1[r + 10:r + 14] = taille.to_bytes(4, "little"); p1[r + 14:r + 18] = taille.to_bytes(4, "big")
     # Video CD : INFO.VCD et ENTRIES.VCD à des secteurs fixes (00:04:00 et 00:04:01, LBA 150 et 151)
     assert len(p1) > 152 * 2048
     p1[150 * 2048:151 * 2048] = info
