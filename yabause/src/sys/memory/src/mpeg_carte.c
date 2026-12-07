@@ -1000,6 +1000,21 @@ static void cmd_9a(void) {
    majsync();
    rapport_ok();
    MpegCarteExec();
+   /* KRONOS_MPEG_FORCE_LECTURE=1 : outil d'étude (lecteur Video CD de la ROM) ; lance la lecture du
+      disque depuis la piste 2 à la connexion vidéo, pour voir si c'est tout ce qui manque. */
+   if (!suivant && !(m[P_VID] & 0x80) && pa[P_VID] != 0xFF && getenv("KRONOS_MPEG_FORCE_LECTURE")) {
+      u16 r[4] = { Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4 };
+      u16 hirq = Cs2Area->reg.HIRQ;
+      u32 fad = Cs2TrackToFAD(0x0201);
+      Cs2Area->reg.CR1 = (u16)(0x1080 | ((fad >> 16) & 0x7F)); Cs2Area->reg.CR2 = (u16)fad;
+      Cs2Area->reg.CR3 = 0x0100; Cs2Area->reg.CR4 = 0x0000;   /* jusqu'à la fin de la piste 2 */
+      Cs2Area->outconcddev = &Cs2Area->filter[1];   /* filtre 1 du lecteur (vidéo) */
+      Cs2Area->outconcddevnum = 1;
+      Cs2PlayDisc();
+      Cs2Area->reg.CR1 = r[0]; Cs2Area->reg.CR2 = r[1]; Cs2Area->reg.CR3 = r[2]; Cs2Area->reg.CR4 = r[3];
+      Cs2Area->reg.HIRQ = hirq;
+      LOG("lecture forcée depuis le FAD %u\n", fad);
+   }
 }
 
 static void cmd_9b(void) {
