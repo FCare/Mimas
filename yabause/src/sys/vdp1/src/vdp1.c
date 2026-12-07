@@ -956,7 +956,6 @@ static int getPolygonCycles(vdp1cmd_struct *cmd) {
 }
 
 static int Vdp1NormalSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs){
-  Vdp2 *varVdp2Regs = &Vdp2Lines[0];
   int ret = 1;
   if (emptyCmd(cmd)) {
     // damaged data
@@ -1017,7 +1016,6 @@ static int Vdp1NormalSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs){
 }
 
 static int Vdp1ScaledSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
-  Vdp2 *varVdp2Regs = &Vdp2Lines[0];
   s16 rw = 0, rh = 0;
   s16 x, y;
   int ret = 1;
@@ -1160,7 +1158,6 @@ static int Vdp1ScaledSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
 }
 
 static int Vdp1DistortedSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
-  Vdp2 *varVdp2Regs = &Vdp2Lines[0];
   int ret = 1;
 
   if (emptyCmd(cmd)) {
@@ -1219,7 +1216,6 @@ static int Vdp1DistortedSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
 }
 
 static int Vdp1PolygonDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
-  Vdp2 *varVdp2Regs = &Vdp2Lines[0];
 
   if ( CONVERTCMD(&cmd->CMDXA) ||
        CONVERTCMD(&cmd->CMDYA) ||
@@ -1265,7 +1261,6 @@ static int Vdp1PolygonDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
 
 static int Vdp1PolylineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
 
-  Vdp2 *varVdp2Regs = &Vdp2Lines[0];
 
   cmd->w = 1;
   cmd->h = 1;
@@ -1311,7 +1306,6 @@ static int Vdp1PolylineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
 }
 
 static int Vdp1LineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
-  Vdp2 *varVdp2Regs = &Vdp2Lines[0];
 
 
   if ( CONVERTCMD(&cmd->CMDXA) ||
@@ -1473,7 +1467,6 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
    //Shall continue is used for prohibited usage of ENd bit. In case a command is valid (like polygon drawing) but with a end bit set, the command is executed then stopped.
    //Not sure it is really stopped in that case, maybe end bit is ignored for other code than 0x8000
    while (!(command & 0x8000) && (nbCmdToProcess < CMD_QUEUE_SIZE) && (CmdListInLoop == 0)) {
-     int ret;
      vdp1cmd_struct cmd = {0};
       // First, process the command
       if (!(command & 0x4000)) { // if (!skip)
@@ -1972,7 +1965,6 @@ void Vdp1HBlankIN(void)
       updateFBCRChange();
     }
   }
-  int needToCompose = 0;
 
   int cyclesPerLine  = getVdp1CyclesPerLine();
   if (vdp1_clock > 0) vdp1_clock = 0;

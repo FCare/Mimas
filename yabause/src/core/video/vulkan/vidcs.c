@@ -346,9 +346,6 @@ void addCSCommands(vdp1cmd_struct* cmd, int type)
 #include "vk_live_begin.h"
 void VIDCSVdp1Draw()
 {
-  int i;
-  int line = 0;
-  Vdp2 *varVdp2Regs = &Vdp2Lines[yabsys.LineCount];
   _Ygl->vpd1_running = 1;
 
   _Ygl->msb_shadow_count_[_Ygl->drawframe] = 0;
@@ -1213,10 +1210,7 @@ static u32 Vdp2WindowLine(Vdp2 *regs, int v, int HShift, u32 lwta_u, u32 lwta_l,
 void Vdp2GenerateWindowInfo(Vdp2 *varVdp2Regs)
 {
   int HShift;
-  int v = 0;
   int p = 0;
-  u32 LineWinAddr;
-  int upWindow = 0;
   u32 val = 0;
 
   int Win0[enBGMAX+1];
@@ -1456,10 +1450,8 @@ static void Vdp2DrawBackScreen(Vdp2 *varVdp2Regs)
 {
   u32 scrAddr;
   int dot;
-  u32 * linebuf;
   vdp2draw_struct info = {0};
 
-  static int line[512 * 4];
 
   if (varVdp2Regs->VRSIZE & 0x8000)
     scrAddr = (((varVdp2Regs->BKTAU & 0x7) << 16) | varVdp2Regs->BKTAL) * 2;
@@ -1512,7 +1504,6 @@ static void Vdp2DrawBackScreen(Vdp2 *varVdp2Regs)
 static void Vdp2DrawLineColorScreen(Vdp2 *varVdp2Regs)
 {
 
-  u32 cacheaddr = 0xFFFFFFFF;
   int inc = 0;
   int line_cnt = _Ygl->rheight;
   int i;

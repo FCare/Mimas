@@ -470,7 +470,6 @@ static int computeBresenhamLinePoints(int x1, int y1, int x2, int y2, point **da
 	//Need to handle upscale smoothing
 	int dx =  abs (x2 - x1), sx = x1 < x2 ? 1 : -1;
   int dy = -abs (y2 - y1), sy = y1 < y2 ? 1 : -1;
-	int val = 0;
   int err = dx + dy, e2; /* error value e_xy */
 	int nbMaxPoint = MAX(abs(dx), abs(dy))+ 1;
 	*data = (point*)malloc(nbMaxPoint*sizeof(point));
@@ -639,11 +638,6 @@ void drawLine(vdp1cmd_struct* cmd, point A, point B) {
 }
 
 int vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd) {
-	int minx = 1024;
-	int miny = 1024;
-	int maxx = 0;
-	int maxy = 0;
-	point A,B;
 
 	if ((Vdp1Regs->TVMR & 0x1)!=0) {
 		// Color calculation is working only on framebuffer 16 bits
@@ -1437,7 +1431,6 @@ void vdp1_compute_init(int width, int height, float ratio)
 }
 
 void vdp1_compute(vdp1cmd_struct* cmd, point tl, point br) {
-  GLuint error;
 	int progId = getProgramId();
 
 	vdp1_prepare_program(progId);

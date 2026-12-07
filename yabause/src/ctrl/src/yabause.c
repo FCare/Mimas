@@ -1191,8 +1191,6 @@ int YabauseEmulate(void) {
    int ret = 0;
    yabsys.frame_count++;
 
-   unsigned int m68kcycles;       // Integral M68k cycles per call
-   unsigned int m68kcenticycles;  // 1/100 M68k cycles per call
 
    int frames = 0;
 
@@ -1225,7 +1223,6 @@ int YabauseEmulate(void) {
    ScuFrameStart();
 //   SH2OnFrame(MSH2);
 //   SH2OnFrame(SSH2);
-   u64 cpu_emutime = 0;
 
    if (sched_on < 0) { sched_on = getenv("KRONOS_SCHED_STATS") != NULL; if (sched_on) atexit(sched_report);
      { extern u32 g_watch_addr; if (getenv("KRONOS_WATCH")) g_watch_addr = (u32)strtoul(getenv("KRONOS_WATCH"), NULL, 16) & 0x1FFFFFFC; } }

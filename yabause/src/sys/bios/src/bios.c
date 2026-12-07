@@ -634,7 +634,6 @@ static u16 *GetFreeBlocks(u32 addr, u32 blocksize, u32 numblocks, u32 size)
 static u16 *ReadBlockTable(u32 addr, u32 *tableaddr, int block, int blocksize, int *numblocks, int *blocksread)
 {
    u16 *blocktbl = NULL;
-   int i=0;
    int allocsize = 32;
    int index = 0;
 
@@ -736,9 +735,6 @@ void FASTCALL BiosBUPSelectPartition(SH2_struct * sh)
    u32 addr;
    u32 blocksize;
    u32 ret;
-   u32 freeblocks = 0;
-   u32 needsize;
-   int aftersize;
 
    SH2GetRegisters(sh, &sh->regs);
 

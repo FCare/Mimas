@@ -2924,9 +2924,8 @@ int STVGetRomList(const char* path, int force){
 #endif
 
 int STVGetSingle(const char *pathfile, const char *biospath, char **romset){
-  int i, nbGames = 0;
+  int nbGames = 0;
   memset(availableGames, 0x0, sizeof(GameLink)*NB_STV_GAMES);
-  struct dirent *dir;
   //Force a detection of the bios first
   updateGameList(biospath, &nbGames);
   *romset = updateGameList(pathfile, &nbGames);

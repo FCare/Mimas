@@ -79,7 +79,6 @@ void SH2ExecCb(SH2_struct *context) {
 
 static void showCPUState(SH2_struct *context)
 {
-  int i;
 
   YuiMsg("=================== %s ===================\n", (context == MSH2)?"MSH2":"SSH2");
   YuiMsg("PC = 0x%x\n", context->regs.PC);
@@ -103,8 +102,6 @@ void SH2HandleInterrupts(SH2_struct *context)
   LOCK(context);
   if (context->intPriority != 0x0)
   {
-    u32 oldpc = context->regs.PC;
-    u32 persr = context->regs.SR.part.I;
     context->regs.R[15] -= 4;
     SH2MappedMemoryWriteLong(context, context->regs.R[15], context->regs.SR.all);
     context->regs.R[15] -= 4;

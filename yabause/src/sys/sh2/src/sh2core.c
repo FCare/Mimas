@@ -2462,9 +2462,7 @@ static u32 dmacUnitQ(u32 src, u32 dst, int type) {
 }
 
 void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
-   int size;
    u32 i = 0;
-   int count;
 
    //LOG("sh2 dma src=%08X,dst=%08X,%d type:%d cycle:%d\n", *dmac->SAR, *dmac->DAR, *dmac->TCR, ((*dmac->CHCR & 0x0C00) >> 10), cycles);
    if (isDMABlocked(context)) {

@@ -825,7 +825,7 @@ void scsp_debug_search_instruments(const u32 sa, int* found, int * offset)
 
 void scsp_debug_add_instrument(u32 sa)
 {
-   int i = 0, found = 0, offset = 0;
+   int found = 0, offset = 0;
 
    if (debug_instrument_pos >= NUM_DEBUG_INSTRUMENTS)
       return;
@@ -2621,14 +2621,12 @@ scsp_set_b (u32 a, u8 d)
 
     case 0x1E: // SCIEB(high byte)
     {
-      int i;
       scsp.scieb = (scsp.scieb & 0xFF) | (d << 8);
       scsp_check_interrupt();
       return;
     }
     case 0x1F: // SCIEB(low byte)
     {
-      int i;
       scsp.scieb = (scsp.scieb & 0x700) | d;
       scsp_check_interrupt();
       return;
@@ -4824,7 +4822,6 @@ SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
   }
   addr &= 0xFFFFF;
   u32 val;
-  u32 pre_cycle = m68kcycle;
 
   // If mem4b is set, mirror ram every 256k
   if (scsp.mem4b == 0)
