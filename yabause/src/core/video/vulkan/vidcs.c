@@ -48,13 +48,9 @@ extern void vk_vdp1_sync(void);  /* vk_vdp1_fil.c */
 #define LOG_CMD
 
 static int renderer_started = 0;
-static Vdp2 baseVdp2Regs;
 
 static int isEnabled(int id, Vdp2* varVdp2Regs);
 static void Vdp2SetResolution(u16 TVMD);
-
-
-static Vdp2 baseVdp2Regs;
 
 
 int GlWidth = 320;
@@ -65,7 +61,6 @@ int vdp1cog = 0;
 int vdp1cob = 0;
 
 static int vdp2busy = 0;
-static int screenDirty = 0;
 
 vdp2rotationparameter_struct  Vdp1ParaA;
 
@@ -897,14 +892,12 @@ void VIDCSVdp2Draw(void)
   }
   vk_vdp2_frame_end(display, redo);
   if (display) {
-    screenDirty = 1;
     vdp2busy = 1;
   } else {
     /* Écran éteint : on rend quand même chaque image (effacement au noir, ou à la couleur de l'écran de
        fond si BDCLMD). On ne rendait que la première, avec les registres du début de cette image où
        l'écran était encore allumé : l'image restait figée (banc matériel, E ECRAN ETEINT). */
     vdp2busy = 1;
-    screenDirty = 0;
   }
 }
 

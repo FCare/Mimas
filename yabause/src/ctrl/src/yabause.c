@@ -208,7 +208,6 @@ static void syncVideoMode(void) {
 
 void resetSyncVideo(void) {
   nextFrameTime = 0;
-  resetFrameSkip();
 }
 
 // PAL

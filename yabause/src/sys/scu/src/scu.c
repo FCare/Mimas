@@ -37,8 +37,6 @@
 Scu * ScuRegs;
 scudspregs_struct * ScuDsp;
 scubp_struct * ScuBP;
-static int incFlg[4] = { 0 }; // plus utilisé ; gardé pour le format des sauvegardes
-static void ScuTestInterruptMask(u8 id);
 static void ScuTestAllInterrupt();
 static void ScuDmaResetState(void);
 static void ScuDmaEngineReset(void);
@@ -674,126 +672,9 @@ static void ScuExecBody(u32 timing) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-static char *disd1bussrc(u8 num)
-{
-   switch(num) {
-      case 0x0:
-         return "M0";
-      case 0x1:
-         return "M1";
-      case 0x2:
-         return "M2";
-      case 0x3:
-         return "M3";
-      case 0x4:
-         return "MC0";
-      case 0x5:
-         return "MC1";
-      case 0x6:
-         return "MC2";
-      case 0x7:
-         return "MC3";
-      case 0x9:
-         return "ALL";
-      case 0xA:
-         return "ALH";
-      default: break;
-   }
-
-   return "??";
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
-static char *disd1busdest(u8 num)
-{
-   switch(num) {
-      case 0x0:
-         return "MC0";
-      case 0x1:
-         return "MC1";
-      case 0x2:
-         return "MC2";
-      case 0x3:
-         return "MC3";
-      case 0x4:
-         return "RX";
-      case 0x5:
-         return "PL";
-      case 0x6:
-         return "RA0";
-      case 0x7:
-         return "WA0";
-      case 0xA:
-         return "LOP";
-      case 0xB:
-         return "TOP";
-      case 0xC:
-         return "CT0";
-      case 0xD:
-         return "CT1";
-      case 0xE:
-         return "CT2";
-      case 0xF:
-         return "CT3";
-      default: break;
-   }
-
-   return "??";
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-static char *disloadimdest(u8 num)
-{
-   switch(num) {
-      case 0x0:
-         return "MC0";
-      case 0x1:
-         return "MC1";
-      case 0x2:
-         return "MC2";
-      case 0x3:
-         return "MC3";
-      case 0x4:
-         return "RX";
-      case 0x5:
-         return "PL";
-      case 0x6:
-         return "RA0";
-      case 0x7:
-         return "WA0";
-      case 0xA:
-         return "LOP";
-      case 0xC:
-         return "PC";
-      default: break;
-   }
-
-   return "??";
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static char *disdmaram(u8 num)
-{
-   switch(num)
-   {
-      case 0x0: // MC0
-         return "MC0";
-      case 0x1: // MC1
-         return "MC1";
-      case 0x2: // MC2
-         return "MC2";
-      case 0x3: // MC3
-         return "MC3";
-      case 0x4: // Program Ram
-         return "PRG";
-      default: break;
-   }
-
-   return "??";
-}
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -813,24 +694,7 @@ static char *disdmaram(u8 num)
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void ScuDspSortCodeBreakpoints(void) {
-   int i, i2;
-   u32 tmp;
-
-   for (i = 0; i < (MAX_BREAKPOINTS-1); i++)
-   {
-      for (i2 = i+1; i2 < MAX_BREAKPOINTS; i2++)
-      {
-         if (ScuBP->codebreakpoint[i].addr == 0xFFFFFFFF &&
-            ScuBP->codebreakpoint[i2].addr != 0xFFFFFFFF)
-         {
-            tmp = ScuBP->codebreakpoint[i].addr;
-            ScuBP->codebreakpoint[i].addr = ScuBP->codebreakpoint[i2].addr;
-            ScuBP->codebreakpoint[i2].addr = tmp;
-         }
-      }
-   }
-}
+//////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -1211,11 +1075,6 @@ static void ScuTestAllInterrupt()
     if ((i == HBLANK_IN) && (yabsys.IsSSH2Running)) SH2IntcSetIrl(SSH2, 2, 0x41);
     return;
   }
-}
-
-static void ScuTestInterruptMask(u8 i)
-{
-  ScuTestAllInterrupt();
 }
 
 //////////////////////////////////////////////////////////////////////////////

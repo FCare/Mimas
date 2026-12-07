@@ -43,31 +43,13 @@ static int local_size_y = 8;
 #define WORKSIZE_L 8
 #define WORKSIZE_P 8
 
-static int tex_width;
-static int tex_height;
 static int tex_ratio;
-static int struct_size;
-static int struct_line_size;
 static void drawPolygonLine(cmd_poly* cmd_pol, int nbMaxLines, int nbLines, u32 type, int overlap, point A, point B);
 static int getProgramLine(cmd_poly* cmd_pol, int type);
 
-static int work_groups_x;
-static int work_groups_y;
 
 static int oldProg = -1;
 
-static int generateComputeBuffer(int w, int h);
-
-static GLuint compute_tex[2] = {0};
-static GLuint mesh_tex[2] = {0};
-static GLuint ssbo_cmd_list_ = 0;
-static GLuint ssbo_vdp1ram_ = 0;
-static GLuint ssbo_vdp1access_ = 0;
-static GLuint prg_vdp1[NB_PRG] = {0};
-
-static GLuint ssbo_cmd_line_list_ = 0;
-
-static u32 write_fb[2][512*256];
 
 static const GLchar * a_prg_vdp1[NB_PRG][6] = {
   //VDP1_MESH_STANDARD - BANDING
@@ -1449,22 +1431,7 @@ void vdp1_compute_init(int width, int height, float ratio)
 	length = sizeof(vdp1_start_end_base) + 64;
 	snprintf(vdp1_start_end,length,vdp1_start_end_base,WORKSIZE_L,WORKSIZE_P);
 
-  int am = sizeof(vdp1cmd_struct) % 16;
-  tex_width = width;
-  tex_height = height;
 	tex_ratio = (int)ratio;
-  struct_size = sizeof(vdp1cmd_struct);
-  if (am != 0) {
-    struct_size += 16 - am;
-  }
-
-	struct_line_size = sizeof(cmd_poly);
-	if (am != 0) {
-		struct_line_size += 16 - am;
-	}
-
-  work_groups_x = _Ygl->vdp1width / local_size_x;
-  work_groups_y = _Ygl->vdp1height / local_size_y;
   vdp1_backend_init(_Ygl->vdp1width, _Ygl->vdp1height);
 	return;
 }

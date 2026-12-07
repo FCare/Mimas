@@ -42,12 +42,6 @@ static pthread_t thread_handle[YAB_NUM_THREADS] = {0};
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void dummy_sighandler(int signum_unused) {}  // For thread sleep/wake
-
-static void thread_exit_handler(int signum_unused) {
-  pthread_exit(0);
-}
-
 int YabThreadStart(unsigned int id, void* (*func)(void *), void *arg)
 {
    if (thread_handle[id])

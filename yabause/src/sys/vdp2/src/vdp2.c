@@ -54,7 +54,6 @@ Vdp2 * Vdp2Regs;
 Vdp2Internal_struct Vdp2Internal;
 Vdp2External_struct Vdp2External;
 
-static int nbAddrToUpdate = 0;
 
 
 extern void waitVdp2DrawScreensEnd(int sync);
@@ -327,12 +326,10 @@ void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 v
    // printf("[VDP2] Update Coloram Byte %08X:%08X\n", addr, val);
    if (val != T2ReadByte(mem, addr)) {
      T2WriteByte(mem, addr, val);
-     nbAddrToUpdate = 1;
      if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 1, addr, val);
    }
    if (Vdp2ColorRamMirror(mem) && (val != T2ReadByte(mem, addr ^ 0x800))) {
      T2WriteByte(mem, addr ^ 0x800, val);
-     nbAddrToUpdate = 1;
      if (g_vdp2_msg_write) g_vdp2_msg_write(1, 1, addr ^ 0x800, val);
    }
 }
@@ -345,12 +342,10 @@ void FASTCALL Vdp2ColorRamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 
    // printf("[VDP2] Update Coloram Word %08X:%08X\n", addr, val);
    if (val != T2ReadWord(mem, addr)) {
      T2WriteWord(mem, addr, val);
-     nbAddrToUpdate = 1;
      if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 2, addr, val);
    }
    if (Vdp2ColorRamMirror(mem) && (val != T2ReadWord(mem, addr ^ 0x800))) {
      T2WriteWord(mem, addr ^ 0x800, val);
-     nbAddrToUpdate = 1;
      if (g_vdp2_msg_write) g_vdp2_msg_write(1, 2, addr ^ 0x800, val);
    }
 }
@@ -372,7 +367,6 @@ void FASTCALL Vdp2ColorRamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 
        g_vdp2_msg_write(1, 2, m1, val & 0xFFFF);
      }
    }
-   nbAddrToUpdate = 1;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -394,7 +388,6 @@ int Vdp2Init(void) {
 
    memset(Vdp2ColorRam, 0xFF, 0x1000);
    g_vdp2_msg_resync = 1;
-   nbAddrToUpdate = 1;
    syncVDP2ColorLine(0);
 
    return 0;
@@ -418,7 +411,6 @@ void Vdp2DeInit(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-static unsigned long nextFrameTime = 0;
 
 void Vdp2Reset(void) {
    Vdp2Regs->TVMD = 0x0000;
@@ -503,7 +495,6 @@ void Vdp2Reset(void) {
 
    Vdp2External.disptoggle = 0xFF;
 
-   nextFrameTime = 0;
    updateCyclePattern();
 }
 
@@ -584,9 +575,6 @@ static void updateCyclePattern() {
   vdp2RamAccessCPUCheck(VDP2_VRAM_B1);
 }
 
-void resetFrameSkip(void) {
-  nextFrameTime = 0;
-}
 
 void Vdp2VBlankIN_It(void) {
   Vdp2Regs->TVSTAT |= 0x0008;
@@ -629,7 +617,6 @@ void Vdp2VBlankIN(void) {
      g_tm_vdp2_ns += (unsigned long long)(t1_.tv_sec - t0_.tv_sec) * 1000000000ull + (t1_.tv_nsec - t0_.tv_nsec);
      isSkipped = 0;
    }
-   nextFrameTime  += yabsys.OneFrameTime;
 
    VIDCore->Sync();
 
@@ -927,7 +914,6 @@ void FASTCALL Vdp2WriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) {
          if (Vdp2Internal.ColorMode != ((val >> 12) & 0x3) ) {
            Vdp2Internal.ColorMode = (val >> 12) & 0x3;
            //A EXTRAIRE
-           nbAddrToUpdate = 1;
          }
          updateCyclePattern();
          return;
@@ -1423,7 +1409,6 @@ void Vdp2StateSync(StateIO *io)
       // État déduit : le rendu reprend toute la VRAM et toute la CRAM
       g_vdp2_msg_resync = 1;
       Vdp2Ram_Updated = 1;
-      nbAddrToUpdate = 1;
       VIDCSStateVdp2Loaded();
       VIDCSStateDisplayRestore(NULL, 0, 0);   /* la section AFFI, si elle est là, la remplit */
    }

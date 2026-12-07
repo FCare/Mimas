@@ -2800,25 +2800,6 @@ void SH2DumpHistory(SH2_struct *context){
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void SH2SortCodeBreakpoints(SH2_struct *context) {
-   int i, i2;
-   u32 tmp;
-
-   for (i = 0; i < (MAX_BREAKPOINTS-1); i++)
-   {
-      for (i2 = i+1; i2 < MAX_BREAKPOINTS; i2++)
-      {
-         if (context->bp.codebreakpoint[i].addr == 0xFFFFFFFF &&
-             context->bp.codebreakpoint[i2].addr != 0xFFFFFFFF)
-         {
-            tmp = context->bp.codebreakpoint[i].addr;
-            context->bp.codebreakpoint[i].addr = context->bp.codebreakpoint[i2].addr;
-            context->bp.codebreakpoint[i2].addr = tmp;
-         }
-      }
-   }
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2848,49 +2829,9 @@ void SH2ClearCodeBreakpoints(SH2_struct *context) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-static int CheckForMemoryBreakpointDupes(SH2_struct *context, u32 addr, u32 flag, int *which)
-{
-   int i;
-
-   for (i = 0; i < context->bp.nummemorybreakpoints; i++)
-   {
-      if (((context->bp.memorybreakpoint[i].addr >> 16) & 0xFFF) ==
-          ((addr >> 16) & 0xFFF))
-      {
-         // See it actually was using the same operation flag
-         if (context->bp.memorybreakpoint[i].flags & flag)
-         {
-            *which = i;
-            return 1;
-         }
-      }
-   }
-
-   return 0;
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
-
-static void SH2SortMemoryBreakpoints(SH2_struct *context) {
-   int i, i2;
-   memorybreakpoint_struct tmp;
-
-   for (i = 0; i < (MAX_BREAKPOINTS-1); i++)
-   {
-      for (i2 = i+1; i2 < MAX_BREAKPOINTS; i2++)
-      {
-         if (context->bp.memorybreakpoint[i].addr == 0xFFFFFFFF &&
-             context->bp.memorybreakpoint[i2].addr != 0xFFFFFFFF)
-         {
-            memcpy(&tmp, context->bp.memorybreakpoint+i, sizeof(memorybreakpoint_struct));
-            memcpy(context->bp.memorybreakpoint+i, context->bp.memorybreakpoint+i2, sizeof(memorybreakpoint_struct));
-            memcpy(context->bp.memorybreakpoint+i2, &tmp, sizeof(memorybreakpoint_struct));
-         }
-      }
-   }
-}
 
 //////////////////////////////////////////////////////////////////////////////
 

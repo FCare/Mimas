@@ -55,7 +55,6 @@ static char game_basename[128];
 
 static int game_width  = 320;
 static int game_height = 224;
-static int game_interlace;
 
 static int window_width;
 static int window_height;
@@ -855,8 +854,6 @@ static bool init_hw_context()
 /************************************
  * libretro implementation
  ************************************/
-
-static struct retro_system_av_info g_av_info;
 
 void retro_get_system_info(struct retro_system_info *info)
 {

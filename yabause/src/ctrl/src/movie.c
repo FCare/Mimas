@@ -44,17 +44,6 @@ int headersize=512;
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void ReadHeader(FILE* fp) {
-   size_t num_read = 0;
-
-	fseek(fp, 0, SEEK_SET);
-
-	fseek(fp, 172, SEEK_SET);
-   num_read = fread(&Movie.Rerecords, sizeof(Movie.Rerecords), 1, fp);
-
-	fseek(fp, headersize, SEEK_SET);
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
@@ -191,27 +180,6 @@ void DoMovie(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
-
-static int MovieGetSize(FILE* fp) {
-	int size;
-	int fpos;
-
-	fpos = ftell(fp);//save current pos
-
-   if (fpos < 0)
-   {
-      YabSetError(YAB_ERR_OTHER, "MovieGetSize fpos is negative");
-      return 0;
-   }
-
-	fseek (fp,0,SEEK_END);
-	size=ftell(fp);
-
-	Movie.Frames=(size-headersize)/ framelength;
-
-	fseek(fp, fpos, SEEK_SET); //reset back to correct pos
-	return(size);
-}
 
 //////////////////////////////////////////////////////////////////////////////
 

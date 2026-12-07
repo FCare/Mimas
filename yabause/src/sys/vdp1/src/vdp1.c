@@ -76,7 +76,6 @@ static int CmdListInLoop = 0;
 
 static int needVdp1draw = 0;
 static int oldNeedVdp1draw = 0;
-static void Vdp1NoDraw(void);
 static int Vdp1Draw(void);
 static void FASTCALL Vdp1ReadCommand(vdp1cmd_struct *cmd, u32 addr, u8* ram);
 
@@ -1672,14 +1671,6 @@ static int Vdp1Draw(void)
 }
 
 //////////////////////////////////////////////////////////////////////////////
-
-static void Vdp1NoDraw(void) {
-   Vdp1Regs->lCOPR = 0;
-   Vdp1External.status &= ~VDP1_STATUS_MASK;
-   Vdp1External.status |= VDP1_STATUS_IDLE;
-   if (VIDCore->endVdp1Render) VIDCore->endVdp1Render();
-   Vdp1FakeDrawCommands(Vdp1Ram, Vdp1Regs);
-}
 
 //////////////////////////////////////////////////////////////////////////////
 

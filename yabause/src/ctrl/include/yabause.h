@@ -139,7 +139,6 @@ int YabauseEmulate(void);
 extern void resetSyncVideo(void);
 
 extern void dropFrameDisplay();
-extern void resetFrameSkip();
 
 extern u32 saved_scsp_cycles;
 

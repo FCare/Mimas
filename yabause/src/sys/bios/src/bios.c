@@ -557,43 +557,6 @@ static u32 FindSave(SH2_struct *context, UNUSED u32 device, u32 stringaddr, u32 
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u32 FindSave2(UNUSED u32 device, const char *string, u32 blockoffset, u32 size, u32 addr, u32 blocksize)
-{
-   u32 i;
-
-   for (i = ((blockoffset * blocksize) << 1); i < (size << 1); i += (blocksize << 1))
-   {
-      // Find a block with the start of a save
-      if (((s8)DMAMappedMemoryReadByte(addr + i + 1)) < 0)
-      {
-         int i3;
-
-         // See if string matches, or if there's no string to check, just copy
-         // the data over
-         for (i3 = 0; i3 < 11; i3++)
-         {
-            if (DMAMappedMemoryReadByte(addr+i+0x9+(i3*2)) != string[i3])
-            {
-               if (string[i3] == 0)
-                  // There's no string to match
-                  return ((i / blocksize) >> 1);
-               else
-                  // No Match, move onto the next block
-                  i3 = 12;
-            }
-            else
-            {
-               // Match
-               if (i3 == 10 || string[i3] == 0)
-                  return ((i / blocksize) >> 1);
-            }
-         }
-      }
-   }
-
-   return 0;
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
 static void DeleteSave(u32 addr, u32 blockoffset, u32 blocksize)
@@ -1351,53 +1314,6 @@ static void ConvertMonthAndDay(SH2_struct *sh, u32 data, u32 monthaddr, u32 daya
       SH2MappedMemoryWriteByte(sh, dayaddr, (u8)(data - monthtbl[(i - 1)] + 1));
    }
 }
-
-static void ConvertMonthAndDayMem(u32 data, u8* monthaddr, u8 * dayaddr, int type)
-{
-   int i;
-   u16 monthtbl[11] = { 31, 31+28, 31+28+31, 31+28+31+30, 31+28+31+30+31,
-                        31+28+31+30+31+30, 31+28+31+30+31+30+31,
-                        31+28+31+30+31+30+31+31, 31+28+31+30+31+30+31+31+30,
-                        31+28+31+30+31+30+31+31+30+31,
-                        31+28+31+30+31+30+31+31+30+31+30 };
-
-   if (data < monthtbl[0])
-   {
-      // Month
-      *monthaddr = 1;
-
-      // Day
-      *dayaddr = (u8)(data + 1);
-      return;
-   }
-
-   for (i = 1; i < 11; i++)
-   {
-      if (data <= monthtbl[i])
-         break;
-   }
-
-   if (type == 1)
-   {
-      // Month
-      *monthaddr = (u8)(i + 1);
-
-      // Day
-      if ((i + 1) == 2)
-         *dayaddr = (u8)(data - monthtbl[(i - 1)] + 1);
-      else
-         *dayaddr = (u8)(data - monthtbl[(i - 1)]);
-   }
-   else
-   {
-      // Month
-      *monthaddr = (u8)(i + 1);
-
-      // Day
-      *dayaddr = (u8)(data - monthtbl[(i - 1)] + 1);
-   }
-}
-
 
 //////////////////////////////////////////////////////////////////////////////
 

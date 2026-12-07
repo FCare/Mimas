@@ -140,22 +140,7 @@ static u16 FASTCALL FetchBios(SH2_struct *context, u32 addr)
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u16 FASTCALL FetchLWram(SH2_struct *context, u32 addr)
-{
-	return SH2MappedMemoryFetchWord(context,addr);
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-static u16 FASTCALL FetchHWram(SH2_struct *context, u32 addr)
-{
-	return SH2MappedMemoryFetchWord(context,addr);
-}
-
-static u16 FASTCALL FetchVram(SH2_struct *context, u32 addr)
-{
-  return SH2MappedMemoryFetchWord(context, addr);
-}
 
 const int cacheMask[9] = {
   0x3FFFF, //Bios
@@ -689,8 +674,6 @@ void SH2KronosInterpreterExecSaveRest(SH2_struct *context)
   execSaveLoop(context, &restRegs);
   context->target_cycles = target;
 }
-
-static int enableTrace = 0;
 
 FASTCALL void SH2KronosDebugInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs) {
   context->target_cycles = context->cycles + cycles;

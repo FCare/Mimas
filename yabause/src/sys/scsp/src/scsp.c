@@ -441,8 +441,6 @@ struct AlfoTables
 
 struct AlfoTables alfo;
 
-static YabSem *m68counterCond;
-
 void scsp_main_interrupt (u32 id);
 void scsp_sound_interrupt (u32 id);
 void* ScspAsynMainCpu( void * p );
@@ -5064,10 +5062,6 @@ M68KStop (void)
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u64 m68k_counter = 0;
-static u64 m68k_counter_done = 0;
-
-
 void ScspHalt(void) {
   ScspLockThread();
 }
@@ -5902,21 +5896,6 @@ void SoundStateSync(StateIO *io)
 //////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
-
-static char *
-AddSoundLevel (char *outstring, u16 level)
-{
-  if (level == 0)
-    {
-      AddString(outstring, "-MAX dB\r\n");
-    }
-  else
-    {
-      AddString(outstring, "-%d dB\r\n", (7-level) *  6);
-    }
-
-  return outstring;
-}
 
 //////////////////////////////////////////////////////////////////////////////
 

@@ -39,14 +39,6 @@ static volatile u8 netlink_listener_thread_running;
 static volatile u8 netlink_connect_thread_running;
 static volatile u8 netlink_client_thread_running;
 
-static int NetworkInit(const char *port);
-static void NetworkDeInit(void);
-static void NetworkStopClient();
-static void NetworkStopConnect();
-static void NetworkConnect(const char *ip, const char *port);
-static int NetworkWaitForConnect();
-static int NetworkSend(const void *buffer, int length);
-static int NetworkReceive(void *buffer, int maxlength);
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -844,20 +836,6 @@ void* netlink_client(void *data)
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void NetworkStopClient()
-{
-   if (netlink_client_thread_running)
-   {
-      if (NetlinkArea->clientsocket != -1)
-         YabSockCloseSocket(NetlinkArea->clientsocket);
-      NetlinkArea->clientsocket = -1;
-
-      netlink_client_thread_running = 0;
-      YabThreadWait(YAB_THREAD_NETLINKCLIENT);
-   }
-
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
 void netlink_listener(void *data)
@@ -912,22 +890,6 @@ int NetworkRestartListener(int port)
 
 //////////////////////////////////////////////////////////////////////////////
 
-static int NetworkInit(const char *port)
-{
-   int ret;
-
-   YabSockInit();
-
-   NetlinkArea->clientsocket = NetlinkArea->listensocket = NetlinkArea->connectsocket = -1;
-
-   if (ret = NetworkRestartListener(atoi(port)) != 0)
-      return ret;
-
-   NetlinkArea->connectstatus = NL_CONNECTSTATUS_IDLE;
-
-   return 0;
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
 void netlink_connect(void *data)
@@ -955,53 +917,11 @@ void netlink_connect(void *data)
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void NetworkStopConnect()
-{
-   if (netlink_connect_thread_running)
-   {
-      if (NetlinkArea->connectsocket != -1)
-         YabSockCloseSocket(NetlinkArea->connectsocket);
-      NetlinkArea->connectsocket = -1;
-
-      netlink_connect_thread_running = 0;
-      YabThreadWait(YAB_THREAD_NETLINKCONNECT);
-   }
-
-}
+//////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void NetworkConnect(const char *ip, const char *port)
-{
-   netlink_thread *connect;
-   connect = malloc(sizeof(netlink_thread));
-   strcpy(connect->ip, ip);
-   connect->port = atoi(port);
-
-   NetworkStopListener();
-   YabThreadStart(YAB_THREAD_NETLINKCONNECT, netlink_connect, connect);
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-static int NetworkWaitForConnect()
-{
-   if (netlink_client_thread_running)
-      return 0;
-   else
-      return -1;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-static void NetworkDeInit(void)
-{
-   NetworkStopListener();
-   NetworkStopConnect();
-   NetworkStopClient();
-
-   YabSockDeInit();
-}
 
 //////////////////////////////////////////////////////////////////////////////
 

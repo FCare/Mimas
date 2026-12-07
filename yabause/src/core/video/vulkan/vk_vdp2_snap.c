@@ -29,7 +29,6 @@ extern u8 Vdp2Ram_Updated;
 
 u8* vk_Vdp2RamSnap = NULL;
 u8* vk_Vdp2ColorRamSnap = NULL;
-static Vdp2 snap_regs;
 Vdp2 vk_Vdp2LinesSnap[270];
 struct CellScrollData vk_cell_scroll_dataSnap[270];
 u16 vk_snap_vdp1_tvmr = 0;
@@ -81,7 +80,6 @@ static void read_env(void) {
 /* --- Fil VDP2 --- */
 static int max_lines(void) { return yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270; }
 static int c_in_frame = 0;   /* une ligne 0 a été traitée depuis la dernière fin d'image */
-static int c_next_line = 0;  /* ligne que touchent les écritures en cours */
 
 extern void vk_cram_midline(int point);  /* vidcs.c */
 int vk_cram_dirty = 1;  /* vidcs.c : CRAM de la copie changée depuis la dernière rangée relevée */
@@ -126,7 +124,6 @@ static int process(const V2Msg* m) {
       const int L = m->line;
       if (L == 0) {
         set_lines_from(0);
-        memcpy(&snap_regs, &line_regs[0], sizeof(Vdp2));
         memcpy(&vk_Vdp2ExternalSnap, &ext_start, sizeof(ext_start));
         c_in_frame = 1;
         vknbg_rec_line(0);
@@ -138,19 +135,16 @@ static int process(const V2Msg* m) {
         if (cb_line) cb_line(L);
         vknbg_rot_line(L);
       }
-      c_next_line = L + 1;
       return 0;
     }
     case M_END: {
       const int display = (int)(m->val & 1), redo = (int)((m->val >> 1) & 1);
       { extern void vknbg_exbg_set(int k); vknbg_exbg_set((int)((m->val >> 2) & 7) - 1); }
       if (c_in_frame) { extern void vknbg_fin_image(int nl); vknbg_fin_image(max_lines()); }
-      memcpy(&snap_regs, &end_regs, sizeof(Vdp2));
       memcpy(&vk_Vdp2ExternalSnap, &ext_end, sizeof(ext_end));
       vk_snap_vdp1_tvmr = end_tvmr;
       if (cb_end) cb_end(display, redo || !c_in_frame);
       c_in_frame = 0;
-      c_next_line = 0;
       return 1;
     }
     case M_SYNC:
