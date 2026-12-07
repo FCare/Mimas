@@ -43,7 +43,7 @@ Ce que l'oracle prend à chacun :
 | Fenêtres en haute résolution : coordonnées horizontales en points de 640/704 | MiSTer (`W0_HIT`), manuel | Vulkan prenait la résolution de l'image précédente : corrigé |
 | Coefficients : lecture par point ou par ligne, banque non réservée = 0, CRAM, mode 2, couleur de ligne | MiSTer `CTData`, Mednafen `SetupRotVars` (concordants) | |
 | Coefficient mode 3 (Xp) | manuel et Mednafen | MiSTer décode sans brancher : PROVISOIRE |
-| Motif de dépassement (OVPNR) | MiSTer et Mednafen (nom de motif d’un mot complété par PNCNR ; sans effet en bitmap) | |
+| Motif de dépassement (OVPNR) | manuel corrigé p. 115, MiSTer et Mednafen (nom de motif d’un mot complété par PNCNR, même quand le plan est en deux mots ; sans effet en bitmap) | motif hors des banques réservées aux motifs : MiSTer lit la valeur du bus (scènes `R DEPASSEMENT 2X2 256C` corrigées le 7 décembre 2026, voir `tests/materiel/ECARTS.md`) |
 | Cycles d'accès à la VRAM des NBG et RBG | Mednafen (`TileFetcher::Start`) : banques permises selon CYCxx et RDBS ; motif d'une banque sans accès lu à 0 | banque de noms de motif sans accès : rien d'affiché (MiSTer simulé, scènes « CY » du banc ; Mednafen affiche le motif 0) ; quatrième accès aux motifs en T7 en réduction au quart : non modélisé (MiSTer prend un autre motif) |
 | Gradation, colonnes 0 et 1 | non modélisé | MiSTer y mêle des points calculés avant le bord gauche |
 | Défilement par colonne | MiSTer (une entrée par cellule, première pour la cellule en partie visible) | repris de `vdp2ref` |

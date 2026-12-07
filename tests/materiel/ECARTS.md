@@ -1082,3 +1082,24 @@ Détail : `docs/RENDU_ORACLE.md`, « Cas arbitrés le 7 décembre 2026 ».
 | `P N0 16MC 2M0 2X2 PL0` | motifs lus dans une banque sans accès : valeur de bus (31 points) |
 | `CY N0 256C UN SEUL MOTIF` | un seul accès aux motifs en 256 couleurs : points 4 à 7 de chaque cellule gardés du registre `NBG_CDC` |
 | `G GRADATION NBG0`, `G GRADATION NBG1`, `G GRADATION ET ETENDU`, `G GRADATION PAR LE DESSOUS` | colonnes 0 et 1 : points du pipeline lus avant le bord gauche |
+
+## Écarts restants corrigés (branche `ecarts-restants`, 7 décembre 2026)
+
+- `EXC ADRESSE CPU : VECTEUR 9`, `EXC ADRESSE CPU : PC SUIVANT`, `EXC ADRESSE DMAC : VECTEUR 10` : Kronos émet
+  maintenant les exceptions d'erreur d'adresse du processeur et du DMAC (manuel matériel SH7604, 4.3, 4.6,
+  4.7, 4.8.3), dans l'interpréteur et le recompilateur (détail : `docs/modernisation/ETAT.md`, « Écarts
+  restants du banc »).
+- `R DEPASSEMENT 2X2 256C` et sa variante B : réglage interdit dans la scène, pas un défaut de Kronos. Les
+  noms de motif sont en deux mots (PNCR = 0) ; le motif de dépassement (OVPNR) se lit comme un nom de motif
+  d'un mot complété par les 10 bits bas de PNCR (manuel corrigé p. 115, MiSTer `PNData`, Mednafen
+  `OverCharCase` : les trois d'accord). Avec SCN = 0, son numéro de motif tombe sous 400H, en A0, alors que
+  RAMCTL (032CH) ne réserve que A1 aux motifs de RBG0. MiSTer prend alors le tampon de la dernière lecture
+  de B1 (`RxCHS` vaut 3 faute de banque reconnue : valeur du bus), Kronos et l'oracle lisent 0 (Mednafen :
+  banque sans accès lue à 0). La scène met désormais PNCR à 0004H (SCN = 4 : motif en A1, numéros
+  1000H-13FFH ; sans effet sur les noms de motif en deux mots) : sur les deux états ainsi corrigés, l'oracle
+  et le VDP2 de MiSTer simulé donnent la même image au point près.
+- Banc après ces corrections : NTSC 1854 conformes sur 1860 (avant 1849), PAL 1863 sur 1869 (avant 1858) ; les six
+  écarts restants sont les écarts connus par décision de Francois (`P N0 16MC 2M0 2X2 PL0`, `CY N0 256C UN SEUL
+  MOTIF`, les quatre `G GRADATION`). Relevé PAL `SLEEP FRC AU REVEIL` : 3E9H au lieu de 3EAH (un tic du FRT,
+  relevé sans attendu ; même valeur sur deux passes).
+
