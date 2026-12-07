@@ -1430,7 +1430,6 @@ int YabauseEmulate(void) {
       SmpcINTBACKEnd();
       Vdp2VBlankIN_It();
       Vdp1VBlankIN_It();
-      MpegCarteIntervalle();   /* intervalle de la carte MPEG : un par VSYNC (PROVISOIRE) */
       PROFILE_STOP("vblankin");
     }
     if ((yabsys.DecilineCount == VBLANKIN_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount - 1))
@@ -1438,6 +1437,9 @@ int YabauseEmulate(void) {
       PROFILE_START("vblankin_out");
       Vdp2VBlankIN();
       Vdp1VBlankIN();
+      /* intervalle de la carte MPEG, un par VSYNC (PROVISOIRE : moment non mesuré) ; après la fin
+         d'image du VDP2 : l'image choisie ici sera celle de l'image suivante */
+      MpegCarteIntervalle();
       PROFILE_STOP("vblankin_out");
       CheatDoPatches(MSH2);
     }
