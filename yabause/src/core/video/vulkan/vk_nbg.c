@@ -53,6 +53,11 @@ extern u32 vk_cap_win[2][512], vk_cap_lcraw[512], vk_cap_bkraw[512];  /* vidcs.c
 #define NBG_DATA_CAP 0x200000u       /* blocs de VRAM copiés par image, au plus */
 #define NBG_VRAM_SIZE 0x100000u
 #define NBG_MAX_FRAMES 8
+/* Passe unique (VRAM versionnée) : table d'historique, en mots de 32 bits */
+#define NBG_HIST_ROWS 4096u          /* bande de chaque rangée : plans NBG, puis plans RBG */
+#define NBG_HIST_HEAD (2u * NBG_HIST_ROWS)            /* par bloc de 256 octets : début << 16 | nombre */
+#define NBG_HIST_ENT (NBG_HIST_HEAD + 4096u)          /* entrées : bande << 16 | bloc dans les données */
+#define NBG_HIST_WORDS (NBG_HIST_ENT + NBG_DATA_CAP / 256u)
 
 
 /* Composition exacte (vk_compose_exacte.inc, d'après le cœur MiSTer) : 1 par défaut ;
@@ -262,17 +267,33 @@ static const char kPlaneCommon[] =
     "layout(std430, set = 0, binding = 1) readonly buffer Regs { uint regs[]; };\n"
     "layout(set = 0, binding = 2) uniform sampler2D s_color;\n"
     "layout(set = 0, binding = 3) uniform sampler2D s_color_map;\n"
-    "layout(push_constant) uniform Push { uint dbl; float hratio; float sx; float sy; } pc;\n"
+    "layout(std430, set = 0, binding = 4) readonly buffer Hist { uint hist[]; };\n"
+    "layout(std430, set = 0, binding = 5) readonly buffer Delta { uint delta[]; };\n"
+    "layout(push_constant) uniform Push { uint dbl; float hratio; float sx; float sy; uint hist_rows; } pc;\n"
     "const uint NW = 192u;\n"
     "uint g_base, g_vmask;\n"
     "int g_row;\n"
+    /* VRAM versionnée : la VRAM du début de l'image, plus pour chaque bloc de 256 octets écrit en
+       cours d'image son contenu à la fin de chaque bande qui l'a écrit ; une rangée lit la dernière
+       version d'une bande qui n'est pas après la sienne (g_band). hist_rows = 0xFFFFFFFF : aucune
+       écriture après la première bande, VRAM seule. */
+    "uint g_band = 0u;\n"
+    "uint vw(uint i) {\n"
+    "  if (pc.hist_rows != 0xFFFFFFFFu) {\n"
+    "    uint h = hist[8192u + (i >> 6)];\n"
+    "    uint n = h & 0xFFFFu, s = (h >> 16) + 12288u, best = 0xFFFFFFFFu;\n"
+    "    for (uint k = 0u; k < n; ++k) { uint e = hist[s + k]; if ((e >> 16) > g_band) break; best = e & 0xFFFFu; }\n"
+    "    if (best != 0xFFFFFFFFu) return delta[(best << 6) | (i & 63u)];\n"
+    "  }\n"
+    "  return vram[i];\n"
+    "}\n"
     /* registre de la ligne, par adresse matérielle */
     "uint R(uint a) { return regs[g_base + (a >> 1)]; }\n"
     /* VRAM : octets dans l'ordre de la machine */
-    "uint v8(uint a) { a &= g_vmask; return (vram[a >> 2] >> ((a & 3u) << 3)) & 0xFFu; }\n"
+    "uint v8(uint a) { a &= g_vmask; return (vw(a >> 2) >> ((a & 3u) << 3)) & 0xFFu; }\n"
     "uint v16(uint a) {\n"
     "  a &= g_vmask;\n"
-    "  if ((a & 1u) == 0u) { uint w = vram[a >> 2] >> ((a & 2u) << 3); return ((w & 0xFFu) << 8) | ((w >> 8) & 0xFFu); }\n"
+    "  if ((a & 1u) == 0u) { uint w = vw(a >> 2) >> ((a & 2u) << 3); return ((w & 0xFFu) << 8) | ((w >> 8) & 0xFFu); }\n"
     "  return (v8(a) << 8) | v8(a + 1u);\n"
     "}\n"
     "uint v32(uint a) { return (v16(a) << 16) | v16(a + 2u); }\n"
@@ -512,6 +533,7 @@ static const char kNbgBody[] =
     "}\n"
     "void main() {\n"
     "  uint x = uint(gl_FragCoord.x), y = uint(gl_FragCoord.y);\n"
+    "  if (pc.hist_rows != 0xFFFFFFFFu) g_band = hist[pc.hist_rows + min(y, 4095u)];\n"
     "  g_base = (y >> pc.dbl) * NW;\n"
     "  g_vmask = (R(0x06u) & 0x8000u) != 0u ? 0xEFFFFu : 0x7FFFFu;\n"
     "  vec4 cl = texelFetch(s_color_map, ivec2(int(float(y) / pc.hratio), 0), 0);\n"
@@ -710,6 +732,7 @@ static const char kRbgBody[] =
     "}\n"
     "void main() {\n"
     "  uint x = uint(gl_FragCoord.x / pc.sx), y = uint(gl_FragCoord.y / pc.sy);\n"
+    "  if (pc.hist_rows != 0xFFFFFFFFu) g_band = hist[pc.hist_rows + min(uint(gl_FragCoord.y), 4095u)];\n"
     "  int xf = pc.sx == 1.0 ? int(x) << 16 : int(floor(gl_FragCoord.x) * 65536.0 / pc.sx);\n"
     "  g_base = (y >> pc.dbl) * NW;\n"
     "  g_vmask = (R(0x06u) & 0x8000u) != 0u ? 0xEFFFFu : 0x7FFFFu;\n"
@@ -742,6 +765,8 @@ static struct {
   int need_full;  /* toute la VRAM est à envoyer (premier rendu, contexte recréé) */
   NbgBuffer vram;
   NbgBuffer stage[NBG_MAX_FRAMES];
+  NbgBuffer delta, hist;                 /* passe unique : blocs des bandes et table d'historique (carte) */
+  NbgBuffer hist_stage[NBG_MAX_FRAMES];  /* table d'historique, montée par le processeur */
   VkDescriptorSetLayout set_layout;
   VkPipelineLayout layout;
   VkDescriptorPool pool;
@@ -843,27 +868,34 @@ static int nbg_init(unsigned nframes) {
   N.failed = 1;
   if (nframes > NBG_MAX_FRAMES) nframes = NBG_MAX_FRAMES;
   if (!nbg_buffer(&N.vram, NBG_VRAM_SIZE, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0)) return 0;
+  if (!nbg_buffer(&N.delta, NBG_DATA_CAP, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0) ||
+      !nbg_buffer(&N.hist, NBG_HIST_WORDS * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0))
+    return 0;
+  for (unsigned f = 0; f < nframes; ++f)
+    if (!nbg_buffer(&N.hist_stage[f], NBG_HIST_WORDS * 4u, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 1)) return 0;
   for (unsigned f = 0; f < nframes; ++f)
     if (!nbg_buffer(&N.stage[f], NBG_REG_AREA + NBG_DATA_CAP + NBG_VRAM_SIZE,
                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 1))
       return 0;
-  VkDescriptorSetLayoutBinding b[4] = {
+  VkDescriptorSetLayoutBinding b[6] = {
       {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
       {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
       {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
-      {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL}};
+      {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+      {4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+      {5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL}};
   VkDescriptorSetLayoutCreateInfo dli = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-  dli.bindingCount = 4;
+  dli.bindingCount = 6;
   dli.pBindings = b;
   if (vkCreateDescriptorSetLayout(g_vk.device, &dli, NULL, &N.set_layout) != VK_SUCCESS) return 0;
-  VkPushConstantRange pcr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};
+  VkPushConstantRange pcr = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 20};
   VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   pli.setLayoutCount = 1;
   pli.pSetLayouts = &N.set_layout;
   pli.pushConstantRangeCount = 1;
   pli.pPushConstantRanges = &pcr;
   if (vkCreatePipelineLayout(g_vk.device, &pli, NULL, &N.layout) != VK_SUCCESS) return 0;
-  VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * NBG_MAX_FRAMES},
+  VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * NBG_MAX_FRAMES},
                                 {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * NBG_MAX_FRAMES}};
   VkDescriptorPoolCreateInfo dpi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
   dpi.maxSets = NBG_MAX_FRAMES;
@@ -876,16 +908,18 @@ static int nbg_init(unsigned nframes) {
   dai.pSetLayouts = &N.set_layout;
   for (unsigned f = 0; f < nframes; ++f) {
     if (vkAllocateDescriptorSets(g_vk.device, &dai, &N.set[f]) != VK_SUCCESS) return 0;
-    VkDescriptorBufferInfo bi[2] = {{N.vram.buffer, 0, NBG_VRAM_SIZE}, {N.stage[f].buffer, 0, NBG_REG_BYTES}};
-    VkWriteDescriptorSet w[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
-    for (int k = 0; k < 2; ++k) {
+    VkDescriptorBufferInfo bi[4] = {{N.vram.buffer, 0, NBG_VRAM_SIZE}, {N.stage[f].buffer, 0, NBG_REG_BYTES},
+                                    {N.hist.buffer, 0, NBG_HIST_WORDS * 4u}, {N.delta.buffer, 0, NBG_DATA_CAP}};
+    VkWriteDescriptorSet w[4] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
+                                 {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
+    for (int k = 0; k < 4; ++k) {
       w[k].dstSet = N.set[f];
-      w[k].dstBinding = (uint32_t)k;
+      w[k].dstBinding = (uint32_t)(k < 2 ? k : k + 2);
       w[k].descriptorCount = 1;
       w[k].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
       w[k].pBufferInfo = &bi[k];
     }
-    vkUpdateDescriptorSets(g_vk.device, 2, w, 0, NULL);
+    vkUpdateDescriptorSets(g_vk.device, 4, w, 0, NULL);
   }
   N.pass_first = nbg_pass(1);
   N.pass_next = nbg_pass(0);
@@ -952,10 +986,10 @@ static int nbg_init(unsigned nframes) {
     gpi.pDynamicState = &ds;
     gpi.layout = N.layout;
     gpi.renderPass = N.pass_first;
-    vkCreateGraphicsPipelines(g_vk.device, VK_NULL_HANDLE, 1, &gpi, NULL, &N.pipe);
+    if (vkCreateGraphicsPipelines(g_vk.device, g_vk.pcache, 1, &gpi, NULL, &N.pipe) == VK_SUCCESS) kvk_pipeline_created();
     if (rfs) {
       st[1].module = rfs;
-      vkCreateGraphicsPipelines(g_vk.device, VK_NULL_HANDLE, 1, &gpi, NULL, &N.rbg_pipe);
+      if (vkCreateGraphicsPipelines(g_vk.device, g_vk.pcache, 1, &gpi, NULL, &N.rbg_pipe) == VK_SUCCESS) kvk_pipeline_created();
     }
   }
   if (rfs) vkDestroyShaderModule(g_vk.device, rfs, NULL);
@@ -967,6 +1001,9 @@ static int nbg_init(unsigned nframes) {
   N.ready = 1;
   return 1;
 }
+
+/* Création anticipée (YglInit) : mêmes objets qu'au premier rendu. */
+void vknbg_prechauffer(unsigned nframes) { nbg_init(nframes); }
 
 static void nbg_drop_fb(void) {
   if (N.fb_first) vkDestroyFramebuffer(g_vk.device, N.fb_first, NULL);
@@ -995,7 +1032,12 @@ void vknbg_deinit(void) {
   if (N.layout) vkDestroyPipelineLayout(g_vk.device, N.layout, NULL);
   if (N.set_layout) vkDestroyDescriptorSetLayout(g_vk.device, N.set_layout, NULL);
   nbg_buffer_destroy(&N.vram);
-  for (int f = 0; f < NBG_MAX_FRAMES; ++f) nbg_buffer_destroy(&N.stage[f]);
+  nbg_buffer_destroy(&N.delta);
+  nbg_buffer_destroy(&N.hist);
+  for (int f = 0; f < NBG_MAX_FRAMES; ++f) {
+    nbg_buffer_destroy(&N.stage[f]);
+    nbg_buffer_destroy(&N.hist_stage[f]);
+  }
   memset(&N, 0, sizeof(N));
 }
 
@@ -1209,7 +1251,7 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
   g_nbg_bytes += rec.used;
 
   const int dbl = (_Ygl->interlace == DOUBLE_INTERLACE) ? 1 : 0;
-  struct { uint32_t dbl; float hratio, sx, sy; } push = {(uint32_t)dbl, _Ygl->vdp2hdensity > 0.0f ? _Ygl->vdp2hdensity : 1.0f, 1.0f, 1.0f};
+  struct { uint32_t dbl; float hratio, sx, sy; uint32_t hist_rows; } push = {(uint32_t)dbl, _Ygl->vdp2hdensity > 0.0f ? _Ygl->vdp2hdensity : 1.0f, 1.0f, 1.0f, 0xFFFFFFFFu};
   VkViewport vp = {0.0f, 0.0f, (float)t->w, (float)t->h, 0.0f, 1.0f};
   int first = 1;
   /* RBG : cibles à la taille de rendu (agrandissement interne), mêmes bandes */
@@ -1243,6 +1285,25 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
     }
   }
   const float rsx = (float)t->rw / (float)t->w, rsy = (float)t->rh / (float)t->h;
+  /* Passe unique (VRAM versionnée) : au lieu d'une passe de rendu par bande, précédée de la copie
+     de ses blocs, les blocs des bandes 1 et suivantes vont d'un coup dans un tampon de versions,
+     avec une table « bande de chaque rangée » et, par bloc, ses versions dans l'ordre des bandes ;
+     chaque point lit la dernière version d'une bande qui n'est pas après la sienne (vw, kPlaneCommon).
+     Mêmes octets lus qu'avec une passe par bande, donc même image. La VRAM de la carte reçoit ces
+     blocs après la passe, pour l'image suivante. La bande 0 (écritures d'avant la ligne 0) est
+     copiée avant la passe, comme avant. (Arm, guides Mali : éviter les passes sérialisées par des
+     barrières ; chaque passe recharge et réécrit ses cibles sur un GPU à tuiles.) */
+  const VkViewport rvp = {0.0f, 0.0f, (float)t->rw, (float)t->rh, 0.0f, 1.0f};
+  struct { uint32_t dbl; float hratio, sx, sy; uint32_t hist_rows; } rpush = {push.dbl, push.hratio, rsx, rsy, 0xFFFFFFFFu};
+  /* rangées de chaque bande, plans NBG puis RBG (mêmes bornes qu'une passe par bande) */
+  int ny0 = -1, ny1 = -1, ry0m = -1, ry1m = -1;
+  int hist_on = 0;
+  uint32_t* hs = N.hist_stage[frame].mapped ? (uint32_t*)N.hist_stage[frame].mapped : NULL;
+  for (int k = 1; k < rec.nband && !N.need_full; ++k)
+    if (rec.band[k].count) hist_on = 1;
+  if (!hs) hist_on = 0;
+  static uint32_t hrows[2 * NBG_HIST_ROWS];
+  if (hist_on) memset(hrows, 0, sizeof(hrows));
   for (int k = 0; k < rec.nband; ++k) {
     const NbgBand* b = &rec.band[k];
     /* ce qui est écrit avant la fin de la ligne L vaut à partir de la rangée L - 1 */
@@ -1250,80 +1311,137 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
     int y1 = (k + 1 < rec.nband ? (rec.band[k + 1].line > 0 ? rec.band[k + 1].line - 1 : 0) : nl) << dbl;
     if (k + 1 == rec.nband || y1 > (int)t->h) y1 = (int)t->h;
     if (y0 > (int)t->h) y0 = (int)t->h;
-    const int full = N.need_full && k == 0;
-    if (b->count || full) {
-      VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-      mb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-      mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-      vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
-      if (full) {
-        VkBufferCopy c = {base, 0, NBG_VRAM_SIZE};
-        vkCmdCopyBuffer(cmd, N.stage[frame].buffer, N.vram.buffer, 1, &c);
-      }
-      if (!N.need_full) {
-        VkBufferCopy c[64];
-        u32 i = 0;
-        while (i < b->count) {
-          u32 n = 0;
-          for (; n < 64 && i < b->count; ++n, ++i) {
-            const NbgRegion* r = &rec.reg[b->first + i];
-            c[n].srcOffset = base + r->src;
-            c[n].dstOffset = r->off;
-            c[n].size = r->size;
-          }
-          vkCmdCopyBuffer(cmd, N.stage[frame].buffer, N.vram.buffer, n, c);
-        }
-      }
-      mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-      mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-      vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
-    }
     if (N.need_full) {
       /* image entière avec la VRAM de fin d'image */
       y0 = 0;
       y1 = (int)t->h;
     }
     if (y1 > y0) {
-      VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-      rbi.renderPass = first ? N.pass_first : N.pass_next;
-      rbi.framebuffer = first ? N.fb_first : N.fb_next;
-      rbi.renderArea.extent.width = t->w;
-      rbi.renderArea.extent.height = t->h;
-      vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-      VkRect2D sc = {{0, y0}, {t->w, (uint32_t)(y1 - y0)}};
-      vkCmdSetViewport(cmd, 0, 1, &vp);
-      vkCmdSetScissor(cmd, 0, 1, &sc);
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.pipe);
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.layout, 0, 1, &N.set[frame], 0, NULL);
-      vkCmdPushConstants(cmd, N.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
-      vkCmdDraw(cmd, 3, 1, 0, 0);
-      vkCmdEndRenderPass(cmd);
-      first = 0;
+      if (ny0 < 0) ny0 = y0;
+      ny1 = y1;
+      if (hist_on)
+        for (int y = y0; y < y1 && y < (int)NBG_HIST_ROWS; ++y) hrows[y] = (uint32_t)k;
       if (rbg_mask) {
-        struct { uint32_t dbl; float hratio, sx, sy; } rpush = {push.dbl, push.hratio, rsx, rsy};
         int ry0 = (int)((float)y0 * rsy + 0.5f), ry1 = (int)((float)y1 * rsy + 0.5f);
         if (y1 >= (int)t->h || ry1 > (int)t->rh) ry1 = (int)t->rh;
         if (ry1 > ry0) {
-          VkViewport rvp = {0.0f, 0.0f, (float)t->rw, (float)t->rh, 0.0f, 1.0f};
-          VkRect2D rsc = {{0, ry0}, {t->rw, (uint32_t)(ry1 - ry0)}};
-          rbi.renderPass = rfirst ? N.pass_first : N.pass_next;
-          rbi.framebuffer = rfirst ? N.rfb_first : N.rfb_next;
-          rbi.renderArea.extent.width = t->rw;
-          rbi.renderArea.extent.height = t->rh;
-          vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-          vkCmdSetViewport(cmd, 0, 1, &rvp);
-          vkCmdSetScissor(cmd, 0, 1, &rsc);
-          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.rbg_pipe);
-          vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.layout, 0, 1, &N.set[frame], 0, NULL);
-          vkCmdPushConstants(cmd, N.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(rpush), &rpush);
-          vkCmdDraw(cmd, 3, 1, 0, 0);
-          vkCmdEndRenderPass(cmd);
-          rfirst = 0;
+          if (ry0m < 0) ry0m = ry0;
+          ry1m = ry1;
+          if (hist_on)
+            for (int y = ry0; y < ry1 && y < (int)NBG_HIST_ROWS; ++y) hrows[NBG_HIST_ROWS + y] = (uint32_t)k;
         }
       }
     }
     if (N.need_full) break;
   }
+  /* copie des blocs d'une bande dans la VRAM de la carte */
+  #define NBG_COPY_BAND(bb)                                                         \
+    do {                                                                            \
+      VkBufferCopy c[64];                                                           \
+      u32 i = 0;                                                                    \
+      while (i < (bb)->count) {                                                     \
+        u32 n = 0;                                                                  \
+        for (; n < 64 && i < (bb)->count; ++n, ++i) {                               \
+          const NbgRegion* r = &rec.reg[(bb)->first + i];                           \
+          c[n].srcOffset = base + r->src;                                           \
+          c[n].dstOffset = r->off;                                                  \
+          c[n].size = r->size;                                                      \
+        }                                                                           \
+        vkCmdCopyBuffer(cmd, N.stage[frame].buffer, N.vram.buffer, n, c);           \
+      }                                                                             \
+    } while (0)
+  VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+  if ((rec.nband > 0 && rec.band[0].count) || N.need_full || hist_on) {
+    mb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+    if (N.need_full) {
+      VkBufferCopy c = {base, 0, NBG_VRAM_SIZE};
+      vkCmdCopyBuffer(cmd, N.stage[frame].buffer, N.vram.buffer, 1, &c);
+    } else if (rec.nband > 0) {
+      NBG_COPY_BAND(&rec.band[0]);
+    }
+    if (hist_on) {
+      /* table d'historique : rangées, puis par bloc ses versions (bandes 1 et suivantes, dans l'ordre) */
+      static uint32_t cnt[4096];
+      memset(cnt, 0, sizeof(cnt));
+      uint32_t nent = 0;
+      for (int k = 1; k < rec.nband; ++k)
+        for (u32 i = 0; i < rec.band[k].count; ++i) {
+          const NbgRegion* r = &rec.reg[rec.band[k].first + i];
+          for (u32 blk = r->off >> 8; blk < (r->off + r->size) >> 8; ++blk) { cnt[blk & 4095u]++; nent++; }
+        }
+      memcpy(hs, hrows, sizeof(hrows));
+      uint32_t* head = hs + NBG_HIST_HEAD;
+      uint32_t* ent = hs + NBG_HIST_ENT;
+      static uint32_t pos[4096];
+      uint32_t acc = 0;
+      for (u32 blk = 0; blk < 4096; ++blk) {
+        head[blk] = (acc << 16) | cnt[blk];
+        pos[blk] = acc;
+        acc += cnt[blk];
+      }
+      for (int k = 1; k < rec.nband; ++k)
+        for (u32 i = 0; i < rec.band[k].count; ++i) {
+          const NbgRegion* r = &rec.reg[rec.band[k].first + i];
+          for (u32 blk = r->off >> 8, src = r->src >> 8; blk < (r->off + r->size) >> 8; ++blk, ++src)
+            ent[pos[blk & 4095u]++] = ((uint32_t)k << 16) | src;
+        }
+      VkBufferCopy hc = {0, 0, (VkDeviceSize)(NBG_HIST_ENT + nent) * 4u};
+      vkCmdCopyBuffer(cmd, N.hist_stage[frame].buffer, N.hist.buffer, 1, &hc);
+      VkBufferCopy dc = {base, 0, rec.used};
+      vkCmdCopyBuffer(cmd, N.stage[frame].buffer, N.delta.buffer, 1, &dc);
+      push.hist_rows = 0;
+      rpush.hist_rows = NBG_HIST_ROWS;
+    }
+    mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+  }
+  if (ny1 > ny0 && ny0 >= 0) {
+    VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    rbi.renderPass = N.pass_first;
+    rbi.framebuffer = N.fb_first;
+    rbi.renderArea.extent.width = t->w;
+    rbi.renderArea.extent.height = t->h;
+    vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+    VkRect2D sc = {{0, ny0}, {t->w, (uint32_t)(ny1 - ny0)}};
+    vkCmdSetViewport(cmd, 0, 1, &vp);
+    vkCmdSetScissor(cmd, 0, 1, &sc);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.pipe);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.layout, 0, 1, &N.set[frame], 0, NULL);
+    vkCmdPushConstants(cmd, N.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+    vkCmdEndRenderPass(cmd);
+    first = 0;
+    if (rbg_mask && ry1m > ry0m && ry0m >= 0) {
+      VkRect2D rsc = {{0, ry0m}, {t->rw, (uint32_t)(ry1m - ry0m)}};
+      rbi.renderPass = N.pass_first;
+      rbi.framebuffer = N.rfb_first;
+      rbi.renderArea.extent.width = t->rw;
+      rbi.renderArea.extent.height = t->rh;
+      vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+      vkCmdSetViewport(cmd, 0, 1, &rvp);
+      vkCmdSetScissor(cmd, 0, 1, &rsc);
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.rbg_pipe);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, N.layout, 0, 1, &N.set[frame], 0, NULL);
+      vkCmdPushConstants(cmd, N.layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(rpush), &rpush);
+      vkCmdDraw(cmd, 3, 1, 0, 0);
+      vkCmdEndRenderPass(cmd);
+      rfirst = 0;
+    }
+  }
+  if (hist_on) {
+    /* VRAM de la carte à jour pour l'image suivante */
+    mb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+    for (int k = 1; k < rec.nband; ++k) NBG_COPY_BAND(&rec.band[k]);
+    mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+  }
+  #undef NBG_COPY_BAND
   N.need_full = 0;
   return first ? -1 : (mask | (rfirst ? 0 : rbg_mask));
 }
