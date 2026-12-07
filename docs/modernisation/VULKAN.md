@@ -24,6 +24,57 @@ OpenGL de `libretro.c`, EGL dans `kronos-run`, le chemin OpenGL de l'interface (
 Vérifié : huit jeux de référence identiques sur 6000 images avant et après, banc matériel
 identique à sa référence.
 
+## Bonnes pratiques Vulkan (7 décembre 2026, branche `vulkan-pratiques`)
+
+Analyse : rapport « Pipeline Vulkan de Kronos : pistes d'efficacité » (Claude Doc). Sur Sega Rally le
+rendu pèse moins de 1 % de la boucle principale ; ces changements visent les à-coups, le GPU
+mobile et la sobriété, sans changer un point de l'image.
+
+**Cache des programmes** (`vk_core.c`) : le SPIR-V de glslang est rangé sous l'empreinte du texte
+GLSL (texte gardé dans le fichier et comparé à la relecture), et le `VkPipelineCache` du pilote est
+relu à l'initialisation (s'il vient du même GPU et du même pilote) et réécrit à la fin. Dossier :
+`<sauvegardes>/kronos/vulkan` ; `KRONOS_VK_CACHE_DIR=<dossier>` le remplace (kronos-run, dont le
+dossier de sauvegarde est temporaire), `KRONOS_VK_CACHE=0` le coupe. Écritures par fichier
+temporaire puis renommage (plusieurs kronos-run peuvent partager le dossier). Les pipelines de la
+composition exacte et des plans NBG/RBG sont créés dans `YglInit` au lieu de la première image.
+Sega Rally : 15 programmes, 0,164 s de glslang au premier lancement, 0,001 s ensuite ; images
+identiques (1500 images, cinq captures) sans cache, cache froid et cache chaud.
+
+**Horodatages par passe** (`kvk_marks_begin`, `kvk_mark`, `vk_core.c`) : avec `KRONOS_TIMING=1`,
+temps GPU de chaque passe de la commande de l'image (données par ligne, plans NBG et RBG,
+composition, sortie). Sega Rally, 1500 images, machine chargée : 0,012 ms, 0,174 ms, 0,183 ms et
+0,000 ms en moyenne. Les pics de la commande de l'image (9 à 22 ms) sont mesurés par le GPU : ce ne
+sont pas des compilations de pipelines (faites par le processeur, hors de ces horodatages).
+
+**Barrières regroupées** (`upload_frame`) : les huit images de données par ligne changent de
+disposition en une barrière avant leurs copies et une après, au lieu de deux par image (16 appels).
+Gain GPU négligeable sur PC (la passe prend 0,012 ms) ; images identiques.
+
+Horodatages aussi dans les lots du VDP1 exact (premier lot de chaque tampon de commandes). Sega
+Rally, 2500 images : remise à zéro 0,030 ms, compte 0,575 ms, sommes préfixes 0,076 ms, dépôt
+0,756 ms, résolution 0,245 ms, gros mots 0,009 ms en moyenne.
+
+**Passe unique des plans NBG et RBG** (`vknbg_render`, `vw` dans `kPlaneCommon`) : au lieu d'une
+passe de rendu par bande (copie de ses blocs de VRAM, barrière, passe), les blocs écrits après la
+ligne 0 vont d'un coup dans un tampon de versions (`N.delta`), avec une table (`N.hist`) qui donne
+la bande de chaque rangée (plans NBG, puis plans RBG à leur taille) et, pour chaque bloc de 256
+octets, ses versions dans l'ordre des bandes. Chaque point lit la dernière version d'une bande qui
+n'est pas après la sienne, sinon la VRAM de la carte : mêmes octets qu'avec une passe par bande.
+La VRAM de la carte reçoit les blocs des bandes après la passe, pour l'image suivante ; la bande 0
+(écritures d'avant la ligne 0) y est copiée avant, comme avant, et sans autre bande le shader ne
+consulte pas la table. Vérifié : huit jeux de référence, 36 jeux (3000 images, captures et
+empreintes) identiques. Temps GPU des plans, mesurés dos à dos : Sega Rally 0,348 → 0,105 ms en
+moyenne (pic 72 → 1,4 ms), Panzer Dragoon II Zwei 0,210 → 0,087 ms (pic 35 → 0,3 ms).
+
+Pistes non faites :
+- coût des lots du VDP1 exact proportionnel à la zone touchée : la partie à taille fixe (remise à
+  zéro, sommes préfixes, mots vides de la résolution) pèse environ 0,1 ms par lot ; le reste
+  (compte, dépôt, tri des écritures) est le travail du tracé ;
+- sémaphore de chronologie et descripteurs poussés (rendu dynamique aussi) : capacités de Vulkan
+  1.2, 1.3 ou d'extensions que le périphérique créé par le frontal (RetroArch, interface autonome)
+  n'active pas ; il faudrait que le cœur crée lui-même son périphérique (`create_device` de
+  l'interface de négociation libretro). Gain : simplification du code, pas de vitesse.
+
 ## Rendu par ligne (5 décembre 2026)
 
 Principe : le GPU calcule chaque point avec l'état que le VDP2 avait à cette ligne, sans

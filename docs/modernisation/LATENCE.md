@@ -88,3 +88,31 @@ console), balayage de l'écran, plein écran (Mutter peut alors afficher sans co
 | Plein écran (affichage direct sans composition) | à mesurer, quelques ms possibles | F11 existe ; seulement mesurer |
 | Avance (run-ahead) d'une image | -16,7 ms (efface une image de retard interne du jeu) | lourd : deux images émulées + sauvegarde/rechargement d'état par image affichée, état GPU du VDP1 à recharger, déterminisme requis ; hors de portée tant que E + E + KSS > 16,7 ms |
 | Images en vol (cœur ou chaîne d'images) | aucun : rien ne s'y empile | — |
+
+## Corrections faites (branche `latence-manettes`, accord de Francois du 7 décembre)
+
+- **Sondage tardif** : l'hôte libretro appelle un rappel du frontal (`set_input_poll`) à chaque
+  `input_poll_cb` du cœur (début de `retro_run`, INTBACK, lecture directe des ports) ;
+  l'interface y repompe SDL (au plus une fois par demi-milliseconde) et redonne l'état des
+  ports. `kronos-run` ne pose pas de rappel : rien ne change pour lui.
+- **Présentation** : réglage `presentation` (menu Affichage > Présentation, défaut `auto`).
+  `auto` prend FIFO quand l'écran rafraîchit au moins 1,5 fois plus vite que l'émulation
+  (fréquence lue par SDL pour l'écran de la fenêtre), sinon l'ordre d'avant (MAILBOX, IMMEDIATE,
+  FIFO). Sans synchro : inchangé.
+
+Mesure avant/après (deux passes chacune, alternées, charge 10 à 17, `frontend/test/latence.sh`,
+Sega Rally (USA), 2500 images) :
+
+| passe | im/s | appui -> vu par l'INTBACK (moy.) | présentation -> affiché (méd.) | appui -> image suivante affichée (méd. / moy.) |
+|---|---|---|---|---|
+| avant 1 (MAILBOX) | 58,3 | 16,2 ms | 9,9 ms | 53,1 / 63,7 ms |
+| après 1 (FIFO + sondage tardif) | 52,7 | 14,0 ms | 11,1 ms | 68,7 / 89,9 ms |
+| avant 2 (MAILBOX) | 59,1 | 15,2 ms | 9,7 ms | 52,9 / 57,5 ms |
+| après 2 (FIFO + sondage tardif) | 59,8 | 8,1 ms | 10,1 ms | 46,7 / 48,7 ms |
+
+La passe « après 1 » est tombée à 52,7 im/s (pic de charge des autres fils : 545 tours à deux
+images) et ne se compare pas. Sur la paire comparable (2), le sondage tardif ramène l'appui vu
+par l'INTBACK de 15 à 8 ms en moyenne (le pire cas ne dépasse plus une image : 19 ms contre 59),
+et l'appui affiché gagne ~6 ms de médiane, ~9 ms de moyenne. À charge moyenne, MAILBOX et FIFO
+affichent aussi vite (~10 ms) : l'écart de 8 ms du matin n'apparaît que sous forte charge
+(charge 22 : MAILBOX 19,7 ms, FIFO 10,3 ms de médiane). FIFO ne perd rien ici et protège ce cas.

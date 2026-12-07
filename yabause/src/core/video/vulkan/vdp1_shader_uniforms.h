@@ -20,7 +20,7 @@
 "};\n"
 
 #define VDP1_RW_UNIFORMS \
-"layout(push_constant) uniform VDP1RWPush { vec2 upscale; };\n"
+"layout(push_constant) uniform VDP1RWPush { vec2 upscale; int rangee; };\n"
 
 #define VDP1_CLEAR_UNIFORMS \
 "layout(push_constant) uniform VDP1ClearPush { vec4 col; ivec4 limits; };\n"

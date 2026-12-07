@@ -65,6 +65,7 @@ typedef struct {
 } Vk1DrawPush;
 typedef struct {
   float upscale[2];
+  s32 rangee;   /* points par rangée du tampon matériel : 1024 en 8 bits haute résolution, 512 sinon */
 } Vk1RWPush;
 typedef struct {
   float col[4];
@@ -87,6 +88,7 @@ typedef struct {
   VkCommandBuffer cmd;
   VkFence fence;
   int recording, submitted;
+  unsigned gen;       /* enregistrements commencés (repères de temps : un lot mesuré par enregistrement) */
   VkDeviceSize used;  /* octets utilisés dans la tranche de ce lot */
   void* timer;        /* mesure du temps GPU (KRONOS_TIMING) */
 } Vk1Batch;
@@ -111,7 +113,7 @@ static struct {
   int prog, frame, upscale_path;
   Vk1LinePush line;
   Vk1DrawPush draw;
-  u32 read_buf[2][512 * 256];
+  u32 read_buf[2][0x40000];   /* tampon de 256 Ko : un point par entrée (mots en 16 bits, octets en 8 bits) */
 } V;
 
 /* ------------------------------------------------------------------------- */
@@ -164,6 +166,7 @@ static Vk1Batch* begin(void) {
   vkBeginCommandBuffer(b->cmd, &bi);
   { static KvkGpuTimer bt[VK1_BATCHES]; kvk_timer_begin(&bt[V.cur], b->cmd, 1); b->timer = &bt[V.cur]; }
   b->recording = 1;
+  b->gen++;
   b->used = 0;
   return b;
 }
@@ -258,7 +261,7 @@ static VkPipeline pipeline(int progId) {
   cpi.stage.module = cs;
   cpi.stage.pName = "main";
   cpi.layout = V.layout[layout_of(progId)];
-  vkCreateComputePipelines(g_vk.device, VK_NULL_HANDLE, 1, &cpi, NULL, &V.pipe[progId]);
+  if (vkCreateComputePipelines(g_vk.device, g_vk.pcache, 1, &cpi, NULL, &V.pipe[progId]) == VK_SUCCESS) kvk_pipeline_created();
   vkDestroyShaderModule(g_vk.device, cs, NULL);
   if (V.pipe[progId]) V.failed[progId] = 0;
   return V.pipe[progId];
@@ -353,9 +356,9 @@ static int vk1_init_once(void) {
       !vk1_buffer(&V.ring, (VkDeviceSize)VK1_BATCHES * VK1_SLOT + VK1_LINES_RANGE,
                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) ||
-      !vk1_buffer(&V.readback, 512 * 256 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+      !vk1_buffer(&V.readback, 0x40000 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT) &&
-          !vk1_buffer(&V.readback, 512 * 256 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+          !vk1_buffer(&V.readback, 0x40000 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     return 0;
   VkCommandBufferAllocateInfo cai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
@@ -401,7 +404,7 @@ static int vk1_init_once(void) {
     write_buffer(V.set[L_DRAW][f], 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, V.ring.buffer, VK1_LINES_RANGE);
     write_buffer(V.set[L_DRAW][f], 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, V.ram.buffer, 0x80000);
     write_buffer(V.set[L_DRAW][f], 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, V.ring.buffer, sizeof(vdp1cmd_struct));
-    write_buffer(V.set[L_READ][f], 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, V.readback.buffer, 512 * 256 * 4);
+    write_buffer(V.set[L_READ][f], 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, V.readback.buffer, 0x40000 * 4);
   }
   V.prog = -1;
   V.ready = 1;
@@ -412,10 +415,28 @@ static int vk1_init_once(void) {
 /* Fonctions de vdp1_compute.c propres au rendu (noms renommés vk_*)          */
 /* ------------------------------------------------------------------------- */
 
+/* Texture d'accès du processeur et tampon de relecture : un point du tampon matériel par entrée,
+   rangées de 512 mots (16 bits), de 1024 octets (8 bits, haute résolution, TVM 1) ou de 512 octets
+   sur 512 lignes (8 bits en rotation, TVM 3) : la largeur et la hauteur du tampon d'image au tracé
+   non agrandi. L'index d'un point est son adresse (en mots en 16 bits, en octets en 8 bits). */
+static unsigned vk1_acces_l(int w) { const float r = _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f; unsigned v = (unsigned)((float)w / r); return v ? v : 512; }
+static unsigned vk1_acces_h(int h) { const float r = _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f; unsigned v = (unsigned)((float)h / r); return v ? v : 256; }
+/* Tracé non agrandi : un seul tampon de 1024 x 512 pour tous les modes de TVMR (16 bits : 512 x 256
+   mots ; 8 bits haute résolution : 1024 x 256 octets ; 8 bits rotation : 512 x 512 octets), pour
+   qu'un changement de mode ne recrée rien (les points au-delà de x = 511 en 8 bits étaient perdus
+   quand le tracé tombait avant le changement de forme, appliqué à la fin d'image). */
+void vk1_taille_alloc(int w, int h, int* aw, int* ah) {
+  const float r = _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f;
+  *aw = w; *ah = h;
+  if (r <= 1.0f) { if (*aw < 1024) *aw = 1024; if (*ah < 512) *ah = 512; }
+}
+static s32 vk1_rangee(void) { return (Vdp1Regs->TVMR & 3) == 1 ? 1024 : 512; }
+
 /* generateComputeBuffer : tampons d'image et maillages à la taille du VDP1,
    effacés ; toute la mémoire VDP1 sera retransférée. */
 int vdp1_backend_init(int w, int h) {
   if (!vk1_init_once()) return -1;
+  vk1_taille_alloc(w, h, &w, &h);
   vk1_flush(1);
   vkDeviceWaitIdle(g_vk.device);
   destroy_images();
@@ -424,7 +445,7 @@ int vdp1_backend_init(int w, int h) {
   for (int i = 0; i < 2; ++i) {
     if (!kvk_image_create(&V.fb[i], (uint32_t)w, (uint32_t)h, VK_FORMAT_R8G8B8A8_UNORM, usage) ||
         !kvk_image_create(&V.mesh[i], (uint32_t)w, (uint32_t)h, VK_FORMAT_R8G8B8A8_UNORM, usage) ||
-        !kvk_image_create(&V.access[i], 512, 256, VK_FORMAT_R8G8B8A8_UNORM, usage))
+        !kvk_image_create(&V.access[i], vk1_acces_l(w), vk1_acces_h(h), VK_FORMAT_R8G8B8A8_UNORM, usage))
       return -1;
     write_image(V.set[L_DRAW][i], 0, V.fb[i].view);
     write_image(V.set[L_DRAW][i], 1, V.mesh[i].view);
@@ -594,10 +615,11 @@ void vdp1_write(void) {
   if (!V.ready || !pipeline(WRITE)) return;
   Vk1RWPush pc;
   pc.upscale[0] = pc.upscale[1] = 1.0f / _Ygl->vdp1ratio;
+  pc.rangee = vk1_rangee();
   Vk1Batch* b = begin();
   barrier(b->cmd);
   bind_and_push(b->cmd, WRITE, L_WRITE, V.set[L_WRITE][_Ygl->drawframe & 1], 0, NULL, &pc, sizeof(pc));
-  vkCmdDispatch(b->cmd, (uint32_t)(_Ygl->vdp1width / VK1_LOCAL), (uint32_t)(_Ygl->vdp1height / VK1_LOCAL), 1);
+  vkCmdDispatch(b->cmd, (uint32_t)(V.w / VK1_LOCAL), (uint32_t)(V.h / VK1_LOCAL), 1);
 }
 
 /* Relecture par le processeur : le tracé en attente part et on l'attend. */
@@ -607,10 +629,11 @@ u32* vdp1_read(int frame) {
   if (!V.ready || !pipeline(READ)) return &V.read_buf[frame][0];
   Vk1RWPush pc;
   pc.upscale[0] = pc.upscale[1] = 1.0f / _Ygl->vdp1ratio;
+  pc.rangee = vk1_rangee();
   Vk1Batch* b = begin();
   barrier(b->cmd);
   bind_and_push(b->cmd, READ, L_READ, V.set[L_READ][frame], 0, NULL, &pc, sizeof(pc));
-  vkCmdDispatch(b->cmd, (uint32_t)(_Ygl->vdp1width / VK1_LOCAL), (uint32_t)(_Ygl->vdp1height / VK1_LOCAL), 1);
+  vkCmdDispatch(b->cmd, (uint32_t)(V.w / VK1_LOCAL), (uint32_t)(V.h / VK1_LOCAL), 1);
   VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
   mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
   mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -623,16 +646,21 @@ u32* vdp1_read(int frame) {
 void vk1_upload_access(int frame, const u32* data) {
   if (!V.ready) return;
   void* p;
-  VkDeviceSize off = ring_alloc(512 * 256 * 4, &p);
-  memcpy(p, data, 512 * 256 * 4);
+  /* tableau du processeur : index = adresse du point ; rangées de 512 ou 1024 points (vk1_rangee),
+     posées en 2D dans la texture d'accès (non agrandi) ; agrandi : 512 x 256 tel quel */
+  const int agrandi = _Ygl->vdp1ratio > 1.0f;
+  const unsigned aw = agrandi ? V.access[frame & 1].width : (unsigned)vk1_rangee();
+  const unsigned ah = agrandi ? V.access[frame & 1].height : 0x40000u / aw;
+  VkDeviceSize off = ring_alloc((VkDeviceSize)aw * ah * 4, &p);
+  memcpy(p, data, (size_t)aw * ah * 4);
   Vk1Batch* b = begin();
   barrier(b->cmd);
   VkBufferImageCopy region = {0};
   region.bufferOffset = off;
   region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
   region.imageSubresource.layerCount = 1;
-  region.imageExtent.width = 512;
-  region.imageExtent.height = 256;
+  region.imageExtent.width = aw;
+  region.imageExtent.height = ah;
   region.imageExtent.depth = 1;
   vkCmdCopyBufferToImage(b->cmd, V.ring.buffer, V.access[frame & 1].image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
 }

@@ -93,19 +93,24 @@ def analyser(d):
         t = a["t_appui"]
         if t < debut:
             continue
-        k = next((k for k, i in enumerate(images) if i["t_debut"] > t), None)
-        if k is None or not images[k]["boutons"]:
+        # Première image où le cœur voit l'appui (colonne t_lecture_appui : toute lecture, début
+        # de retro_run ou INTBACK ; anciens relevés : état remis au début de l'image).
+        if "t_lecture_appui" in images[0]:
+            k = next((k for k, i in enumerate(images) if i["t_lecture_appui"] > t and i["lectures"] >= 2), None)
+        else:
+            k = next((k for k, i in enumerate(images) if i["t_debut"] > t and i["boutons"]), None)
+        if k is None or images[k]["t_debut"] - t > 200e6:
             continue
         i = images[k]
-        vu.append(ms(i["t_debut"] - t))
-        if i["lectures"] >= 2:
-            smpc.append(ms(i["t_lecture_n"] - t))
+        if i["boutons"]:
+            vu.append(ms(i["t_debut"] - t))
+        smpc.append(ms((i.get("t_lecture_appui") or i["t_lecture_n"]) - t))
         # image suivante (k + 1) ou la première affichée après elle
         k2 = next((j for j in range(k + 1, min(k + 6, len(images))) if j in affiche_de), None)
         if k2 is not None:
             total.append(ms(affiche_de[k2] - t))
-    resume("appui -> état remis au cœur", vu)
-    resume("appui -> lu par l'INTBACK", smpc)
+    resume("appui -> état remis au cœur (début de retro_run)", vu)
+    resume("appui -> vu par le cœur (image dont l'INTBACK le lit)", smpc)
     resume("appui -> image suivante affichée (jeu le plus rapide)", total)
     T = 1000.0 / 59.94
     hw = T / 2 + 39 / 263 * T

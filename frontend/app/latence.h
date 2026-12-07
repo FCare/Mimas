@@ -29,7 +29,7 @@ void present_affiche(uint64_t id, uint64_t t);     // fin de vkWaitForPresentKHR
 int mode_impose();                                // VkPresentModeKHR imposé, ou -1
 
 // Appelés par l'hôte libretro pendant retro_run.
-void lecture_entree();                            // le cœur lit l'état d'un port (début d'image, INTBACK)
+void lecture_entree(uint16_t boutons);            // le cœur lit l'état d'un port (début d'image, INTBACK)
 void image_rendue();                              // le cœur rend son image (video_cb)
 
 }  // namespace kronos::latence

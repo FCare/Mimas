@@ -778,6 +778,13 @@ static void init_cheevos(void)
 static void vk_context_reset(void)
 {
    const struct retro_hw_render_interface_vulkan *iface = NULL;
+   /* cache des programmes Vulkan (SPIR-V et cache du pilote) : <sauvegardes>/kronos/vulkan */
+   if (g_save_dir[0])
+   {
+      char cache_dir[PATH_MAX];
+      snprintf(cache_dir, sizeof(cache_dir), "%s%ckronos%cvulkan", g_save_dir, slash, slash);
+      kvk_set_cache_dir(path_mkdir(cache_dir) ? cache_dir : NULL);
+   }
    if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void **)&iface) || !kvk_init(iface))
    {
       log_cb(RETRO_LOG_ERROR, "Vulkan : interface du frontal indisponible\n");

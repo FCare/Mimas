@@ -84,7 +84,10 @@ VDP1_RW_UNIFORMS
  * afin que Vdp1FB[] garde une disposition ligne-major coherente avec
  * la texture source quelle que soit sa largeur. */
 "  if (x >= size.x || y >= size.y ) return;\n"
-"  int idx = int(x) + int(y)*size.x;\n"
+"  int rw = upscale.x < 1.0 ? int(float(size.x) * upscale.x) : rangee;\n"
+"  if (x >= rw) return;\n"
+"  int idx = int(x) + int(y) * rw;\n"
+"  if (idx >= 0x40000) return;\n"
 "  vec4 pix = imageLoad(s_texture, ivec2(vec2(texel.x,texel.y)));\n"
 "  uint val = (uint(pix.r*255.0)<<24) | (uint(pix.g*255.0)<<16);\n"
 "  Vdp1FB[idx] = val;\n"

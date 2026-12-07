@@ -8,6 +8,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -60,9 +61,18 @@ struct VkDisplay::Impl {
     }
   }
 
-  // Mode de présentation retenu pour le réglage courant.
-  // Avec synchro, l'interface ne bloque pas non plus sur la synchronisation verticale :
-  // c'est la boucle de main.cpp qui cadence l'émulation (MAILBOX d'abord, comme avant).
+  // Réglage « presentation » (auto, fifo, mailbox, immediate) et ce qu'en déduit auto.
+  std::string pref = "auto";
+  bool fifo_ok = false;  // écran assez rapide pour que FIFO ne fasse jamais attendre la boucle
+
+  // Mode de présentation retenu pour le réglage courant. Avec synchro, c'est la boucle de
+  // main.cpp qui cadence l'émulation à 60/50 Hz, sans attendre l'écran.
+  // - auto : FIFO quand l'écran rafraîchit au moins 1,5 fois plus vite que l'émulation (100 Hz,
+  //   120 Hz, 144 Hz...) : une présentation par image émulée n'y fait jamais la queue, et sous
+  //   Mutter avec le pilote NVIDIA l'image s'affiche ~8 ms plus tôt qu'en MAILBOX
+  //   (docs/modernisation/LATENCE.md). Sur un écran à 60 Hz, FIFO ferait la queue : MAILBOX,
+  //   sinon IMMEDIATE, repli FIFO, comme avant.
+  // - fifo, mailbox, immediate : imposé (repli FIFO si le pilote ne l'a pas).
   // Sans synchro : MAILBOX (pas de déchirure), sinon IMMEDIATE, repli FIFO.
   VkPresentModeKHR pick_present_mode() const {
     static const VkPresentModeKHR normal[] = {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR};
@@ -72,7 +82,13 @@ struct VkDisplay::Impl {
       const VkPresentModeKHR m = static_cast<VkPresentModeKHR>(impose);
       return ImGui_ImplVulkanH_SelectPresentMode(gpu, surface, &m, 1);
     }
-    return ImGui_ImplVulkanH_SelectPresentMode(gpu, surface, no_vsync ? fast : normal, 3);
+    if (no_vsync) return ImGui_ImplVulkanH_SelectPresentMode(gpu, surface, fast, 3);
+    VkPresentModeKHR m = VK_PRESENT_MODE_MAX_ENUM_KHR;
+    if (pref == "fifo" || (pref == "auto" && fifo_ok)) m = VK_PRESENT_MODE_FIFO_KHR;
+    else if (pref == "mailbox") m = VK_PRESENT_MODE_MAILBOX_KHR;
+    else if (pref == "immediate") m = VK_PRESENT_MODE_IMMEDIATE_KHR;
+    if (m != VK_PRESENT_MODE_MAX_ENUM_KHR) return ImGui_ImplVulkanH_SelectPresentMode(gpu, surface, &m, 1);
+    return ImGui_ImplVulkanH_SelectPresentMode(gpu, surface, normal, 3);
   }
 
   void resize() {
@@ -242,6 +258,20 @@ void VkDisplay::set_no_vsync(bool on) {
   Impl& d = *impl_;
   if (d.no_vsync == on) return;
   d.no_vsync = on;
+  update_present_mode();
+}
+
+void VkDisplay::set_presentation(const std::string& pref, double display_hz, double emu_fps) {
+  Impl& d = *impl_;
+  const bool fifo_ok = display_hz > 0 && emu_fps > 0 && display_hz >= 1.5 * emu_fps;
+  if (d.pref == pref && d.fifo_ok == fifo_ok) return;
+  d.pref = pref;
+  d.fifo_ok = fifo_ok;
+  update_present_mode();
+}
+
+void VkDisplay::update_present_mode() {
+  Impl& d = *impl_;
   const VkPresentModeKHR mode = d.pick_present_mode();
   if (mode == d.wd.PresentMode) return;
   // Nouvelle chaîne d'images à la prochaine image (resize attend que le GPU ait fini).
