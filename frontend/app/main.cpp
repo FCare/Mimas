@@ -110,6 +110,7 @@ struct App {
     host->set_directories(system_dir, kronos::Settings::config_dir());
     apply_video_options();
     apply_peripherals();
+    host->set_input_poll([this] { late_poll(); });
     host->set_audio_sink([this](const int16_t* data, size_t frames) {
       // Au-delà de 0,15 s en attente, on jette : la latence ne doit pas grandir.
       if (SDL_GetAudioStreamQueued(audio) < static_cast<int>(44100 * 4 * 0.15))
@@ -265,6 +266,21 @@ struct App {
     return any;
   }
 
+  // Sondage tardif : le cœur demande l'état des manettes au début de retro_run, puis à chaque
+  // INTBACK du SMPC ou lecture directe d'un port. On relit alors SDL (événements gardés pour le
+  // prochain tour de boucle) pour que le jeu voie l'appui du moment et non celui du début de
+  // l'image : jusqu'à ~6 ms de gagnés selon l'endroit de l'INTBACK (docs/modernisation/LATENCE.md).
+  // Lectures directes en rafale : SDL n'est repompé qu'une fois par demi-milliseconde.
+  uint64_t last_poll_ns = 0;
+  void late_poll() {
+    if (!host || !SDL_IsMainThread()) return;
+    const uint64_t now = SDL_GetTicksNS();
+    if (now - last_poll_ns < 500000) return;
+    last_poll_ns = now;
+    SDL_PumpEvents();
+    feed_input();
+  }
+
   // Fait avancer l'émulation au rythme du cœur (59,94 ou 50 images par seconde),
   // indépendamment de la fréquence de l'écran. Sans synchro : une image émulée par image
   // affichée, aussi vite que possible.
@@ -416,6 +432,17 @@ struct App {
         accumulator = 0.0;
         last_ticks = SDL_GetTicksNS();
         update_title();
+      }
+      if (ImGui::BeginMenu("Présentation", !no_vsync())) {
+        static const char* const modes[][2] = {{"auto", "Automatique (FIFO sur écran rapide)"},
+                                               {"fifo", "FIFO"},
+                                               {"mailbox", "MAILBOX"},
+                                               {"immediate", "IMMEDIATE"}};
+        for (const auto& m : modes)
+          if (ImGui::MenuItem(m[1], nullptr, settings.presentation == m[0])) settings.presentation = m[0], settings.save();
+        ImGui::Separator();
+        ImGui::TextDisabled("En service : %s", vk->present_mode_name());
+        ImGui::EndMenu();
       }
       ImGui::Separator();
       filter_menu();
@@ -635,6 +662,11 @@ int main(int argc, char** argv) {
       resize_at = 0;
     }
     app.vk->set_no_vsync(app.no_vsync());
+    {
+      const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(app.window));
+      const double emu_fps = app.host && app.host->game_loaded() && app.host->av_info().timing.fps > 1 ? app.host->av_info().timing.fps : 60.0;
+      app.vk->set_presentation(app.settings.presentation, mode ? mode->refresh_rate : 0.0, emu_fps);
+    }
     app.vk->new_frame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();

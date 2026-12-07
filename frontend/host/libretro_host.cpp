@@ -135,6 +135,8 @@ bool LibretroHost::load_game(const std::string& path, std::string* error) {
   // Manette numérique standard sur les deux ports (sans quoi le cœur ignore les boutons).
   api_->set_controller_port_device(0, port_device_[0]);
   api_->set_controller_port_device(1, port_device_[1]);
+  for (unsigned p = 2; p < 12; ++p)
+    if (port_device_[p] != ~0u) api_->set_controller_port_device(p, port_device_[p]);
   if (hw_.context_reset) hw_.context_reset();
   game_loaded_ = true;
   return true;
@@ -314,11 +316,13 @@ size_t LibretroHost::audio_batch_cb(const int16_t* data, size_t frames) {
   return frames;
 }
 
-void LibretroHost::input_poll_cb() {}
+void LibretroHost::input_poll_cb() {
+  if (g_host && g_host->input_poll_) g_host->input_poll_();
+}
 
 int16_t LibretroHost::input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id) {
   if (port > 1) return 0;
-  if (hook_input_read && port == 0) hook_input_read();
+  if (hook_input_read && port == 0) hook_input_read(g_host->buttons_[0] | g_host->buttons_[1]);
   if ((device & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG) {
     const int16_t* a = g_host->analog_[port];
     if (index == RETRO_DEVICE_INDEX_ANALOG_LEFT) return id == RETRO_DEVICE_ID_ANALOG_X ? a[0] : id == RETRO_DEVICE_ID_ANALOG_Y ? a[1] : 0;
@@ -332,7 +336,7 @@ int16_t LibretroHost::input_state_cb(unsigned port, unsigned device, unsigned in
 }
 
 void LibretroHost::set_port_device(unsigned port, unsigned device) {
-  if (port > 1 || port_device_[port] == device) return;
+  if (port > 11 || port_device_[port] == device) return;
   port_device_[port] = device;
   if (game_loaded_) api_->set_controller_port_device(port, device);
 }

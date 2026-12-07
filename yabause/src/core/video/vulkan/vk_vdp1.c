@@ -88,6 +88,7 @@ typedef struct {
   VkCommandBuffer cmd;
   VkFence fence;
   int recording, submitted;
+  unsigned gen;       /* enregistrements commencés (repères de temps : un lot mesuré par enregistrement) */
   VkDeviceSize used;  /* octets utilisés dans la tranche de ce lot */
   void* timer;        /* mesure du temps GPU (KRONOS_TIMING) */
 } Vk1Batch;
@@ -165,6 +166,7 @@ static Vk1Batch* begin(void) {
   vkBeginCommandBuffer(b->cmd, &bi);
   { static KvkGpuTimer bt[VK1_BATCHES]; kvk_timer_begin(&bt[V.cur], b->cmd, 1); b->timer = &bt[V.cur]; }
   b->recording = 1;
+  b->gen++;
   b->used = 0;
   return b;
 }
@@ -259,7 +261,7 @@ static VkPipeline pipeline(int progId) {
   cpi.stage.module = cs;
   cpi.stage.pName = "main";
   cpi.layout = V.layout[layout_of(progId)];
-  vkCreateComputePipelines(g_vk.device, VK_NULL_HANDLE, 1, &cpi, NULL, &V.pipe[progId]);
+  if (vkCreateComputePipelines(g_vk.device, g_vk.pcache, 1, &cpi, NULL, &V.pipe[progId]) == VK_SUCCESS) kvk_pipeline_created();
   vkDestroyShaderModule(g_vk.device, cs, NULL);
   if (V.pipe[progId]) V.failed[progId] = 0;
   return V.pipe[progId];

@@ -10,13 +10,18 @@
 
 #define SMPC(r) REG8(0x20100000 + (r))
 
-static u8 oreg[32];
+static u8 oreg[32 * 12];
+static u32 oreg_lg = 32;
+static const char *prefixe = "MANETTE P";
 
+static u32 connecteur;   // rang dans l'adaptateur 6 joueurs (0 : branchement direct)
 static void nom_fmt(char *d, const char *pre, u32 port, const char *suf, u32 id) {
   static const char hex[] = "0123456789ABCDEF";
   u32 i = 0, k;
+  if (pre[0] == 'M' && pre[1] == 'A') pre = prefixe;
   for (k = 0; pre[k]; k++) d[i++] = pre[k];
   d[i++] = (char)('1' + port);
+  if (connecteur) d[i++] = (char)('A' + connecteur - 1);
   d[i++] = ' ';
   d[i++] = hex[(id >> 4) & 15]; d[i++] = hex[id & 15];
   d[i++] = ' ';
@@ -30,7 +35,7 @@ static u32 peripherique(u32 port, u32 p) {
   u32 id = oreg[p], n = id & 15, k, ok;
   if (id == 0xFF) return p + 1;                  // connecteur vide
   nom_fmt(nom, "MANETTE P", port, "TAILLE", id);
-  bm_verifie(nom, 1, (u32)(p + 1 + n <= 32));
+  bm_verifie(nom, 1, (u32)(p + 1 + n <= oreg_lg));
   switch (id >> 4) {
     case 0x0:                                     // numérique
       for (ok = 1, k = 0; k < n; k++) ok &= oreg[p + 1 + k] == 0xFF;
@@ -59,9 +64,127 @@ static u32 peripherique(u32 port, u32 p) {
   return p + 1 + n;
 }
 
-void tests_manettes(void) {
+static void decode(void) {
   char nom[28];
-  u32 i, k, p, port;
+  u32 p, k, port;
+  connecteur = 0;
+  for (p = 0, port = 0; port < 2 && p < oreg_lg; port++) {
+    u32 st = oreg[p++];
+    nom_fmt(nom, "MANETTE P", port, "ETAT DE PORT", st);
+    bm_verifie(nom, 1, (u32)(st == 0xF0 || st == 0xF1 || (st >> 4) == 1));
+    if (st == 0xF0) continue;
+    if (st == 0xF1) { p = peripherique(port, p); continue; }
+    if ((st >> 4) == 1)                                       // multitap : n connecteurs
+      for (k = 0; k < (st & 15) && p < oreg_lg; k++) { connecteur = k + 1; p = peripherique(port, p); }
+    connecteur = 0;
+  }
+}
+
+// longueur des données d'un port à partir de p (état de port, puis périphériques) ; 0 si illisible
+static u32 longueur_port(const u8 *f, u32 p, u32 lg) {
+  u32 st, k, d = p;
+  if (d >= lg) return 0;
+  st = f[d++];
+  if (st == 0xF0) return 1;
+  if (st == 0xF1 || (st >> 4) == 1) {
+    u32 n = st == 0xF1 ? 1 : (st & 15);
+    for (k = 0; k < n; k++) {
+      if (d >= lg) return 0;
+      d += 1 + (f[d] == 0xFF ? 0 : (f[d] & 15));
+    }
+    return d <= lg ? d - p : 0;
+  }
+  return 0;
+}
+
+// INTBACK des périphériques seuls (ST-169, figures 3.3 et 3.4) : chaque paquet de 32 OREG est signalé par
+// l'interruption du SMPC (IST bit 7 de la SCU) ; SR bit 6 (PDL) = premier paquet, bit 5 (NPE) = il reste
+// des données. Suite : bit 7 de IREG0 inversé à chaque demande (manuel, « reversing », et Mednafen : 1 la
+// première fois) ; arrêt : IREG0 bit 6 à 1 (casser = numéro du paquet après lequel on arrête, 0 : jamais).
+#define IST REG32(0x25FE00A4)
+static u8 flux[32 * 12];
+static u8 sr_paq[12];
+static u32 n_paq, fin_ok, apres_arret;
+static u32 intback_paquets(u8 ireg1, u32 casser) {
+  u32 lg = 0, i, t, cont = 0x80;
+  n_paq = 0; fin_ok = 0; apres_arret = 0;
+  while (SMPC(0x63) & 1) {}
+  IST = ~0x80u;
+  SMPC(0x01) = 0x00; SMPC(0x03) = ireg1; SMPC(0x05) = 0xF0;
+  SMPC(0x63) = 1; SMPC(0x1F) = 0x10;
+  for (;;) {
+    for (t = 0; t < 4000000 && !(IST & 0x80); t++) {}
+    if (!(IST & 0x80)) break;                               // plus de paquet
+    IST = ~0x80u;
+    sr_paq[n_paq] = SMPC(0x61);
+    for (i = 0; i < 32; i++) flux[lg++] = SMPC(0x21 + i * 2);
+    n_paq++;
+    if (!(sr_paq[n_paq - 1] & 0x20) || n_paq == 12) break;
+    if (casser && n_paq == casser) {
+      SMPC(0x01) = 0x40;
+      for (t = 0; t < 4000000 && (SMPC(0x63) & 1); t++) {}
+      fin_ok = !(SMPC(0x63) & 1);
+      for (t = 0; t < 2; t++) attente_vblank();
+      apres_arret = (IST & 0x80) != 0;                      // aucun paquet après l'arrêt
+      IST = ~0x80u;
+      return lg;
+    }
+    SMPC(0x01) = (u8)cont;
+    cont ^= 0x80;
+  }
+  for (t = 0; t < 4000000 && (SMPC(0x63) & 1); t++) {}
+  fin_ok = !(SMPC(0x63) & 1);                                // SF retombe à la fin de la commande
+  return lg;
+}
+
+// INTBACK en plusieurs paquets, mode 255 octets sur les deux ports (IREG1 5AH), puis arrêt après le premier
+// paquet, puis mode 15 octets.
+static void intback_multi(void) {
+  u32 lg, l1, l2, total, attendu, k, ok, n_complet;
+  static u8 copie[32 * 12];
+  lg = intback_paquets(0x5A, 0);
+  l1 = longueur_port(flux, 0, lg);
+  l2 = l1 ? longueur_port(flux, l1, lg) : 0;
+  total = l1 + l2;
+  bm_verifie("INTBACK 255 FLUX LISIBLE", 1, (u32)(l1 != 0 && l2 != 0));
+  attendu = total ? (total + 31) / 32 : 1;
+  bm_releve("INTBACK 255 OCTETS", total);
+  bm_verifie("INTBACK 255 PAQUETS", attendu, n_paq);
+  for (ok = 1, k = 0; k < n_paq; k++)
+    ok &= sr_paq[k] == (u8)(0x80 | (k == 0 ? 0x40 : 0) | (k + 1 < attendu ? 0x20 : 0) | 0x05);
+  bm_verifie("INTBACK 255 SR PDL NPE", 1, ok);
+  bm_verifie("INTBACK 255 SF A LA FIN", 1, fin_ok);
+  for (k = 0; k < total; k++) copie[k] = flux[k];
+  n_complet = n_paq;
+  if (n_complet > 1) {
+    intback_paquets(0x5A, 1);
+    bm_verifie("INTBACK ARRET UN PAQUET", 1, n_paq);
+    bm_verifie("INTBACK ARRET SF RETOMBE", 1, fin_ok);
+    bm_verifie("INTBACK ARRET PLUS RIEN", 0, apres_arret);
+    lg = intback_paquets(0x5A, 0);
+    for (ok = lg >= total, k = 0; ok && k < total; k++) ok &= flux[k] == copie[k];
+    bm_verifie("INTBACK APRES ARRET", 1, (u32)(ok && n_paq == n_complet));
+  }
+  // contenu du flux complet, périphérique par périphérique (noms « MULTI P... »)
+  if (l1 && l2) {
+    for (k = 0; k < total; k++) oreg[k] = copie[k];
+    oreg_lg = total; prefixe = "MULTI P";
+    decode();
+    oreg_lg = 32; prefixe = "MANETTE P";
+  }
+  // mode 15 octets : la limite porte sur les données d'un périphérique (taille dans le quartet bas de son
+  // identifiant, au plus 15 ; au-delà, octet de taille étendue en mode 255) : aucun des périphériques du
+  // cœur n'en a plus, le flux est donc le même, en autant de paquets (Mednafen ne coupe rien non plus)
+  lg = intback_paquets(0x0A, 0);
+  for (ok = lg >= total, k = 0; ok && k < total; k++) ok &= flux[k] == copie[k];
+  bm_verifie("INTBACK 15 MEME FLUX", 1, (u32)(ok && n_paq == n_complet));
+  for (ok = 1, k = 0; k < n_paq; k++)
+    ok &= sr_paq[k] == (u8)(0x80 | (k == 0 ? 0x40 : 0) | (k + 1 < n_paq ? 0x20 : 0));
+  bm_verifie("INTBACK 15 SR PDL NPE", 1, ok);
+}
+
+void tests_manettes(void) {
+  u32 i, k, l1, l2;
   bm_section("MANETTES");
   bm_ref("SMPC 3");
   while (SMPC(0x63) & 1) {}
@@ -71,13 +194,11 @@ void tests_manettes(void) {
   for (i = 0; i < 32; i++) oreg[i] = SMPC(0x21 + i * 2);
   SMPC(0x01) = 0x40;                                         // fin
   for (k = 0; k < 2; k++) attente_vblank();
-  for (p = 0, port = 0; port < 2 && p < 32; port++) {
-    u32 st = oreg[p++];
-    nom_fmt(nom, "MANETTE P", port, "ETAT DE PORT", st);
-    bm_verifie(nom, 1, (u32)(st == 0xF0 || st == 0xF1 || (st >> 4) == 1));
-    if (st == 0xF0) continue;
-    if (st == 0xF1) { p = peripherique(port, p); continue; }
-    if ((st >> 4) == 1)                                       // multitap : n connecteurs
-      for (k = 0; k < (st & 15) && p < 32; k++) p = peripherique(port, p);
-  }
+  // un seul paquet lu ici : si les deux ports n'y tiennent pas (adaptateurs pleins de manettes
+  // analogiques), le contenu est vérifié sur le flux complet par intback_multi
+  l1 = longueur_port(oreg, 0, 32);
+  l2 = l1 ? longueur_port(oreg, l1, 32) : 0;
+  if (l1 && l2) decode();
+  else bm_releve("MANETTE PLUSIEURS PAQUETS", 1);
+  intback_multi();
 }

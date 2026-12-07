@@ -30,6 +30,8 @@ Dernière mise à jour : 4 décembre 2026.
   `~/.config/kronos/kronos.ini` ; le BIOS est lié (pas copié) dans `~/.config/kronos/system`.
   Latence d'entrée mesurée le 7 décembre 2026 (`docs/modernisation/LATENCE.md`, outil
   `KRONOS_LATENCE`) : 1,6 à 2,4 images de plus que la console en MAILBOX, machine calme (estimé).
+  Sondage tardif des manettes (à chaque INTBACK) et réglage `presentation` (auto = FIFO sur écran
+  au moins 1,5 fois plus rapide que l'émulation), branche `latence-manettes`.
   Vérifié sur Sega Rally (capture après 1500 images).
   - **Manettes** (`frontend/app/input.{h,cpp}`, fenêtre `input_ui.cpp`, 5 décembre 2026) :
     manettes reconnues par l'API gamepad de SDL, branchées et débranchées à chaud (message dans
@@ -857,6 +859,14 @@ sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-j
   sort plus de la fenêtre. Test : `kronos --resize-at N LxH --capture M f.ppm`, avec un
   `XDG_CONFIG_HOME` à part.
 
+## Bonnes pratiques Vulkan (branche `vulkan-pratiques`, 7 décembre 2026, fusionnée)
+
+Cache des programmes sur disque (`<sauvegardes>/kronos/vulkan`, `KRONOS_VK_CACHE_DIR`,
+`KRONOS_VK_CACHE=0`), horodatages GPU par passe (`KRONOS_TIMING`), barrières regroupées des données
+par ligne, plans NBG et RBG tracés en une seule passe par image (VRAM versionnée). Images identiques :
+36 jeux, huit jeux de référence, banc matériel NTSC et PAL. Plans GPU : −60 à −70 %, pics de 72 ms
+ramenés à 1,4 ms (Sega Rally). Détail et pistes écartées : `VULKAN.md`, « Bonnes pratiques Vulkan ».
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
@@ -1051,6 +1061,18 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
   dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
   BDCLMD 0 et 1 conformes ; jeux de référence identiques.
+- Banc matériel (7 décembre, après-midi, demande de Francois : INTBACK en plusieurs paquets, bruit et
+  vitesses d'enveloppe du SCSP) : INTBACK des périphériques lu paquet par paquet (deux adaptateurs de six
+  manettes 3D : 86 octets en 3 paquets, SR PDL et NPE, suite par bit 7 d'IREG0 inversé, arrêt) ; le SMPC
+  de Kronos ne signalait jamais de données restantes (NPE), recopiait mal la suite et n'acceptait que le
+  bit 7 à 1 : corrigé d'après le manuel et Mednafen (`smpc.c`, flux des deux ports mis bout à bout).
+  `kronos-run --manettes` pose jusqu'à 12 ports (adaptateurs). SCSP : les 124 vitesses d'enveloppe
+  (AR, D1R, D2R, RR de 1 à 1FH) et le bruit (SSCTL 1) contre le modèle de Mednafen, conformes. NTSC 1792
+  conformes sur 1817, PAL 1801 sur 1826 (mêmes 25 écarts qu'avant). PROVISOIRE : après un INTBACK d'état
+  avec PEN interrompu par le retour vertical, une suite tardive est encore acceptée (Sega Rally répond une
+  image plus tard et attend les données des périphériques ; l'ancien Kronos les lui donnait par accident,
+  sans quoi il reste sur un écran gris). Jeux de référence identiques sauf Guardian Heroes (même scène, une
+  ligne de texte décalée de quelques images), empreinte réenregistrée.
 - Banc matériel (7 décembre, matin) : minuteries du SCSP attendues en fenêtre (chargement de TIM au premier
   coup d'horloge, Mednafen et MiSTer) ; durées au FRT rapportées à la norme et à l'horloge (DOTSEL) ; minuterie
   0 et V-Blank OUT selon MiSTer et Mednafen ; K CRAM contre l'oracle (décision de Francois) ; SCSP : LFORE

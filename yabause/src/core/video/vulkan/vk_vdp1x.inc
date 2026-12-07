@@ -71,7 +71,7 @@ static VkPipeline vk1x_pipeline(int id) {
   cpi.stage.module = cs;
   cpi.stage.pName = "main";
   cpi.layout = X.layout;
-  vkCreateComputePipelines(g_vk.device, VK_NULL_HANDLE, 1, &cpi, NULL, &X.pipe[id]);
+  if (vkCreateComputePipelines(g_vk.device, g_vk.pcache, 1, &cpi, NULL, &X.pipe[id]) == VK_SUCCESS) kvk_pipeline_created();
   vkDestroyShaderModule(g_vk.device, cs, NULL);
   return X.pipe[id];
 }
@@ -203,10 +203,6 @@ void vk1x_flush_lot(void) {
   vk1x_copier(&X.cmds, X.lot_cmds, (VkDeviceSize)X.n_cmds * sizeof(V1xCmd));
   vk1x_copier(&X.lines, X.lot_lines, (VkDeviceSize)X.n_lines * sizeof(V1xLigne));
   cmd = begin()->cmd;
-  vkCmdFillBuffer(cmd, X.counts.buffer, 0, VK_WHOLE_SIZE, 0);
-  vkCmdFillBuffer(cmd, X.cursor.buffer, 0, VK_WHOLE_SIZE, 0);
-  vkCmdFillBuffer(cmd, X.gros.buffer, 0, 4, 0);
-  barrier(cmd);
   pc.nlines = X.n_lines;
   pc.cap = VK1X_FRAGS_MAX;
   pc.tvm = X.tvm;
@@ -216,20 +212,42 @@ void vk1x_flush_lot(void) {
     write_image(X.set[X.frame], 8, V.fb[X.frame].view);
     X.vue[X.frame] = V.fb[X.frame].view;
   }
-  vk1x_disp(cmd, X_COMPTE, X.frame, &pc, (X.n_lines + 63) / 64);
-  barrier(cmd);
-  vk1x_disp(cmd, X_SOMME1, X.frame, &pc, VK1X_MOTS / 1024);
-  barrier(cmd);
-  vk1x_disp(cmd, X_SOMME2, X.frame, &pc, 1);
-  barrier(cmd);
-  vk1x_disp(cmd, X_SOMME3, X.frame, &pc, VK1X_MOTS / 256);
-  barrier(cmd);
-  vk1x_disp(cmd, X_DEPOT, X.frame, &pc, (X.n_lines + 63) / 64);
-  barrier(cmd);
-  vk1x_disp(cmd, X_RESOLUTION, X.frame, &pc, VK1X_MOTS / 64);
-  barrier(cmd);
-  vk1x_disp(cmd, X_GROS, X.frame, &pc, 64);
-  barrier(cmd);
+  {
+    /* temps GPU de chaque passe (KRONOS_TIMING) : le premier lot de chaque enregistrement */
+    static KvkMarks lot_marks[VK1_BATCHES];
+    static unsigned lot_gen[VK1_BATCHES];
+    static const char* const lot_passes[] = {"remise à zéro", "compte", "sommes préfixes", "dépôt", "résolution", "gros mots", NULL};
+    KvkMarks* mk = NULL;
+    if (lot_gen[V.cur] != V.batch[V.cur].gen) {
+      lot_gen[V.cur] = V.batch[V.cur].gen;
+      mk = &lot_marks[V.cur];
+      kvk_marks_begin(mk, cmd, "lot VDP1 exact", lot_passes);
+    }
+    vkCmdFillBuffer(cmd, X.counts.buffer, 0, VK_WHOLE_SIZE, 0);
+    vkCmdFillBuffer(cmd, X.cursor.buffer, 0, VK_WHOLE_SIZE, 0);
+    vkCmdFillBuffer(cmd, X.gros.buffer, 0, 4, 0);
+    barrier(cmd);
+    if (mk) kvk_mark(mk, cmd, 1);
+    vk1x_disp(cmd, X_COMPTE, X.frame, &pc, (X.n_lines + 63) / 64);
+    barrier(cmd);
+    if (mk) kvk_mark(mk, cmd, 2);
+    vk1x_disp(cmd, X_SOMME1, X.frame, &pc, VK1X_MOTS / 1024);
+    barrier(cmd);
+    vk1x_disp(cmd, X_SOMME2, X.frame, &pc, 1);
+    barrier(cmd);
+    vk1x_disp(cmd, X_SOMME3, X.frame, &pc, VK1X_MOTS / 256);
+    barrier(cmd);
+    if (mk) kvk_mark(mk, cmd, 3);
+    vk1x_disp(cmd, X_DEPOT, X.frame, &pc, (X.n_lines + 63) / 64);
+    barrier(cmd);
+    if (mk) kvk_mark(mk, cmd, 4);
+    vk1x_disp(cmd, X_RESOLUTION, X.frame, &pc, VK1X_MOTS / 64);
+    barrier(cmd);
+    if (mk) kvk_mark(mk, cmd, 5);
+    vk1x_disp(cmd, X_GROS, X.frame, &pc, 64);
+    barrier(cmd);
+    if (mk) kvk_mark(mk, cmd, 6);
+  }
   X.n_cmds = X.n_lines = 0;
   memset(X.blocs, 0, sizeof(X.blocs));
 }

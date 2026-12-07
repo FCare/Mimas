@@ -416,15 +416,8 @@ static void SmpcINTBACKStatus(void) {
 static void SmpcINTBACKPeripheral(void) {
   int oregoffset;
   PortData_struct *port1, *port2;
-  if(PERCore)
-       PERCore->HandleEvents();
-  if (SmpcInternalVars->firstPeri == 2) {
-    SmpcRegs->SR = 0x80 | m_pmode;
-    SmpcInternalVars->firstPeri = 0;
-  } else {
-    SmpcRegs->SR = 0xC0 | m_pmode;
-    SmpcInternalVars->firstPeri++;
-  }
+  SmpcInternal *v = SmpcInternalVars;
+  int lg1, lg2, pos, n, i;
 
   /* Port Status:
   0x04 - Sega-tap is connected
@@ -460,52 +453,37 @@ static void SmpcINTBACKPeripheral(void) {
   etc.
   */
 
-  oregoffset=0;
-
-  if (SmpcInternalVars->port1.size == 0 && SmpcInternalVars->port2.size == 0)
-  {
-     // Request data from the Peripheral Interface
-     port1 = &PORTDATA1;
-     port2 = &PORTDATA2;
-     memcpy(&SmpcInternalVars->port1, port1, sizeof(PortData_struct));
-     memcpy(&SmpcInternalVars->port2, port2, sizeof(PortData_struct));
+  // Flux des deux ports mis bout à bout et rendu par paquets de 32 OREG (ST-169, figures 3.3 et 3.4) :
+  // SR bit 6 (PDL) au premier paquet, bit 5 (NPE) tant qu'il reste des données ; les OREG au-delà de la
+  // fin gardent leur valeur (Mednafen). Port en mode 0 octet (P1MD/P2MD = 11) : rien de ce port. Le mode
+  // 15 octets borne les données d'un périphérique (quartet bas de son identifiant), pas celles du port :
+  // aucun périphérique du cœur n'en a plus. Position dans port1.offset, bit de suite attendu dans
+  // port2.offset (même format de sauvegarde d'état).
+  if (v->firstPeri != 2) {
+     // début de la collecte
+     (void)oregoffset; (void)port1; (void)port2;
+     if(PERCore)
+        PERCore->HandleEvents();
+     memcpy(&v->port1, &PORTDATA1, sizeof(PortData_struct));
+     memcpy(&v->port2, &PORTDATA2, sizeof(PortData_struct));
      PerFlush(&PORTDATA1);
      PerFlush(&PORTDATA2);
-     SmpcInternalVars->port1.offset = 0;
-     SmpcInternalVars->port2.offset = 0;
+     if ((m_pmode & 0x3) == 0x3) v->port1.size = 0;
+     if ((m_pmode & 0xC) == 0xC) v->port2.size = 0;
+     v->port1.offset = 0;
+     v->port2.offset = v->firstPeri == 1 ? 0 : 1;   // après l'état, la première suite (bit 7 à 1) est passée
      LagFrameFlag=0;
   }
-
-  // Port 1
-  if (SmpcInternalVars->port1.size > 0)
-  {
-     if ((SmpcInternalVars->port1.size-SmpcInternalVars->port1.offset) < 32)
-     {
-        memcpy(SmpcRegs->OREG, SmpcInternalVars->port1.data+SmpcInternalVars->port1.offset, SmpcInternalVars->port1.size-SmpcInternalVars->port1.offset);
-        oregoffset += SmpcInternalVars->port1.size-SmpcInternalVars->port1.offset;
-        SmpcInternalVars->port1.size = 0;
-     }
-     else
-     {
-        memcpy(SmpcRegs->OREG, SmpcInternalVars->port1.data, 32);
-        oregoffset += 32;
-        SmpcInternalVars->port1.offset += 32;
-     }
-  }
-  // Port 2
-  if (SmpcInternalVars->port2.size > 0 && oregoffset < 32)
-  {
-     if ((SmpcInternalVars->port2.size-SmpcInternalVars->port2.offset) < (32 - oregoffset))
-     {
-        memcpy(SmpcRegs->OREG + oregoffset, SmpcInternalVars->port2.data+SmpcInternalVars->port2.offset, SmpcInternalVars->port2.size-SmpcInternalVars->port2.offset);
-        SmpcInternalVars->port2.size = 0;
-     }
-     else
-     {
-        memcpy(SmpcRegs->OREG + oregoffset, SmpcInternalVars->port2.data, 32 - oregoffset);
-        SmpcInternalVars->port2.offset += 32 - oregoffset;
-     }
-  }
+  lg1 = v->port1.size;
+  lg2 = v->port2.size;
+  pos = v->port1.offset;
+  n = lg1 + lg2 - pos;
+  if (n > 32) n = 32;
+  for (i = 0; i < n; i++, pos++)
+     SmpcRegs->OREG[i] = pos < lg1 ? v->port1.data[pos] : v->port2.data[pos - lg1];
+  SmpcRegs->SR = 0x80 | m_pmode | (v->port1.offset == 0 ? 0x40 : 0) | (pos < lg1 + lg2 ? 0x20 : 0);
+  v->port1.offset = pos;
+  v->firstPeri = pos < lg1 + lg2 ? 2 : 0;   // 2 : collecte en cours, en attente de suite ou d'arrêt
 
 /*
   Use this as a reference for implementing other peripherals
@@ -524,8 +502,8 @@ static void SmpcINTBACKPeripheral(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 static void SmpcINTBACK(void) {
-  if (SmpcInternalVars->firstPeri == 1) {
-     //in a continous mode.
+  if (SmpcInternalVars->firstPeri != 0) {
+     //in a continous mode (suite demandée après l'état ou après un paquet)
       SMPCLOG("Continue on command SF %d\n", SmpcRegs->SF);
       SmpcINTBACKPeripheral();
       SmpcRegs->SF = (SmpcRegs->SR & 0x20)!=0;
@@ -536,7 +514,8 @@ static void SmpcINTBACK(void) {
   if (SmpcRegs->IREG[0] != 0x0) {
       // Return non-peripheral data
       SMPCLOG("non peripheral require controlers %d\n", (SmpcRegs->IREG[1]&0x8)!=0);
-      SmpcInternalVars->firstPeri = ((SmpcRegs->IREG[1] & 0x8) >> 3);
+      SmpcInternalVars->firstPeri = ((SmpcRegs->IREG[1] & 0x8) >> 3);   // 1 : périphériques après la suite
+      SmpcInternalVars->port2.offset = 1;                                // première suite : bit 7 de IREG0 à 1
       for(int i=0;i<31;i++) SmpcRegs->OREG[i] = 0xff;
       m_pmode = (SmpcRegs->IREG[1] >> 4) & 0xF;   // P2MD, P1MD (IREG1 bits 7-4), report�s dans SR (manuel SMPC)
       SmpcINTBACKStatus();
@@ -547,7 +526,8 @@ static void SmpcINTBACK(void) {
   }
   if (SmpcRegs->IREG[1] & 0x8) {
       SMPCLOG("controlers only\n");
-      SmpcInternalVars->firstPeri = ((SmpcRegs->IREG[1] & 0x8) >> 3);
+      SmpcInternalVars->firstPeri = 0;
+      SmpcInternalVars->port2.offset = 1;
       m_pmode = (SmpcRegs->IREG[1] >> 4) & 0xF;
       SmpcINTBACKPeripheral();
       ScuSendSystemManager();
@@ -750,6 +730,11 @@ void SmpcINTBACKEnd(void) {
       SMPCLOG("Intback Abort %d\n", SmpcInternalVars->timing);
       SmpcRegs->SF = 0; //End command without interrupt - not enough time
       SmpcInternalVars->timing = -1;
+      // collecte en cours : arrêtée (manuel, Mednafen). Après l'état seul (firstPeri = 1), une suite tardive
+      // reste acceptée : Sega Rally répond une image plus tard et attend alors l'interruption des données des
+      // périphériques (l'ancien Kronos la lui donnait par accident). PROVISOIRE : sur la console, la réponse
+      // arrive sans doute avant le retour vertical.
+      if (SmpcInternalVars->firstPeri == 2) SmpcInternalVars->firstPeri = 0;
   }
 }
 
@@ -833,7 +818,7 @@ static void SmpcSetTiming(void) {
          SmpcInternalVars->timing = SMPC_DUREE(406560);
          return;
       case 0x10:
-          if (SmpcInternalVars->firstPeri == 1) {
+          if (SmpcInternalVars->firstPeri != 0) {
             //Continue
             if (yabsys.LineCount >= yabsys.VBlankLineCount) {
               SMPCLOG("Continue on read for peri 1 - wait for vblankout\n");
@@ -950,23 +935,26 @@ void FASTCALL SmpcWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
          if ((SmpcInternalVars->firstPeri != 0) && (SmpcInternalVars->timing <= 0))
          {
             if (SmpcRegs->IREG[0] & 0x40) {
-               // Break
+               // Break : fin de la commande, SR inchangé (Mednafen)
                SMPCLOG("INTBACK Break\n");
                SmpcInternalVars->firstPeri = 0;
-               SmpcRegs->SR &= 0x0F;
                SmpcRegs->SF = 0;
                break;
             }
-            // else if ((SmpcRegs->IREG[0] & 0x80)^(oldVal& 0x80)) {
-            else if (SmpcRegs->IREG[0] & 0x80) {
+            // suite : bit 7 de IREG0 inversé à chaque demande (ST-169 « reversing », Mednafen : 1 d'abord)
+            else if (((SmpcRegs->IREG[0] >> 7) & 1) == (u32)SmpcInternalVars->port2.offset) {
                // Continue
                SMPCLOG("INTBACK Continue\n");
+               SmpcInternalVars->port2.offset ^= 1;
+               SmpcRegs->COMREG = 0x10;   // la suite relance l'INTBACK, même après une autre commande
                SmpcSetTiming();
                SmpcRegs->SF = 1;
             }
          }
          return;
       case 0x1F:
+         if ((val & 0x1F) == 0x10)
+            SmpcInternalVars->firstPeri = 0;   // nouvel INTBACK : la collecte précédente est abandonnée
          SmpcSetTiming();
          return;
       case 0x63:
