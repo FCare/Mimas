@@ -3,6 +3,10 @@
 #
 #   tests/mpeg/construire.sh [dossier de sortie] [durée en secondes, défaut 8]
 #
+# PROGRAMME=effets : rom/effets.c (démonstration des quatre effets) au lieu de rom/mpeg.c ; disque
+# <sortie>/effets.cue. REGION=pal : disque de zone E (PAL), flux au format Video CD PAL (352 x 288,
+# 25 images/s). SOURCE=mandelbrot ou testsrc2 : autre vidéo de ffmpeg au lieu de la mire.
+#
 # Piste 1 : le programme (rom/mpeg.c, avec le socle du banc matériel : tests/materiel/rom/banc.c).
 # Piste 2 : un flux MPEG-1 système libre fait par ffmpeg (mire « testsrc » avec son compteur,
 # son sinusoïdal à 440 Hz), au format Video CD (paquets de 2324 octets), rangé en secteurs mode 2
@@ -15,6 +19,10 @@ ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
 sortie="${1:-$depot/mpeg-demo-build}"
 duree="${2:-8}"
+programme="${PROGRAMME:-mpeg}"
+region="${REGION:-ntsc}"
+source="${SOURCE:-testsrc}"
+nom="$programme"; [ "$region" = pal ] && nom="$programme-pal"
 SH_ELF="${SH_ELF:-$HOME/workspace/kronos-deps/sh-elf/install/bin/sh-elf-}"
 BLOBS="${BLOBS:-$HOME/workspace/libyaul/libyaul/ip/blobs}"
 [ -x "${SH_ELF}gcc" ] || { echo "compilateur ${SH_ELF}gcc introuvable"; exit 2; }
@@ -24,9 +32,13 @@ mkdir -p "$sortie/cd"
 banc="$depot/tests/materiel"
 
 # Flux MPEG-1 au format Video CD (NTSC, 352 x 240, 29,97 images/s, MP2 224 kbit/s)
-ffmpeg -loglevel error -y -f lavfi -i "testsrc=size=352x240:rate=30000/1001:duration=$duree" \
+if [ "$region" = pal ]; then taille=352x288; cadence=25; cible=pal-vcd; else taille=352x240; cadence=30000/1001; cible=ntsc-vcd; fi
+if [ "$source" = mandelbrot ]; then video="mandelbrot=size=$taille:rate=$cadence,trim=duration=$duree"
+elif [ "$source" = testsrc2 ]; then video="testsrc2=size=$taille:rate=$cadence:duration=$duree"
+else video="testsrc=size=$taille:rate=$cadence:duration=$duree"; fi
+ffmpeg -loglevel error -y -f lavfi -i "$video" \
   -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=$duree" \
-  -target ntsc-vcd "$sortie/flux.mpg"
+  -target $cible "$sortie/flux.mpg"
 # Secteurs de la piste 2 (elle suit la piste 1 sans prégap : FAD 150 + 4096)
 nsect=$(python3 - "$sortie/flux.mpg" "$sortie/piste2.bin" <<'PY'
 import sys
@@ -62,12 +74,14 @@ PY
 CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Wno-missing-field-initializers -fno-strict-aliasing -ffunction-sections -fdata-sections -I$banc/rom -DNB_SECTEURS=$nsect"
 # Le socle du banc (résultats, console de texte) ; son « principal » est renommé et retiré à l'édition
 "${SH_ELF}gcc" $CFLAGS -Dprincipal=principal_banc -c "$banc/rom/banc.c" -o "$sortie/banc.o"
-"${SH_ELF}gcc" $CFLAGS -c "$ici/rom/mpeg.c" -o "$sortie/mpeg.o"
+"${SH_ELF}gcc" $CFLAGS -c "$ici/rom/$programme.c" -o "$sortie/mpeg.o"
 "${SH_ELF}gcc" $CFLAGS -c "$banc/rom/crt0.s" -o "$sortie/crt0.o"
 "${SH_ELF}gcc" $CFLAGS -Wl,--gc-sections -T "$banc/rom/lien.ld" -o "$sortie/mpeg.elf" "$sortie/crt0.o" "$sortie/mpeg.o" "$sortie/banc.o" -lgcc
 "${SH_ELF}objcopy" -O binary "$sortie/mpeg.elf" "$sortie/cd/0MPEG.BIN"
 
 sed -e 's/KRONOS-BM /KRONOS-MP /' -e 's/BANC MATERIEL KRONOS            /DEMONSTRATION CARTE MPEG KRONOS /' "$banc/ip/ip.s" > "$sortie/ip.s"
+# PAL : zone E seule (comme tests/materiel/construire.sh)
+[ "$region" = pal ] && sed -i -e 's/"JTUE      "/"E         "/' -e '/sys_arej.bin\|sys_aret.bin\|sys_areu.bin/d' "$sortie/ip.s"
 "${SH_ELF}as" --big -I "$BLOBS" "$sortie/ip.s" -o "$sortie/ip.o"
 "${SH_ELF}ld" -EB -Ttext 0x06002000 -e 0x06002000 "$sortie/ip.o" -o "$sortie/ip.elf" 2>/dev/null
 "${SH_ELF}objcopy" -O binary -j .text "$sortie/ip.elf" "$sortie/IP.BIN"
@@ -75,8 +89,9 @@ for f in ABS.TXT BIB.TXT CPY.TXT; do printf 'DEMONSTRATION CARTE MPEG KRONOS\r\n
 xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "MPEG_DEMO" -volset "MPEG_DEMO" \
   -publisher "KRONOS" -preparer "KRONOS" -appid "MPEG_DEMO" \
   -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
-  -G "$sortie/IP.BIN" -o "$sortie/mpeg.iso" "$sortie/cd"
-[ "$(stat -c %s "$sortie/mpeg.iso")" -le $((4096 * 2048)) ] || { echo "piste 1 trop grande"; exit 2; }
-truncate -s $((4096 * 2048)) "$sortie/mpeg.iso"
-printf 'FILE "mpeg.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\nFILE "piste2.bin" BINARY\n  TRACK 02 MODE2/2352\n    INDEX 01 00:00:00\n' > "$sortie/mpeg.cue"
-echo "Disque : $sortie/mpeg.cue ($nsect secteurs MPEG, $(stat -c %s "$sortie/cd/0MPEG.BIN") octets de programme)"
+  -G "$sortie/IP.BIN" -o "$sortie/$nom.iso" "$sortie/cd"
+[ "$(stat -c %s "$sortie/$nom.iso")" -le $((4096 * 2048)) ] || { echo "piste 1 trop grande"; exit 2; }
+truncate -s $((4096 * 2048)) "$sortie/$nom.iso"
+cp "$sortie/piste2.bin" "$sortie/$nom-piste2.bin"
+printf 'FILE "%s.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\nFILE "%s-piste2.bin" BINARY\n  TRACK 02 MODE2/2352\n    INDEX 01 00:00:00\n' "$nom" "$nom" > "$sortie/$nom.cue"
+echo "Disque : $sortie/$nom.cue ($nsect secteurs MPEG, $(stat -c %s "$sortie/cd/0MPEG.BIN") octets de programme)"

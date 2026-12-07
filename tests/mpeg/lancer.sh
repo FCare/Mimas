@@ -30,7 +30,7 @@ elif [ -f "$ref" ]; then
 fi
 if [ "$video" = "--video" ]; then
   mkdir -p "$sortie/seq"; rm -f "$sortie"/seq/*.ppm
-  n=0; for f in $(ls "$sortie"/v.*.ppm | sort -t. -k2 -n); do ln -sf "$f" "$sortie/seq/$(printf %05d $n).ppm"; n=$((n + 1)); done
+  n=0; for f in $(cd "$sortie" && ls v.*.ppm | sort -t. -k2 -n); do ln -sf "$sortie/$f" "$sortie/seq/$(printf %05d $n).ppm"; n=$((n + 1)); done   # tri sur le numéro (le chemin peut contenir des points)
   ffmpeg -loglevel error -y -framerate 29.97 -i "$sortie/seq/%05d.ppm" -i "$sortie/demo.wav" -shortest \
     -vf "scale=640:448:flags=neighbor" -c:v libx264 -pix_fmt yuv420p -crf 18 -c:a aac -b:a 192k "$sortie/demo.mp4"
   echo "Vidéo : $sortie/demo.mp4"
