@@ -68,6 +68,11 @@ void vdp2o_init(Vdp2oContexte* c);
    premier) : les accumulateurs de rotation en dépendent. */
 void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s);
 
+/* Diagnostic : si vdp2o_detail_x >= 0, vdp2o_ligne écrit dans vdp2o_detail la pile du point x
+   (données du sprite, écrans présents triés par priorité, couleur, calcul de couleur). */
+extern int vdp2o_detail_x;
+extern char vdp2o_detail[1024];
+
 #ifdef __cplusplus
 }
 #endif
