@@ -246,11 +246,21 @@ extern int g_sh2_signal;
 #define HBLANKOUT_STEP    (1)
 #define HBLANKIN_IT_STEP  (10)
 #define HBLANKIN_STEP     (11)
-#define VBLANKIN_IT_STEP  (13)
-#define VBLANKIN_STEP     (14)
-#define VBLANKOUT_IT_STEP (15)
-#define VBLANKOUT_STEP    (16)
+/* Début d'une ligne du VDP2 (le compteur V avance) : au retour horizontal, après HBLANK-IN, au début
+   de la déciligne VLINE_STEP de la ligne de Kronos du même numéro. Une ligne de Kronos L montre la
+   rangée L - 1 (décilignes 1 à 9, copie des registres à HBLANK-IN, Vdp2Lines[L]) ; la ligne L du VDP2
+   va donc de la déciligne VLINE_STEP de la ligne L de Kronos à la même déciligne de la ligne L + 1.
+   Le VDP2 de MiSTer (VDP2.sv : VCT avance au point BREAK_DOT, 15AH en 320 points, 22 points après
+   HBLANK) et Mednafen (vdp2.cpp, IncVCounter dans la phase HSYNC) placent le changement de ligne au
+   même endroit ; le manuel (VDP2, chapitre 2) ne le date pas. VBLANK-IN et VBLANK-OUT tombent sur ce
+   changement de ligne (VINT de VDP2.sv, Out_VB de Mednafen). */
+#define VLINE_STEP        (12)
+#define VBLANKIN_IT_STEP  (12)
+#define VBLANKIN_STEP     (13)
+#define VBLANKOUT_IT_STEP (12)
+#define VBLANKOUT_STEP    (13)
 
+int Vdp2VlineStep(void) { return VLINE_STEP; }   // vdp2.c (VCNT)
 static const u32 cycles[DECILINE_STEP][2][2] = {
   {{12,12},{1,1}}, //HBlankout //Start of displayed line
   {{128,128},{4,5}},
@@ -264,11 +274,11 @@ static const u32 cycles[DECILINE_STEP][2][2] = {
   {{128,128},{5,4}},
   {{25,25},{4,4}},  //HBLANKIN_IT_STEP
   {{103,103},{5,5}}, //HBLANKIN_STEP
-  {{50,50},{1,2}}, //1292 cycles //End of displayed line
-  {{25,25},{1,1}}, // Vblankin on Vblankline
-  {{125,125},{5,4}}, // Vblankin on Vblankline
-  {{40,40},{2,1}}, // Vblankout on MaxLine
-  {{15,25},{1,1}}, // Vblankout on MaxLine
+  {{50,50},{1,2}}, //1292 cycles //End of displayed line ; VLINE_STEP : début de ligne du VDP2, VBLANK-IN/OUT
+  {{25,25},{1,1}},
+  {{125,125},{5,4}},
+  {{40,40},{2,1}},
+  {{15,25},{1,1}},
   {{155,260},{5,9}}
 };
 
@@ -1397,7 +1407,11 @@ int YabauseEmulate(void) {
       Vdp2HBlankIN();
       PROFILE_STOP("hblankin");
     }
-    if ((yabsys.DecilineCount == VBLANKIN_IT_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount))
+    /* VBLANK-IN : début de la ligne VBL du VDP2 (224, 240 ou 256), c'est-à-dire déciligne VLINE_STEP de
+       la ligne de Kronos VBlankLineCount - 1, juste après la copie des registres de la dernière rangée
+       (VDP2.sv : VBLANK et VINT montent au passage de VCT à VBL_START ; Mednafen : Out_VB à la ligne
+       0E0H, F0H ou 100H). Avant : une ligne plus tard. */
+    if ((yabsys.DecilineCount == VBLANKIN_IT_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount - 1))
     {
 
       PROFILE_START("vblankin");
@@ -1407,7 +1421,7 @@ int YabauseEmulate(void) {
       Vdp1VBlankIN_It();
       PROFILE_STOP("vblankin");
     }
-    if ((yabsys.DecilineCount == VBLANKIN_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount))
+    if ((yabsys.DecilineCount == VBLANKIN_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount - 1))
     {
       PROFILE_START("vblankin_out");
       Vdp2VBlankIN();
@@ -1416,14 +1430,22 @@ int YabauseEmulate(void) {
       CheatDoPatches(MSH2);
     }
 
-    if ((yabsys.DecilineCount == VBLANKOUT_IT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-2))) {
+    /* VBLANK-OUT (interruption de la SCU, fin de VB vers le VDP1) : début de la dernière ligne de
+       l'image (VDP2.sv : VINT retombe à VCT = 1FFH, ligne 262 en NTSC ; Mednafen : Out_VB retombe à
+       la ligne total - 1). Le drapeau VBLANK de TVSTAT ne retombe qu'au début de la ligne 0
+       (Vdp2VBlankEnd ; VDP2.sv : VBLANK jusqu'à la fin de LAST_LINE ; Mednafen : InternalVB jusqu'à
+       la phase active). Le manuel (SCU, 2.2, figure 2.11) dit seulement que VBLANK-OUT annonce le
+       début de l'affichage, un peu avant. Avant : deux lignes plus tôt (MaxLineCount - 2), drapeau
+       compris. */
+    if ((yabsys.DecilineCount == VLINE_STEP) && (yabsys.LineCount == 0)) Vdp2VBlankEnd();
+    if ((yabsys.DecilineCount == VBLANKOUT_IT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-1))) {
       // VBlankOUT
       PROFILE_START("VDP2");
       Vdp2VBlankOUT_It();
       PROFILE_STOP("VDP2");
     }
 
-    if ((yabsys.DecilineCount == VBLANKOUT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-2))) {
+    if ((yabsys.DecilineCount == VBLANKOUT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-1))) {
       // VBlankOUT
       PROFILE_START("VDP2");
       Vdp2VBlankOUT();

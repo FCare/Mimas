@@ -653,8 +653,13 @@ void Vdp2VBlankIN(void) {
 void Vdp2HBlankIN_It(void) {
   if (yabsys.LineCount < yabsys.VBlankLineCount) {
     Vdp2Regs->TVSTAT |= 0x0004;
-    ScuSendHBlankIN();
   }
+  /* HBLANK-IN vers la SCU à chaque ligne, retour vertical compris : MiSTer (VDP2.sv, HINT à chaque
+     ligne ; SCU.sv, HBL_IN compte la minuterie 0 sans condition) et Mednafen (scu.inc, SCU_SetHBVB :
+     HB_Start compte la minuterie 0 et lève l'interruption) concordent ; le manuel de la SCU (minuterie
+     0 : nombre de H-Blank-IN depuis V-Blank-OUT) ne l'exclut pas. Avant : seulement sur les lignes
+     affichées. */
+  ScuSendHBlankIN();
   SH2UpdateABusAccess(MSH2, 0);
   SH2UpdateABusAccess(SSH2, 0);
   SH2ClearCPUConcurrency(MSH2, VDP2_RAM_LOCK);
@@ -727,16 +732,59 @@ Vdp2 * Vdp2RestoreRegs(int line, Vdp2* lines) {
    return line > 270 ? NULL : lines + line;
 }
 
+/* Lignes affichées selon VRESO (TVMD bits 5-4). Manuel (VDP2, 2, TVMD) : 00 224, 01 240, 10 256 (PAL
+   seulement), 11 interdit. MiSTer (VDP2.sv : VRES = VRESO & {PAL,1}, VBL_START) et Mednafen (vdp2.cpp,
+   VTimings) concordent : en NTSC le bit 5 est ignoré (10 donne 224, 11 donne 240) ; en PAL, 11 donne
+   256 comme 10. yabsys.VBlankLineCount vaut ce nombre plus un (une ligne de Kronos L montre la rangée
+   L - 1 : yabause.c, VLINE_STEP). Avant : 225 + (TVMD & 30H) borné à 256, soit 241 pour 240 lignes
+   (juste) mais 256 au lieu de 257 en PAL 256 lignes, et 256 en NTSC avec VRESO = 10. */
+static int Vdp2DisplayLines(u16 tvmd) {
+  const int vres = (tvmd >> 4) & 3;
+  if (yabsys.IsPal && (vres & 2)) return 256;
+  return (vres & 1) ? 240 : 224;
+}
+
+/* Début de la ligne 0 du VDP2 (yabause.c, déciligne VLINE_STEP de la ligne 0 de Kronos) : fin du
+   drapeau VBLANK de TVSTAT, une ligne après l'interruption VBLANK-OUT (VDP2.sv, Mednafen). */
+void Vdp2VBlankEnd(void) {
+  Vdp2Regs->TVSTAT &= ~0x0008;
+}
+
+/* Compteur V lu (VCNT, verrouillé par la lecture d'EXTEN). Ligne du VDP2 : celle de Kronos à partir de
+   la déciligne VLINE_STEP (début de ligne du VDP2), la précédente avant. Valeurs : MiSTer (VDP2.sv,
+   VCT et REGS.VCNT) et Mednafen (vdp2.cpp, GetNLVCounter) concordent : V compte les lignes de 0 jusqu'au
+   début de la synchronisation verticale (EDH en NTSC 224, F5H en 240 ; 103H, 10BH, 113H en PAL 224,
+   240, 256 ; une ligne plus tôt en entrelacé), puis saute pour finir à 1FFH sur la dernière ligne ;
+   en double densité, VCNT = V << 1 plus 1 dans les trames paires. Le manuel (table 2.4) place V8-V0
+   dans VCT9-VCT1 en mode normal aussi ; MiSTer et Mednafen concordent contre lui (règle des sources),
+   et le banc matériel attend leurs valeurs. À FAIRE : écran exclusif (HRESO 4 à 7) ; trames de 262 et
+   263 lignes en entrelacé (Kronos garde 263). */
+static u16 Vdp2VcntNow(void) {
+  extern int Vdp2VlineStep(void);
+  const int total = yabsys.MaxLineCount;
+  const int rows = Vdp2DisplayLines(Vdp2Regs->TVMD);
+  const int lsmd = (Vdp2Regs->TVMD >> 6) & 3;
+  int v = (yabsys.DecilineCount >= Vdp2VlineStep()) ? yabsys.LineCount : yabsys.LineCount - 1;
+  int vsync;
+  if (v < 0) v += total;
+  if (yabsys.IsPal) vsync = rows == 256 ? 0x113 : rows == 240 ? 0x10B : 0x103;
+  else vsync = rows == 240 ? 0xF5 : 0xED;
+  if (lsmd != 0) vsync--;
+  if (v >= vsync) v += 0x200 - total;
+  if (lsmd == 3) v = (v << 1) | !((Vdp2Regs->TVSTAT >> 1) & 1);
+  return (u16)(v & 0x3FF);
+}
+
 //////////////////////////////////////////////////////////////////////////////
 void Vdp2VBlankOUT_It(void) {
-  Vdp2Regs->TVSTAT = ((Vdp2Regs->TVSTAT & ~0x0008) & ~0x0002) | (vdp2_is_odd_frame << 1);
+  // le drapeau VBLANK reste levé jusqu'au début de la ligne 0 (Vdp2VBlankEnd)
+  Vdp2Regs->TVSTAT = (Vdp2Regs->TVSTAT & ~0x0002) | (vdp2_is_odd_frame << 1);
   ScuSendVBlankOUT();
 }
 void Vdp2VBlankOUT(void) {
 
   g_frame_count++;
-  yabsys.VBlankLineCount = 225+(Vdp2Regs->TVMD & 0x30);
-  if (yabsys.VBlankLineCount > 256) yabsys.VBlankLineCount = 256;
+  yabsys.VBlankLineCount = Vdp2DisplayLines(Vdp2Regs->TVMD) + 1;
 
   FRAMELOG("***** VOUT %d *****", g_frame_count);
 
@@ -785,7 +833,7 @@ u16 FASTCALL Vdp2ReadWord(SH2_struct *context, u8* mem, u32 addr) {
          {
             // Latch HV counter on read
             // Vdp2Regs->HCNT = (yabsys.DecilineCount * _Ygl->rwidth / DECILINE_STEP) << 1;
-            Vdp2Regs->VCNT = yabsys.LineCount;
+            Vdp2Regs->VCNT = Vdp2VcntNow();
             Vdp2Regs->TVSTAT |= 0x200;
          }
 
@@ -844,10 +892,12 @@ void FASTCALL Vdp2WriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) {
    {
       case 0x000:
          Vdp2Regs->TVMD = val;
-         if ((yabsys.LineCount < yabsys.VBlankLineCount) && (yabsys.LineCount < 225+(Vdp2Regs->TVMD & 0x30)) && ((Vdp2Regs->TVMD & 0x30)<(yabsys.VBlankLineCount - 225))) {
-           //Safe to change right now
-           yabsys.VBlankLineCount = 225+(Vdp2Regs->TVMD & 0x30);
-           if (yabsys.VBlankLineCount > 256) yabsys.VBlankLineCount = 256;
+         {
+           const int n = Vdp2DisplayLines(val) + 1;
+           if ((yabsys.LineCount < yabsys.VBlankLineCount) && (yabsys.LineCount < n) && (n < yabsys.VBlankLineCount)) {
+             //Safe to change right now
+             yabsys.VBlankLineCount = n;
+           }
          }
          Vdp1SetRaster(Vdp2Regs->TVMD & 0x1);
          updateCyclePattern();
