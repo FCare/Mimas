@@ -650,10 +650,21 @@ void Vdp2VBlankIN(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 
+/* Fin du drapeau HBLANK de TVSTAT. VDP2.sv de MiSTer : HBLANK monte à HCT = 144H (164H en 352 points)
+   et retombe à HCT = 4 de la ligne suivante, après le saut de 15AH (176H) à 3B0H : 23 + 80 + 4 = 107
+   points en 320, 19 + 80 + 4 = 103 en 352 (un point = 4 cycles). Mednafen (vdp2.cpp, HTimings :
+   HBLANK du point 140H, 160H en 352, jusqu'au début de la partie active) en diffère de quelques points ;
+   le manuel (TVSTAT) dit seulement « retour horizontal » : MiSTer retenu. Kronos lève le drapeau à
+   HBLANK-IN (déciligne 10) et le baissait au début de la ligne suivante (déciligne 1), une trentaine de
+   points trop tard (banc matériel : 69 tics du FRT au lieu de 53). Il retombe maintenant pour un SH-2
+   qui lit TVSTAT à partir de hblankEnd (instant de HBLANK-IN plus cette durée), pendant la dernière
+   déciligne ; la déciligne 1 le baisse dans tous les cas. Écran exclusif (HRESO 4 à 7) : À FAIRE. */
+static u32 hblankEnd;
 void Vdp2HBlankIN_It(void) {
   if (yabsys.LineCount < yabsys.VBlankLineCount) {
     Vdp2Regs->TVSTAT |= 0x0004;
   }
+  hblankEnd = ScuNow() + 4 * ((Vdp2Regs->TVMD & 1) ? 103u : 107u);
   /* HBLANK-IN vers la SCU à chaque ligne, retour vertical compris : MiSTer (VDP2.sv, HINT à chaque
      ligne ; SCU.sv, HBL_IN compte la minuterie 0 sans condition) et Mednafen (scu.inc, SCU_SetHBVB :
      HB_Start compte la minuterie 0 et lève l'interruption) concordent ; le manuel de la SCU (minuterie
@@ -827,6 +838,9 @@ u16 FASTCALL Vdp2ReadWord(SH2_struct *context, u8* mem, u32 addr) {
          return Vdp2Regs->EXTEN;
       case 0x004:
       {
+         if ((Vdp2Regs->TVSTAT & 0x0004) && context != NULL
+             && (s32)(context->cycles + (u32)context->frameOff - hblankEnd) >= 0)
+            Vdp2Regs->TVSTAT &= ~0x0004;   // fin du retour horizontal (voir hblankEnd)
          u16 tvstat = Vdp2Regs->TVSTAT;
 
          // Clear External latch and sync flags
