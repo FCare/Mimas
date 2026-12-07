@@ -343,7 +343,7 @@ u8 FASTCALL Vdp1FrameBuffer8bReadByte(SH2_struct *context, u8* mem, u32 addr) {
    addr &= 0x3FFFF;
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr;
-   if (pixIdx/512 >= 256) return 0;
+   if (pixIdx >= 0x40000)  /* 8 bits : tout le tampon de 256 Ko (1024 x 256 ou 512 x 512 octets) */ return 0;
    u32* buf = getVDP1ReadFramebuffer();
    vdp1_clock -= 2;
    if (context != NULL) context->cycles += 2;
@@ -357,7 +357,7 @@ u16 FASTCALL Vdp1FrameBuffer8bReadWord(SH2_struct *context, u8* mem, u32 addr) {
    addr &= 0x3FFFF;
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr;
-   if (pixIdx/512 >= 256) return 0;
+   if (pixIdx >= 0x40000)  /* 8 bits : tout le tampon de 256 Ko (1024 x 256 ou 512 x 512 octets) */ return 0;
    u32* buf = getVDP1ReadFramebuffer();
    vdp1_clock -= 2;
    if (context != NULL) context->cycles += 2;
@@ -374,7 +374,7 @@ u32 FASTCALL Vdp1FrameBuffer8bReadLong(SH2_struct *context, u8* mem, u32 addr) {
    addr &= 0x3FFFF;
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr;
-   if (pixIdx/512 >= 256) return 0;
+   if (pixIdx >= 0x40000)  /* 8 bits : tout le tampon de 256 Ko (1024 x 256 ou 512 x 512 octets) */ return 0;
    u32* buf = getVDP1ReadFramebuffer();
    vdp1_clock -= 4;
    if (context != NULL) context->cycles += 4;
@@ -393,7 +393,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteByte(SH2_struct *context, u8* mem, u32 addr,
   if (g_vdp1_fb_hook) g_vdp1_fb_hook(addr, val, 1);
    //Bad limitation, FB shall be different size depending mode
    u32 pixIdx = addr;
-   if (pixIdx/512 >= 256) return;
+   if (pixIdx >= 0x40000)  /* 8 bits : tout le tampon de 256 Ko (1024 x 256 ou 512 x 512 octets) */ return;
    u32* buf = getVDP1WriteFramebuffer(_Ygl->drawframe);
    PRINT_FB("W B 0x%x@0x%x line %d(%d) frame %d\n", val, pixIdx, yabsys.LineCount, yabsys.DecilineCount, _Ygl->drawframe);
    buf[pixIdx] = (val&0xFF)|0xFF000000;
@@ -411,7 +411,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteWord(SH2_struct *context, u8* mem, u32 addr,
   if (g_vdp1_fb_hook) g_vdp1_fb_hook(addr, val, 2);
   //Bad limitation, FB shall be different size depending mode
   u32 pixIdx = addr;
-  if (pixIdx/512 >= 256) return;
+  if (pixIdx >= 0x40000)  /* 8 bits : tout le tampon de 256 Ko (1024 x 256 ou 512 x 512 octets) */ return;
   u32* buf = getVDP1WriteFramebuffer(_Ygl->drawframe);
   PRINT_FB("W W 0x%x@0x%x line %d(%d) frame %d\n", val, pixIdx, yabsys.LineCount, yabsys.DecilineCount, _Ygl->drawframe);
   buf[pixIdx] = ((val>>8)&0xFF)|0xFF000000;
@@ -431,7 +431,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteLong(SH2_struct *context, u8* mem, u32 addr,
   if (g_vdp1_fb_hook) g_vdp1_fb_hook(addr, val, 4);
   //Bad limitation, FB shall be different size depending mode
   u32 pixIdx = addr;
-  if (pixIdx/512 >= 256) return;
+  if (pixIdx >= 0x40000)  /* 8 bits : tout le tampon de 256 Ko (1024 x 256 ou 512 x 512 octets) */ return;
   u32* buf = getVDP1WriteFramebuffer(_Ygl->drawframe);
   PRINT_FB("W L 0x%x@0x%x line %d(%d) frame %d %s\n", val, pixIdx, yabsys.LineCount, yabsys.DecilineCount, _Ygl->drawframe, (context==NULL)?"DMA":"CPU");
   buf[pixIdx] = ((val>>24)&0xFF)|0xFF000000;

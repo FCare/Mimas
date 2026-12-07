@@ -1146,7 +1146,7 @@ void YglChangeResolution(int w, int h) {
   if (scale == 0) scale = 1;
   /* double entrelacement du VDP1 : tampon de double hauteur au seul tracé agrandi (vidcs.c,
      Vdp1SetTextureRatio) */
-  _Ygl->vdp1hdensity = (_Ygl->vdp1die && scale > 1) ? 2 : 1;
+  _Ygl->vdp1hdensity = ((_Ygl->vdp1die && scale > 1) || (Vdp1Regs && (Vdp1Regs->TVMR & 3) == 3)) ? 2 : 1;   /* 8 bits en rotation : 512 lignes */
   _Ygl->rwidth = w;
   _Ygl->rheight = h;
   _Ygl->height = uh * scale;
@@ -1711,7 +1711,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
 /* VDP1 : tampons d'image (yglcs.c, commongl.c) ; le tracé est dans vk_vdp1.c */
 /* ------------------------------------------------------------------------- */
 
-static u32 g_vdp1_write[2][512 * 256];   /* tampon écrit par le processeur (vdp1AccessTex) */
+static u32 g_vdp1_write[2][0x40000];   /* tampon écrit par le processeur (vdp1AccessTex) : un point par entrée, index = adresse (mots en 16 bits, octets en 8 bits) */
 static unsigned g_vdp1_w, g_vdp1_h;
 
 /* vdp1_compute_init quand la taille du tampon VDP1 change. */
@@ -1809,7 +1809,7 @@ void clearVDP1Framebuffer(int frame) {
   _Ygl->vdp1fb_read_buf[frame] = NULL;
   if (_Ygl->FBDirty[frame] != 0) {
     u32* buf = getVDP1WriteFramebuffer(frame);
-    memset(buf, 0, 512 * 256 * 4);
+    memset(buf, 0, sizeof(g_vdp1_write[0]));
     updateVdp1DrawingFBMem(frame);
     _Ygl->FBDirty[frame] = 0;
   }

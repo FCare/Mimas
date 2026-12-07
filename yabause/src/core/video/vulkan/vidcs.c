@@ -1119,8 +1119,12 @@ static void Vdp1SetTextureRatio(int vdp2widthratio, int vdp2heightratio)
   {
   case 0:
   case 2:
-  case 3:
     vdp1w = 1;
+    break;
+  case 3:
+    /* 8 bits en rotation : tampon de 512 lignes de 512 octets (VDP1 1.2) */
+    vdp1w = 1;
+    vdp1h = 2;
     break;
   case 1:
     vdp1w = 2;

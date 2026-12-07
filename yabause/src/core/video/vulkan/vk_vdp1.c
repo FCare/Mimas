@@ -111,7 +111,7 @@ static struct {
   int prog, frame, upscale_path;
   Vk1LinePush line;
   Vk1DrawPush draw;
-  u32 read_buf[2][512 * 256];
+  u32 read_buf[2][0x40000];   /* tampon de 256 Ko : un point par entrée (mots en 16 bits, octets en 8 bits) */
 } V;
 
 /* ------------------------------------------------------------------------- */
@@ -353,9 +353,9 @@ static int vk1_init_once(void) {
       !vk1_buffer(&V.ring, (VkDeviceSize)VK1_BATCHES * VK1_SLOT + VK1_LINES_RANGE,
                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) ||
-      !vk1_buffer(&V.readback, 512 * 256 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+      !vk1_buffer(&V.readback, 0x40000 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT) &&
-          !vk1_buffer(&V.readback, 512 * 256 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+          !vk1_buffer(&V.readback, 0x40000 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     return 0;
   VkCommandBufferAllocateInfo cai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
@@ -401,7 +401,7 @@ static int vk1_init_once(void) {
     write_buffer(V.set[L_DRAW][f], 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, V.ring.buffer, VK1_LINES_RANGE);
     write_buffer(V.set[L_DRAW][f], 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, V.ram.buffer, 0x80000);
     write_buffer(V.set[L_DRAW][f], 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, V.ring.buffer, sizeof(vdp1cmd_struct));
-    write_buffer(V.set[L_READ][f], 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, V.readback.buffer, 512 * 256 * 4);
+    write_buffer(V.set[L_READ][f], 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, V.readback.buffer, 0x40000 * 4);
   }
   V.prog = -1;
   V.ready = 1;
@@ -411,6 +411,13 @@ static int vk1_init_once(void) {
 /* ------------------------------------------------------------------------- */
 /* Fonctions de vdp1_compute.c propres au rendu (noms renommés vk_*)          */
 /* ------------------------------------------------------------------------- */
+
+/* Texture d'accès du processeur et tampon de relecture : un point du tampon matériel par entrée,
+   rangées de 512 mots (16 bits), de 1024 octets (8 bits, haute résolution, TVM 1) ou de 512 octets
+   sur 512 lignes (8 bits en rotation, TVM 3) : la largeur et la hauteur du tampon d'image au tracé
+   non agrandi. L'index d'un point est son adresse (en mots en 16 bits, en octets en 8 bits). */
+static unsigned vk1_acces_l(int w) { const float r = _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f; unsigned v = (unsigned)((float)w / r); return v ? v : 512; }
+static unsigned vk1_acces_h(int h) { const float r = _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f; unsigned v = (unsigned)((float)h / r); return v ? v : 256; }
 
 /* generateComputeBuffer : tampons d'image et maillages à la taille du VDP1,
    effacés ; toute la mémoire VDP1 sera retransférée. */
@@ -424,7 +431,7 @@ int vdp1_backend_init(int w, int h) {
   for (int i = 0; i < 2; ++i) {
     if (!kvk_image_create(&V.fb[i], (uint32_t)w, (uint32_t)h, VK_FORMAT_R8G8B8A8_UNORM, usage) ||
         !kvk_image_create(&V.mesh[i], (uint32_t)w, (uint32_t)h, VK_FORMAT_R8G8B8A8_UNORM, usage) ||
-        !kvk_image_create(&V.access[i], 512, 256, VK_FORMAT_R8G8B8A8_UNORM, usage))
+        !kvk_image_create(&V.access[i], vk1_acces_l(w), vk1_acces_h(h), VK_FORMAT_R8G8B8A8_UNORM, usage))
       return -1;
     write_image(V.set[L_DRAW][i], 0, V.fb[i].view);
     write_image(V.set[L_DRAW][i], 1, V.mesh[i].view);
@@ -623,16 +630,17 @@ u32* vdp1_read(int frame) {
 void vk1_upload_access(int frame, const u32* data) {
   if (!V.ready) return;
   void* p;
-  VkDeviceSize off = ring_alloc(512 * 256 * 4, &p);
-  memcpy(p, data, 512 * 256 * 4);
+  const unsigned aw = V.access[frame & 1].width, ah = V.access[frame & 1].height;
+  VkDeviceSize off = ring_alloc((VkDeviceSize)aw * ah * 4, &p);
+  memcpy(p, data, (size_t)aw * ah * 4);
   Vk1Batch* b = begin();
   barrier(b->cmd);
   VkBufferImageCopy region = {0};
   region.bufferOffset = off;
   region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
   region.imageSubresource.layerCount = 1;
-  region.imageExtent.width = 512;
-  region.imageExtent.height = 256;
+  region.imageExtent.width = aw;
+  region.imageExtent.height = ah;
   region.imageExtent.depth = 1;
   vkCmdCopyBufferToImage(b->cmd, V.ring.buffer, V.access[frame & 1].image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
 }
