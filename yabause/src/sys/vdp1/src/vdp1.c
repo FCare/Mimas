@@ -1558,7 +1558,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
          /* la commande ne devient la commande en cours (COPR) que lorsque le VDP1 peut la commencer, la
             précédente finie (temps du VDP1) ; avant, COPR passait à la suivante dès que la précédente était
             exécutée d'un coup, en avance sur son temps de tracé (banc matériel, durées du VDP1 : avancée de
-            COPR contre le VDP1 de MiSTer) */
+            COPR contre le VDP1 de MiSTer ; correctif trouvé par le fil du banc matériel) */
          regs->COPR = (regs->addr & 0x7FFFF) >> 3;
          oldCmd = cmd;
          Vdp1ReadCommand(&cmd, regs->addr, ram);

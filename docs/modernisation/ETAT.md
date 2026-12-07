@@ -743,6 +743,7 @@ multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Prop
   de motifs estimée pour les rangées d'un motif.
 - Section VDP1 des sauvegardes d'état en version 5.
 - Règle de Francois du 6 décembre au soir (manuel corrigé d'abord) : demi-transparence en `(a + b) / 2` (manuel et Mednafen contre MiSTer), dans le tracé exact et dans la simulation de MiSTer du banc ; anticrénelage des lignes gardé (manuel muet, MiSTer). Banc : 1331 conformes sur 1384.
+- 7 décembre : COPR posé quand la commande commence (il avançait avant que la précédente ait fini son temps ; correctif trouvé par le banc matériel) ; modèle de temps recalé (point écrit 2 cycles pour les polygones et les lignes, lu puis écrit 3 de plus : « D POLYGONES DEMI TRANSP » durait 17 % de trop peu). Les 9 scènes de durée du banc sont conformes ; banc 1343 conformes sur 1384. Le banc `tests/vdp1` ne comparait plus que le nombre d'écritures quand il lisait un journal complet (boucle perdue le 6 décembre) : rétablie, 1000 sur 1000.
 - Restent en écart (comme avant) : tampon du VDP1 en 8 bits et en rotation, scènes de double
   entrelacement du banc.
 
