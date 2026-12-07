@@ -11,41 +11,34 @@ l'interface autonome), aucune ROM de carte choisie, Video CD ou Photo CD dans le
 reconnaît le disque et lance le lecteur. Un Video CD avec contrôle de lecture (PSD, Video CD 2.0)
 démarre sur ses menus ; sinon la première piste se joue toute seule.
 
-Menus du disque (PSD) :
+Interface dessinée par le lecteur (`gui.c`) : écran d'accueil avec les pistes en cartes, panneau
+d'informations (piste, chapitre, temps en grands chiffres) et barre de boutons translucides par-dessus
+la vidéo ou la photo. Pendant la lecture, la barre apparaît à chaque touche et s'efface au bout de 4 s.
 
-| Touche | Menu (liste de choix) | Lecture (liste de lecture) |
-|---|---|---|
-| haut, bas | numéro choisi | |
-| A | valide le numéro | pause, reprise |
-| START | choix par défaut | pause, reprise |
-| B | retour | retour |
-| L, R | liste précédente, suivante | liste précédente, suivante |
-| X | liste des pistes (sans les menus) | liste des pistes |
-| C | | affiche ou cache les informations |
+| Touche | Lecture (piste par piste ou listes du disque) | Menu du disque (liste de choix) | Accueil | Photo CD |
+|---|---|---|---|---|
+| gauche, droite | curseur de la barre | curseur de la barre | carte précédente, suivante | curseur de la barre |
+| haut, bas | | numéro choisi | rangée de cartes | |
+| A | bouton choisi | bouton choisi | lit la piste | bouton choisi |
+| START | pause, reprise | choix par défaut | lit la piste | diaporama (5 s par photo) |
+| L, R | chapitre (ou liste) précédent, suivant | liste précédente, suivante | première, dernière carte | photo précédente, suivante |
+| B | arrêt (retour dans les listes du disque) | retour | | |
+| X | liste des pistes | liste des pistes | | |
+| Y | menus du disque | | menus du disque | |
+| C | informations toujours affichées ou non | idem | | idem |
 
-Le délai d'un menu, les attentes après une liste, les boucles d'un élément et l'enchaînement des
-listes suivent le disque. Piste par piste (disque sans menus, ou après X ; Y pour revenir aux menus) :
+Boutons de la barre : chapitre précédent, lecture/pause, arrêt (retour), chapitre suivant, liste des
+pistes, menus du disque ; dans un menu : choix précédent, valider, choix suivant, retour, liste des
+pistes ; Photo CD : photo précédente, diaporama, photo suivante, masquer les informations.
 
-| Touche | Lecture | Arrêt (liste des pistes) |
-|---|---|---|
-| START ou A | pause, reprise | lit la piste choisie |
-| B | arrêt, retour à la liste | |
-| R ou droite | chapitre suivant (points d'entrée), sinon piste suivante | piste suivante dans la liste |
-| L ou gauche | début du chapitre, ou chapitre précédent dans les 3 premières secondes, sinon piste | piste précédente dans la liste |
-| haut, bas | | choix dans la liste |
-| C | affiche ou cache les informations | |
-
-Les pistes s'enchaînent ; après la dernière, le lecteur revient à la liste. Numérotation du Video
+Un Video CD avec contrôle de lecture (PSD, Video CD 2.0) démarre sur ses menus ; les délais d'un menu,
+les attentes après une liste, les boucles d'un élément et l'enchaînement des listes suivent le disque.
+Sans menus, la première piste se joue toute seule ; les chapitres sont les points d'entrée du disque
+(`ENTRIES.VCD`). Les pistes s'enchaînent, puis le lecteur revient à l'accueil. Numérotation du Video
 CD : la piste 2 du disque est la piste 1.
 
 Photo CD (Kodak, Portfolio compris) : les photos de `/PHOTO_CD/IMAGES` s'affichent une à une, en
 384 x 256 (Base/4) ramené à l'écran, tournées selon leur attribut de rotation.
-
-| Touche | Photo CD |
-|---|---|
-| R ou droite, L ou gauche | photo suivante, précédente (en boucle) |
-| START ou A | diaporama (5 s par photo), marche ou arrêt |
-| C | affiche ou cache les informations |
 
 ## Construction
 

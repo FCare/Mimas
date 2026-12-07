@@ -1,135 +1,40 @@
 // Lecteur Video CD et Photo CD de Kronos : programme chargé par le module (module.c) depuis la ROM de la carte.
 //
-// Il prend toute la console : affichage par le VDP2 (texte sur NBG0, vidéo de la carte par l'écran
-// externe EXBG à la place de NBG1), manette du port 1 par le SMPC, disque et carte par le bloc CD.
-//   Arrêt : liste des pistes vidéo (haut et bas pour choisir, START ou A pour lire).
-//   Lecture : START ou A pause et reprise, B arrêt, L/R (ou gauche/droite) piste précédente/suivante,
-//             C affiche ou cache les informations. Les pistes s'enchaînent jusqu'à la dernière.
+// Il prend toute la console : affichage par le VDP2 (interface dessinée sur NBG0 par gui.c, vidéo de la
+// carte par l'écran externe EXBG ou photo à la place de NBG1), manette du port 1 par le SMPC, disque et
+// carte par le bloc CD. Commandes : lecteur-vcd/LISEZMOI.md.
 // Norme Video CD 2.0 : INFO.VCD au FAD 300, ENTRIES.VCD au FAD 301 ; pistes 2 et suivantes : MPEG-1
 // système en secteurs mode 2 forme 2 (sous-mode vidéo 62H, son 64H).
 // Commandes de la carte : guide Sega « CD communication interface (MPEG part) » ; mêmes réglages que la
 // démonstration tests/mpeg/rom/mpeg.c, vérifiée sur la carte émulée.
 #include "socle.h"
+#include "gui.h"
 
 u16 rep[4];
 
 void *memset(void *d, int c, unsigned n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
 void *memcpy(void *d, const void *s, unsigned n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
 
-// ---------------------------------------------------------------- VDP2 : texte et écran externe
-#define VDP2 0x25F80000
-#define VDP2_VRAM 0x25E00000
-#define VDP2_CRAM 0x25F00000
-#define TVSTAT REG16(VDP2 + 0x04)
-#define COLONNES 44
-#define LIGNES 30
-
-static void v2w(unsigned r, u16 v) { REG16(VDP2 + r) = v; }
+#define TVSTAT REG16(0x25F80004)
 
 static void attente_vblank(void) {
   while (TVSTAT & 8) {}
   while (!(TVSTAT & 8)) {}
 }
 
-// Police 5x7 du banc matériel de Kronos, caractères 20H à 5FH. Un octet par ligne, bit 4 à gauche.
-static const u8 police[64][7] = {
-  {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, {0x04,0x04,0x04,0x04,0x04,0x00,0x04}, {0x0A,0x0A,0x0A,0x00,0x00,0x00,0x00},
-  {0x0A,0x0A,0x1F,0x0A,0x1F,0x0A,0x0A}, {0x04,0x0F,0x14,0x0E,0x05,0x1E,0x04}, {0x18,0x19,0x02,0x04,0x08,0x13,0x03},
-  {0x0C,0x12,0x14,0x08,0x15,0x12,0x0D}, {0x0C,0x04,0x08,0x00,0x00,0x00,0x00}, {0x02,0x04,0x08,0x08,0x08,0x04,0x02},
-  {0x08,0x04,0x02,0x02,0x02,0x04,0x08}, {0x00,0x04,0x15,0x0E,0x15,0x04,0x00}, {0x00,0x04,0x04,0x1F,0x04,0x04,0x00},
-  {0x00,0x00,0x00,0x00,0x0C,0x04,0x08}, {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}, {0x00,0x00,0x00,0x00,0x00,0x0C,0x0C},
-  {0x00,0x01,0x02,0x04,0x08,0x10,0x00},
-  {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F},
-  {0x1F,0x02,0x04,0x02,0x01,0x11,0x0E}, {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E},
-  {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E},
-  {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}, {0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00}, {0x00,0x0C,0x0C,0x00,0x0C,0x04,0x08},
-  {0x02,0x04,0x08,0x10,0x08,0x04,0x02}, {0x00,0x00,0x1F,0x00,0x1F,0x00,0x00}, {0x08,0x04,0x02,0x01,0x02,0x04,0x08},
-  {0x0E,0x11,0x01,0x02,0x04,0x00,0x04},
-  {0x0E,0x11,0x01,0x0D,0x15,0x15,0x0E}, {0x0E,0x11,0x11,0x11,0x1F,0x11,0x11}, {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E},
-  {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C}, {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F},
-  {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, {0x11,0x11,0x11,0x1F,0x11,0x11,0x11},
-  {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, {0x07,0x02,0x02,0x02,0x02,0x12,0x0C}, {0x11,0x12,0x14,0x18,0x14,0x12,0x11},
-  {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, {0x11,0x11,0x19,0x15,0x13,0x11,0x11},
-  {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}, {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D},
-  {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, {0x1F,0x04,0x04,0x04,0x04,0x04,0x04},
-  {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}, {0x11,0x11,0x11,0x15,0x15,0x15,0x0A},
-  {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}, {0x11,0x11,0x11,0x0A,0x04,0x04,0x04}, {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F},
-  {0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}, {0x00,0x10,0x08,0x04,0x02,0x01,0x00}, {0x0E,0x02,0x02,0x02,0x02,0x02,0x0E},
-  {0x04,0x0A,0x11,0x00,0x00,0x00,0x00}, {0x00,0x00,0x00,0x00,0x00,0x00,0x1F},
-};
-
-// Palettes du texte : 0 blanc, 1 vert, 2 gris, 3 jaune ; couleur 2 de chaque palette = ombre noire.
-#define BLANC 0
-#define VERT 1
-#define GRIS 2
-#define JAUNE 3
-
-static void affichage(void) {
-  u32 i, c, l, x;
-  v2w(0x00, 0);
-  for (i = 0x0E; i < 0x120; i += 2) v2w(i, 0);
-  v2w(0x0E, 0x0300);                  // RAMCTL : CRAM mode 0, VRAM A et B coupées en deux
-  v2w(0x10, 0x04FF);                  // CYCA0 : nom de motif NBG0, motif NBG0
-  v2w(0x12, 0xFFFF);
-  for (i = 0x14; i < 0x20; i += 2) v2w(i, 0xFFFF);
-  v2w(0x30, 0x8000);                  // PNCN0 : nom de motif sur un mot
-  v2w(0x40, 0x0202);                  // plans de NBG0 en VRAM 0x4000
-  v2w(0x42, 0x0202);
-  v2w(0x78, 1);
-  v2w(0x7C, 1);
-  v2w(0x88, 1);
-  v2w(0x8C, 1);
-  v2w(0xAC, 0x0003);                  // couleur de fond en fin de VRAM : noir
-  v2w(0xAE, 0xFFFF);
-  v2w(0xF8, 0x0507);                  // NBG0 (texte) en priorité 7, NBG1 (écran externe) en 5
-  for (i = 0; i < 0x8000; i += 2) REG16(VDP2_VRAM + i) = 0;
-  REG16(VDP2_VRAM + 0x7FFFE) = 0;
-  // motifs 8x8 en 16 couleurs : le caractère en couleur 1, son ombre (un point à droite et en bas) en 2
-  for (c = 0; c < 64; c++)
-    for (l = 0; l < 8; l++) {
-      u32 v = 0;
-      for (x = 0; x < 8; x++) {
-        u32 p = l < 7 && x < 5 && (police[c][l] & (0x10 >> x));
-        u32 o = l > 0 && x > 0 && x < 6 && (police[c][l - 1] & (0x10 >> (x - 1)));
-        if (p) v |= 1u << (28 - 4 * x);
-        else if (o) v |= 2u << (28 - 4 * x);
-      }
-      REG32(VDP2_VRAM + (0x20 + c) * 32 + l * 4) = v;
-    }
-  for (i = 0; i < 0x800; i += 2) REG16(VDP2_CRAM + i) = 0;
-  REG16(VDP2_CRAM + 0x02) = 0x7FFF;   // blanc
-  REG16(VDP2_CRAM + 0x22) = 0x03E0;   // vert
-  REG16(VDP2_CRAM + 0x42) = 0x56B5;   // gris
-  REG16(VDP2_CRAM + 0x62) = 0x03FF;   // jaune
-  for (i = 0; i < 4; i++) REG16(VDP2_CRAM + i * 0x20 + 4) = 0x8000;   // ombre noire (bit 15 : opaque)
-  v2w(0x02, 0x0001);                  // EXTEN : écran externe (carte MPEG) à la place de NBG1
-  v2w(0x20, 0x0003);                  // BGON : NBG0 et NBG1
-  v2w(0x00, 0x8011);                  // TVMD : affichage, 352 x 240
-}
-
-static void ecrit(int col, int lig, int pal, const char *t) {
-  volatile u16 *p = (volatile u16 *)(VDP2_VRAM + 0x4000 + (lig * 64 + col) * 2);
-  while (*t && col++ < COLONNES) {
-    char c = *t++;
-    if (c >= 'a' && c <= 'z') c -= 32;
-    if (c < 0x20 || c > 0x5F) c = '?';
-    *p++ = (u16)((pal << 12) | c);
-  }
-}
-
-static void efface_ligne(int lig) {
-  int i;
-  for (i = 0; i < 64; i++) REG16(VDP2_VRAM + 0x4000 + (lig * 64 + i) * 2) = 0;
-}
-
-static void efface_tout(void) {
-  int l;
-  for (l = 0; l < LIGNES; l++) efface_ligne(l);
-}
-
-// nombre sur n chiffres décimaux
+// nombre sur n chiffres décimaux (sans fin de chaîne)
 static void num(char *d, u32 v, int n) {
   while (n--) { d[n] = (char)('0' + v % 10); v /= 10; }
+}
+
+// boîte de message au milieu d'un écran de fond, sans retour
+static void message(const char *t) {
+  int w = gui_largeur(t, 2) + 40;
+  gui_fond(0, 0, L_ECRAN, H_ECRAN);
+  gui_arrondi(L_ECRAN / 2 - w / 2, 96, w, 44, 12, C_PANNEAU + 1);
+  gui_texte_ombre(L_ECRAN / 2 - w / 2 + 20, 111, t, C_BLANC, 2);
+  gui_maj(0, 0, L_ECRAN, H_ECRAN);
+  for (;;) attente_vblank();
 }
 
 // ---------------------------------------------------------------- manette (port 1)
@@ -396,34 +301,15 @@ static u32 p_boucle;           // liste de choix : lectures restantes de l'élé
 static u32 p_compte;           // attente : images restantes
 static u32 p_choix;            // liste de choix : numéro choisi
 
-static void ecran_arret(void) {
-  u32 t, l = 4;
-  char ligne[COLONNES + 1];
-  efface_tout();
-  ecrit(2, 1, JAUNE, "KRONOS VIDEO CD");
-  ecrit(19, 1, BLANC, album);
-  for (t = premiere + 1; t <= derniere && l < 24; t++, l++) {
-    u32 s = (piste_fin(t) - piste_fad(t)) / 75;
-    memset(ligne, ' ', sizeof(ligne));
-    memcpy(ligne, "PISTE ", 6);
-    num(ligne + 6, t - premiere, 2);   // numérotation du Video CD : piste 2 du disque = 1
-    num(ligne + 12, s / 60, 2);
-    ligne[14] = ':';
-    num(ligne + 15, s % 60, 2);
-    ligne[17] = 0;
-    ecrit(4, (int)l, t == choix ? JAUNE : BLANC, ligne);
-    if (t == choix) ecrit(2, (int)l, JAUNE, ">");
-  }
-  ecrit(2, 26, GRIS, "HAUT/BAS CHOIX   START LECTURE");
-  if (psd_taille) ecrit(2, 27, GRIS, "Y MENUS DU DISQUE");
-}
+static void ecran_accueil(void);
+static u32 ui_sig;              // contenu de l'interface affichée (0 : à redessiner)
 
 static void arreter(void) {
   arret_disque();
   commande(0xA000, 0x0000, 0, 0);               // affichage de la carte éteint
   mode = ARRET;
   if (choix < premiere + 1 || choix > derniere) choix = premiere + 1;
-  ecran_arret();
+  ecran_accueil();
 }
 
 static u32 debut;               // FAD de départ de la lecture en cours (piste ou chapitre)
@@ -435,7 +321,7 @@ static void lit_depuis(u32 t, u32 d) {
   debut = d;
   mode = PISTES;
   osd = 240;
-  efface_tout();
+  ui_sig = 0;
 }
 
 static void lit_piste(u32 t) { lit_depuis(t, piste_fad(t)); }
@@ -473,37 +359,6 @@ static int saute(int sens) {
   return 1;
 }
 
-static void ligne_temps(char *l, const char *quoi) {
-  memset(l, ' ', COLONNES);
-  memcpy(l, quoi, 8);
-  num(l + 13, temps / 60, 2);
-  l[15] = ':';
-  num(l + 16, temps % 60, 2);
-  memcpy(l + 21, en_pause ? "PAUSE  " : "LECTURE", 7);
-  l[28] = 0;
-}
-
-static void ecran_pistes(void) {
-  char l[COLONNES + 1], q[9] = "PISTE   ";
-  u32 nc, c = chapitre(&nc);
-  num(q + 6, piste - premiere, 2);
-  ligne_temps(l, q);
-  num(l + 9, derniere - premiere, 2);
-  l[8] = '/';
-  if (nc > 1) {   // chapitres : « CHAP 03/09 » après l'état
-    l[28] = ' ';
-    memcpy(l + 29, "CHAP   /  ", 10);
-    num(l + 34, c, 2);
-    num(l + 37, nc, 2);
-    l[39] = 0;
-  }
-  efface_ligne(26);
-  efface_ligne(27);
-  if (!osd && !en_pause) return;
-  ecrit(2, 26, BLANC, l);
-  ecrit(2, 27, GRIS, nc > 1 ? "START PAUSE  B ARRET  L/R CHAPITRE" : "START PAUSE  B ARRET  L/R PISTE");
-}
-
 // --- PBC
 static u32 ofs(u32 o) { return g16(psd + liste + o); }   // renvoi d'une liste (multiple de 8 octets)
 static int est_choix(void);
@@ -535,7 +390,7 @@ static void pbc_va(u32 o) {
   t = psd[liste];
   mode = PBC;
   osd = 240;
-  efface_tout();
+  ui_sig = 0;
   if (t == 0x10) { p_item = 0; pbc_liste_suivante(); }            // liste de lecture
   else if (t == 0x18 || t == 0x1A) {                               // liste de choix
     p_boucle = psd[liste + 17] & 0x7F;
@@ -577,57 +432,6 @@ static void pbc_avance(void) {
   }
   if (ofs(14) != 0xFFFF) pbc_va(ofs(14));                          // délai écoulé
   else p_compte = 0xFFFFFFFF;
-}
-
-static void ecran_pbc(int cache) {
-  char l[COLONNES + 1];
-  efface_ligne(25);
-  efface_ligne(26);
-  efface_ligne(27);
-  efface_ligne(28);
-  if (cache) return;
-  if (est_choix()) {
-    u32 bsn = psd[liste + 3], nos = psd[liste + 2];
-    memset(l, ' ', sizeof(l));
-    memcpy(l, "MENU   CHOIX <  >", 17);
-    num(l + 14, p_choix, 2);
-    if (nos) { l[19] = '('; num(l + 20, bsn, 2); l[22] = '-'; num(l + 23, bsn + nos - 1, 2); l[25] = ')'; }
-    l[26] = 0;
-    ecrit(2, 25, JAUNE, l);
-    ecrit(2, 26, GRIS, "HAUT/BAS CHOIX  A VALIDER  START DEFAUT");
-    ecrit(2, 27, GRIS, "B RETOUR  L/R PRECEDENT/SUIVANT");
-    ecrit(2, 28, GRIS, "X LISTE DES PISTES");
-    return;
-  }
-  if (!osd && !en_pause) return;
-  ligne_temps(l, "LECTURE ");
-  memcpy(l, "        ", 8);
-  ecrit(2, 26, BLANC, l);
-  ecrit(2, 27, GRIS, "START PAUSE  B RETOUR  L/R PRECEDENT/SUIVANT");
-  ecrit(2, 28, GRIS, "X LISTE DES PISTES");
-}
-
-static void pbc_touches(u16 nouveau) {
-  if (est_choix()) {
-    u32 bsn = psd[liste + 3], nos = psd[liste + 2];
-    if ((nouveau & B_HAUT) && p_choix + 1 < bsn + nos) p_choix++;
-    if ((nouveau & B_BAS) && p_choix > bsn) p_choix--;
-    if ((nouveau & B_A) && nos && p_choix >= bsn && p_choix < bsn + nos) { pbc_va(g16(psd + liste + 20 + 2 * (p_choix - bsn))); return; }
-    if (nouveau & B_START) {                                       // choix par défaut
-      u32 o = ofs(12);
-      if (o >= 0xFFFD && nos && p_choix >= bsn) o = g16(psd + liste + 20 + 2 * (p_choix - bsn));
-      pbc_va(o);
-      return;
-    }
-    if (nouveau & B_B) { pbc_va(o_retour()); return; }
-    if (nouveau & B_L) { pbc_va(o_prec()); return; }
-    if (nouveau & B_R) { pbc_va(o_suiv()); return; }
-    return;
-  }
-  if ((nouveau & (B_START | B_A)) && phase == P_JOUE) pause(!en_pause);
-  if (nouveau & B_B) { pbc_va(o_retour()); return; }
-  if (nouveau & (B_L | B_GAUCHE)) { pbc_va(o_prec()); return; }
-  if (nouveau & (B_R | B_DROITE)) { pbc_va(o_suiv()); return; }
 }
 
 // ---------------------------------------------------------------- Photo CD
@@ -702,19 +506,6 @@ static int photocd_lit_liste(void) {
   return n_photos > 0;
 }
 
-static void affichage_photo(void) {
-  u32 i;
-  v2w(0x02, 0x0000);                  // EXTEN : pas d'écran externe
-  v2w(0x28, 0x3200);                  // CHCTLA : NBG1 en image point par point, 512 x 256, 32 768 couleurs
-  v2w(0x3C, 0x0020);                  // MPOFN : image de NBG1 en VRAM 40000H
-  v2w(0x18, 0x5555); v2w(0x1A, 0xFFFF);   // CYCB0, CYCB1 : quatre accès de NBG1 par banque
-  v2w(0x1C, 0x5555); v2w(0x1E, 0xFFFF);
-  v2w(0xAC, 0x0001);                  // couleur de fond déplacée en 3FFFEH (fin de la banque A1)
-  v2w(0xAE, 0xFFFF);
-  REG16(VDP2_VRAM + 0x3FFFE) = 0;
-  for (i = 0; i < 512 * 256; i++) REG16(VDP2_VRAM + 0x40000 + i * 2) = 0;
-}
-
 static u16 ycc_rvb(int Y, int c1, int c2) {
   // PhotoYCC vers RVB (Kodak) : L = 1,3584 Y ; C1 = 2,2179 (c1 - 156) ; C2 = 1,8215 (c2 - 137) ;
   // R = L + C2, V = L - 0,194 C1 - 0,509 C2, B = L + C1 ; en entiers sur 256
@@ -735,7 +526,7 @@ static u16 ycc_point(u32 x, u32 y) {
 // Image n : Base/4 réduite pour tenir en 352 x 240 (paysage : 352 x 234 ; portrait : 160 x 240)
 static int montre_photo(u32 n) {
   u32 x, y, rot, w, h;
-  volatile u16 *bm = (volatile u16 *)(VDP2_VRAM + 0x40000);
+  volatile u16 *bm = (volatile u16 *)0x25E40000;   // image de NBG1 en VRAM 40000H
   if (!lit_secteurs(photos[n] + 1, 1, (u32 *)secteur)) return 0;
   rot = ((const u8 *)secteur)[0x602] & 3;
   if (!lit_secteurs(photos[n] + 23, (BASE4 + 2047) / 2048, ycc)) return 0;
@@ -757,54 +548,288 @@ static int montre_photo(u32 n) {
   return 1;
 }
 
-static void osd_photo(u32 n, int diapo, int visible) {
-  char l[COLONNES + 1];
-  efface_ligne(1);
-  efface_ligne(27);
-  efface_ligne(28);
-  if (!visible) return;
-  memset(l, ' ', sizeof(l));
-  memcpy(l, "PHOTO ", 6);
-  num(l + 6, n + 1, 3);
-  l[9] = '/';
-  num(l + 10, n_photos, 3);
-  if (diapo) memcpy(l + 16, "DIAPORAMA", 9);
-  l[25] = 0;
-  ecrit(2, 27, BLANC, l);
-  ecrit(2, 28, GRIS, "L/R PHOTO  START DIAPORAMA  C INFOS");
+// ---------------------------------------------------------------- interface : barre de boutons
+// Barre en bas de l'écran (boutons de 30 x 30, celui qui a le curseur en orange, son nom au-dessus) et
+// panneau d'informations en haut à gauche, sur des panneaux translucides. Ils apparaissent à chaque
+// touche et s'effacent au bout de 4 s pendant la lecture (C : toujours, ou jamais).
+enum { A_RIEN, A_PREC, A_LECTURE, A_ARRET, A_SUIV, A_LISTE, A_MENUS, A_RETOUR, A_VALIDE, A_MOINS, A_PLUS,
+       A_DIAPO, A_INFO, A_PHOTO_PREC, A_PHOTO_SUIV };
+typedef struct { u8 icone, action; const char *nom; } Bouton;
+static Bouton barre[8];
+static int n_barre, focus;
+#define BARRE_Y 198
+
+static void bouton(u8 icone, u8 action, const char *nom) {
+  if (n_barre < 8) { barre[n_barre].icone = icone; barre[n_barre].action = action; barre[n_barre].nom = nom; n_barre++; }
+}
+static void barre_debut(void) { n_barre = 0; }
+static void barre_fin(int defaut) {   // curseur sur l'action par défaut si le curseur n'a pas de sens
+  int i;
+  if (focus >= n_barre) focus = 0;
+  if (defaut >= 0) for (i = 0; i < n_barre; i++) if (barre[i].action == defaut) { focus = i; break; }
+}
+
+static void dessine_barre(void) {
+  int w = n_barre * 38 - 8, x0 = (L_ECRAN - w) / 2, i, lw;
+  const char *nom;
+  if (!n_barre) return;
+  gui_arrondi(x0 - 10, BARRE_Y - 6, w + 20, 42, 12, C_PANNEAU + 2);
+  for (i = 0; i < n_barre; i++) gui_bouton(x0 + i * 38, BARRE_Y, barre[i].icone, i == focus);
+  nom = barre[focus].nom;
+  lw = gui_largeur(nom, 1);
+  gui_arrondi(L_ECRAN / 2 - lw / 2 - 8, BARRE_Y - 24, lw + 16, 15, 6, C_PANNEAU + 4);
+  gui_texte(L_ECRAN / 2 - lw / 2, BARRE_Y - 20, nom, C_BLANC, 1);
+}
+
+// panneau d'informations : une ligne de texte, puis une icône et de grands chiffres
+static void panneau(const char *haut, int icone, const char *chiffres, const char *apres) {
+  int w = 72 + gui_largeur(haut, 1);
+  int wc = 46;
+  const char *c;
+  for (c = chiffres; *c; c++) wc += *c == ':' ? 7 : 17;
+  if (apres) wc += 6 + gui_largeur(apres, 1);
+  if (wc + 14 > w) w = wc + 14;
+  gui_arrondi(10, 10, w, 52, 12, C_PANNEAU + 2);
+  gui_texte(22, 17, haut, C_GRIS_C, 1);
+  if (icone >= 0) gui_icone(icone, 32, 42, C_ORANGE);
+  {
+    int x = 48 + gui_chiffres(48, 29, chiffres, C_BLANC);
+    if (apres) gui_texte(x + 4, 46, apres, C_GRIS_C, 1);
+  }
+}
+
+static void deux(char *d, u32 v) { num(d, v, 2); d[2] = 0; }
+static void horloge(char *d, u32 s) {   // m:ss ou h:mm:ss
+  if (s >= 3600) { num(d, s / 3600, 1); d[1] = ':'; num(d + 2, (s / 60) % 60, 2); d[4] = ':'; num(d + 5, s % 60, 2); d[7] = 0; }
+  else { num(d, s / 60, 2); d[2] = ':'; num(d + 3, s % 60, 2); d[5] = 0; }
+}
+
+// ---------------------------------------------------------------- écran d'accueil (liste des pistes)
+static int haut_cartes;            // première rangée affichée
+
+static void aide(int x, int y, int icone, const char *touche, const char *texte) {
+  gui_arrondi(x, y, 22, 22, 6, C_TOUCHE + 1);
+  gui_texte(x + 8, y + 8, touche, C_BLANC, 1);
+  (void)icone;
+  gui_texte_ombre(x + 28, y + 8, texte, C_GRIS_C, 1);
+}
+
+static void ecran_accueil(void) {
+  int n = (int)(derniere - premiere), sel = (int)(choix - premiere - 1), k;
+  char tx[12];
+  gui_fond(0, 0, L_ECRAN, H_ECRAN);
+  gui_disque(28, 24, 13, C_GRIS_C);
+  gui_disque(28, 24, 11, C_BLEU_C);
+  gui_disque(28, 24, 4, C_GRIS_C);
+  gui_disque(28, 24, 2, C_FOND + 4);
+  gui_texte_ombre(50, 13, "VIDEO CD", C_BLANC, 2);
+  gui_texte_ombre(50, 30, album, C_GRIS_C, 1);
+  num(tx, (u32)n, 2); tx[2] = 0;
+  gui_texte_ombre(L_ECRAN - 14 - gui_largeur(n > 1 ? "XX PISTES" : "XX PISTE", 1), 18, tx, C_JAUNE, 1);
+  gui_texte_ombre(L_ECRAN - 14 - gui_largeur(n > 1 ? " PISTES" : " PISTE", 1), 18, n > 1 ? " PISTES" : " PISTE", C_GRIS_C, 1);
+  if (sel / 4 < haut_cartes) haut_cartes = sel / 4;
+  if (sel / 4 >= haut_cartes + 3) haut_cartes = sel / 4 - 2;
+  for (k = 0; k < 12; k++) {
+    int idx = haut_cartes * 4 + k, x = 12 + (k % 4) * 84, y = 50 + (k / 4) * 46, f = idx == sel;
+    u32 t = premiere + 1 + (u32)idx, d;
+    if (idx >= n) break;
+    d = (piste_fin(t) - piste_fad(t)) / 75;
+    gui_arrondi(x + 1, y + 2, 78, 40, 8, C_OMBRE);
+    gui_arrondi_degrade(x, y, 78, 40, 8, f ? C_FOCUS : C_CARTE, 8);
+    gui_cadre(x, y, 78, 40, 8, f ? C_JAUNE : C_GRIS_F);
+    gui_texte(x + 7, y + 6, "PISTE", f ? C_NOIR : C_GRIS_C, 1);
+    deux(tx, t - premiere);
+    gui_texte(x + 7, y + 18, tx, f ? C_NOIR : C_BLANC, 2);
+    horloge(tx, d);
+    gui_texte(x + 71 - gui_largeur(tx, 1), y + 27, tx, f ? C_NOIR : C_GRIS_C, 1);
+  }
+  if (haut_cartes > 0) gui_icone(I_HAUT, L_ECRAN / 2, 44, C_GRIS_C);
+  if ((haut_cartes + 3) * 4 < n) gui_icone(I_BAS, L_ECRAN / 2, 192, C_GRIS_C);
+  gui_rect(12, 205, L_ECRAN - 24, 1, C_FOND + 20);
+  aide(14, 212, I_LECTURE, "A", "LIRE");
+  aide(86, 212, I_DROITE, "+", "CHOISIR");
+  if (psd_taille) aide(178, 212, I_LISTE, "Y", "MENUS DU DISQUE");
+  gui_maj(0, 0, L_ECRAN, H_ECRAN);
+  ui_sig = 0;
+}
+
+// ---------------------------------------------------------------- interface pendant la lecture
+static int infos_toujours;         // C : informations toujours affichées
+
+static void barre_lecture(void) {
+  barre_debut();
+  if (mode == PBC && est_choix()) {
+    bouton(I_GAUCHE, A_MOINS, "CHOIX PRECEDENT");
+    bouton(I_VALIDE, A_VALIDE, "VALIDER LE CHOIX");
+    bouton(I_DROITE, A_PLUS, "CHOIX SUIVANT");
+    bouton(I_RETOUR, A_RETOUR, "RETOUR");
+    bouton(I_LISTE, A_LISTE, "LISTE DES PISTES");
+    barre_fin(-1);
+    return;
+  }
+  bouton(I_PRECEDENT, A_PREC, mode == PBC ? "PRECEDENT" : "CHAPITRE PRECEDENT");
+  bouton(en_pause ? I_LECTURE : I_PAUSE, A_LECTURE, en_pause ? "LECTURE" : "PAUSE");
+  bouton(mode == PBC ? I_RETOUR : I_ARRET, mode == PBC ? A_RETOUR : A_ARRET, mode == PBC ? "RETOUR" : "ARRET");
+  bouton(I_SUIVANT, A_SUIV, mode == PBC ? "SUIVANT" : "CHAPITRE SUIVANT");
+  bouton(I_LISTE, A_LISTE, "LISTE DES PISTES");
+  if (mode == PISTES && psd_taille) bouton(I_DISQUE, A_MENUS, "MENUS DU DISQUE");
+  barre_fin(-1);
+}
+
+static u32 signature_lecture(int visible) {
+  u32 nc = 0, c = mode == PISTES ? chapitre(&nc) : 0;
+  return 0x80000000u | ((u32)visible << 30) | ((u32)focus << 26) | ((u32)en_pause << 25) | ((u32)(mode == PBC) << 24)
+         | ((u32)(mode == PBC && est_choix()) << 23) | ((p_choix & 0x7F) << 16) | ((c & 0x3F) << 10) | (temps & 0x3FF)
+         | (piste << 12);
+}
+
+static void interface_lecture(void) {
+  int visible = osd || en_pause || infos_toujours;
+  u32 sig = signature_lecture(visible);
+  if (sig == ui_sig) return;
+  ui_sig = sig;
+  gui_efface(0, 0, L_ECRAN, H_ECRAN);
+  if (visible) {
+    char haut[32], ch[12];
+    barre_lecture();
+    if (mode == PBC && est_choix()) {
+      u32 bsn = psd[liste + 3], nos = psd[liste + 2];
+      memcpy(haut, "MENU   CHOIX   -  ", 19);
+      num(haut + 13, bsn, 2); num(haut + 16, bsn + (nos ? nos - 1 : 0), 2); haut[18] = 0;
+      deux(ch, p_choix);
+      panneau(haut, I_LISTE, ch, 0);
+    } else {
+      u32 nc = 0, c = mode == PISTES ? chapitre(&nc) : 0;
+      memcpy(haut, "PISTE   /  ", 12);
+      num(haut + 6, piste - premiere, 2); num(haut + 9, derniere - premiere, 2);
+      if (mode == PBC) memcpy(haut, "LECTURE", 8);
+      if (nc > 1) { memcpy(haut + 11, "   CHAPITRE   /  ", 18); num(haut + 23, c, 2); num(haut + 26, nc, 2); }
+      horloge(ch, temps);
+      panneau(haut, en_pause ? I_PAUSE : I_LECTURE, ch, 0);
+    }
+    dessine_barre();
+  }
+  gui_maj(0, 0, L_ECRAN, H_ECRAN);
+}
+
+// action d'un bouton de la barre
+static void action(int a) {
+  switch (a) {
+    case A_LECTURE: if (mode != PBC || phase == P_JOUE) pause(!en_pause); break;
+    case A_ARRET: choix = piste; arreter(); break;
+    case A_LISTE: choix = mode == PISTES ? piste : premiere + 1; arreter(); break;
+    case A_MENUS: if (psd_taille) pbc_va(0); break;
+    case A_PREC:
+      if (mode == PBC) pbc_va(o_prec());
+      else if (!saute(-1)) lit_piste((position() < debut + 225 && piste > premiere + 1) ? piste - 1 : piste);
+      break;
+    case A_SUIV:
+      if (mode == PBC) pbc_va(o_suiv());
+      else if (!saute(1) && piste < derniere) lit_piste(piste + 1);
+      break;
+    case A_RETOUR: pbc_va(o_retour()); break;
+    case A_MOINS: { u32 bsn = psd[liste + 3]; if (p_choix > bsn) p_choix--; break; }
+    case A_PLUS: { u32 bsn = psd[liste + 3], nos = psd[liste + 2]; if (p_choix + 1 < bsn + nos) p_choix++; break; }
+    case A_VALIDE: {
+      u32 bsn = psd[liste + 3], nos = psd[liste + 2];
+      if (nos && p_choix >= bsn && p_choix < bsn + nos) pbc_va(g16(psd + liste + 20 + 2 * (p_choix - bsn)));
+      break;
+    }
+    default: break;
+  }
+}
+
+// Touches pendant la lecture : la croix déplace le curseur de la barre (haut et bas changent le
+// numéro d'un menu), A actionne le bouton choisi ; raccourcis : START lecture et pause (choix par
+// défaut dans un menu), L/R précédent et suivant, B arrêt ou retour, X liste des pistes, Y menus du
+// disque, C informations toujours affichées ou non. Quand la barre est cachée, la première touche
+// la fait revenir (sauf les raccourcis, qui agissent tout de suite).
+static void touches_lecture(u16 nouveau) {
+  int visible = osd || en_pause || infos_toujours;
+  if (!nouveau) return;
+  osd = 240;
+  if (nouveau & B_C) { infos_toujours = !infos_toujours; return; }
+  if (nouveau & B_X) { action(A_LISTE); return; }
+  if ((nouveau & B_Y) && mode == PISTES) { action(A_MENUS); return; }
+  if (nouveau & B_START) {
+    if (mode == PBC && est_choix()) {
+      u32 o = ofs(12), bsn = psd[liste + 3], nos = psd[liste + 2];
+      if (o >= 0xFFFD && nos && p_choix >= bsn) o = g16(psd + liste + 20 + 2 * (p_choix - bsn));
+      pbc_va(o);
+    } else action(A_LECTURE);
+    return;
+  }
+  if (nouveau & B_L) { action(A_PREC); return; }
+  if (nouveau & B_R) { action(A_SUIV); return; }
+  if (nouveau & B_B) { action(mode == PBC ? A_RETOUR : A_ARRET); return; }
+  if (mode == PBC && est_choix()) {
+    if (nouveau & B_HAUT) { action(A_PLUS); return; }
+    if (nouveau & B_BAS) { action(A_MOINS); return; }
+  }
+  if (!visible) return;                     // la touche fait revenir la barre
+  barre_lecture();
+  if ((nouveau & B_GAUCHE) && focus > 0) focus--;
+  if ((nouveau & B_DROITE) && focus + 1 < n_barre) focus++;
+  if (nouveau & B_A) action(barre[focus].action);
+}
+
+// ---------------------------------------------------------------- Photo CD : interface
+static void interface_photo(u32 n, int diapo, int visible, int chargement) {
+  char haut[24], ch[8];
+  gui_efface(0, 0, L_ECRAN, H_ECRAN);
+  if (visible) {
+    memcpy(haut, "PHOTO CD   SUR    ", 19);
+    num(haut + 15, n_photos, 3); haut[18] = 0;
+    num(ch, n + 1, 3); ch[3] = 0;
+    panneau(chargement ? "CHARGEMENT..." : haut, I_PHOTO, ch, 0);
+    barre_debut();
+    bouton(I_GAUCHE, A_PHOTO_PREC, "PHOTO PRECEDENTE");
+    bouton(diapo ? I_PAUSE : I_DIAPO, A_DIAPO, diapo ? "ARRETER LE DIAPORAMA" : "DIAPORAMA");
+    bouton(I_DROITE, A_PHOTO_SUIV, "PHOTO SUIVANTE");
+    bouton(I_INFO, A_INFO, "MASQUER LES INFORMATIONS");
+    barre_fin(-1);
+    dessine_barre();
+  }
+  gui_maj(0, 0, L_ECRAN, H_ECRAN);
 }
 
 static void photocd(void) {
   u16 avant = 0xFFFF, b, nouveau;
-  u32 n = 0, compte = 0, osd_n = 180;
-  int diapo = 0, cache = 0;
-  efface_tout();
-  ecrit(2, 1, JAUNE, "KRONOS PHOTO CD");
-  if (!photocd_lit_liste()) {
-    ecrit(2, 4, BLANC, "PAS D'IMAGE");
-    for (;;) attente_vblank();
-  }
-  affichage_photo();
+  u32 n = 0, compte = 0, osd_n = 240;
+  int diapo = 0, cache = 0, change = 1;
+  gui_photo(1);
+  if (!photocd_lit_liste()) message("PAS DE PHOTO");
+  focus = 2;
   for (;;) {
-    efface_ligne(27);
-    ecrit(2, 27, GRIS, "CHARGEMENT");
-    if (!montre_photo(n)) { ecrit(2, 27, BLANC, "IMAGE ILLISIBLE"); }
+    interface_photo(n, diapo, !cache, 1);
+    if (!montre_photo(n)) message("PHOTO ILLISIBLE");
     compte = 0;
-    osd_n = 180;
-    osd_photo(n, diapo, !cache);
+    change = 1;
     for (;;) {
+      int vis;
       attente_vblank();
       b = manette();
       nouveau = (u16)(b & ~avant);
       avant = b;
-      if (nouveau) osd_n = 180;
-      if (nouveau & (B_R | B_DROITE)) { n = (n + 1) % n_photos; break; }
-      if (nouveau & (B_L | B_GAUCHE)) { n = (n + n_photos - 1) % n_photos; break; }
-      if (nouveau & (B_START | B_A)) { diapo = !diapo; compte = 0; }
+      if (nouveau) { if (!osd_n && !cache) change = 1; osd_n = 240; }
+      if (nouveau & (B_R | B_DROITE | B_L | B_GAUCHE | B_A | B_START | B_C)) change = 1;
       if (nouveau & B_C) cache = !cache;
+      if (nouveau & B_R) { n = (n + 1) % n_photos; break; }
+      if (nouveau & B_L) { n = (n + n_photos - 1) % n_photos; break; }
+      if (nouveau & B_START) { diapo = !diapo; compte = 0; }
+      if (nouveau & B_GAUCHE && focus > 0) focus--;
+      if (nouveau & B_DROITE && focus < 3) focus++;
+      if (nouveau & B_A) {
+        int a = barre[focus].action;
+        if (a == A_PHOTO_PREC) { n = (n + n_photos - 1) % n_photos; break; }
+        if (a == A_PHOTO_SUIV) { n = (n + 1) % n_photos; break; }
+        if (a == A_DIAPO) { diapo = !diapo; compte = 0; }
+        if (a == A_INFO) cache = 1;
+      }
       if (diapo && ++compte >= 300) { n = (n + 1) % n_photos; break; }   // diaporama : 5 s par photo
-      if (osd_n) osd_n--;
-      osd_photo(n, diapo, !cache && (osd_n || !diapo));
+      if (osd_n && diapo && --osd_n == 0) change = 1;
+      vis = !cache && (osd_n || !diapo);
+      if (change) { interface_photo(n, diapo, vis, 0); change = 0; }
     }
   }
 }
@@ -814,12 +839,8 @@ void principal(void) {
   u32 i;
   REG32(0x25FE00A0) = 0xFFFFFFFF;               // SCU : interruptions masquées (attente active)
   REG16(0x25C00000) = 0x8000;                   // VDP1 : liste de commandes vide (fin)
-  affichage();
-  ecrit(2, 1, JAUNE, "KRONOS VIDEO CD");
-  if (!lit_toc()) {
-    ecrit(2, 4, BLANC, "DISQUE ILLISIBLE");
-    for (;;) attente_vblank();
-  }
+  gui_init();
+  if (!lit_toc()) message("DISQUE ILLISIBLE");
   // Photo CD (signature du secteur 0, comme le module) ou Video CD
   if (lit_secteur(150)) {
     static const char sig[] = "PPPPHHHHOOOOTTTTOOOO____CCCCDDDD";
@@ -827,55 +848,45 @@ void principal(void) {
     for (i = 0; i < 32 && d[i] == (u8)sig[i]; i++) {}
     if (i == 32) photocd();
   }
-  if (!lit_fichiers_vcd()) {
-    ecrit(2, 4, BLANC, "DISQUE ILLISIBLE");
-    for (;;) attente_vblank();
-  }
+  if (!lit_fichiers_vcd()) message("DISQUE ILLISIBLE");
   choix = premiere + 1;
-  if (choix > derniere) {
-    ecrit(2, 4, BLANC, "PAS DE PISTE VIDEO");
-    for (;;) attente_vblank();
-  }
+  if (choix > derniere) message("PAS DE PISTE VIDEO");
   // départ d'elle-même, comme un lecteur de salon : menus du disque (liste 1, au début de PSD.VCD) s'il
   // y en a, sinon première piste
+  focus = 1;
   if (psd_taille) pbc_va(0); else lit_piste(choix);
   for (;;) {
     attente_vblank();
     b = manette();
     nouveau = (u16)(b & ~avant);
     avant = b;
-    if (nouveau) osd = 240;
-    if (nouveau & B_C) osd = osd ? 0 : 0x7FFFFFFF;
     if (mode == ARRET) {
-      if (nouveau & (B_HAUT | B_GAUCHE | B_L)) { if (choix > premiere + 1) choix--; ecran_arret(); }
-      if (nouveau & (B_BAS | B_DROITE | B_R)) { if (choix < derniere) choix++; ecran_arret(); }
-      if (nouveau & (B_START | B_A)) lit_piste(choix);
+      int sel = (int)(choix - premiere - 1), n = (int)(derniere - premiere), avant_sel = sel;
+      if (nouveau & B_GAUCHE) sel--;
+      if (nouveau & B_DROITE) sel++;
+      if (nouveau & B_HAUT) sel -= 4;
+      if (nouveau & B_BAS) sel += 4;
+      if (nouveau & B_L) sel = 0;
+      if (nouveau & B_R) sel = n - 1;
+      if (sel < 0) sel = 0;
+      if (sel >= n) sel = n - 1;
+      choix = premiere + 1 + (u32)sel;
+      if (sel != avant_sel) ecran_accueil();
+      if (nouveau & (B_START | B_A)) { focus = 1; lit_piste(choix); }
       else if ((nouveau & B_Y) && psd_taille) pbc_va(0);
       continue;
     }
+    touches_lecture(nouveau);
+    if (mode == ARRET) continue;
     if (mode == PBC) {
-      if (nouveau & B_X) { pbc_fin(); continue; }
-      pbc_touches(nouveau);
-      if (mode != PBC) continue;
       if (phase == P_JOUE && suit_lecture()) pbc_avance();
       else if (phase == P_ATTENTE && p_compte != 0xFFFFFFFF && (p_compte == 0 || --p_compte == 0)) pbc_avance();
-      if (mode == PBC) ecran_pbc(osd == 0 && !est_choix());
-      if (osd && osd != 0x7FFFFFFF) osd--;
-      continue;
-    }
-    // piste par piste
-    if (nouveau & (B_START | B_A)) pause(!en_pause);
-    if (nouveau & B_B) { choix = piste; arreter(); continue; }
-    // L/R : chapitre précédent ou suivant dans la piste, sinon piste précédente ou suivante
-    if (nouveau & (B_R | B_DROITE)) { if (!saute(1) && piste < derniere) lit_piste(piste + 1); }
-    if (nouveau & (B_L | B_GAUCHE)) {
-      if (!saute(-1)) lit_piste((position() < debut + 225 && piste > premiere + 1) ? piste - 1 : piste);
-    }
-    if (suit_lecture()) {
+    } else if (suit_lecture()) {
       if (piste < derniere) lit_piste(piste + 1);
-      else { choix = premiere + 1; arreter(); continue; }
+      else { choix = premiere + 1; arreter(); }
     }
-    if (osd && osd != 0x7FFFFFFF) osd--;
-    ecran_pistes();
+    if (mode == ARRET) continue;
+    if (osd) osd--;
+    interface_lecture();
   }
 }

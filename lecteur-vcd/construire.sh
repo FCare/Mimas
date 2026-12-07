@@ -21,7 +21,8 @@ CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -fno-str
 # lecteur : chargé en 0x06040000
 "${SH_ELF}gcc" $CFLAGS -c "$ici/crt0.s" -o "$t/crt0.o"
 "${SH_ELF}gcc" $CFLAGS -c "$ici/lecteur.c" -o "$t/lecteur.o"
-"${SH_ELF}gcc" $CFLAGS -Wl,--gc-sections -T "$ici/lecteur.ld" -o "$t/lecteur.elf" "$t/crt0.o" "$t/lecteur.o" -lgcc
+"${SH_ELF}gcc" $CFLAGS -c "$ici/gui.c" -o "$t/gui.o"
+"${SH_ELF}gcc" $CFLAGS -Wl,--gc-sections -T "$ici/lecteur.ld" -o "$t/lecteur.elf" "$t/crt0.o" "$t/lecteur.o" "$t/gui.o" -lgcc
 "${SH_ELF}objcopy" -O binary "$t/lecteur.elf" "$t/lecteur.bin"
 pages=$(( ($(stat -c %s "$t/lecteur.bin") + 2047) / 2048 ))
 
