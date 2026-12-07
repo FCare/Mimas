@@ -523,6 +523,7 @@ static int LoadBinCue(const char *cuefilename, FILE *iso_file)
    FILE *trackfp = NULL;
    int trackfp_size = 0;
    int fad = 150;
+   int base = 150;   /* FAD du premier secteur du fichier en cours, sans les PREGAP (silences hors fichier) */
 
 	memset(trk, 0, sizeof(trk));
    disc.session = (session_info_struct*)calloc(1, sizeof(session_info_struct));
@@ -572,6 +573,7 @@ static int LoadBinCue(const char *cuefilename, FILE *iso_file)
            trk[track_num-1].fad_end = trk[track_num-1].fad_start+(trk[track_num-1].file_size-trk[track_num-1].file_offset)/trk[track_num-1].sector_size;
            fad = trk[track_num-1].fad_end;
          }
+         base = fad - (int)pregap;
          continue;
       }
 
@@ -610,7 +612,9 @@ static int LoadBinCue(const char *cuefilename, FILE *iso_file)
          if (indexnum == 1)
          {
             // Update toc entry
-            fad += MSF_TO_FAD(min, sec, frame) + pregap;
+            /* temps de l'INDEX : depuis le début du fichier (un seul fichier pour plusieurs pistes
+               compris) ; les PREGAP s'ajoutent */
+            fad = base + MSF_TO_FAD(min, sec, frame) + pregap;
             trk[track_num-1].fad_start = fad;
             trk[track_num-1].file_offset = MSF_TO_FAD(min, sec, frame) * trk[track_num-1].sector_size;
             CDLOG("Start[%d] %d\n", track_num, trk[track_num-1].fad_start);
@@ -821,6 +825,7 @@ static int LoadBinCueInZip(const char *filename, FILE *fp)
    char *trackfp = NULL;
    int trackfp_size = 0;
    int fad = 150;
+   int base = 150;   /* FAD du premier secteur du fichier en cours, sans les PREGAP (silences hors fichier) */
    int pos;
 
    JZEndRecord* endRecord = (JZEndRecord*)calloc(1, sizeof(JZEndRecord));
@@ -888,6 +893,7 @@ static int LoadBinCueInZip(const char *filename, FILE *fp)
            trk[track_num-1].fad_end = trk[track_num-1].fad_start+(trk[track_num-1].file_size-trk[track_num-1].file_offset)/trk[track_num-1].sector_size;
            fad = trk[track_num-1].fad_end;
          }
+         base = fad - (int)pregap;
          continue;
       }
 
@@ -929,7 +935,9 @@ static int LoadBinCueInZip(const char *filename, FILE *fp)
          if (indexnum == 1)
          {
             // Update toc entry
-            fad += MSF_TO_FAD(min, sec, frame) + pregap;
+            /* temps de l'INDEX : depuis le début du fichier (un seul fichier pour plusieurs pistes
+               compris) ; les PREGAP s'ajoutent */
+            fad = base + MSF_TO_FAD(min, sec, frame) + pregap;
             trk[track_num-1].fad_start = fad;
             trk[track_num-1].file_offset = MSF_TO_FAD(min, sec, frame) * trk[track_num-1].sector_size;
             CDLOG("Start[%d] %d\n", track_num, trk[track_num-1].fad_start);
