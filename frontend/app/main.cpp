@@ -132,6 +132,24 @@ struct App {
     update_title();
   }
 
+  // Taille de la fenêtre bornée par la partie utilisable de son écran. Sans borne, un
+  // redimensionnement (ou une taille enregistrée) plus grand que l'écran donnait une fenêtre que le
+  // compositeur ne montrait qu'en partie : ImGui cadrait le jeu sur la taille demandée et l'image
+  // sortait de l'écran. Rappelée quand la fenêtre change d'écran.
+  void limit_window_to_display() {
+    SDL_Rect r{};
+    const SDL_DisplayID id = SDL_GetDisplayForWindow(window);
+    if (!id || !SDL_GetDisplayUsableBounds(id, &r) || r.w <= 0 || r.h <= 0) return;
+    // La bordure et la barre de titre du gestionnaire de fenêtres ne comptent pas dans la taille.
+    int top = 0, left = 0, bottom = 0, right = 0;
+    SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right);
+    const int max_w = std::max(320, r.w - left - right), max_h = std::max(240, r.h - top - bottom);
+    SDL_SetWindowMaximumSize(window, max_w, max_h);
+    int w = 0, h = 0;
+    SDL_GetWindowSize(window, &w, &h);
+    if (!fullscreen && (w > max_w || h > max_h)) SDL_SetWindowSize(window, std::min(w, max_w), std::min(h, max_h));
+  }
+
   void show_notice(const std::string& message) {
     notice = message;
     notice_until = SDL_GetTicksNS() + 4000000000ull;
@@ -482,6 +500,9 @@ struct App {
       case SDL_EVENT_DROP_FILE:
         if (e.drop.data) start_game(e.drop.data);
         break;
+      case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        limit_window_to_display();
+        break;
       case SDL_EVENT_WINDOW_RESIZED:
         if (!fullscreen) settings.window_w = e.window.data1, settings.window_h = e.window.data2;
         break;
@@ -514,6 +535,9 @@ int main(int argc, char** argv) {
   // Test : capture de la fenêtre après N images d'émulation, puis sortie.
   unsigned capture_after = 0;
   std::string capture_path;
+  // Test : la fenêtre passe à la taille LxH à l'image N (--resize-at N LxH), comme un redimensionnement à la souris.
+  unsigned resize_at = 0;
+  int resize_w = 0, resize_h = 0;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--bios" && i + 1 < argc) app.settings.bios_path = argv[++i];
@@ -524,6 +548,10 @@ int main(int argc, char** argv) {
     else if (a == "--quit-after" && i + 1 < argc) app.quit_after = static_cast<unsigned>(std::atoi(argv[++i]));
     else if (a == "--fps-from" && i + 1 < argc) app.fps_from = static_cast<unsigned>(std::atoi(argv[++i]));
     else if (a == "--manettes") app.show_input = true;  // ouvre le réglage des manettes au démarrage
+    else if (a == "--resize-at" && i + 2 < argc) {
+      resize_at = static_cast<unsigned>(std::atoi(argv[++i]));
+      std::sscanf(argv[++i], "%dx%d", &resize_w, &resize_h);
+    }
     else if (a == "--capture" && i + 2 < argc) capture_after = static_cast<unsigned>(std::atoi(argv[++i])), capture_path = argv[++i];
     else if (a[0] != '-') app.game_path = a;
   }
@@ -546,6 +574,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "erreur : fenêtre : %s\n", SDL_GetError());
     return 1;
   }
+  app.limit_window_to_display();
   trace("fenêtre créée");
   kronos::VkDisplay vk_display;
   IMGUI_CHECKVERSION();
@@ -588,6 +617,11 @@ int main(int argc, char** argv) {
     while (SDL_PollEvent(&e)) app.handle_event(e);
     app.poll_dialog();
 
+    if (resize_at && app.total_frames >= resize_at && resize_w > 0 && resize_h > 0) {
+      SDL_SetWindowSize(app.window, resize_w, resize_h);
+      SDL_SyncWindow(app.window);
+      resize_at = 0;
+    }
     app.vk->set_no_vsync(app.no_vsync());
     app.vk->new_frame();
     ImGui_ImplSDL3_NewFrame();

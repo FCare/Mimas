@@ -21,6 +21,7 @@ struct VkDisplay::Impl {
   VkSampler sampler = VK_NULL_HANDLE;
   ImGui_ImplVulkanH_Window wd;
   bool rebuild = false;
+  int built_w = 0, built_h = 0;  // taille de fenêtre (en pixels) pour laquelle la chaîne d'images a été faite
   uint32_t min_images = 2;
   VkImageView cached_view = VK_NULL_HANDLE;
   unsigned cached_w = 0, cached_h = 0;
@@ -48,6 +49,8 @@ struct VkDisplay::Impl {
     ImGui_ImplVulkanH_CreateOrResizeWindow(instance, gpu, device, &wd, family, nullptr, w, h, min_images,
                                            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     wd.FrameIndex = 0;
+    built_w = w;
+    built_h = h;
     rebuild = false;
   }
 };
@@ -120,6 +123,8 @@ bool VkDisplay::init(SDL_Window* window, std::string* error) {
   SDL_GetWindowSizeInPixels(window, &w, &h);
   ImGui_ImplVulkanH_CreateOrResizeWindow(d.instance, d.gpu, d.device, &d.wd, d.family, nullptr, w, h, d.min_images,
                                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+  d.built_w = w;
+  d.built_h = h;
 
   ImGui_ImplSDL3_InitForVulkan(window);
   ImGui_ImplVulkan_InitInfo ii{};
@@ -192,6 +197,13 @@ const char* VkDisplay::present_mode_name() const {
 }
 
 void VkDisplay::new_frame() {
+  // La chaîne d'images suit la taille de la fenêtre. Sous Wayland, le présentateur ne rend ni
+  // VK_ERROR_OUT_OF_DATE_KHR ni VK_SUBOPTIMAL_KHR quand la fenêtre change de taille : la chaîne
+  // gardait l'ancienne taille alors qu'ImGui (et le cadrage du jeu dans draw_game) prenait la
+  // nouvelle, et l'image du jeu sortait de la fenêtre en l'agrandissant.
+  int w = 0, h = 0;
+  SDL_GetWindowSizeInPixels(impl_->window, &w, &h);
+  if (w > 0 && h > 0 && (w != impl_->built_w || h != impl_->built_h)) impl_->rebuild = true;
   if (impl_->rebuild) impl_->resize();
   ImGui_ImplVulkan_NewFrame();
 }
