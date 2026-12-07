@@ -22,7 +22,7 @@
 | Écran externe (EXBG) | `yabause/src/core/video/vulkan/vk_nbg.c`, `vk_vdp2_snap.c` | Copie de la sortie de la carte à chaque fin d'image (quatre emplacements, indice passé avec le message de fin d'image) ; plans Y, Cb, Cr à la suite de la VRAM dans le tampon de l'image ; le programme des plans calcule NBG1 depuis l'image de la carte quand EXBGEN est mis |
 | Son | `scsp.c` (`ScspReceiveMpeg`) | Échantillons 44,1 kHz dans la file du son CD, comme la liaison série de la carte |
 | Sauvegardes d'état | section `MPEG` version 1 | La carte, puis les décodeurs entiers (structures de pl_mpeg sans pointeurs, images de référence, tampons, bancs) |
-| Option | `kronos_mpeg_card` | Désactivée par défaut ; `KRONOS_MPEG_CARTE=1` pour kronos-run ; ROM : `mpeg_card.bin` dans le dossier système ou `KRONOS_MPEG_ROM` |
+| Option | `kronos_mpeg_card` | Désactivée par défaut ; `KRONOS_MPEG_CARTE=1` (ou `--option kronos_mpeg_card=enabled`) pour kronos-run ; ROM : `mpeg_card.bin` dans le dossier système ou `KRONOS_MPEG_ROM`. Interface autonome : Réglages, case « Carte Video CD (MPEG) » et choix de la ROM (lien `mpeg_card.bin` dans son dossier système), pris en compte au lancement d'un disque |
 
 Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sortie d'erreur),
 `KRONOS_MPEG_DUMP=<dossier>` (une image affichée sur `KRONOS_MPEG_DUMP_PAS`, 30 par défaut, en PPM).
