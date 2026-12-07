@@ -262,3 +262,10 @@ de Francois.
 | Gradation, colonnes 0 et 1 | non décrit | mêle des points d'avant le bord gauche, lus par le pipeline de lecture avant le premier point affiché | non vérifié | non modélisé : calculer les deux points d'avant le bord comme les autres ne donne pas les valeurs de MiSTer (essayé, écart inchangé) ; comme pour CY N0 256C, la valeur dépend du contenu des registres du pipeline ; écart connu |
 | CY N0 256C UN SEUL MOTIF (NBG0 256 couleurs, un seul accès aux motifs par cycle) | réglage interdit, effet non décrit | VDP2.sv : chaque lecture de motif (32 bits) range 4 points dans le registre `NBG_CDC` à la moitié de cellule donnée par le compteur de lectures (`NCNT[0]`) ; avec une seule lecture, les points 4 à 7 ne sont jamais réécrits et gardent ce que le registre contenait (lectures d'avant le bord, scène précédente) : d'où une couleur constante (F06058 sur la scène 939) | non vérifié | non modélisé : la valeur dépend de l'histoire du registre, pas des données de l'image ; oracle et Vulkan affichent les 8 points (comme le modèle du banc) ; écart connu |
 | P N0 16MC 2M0 2X2 PL0 (cellule 16 M de couleurs dont les motifs débordent de A1, qui a les accès, dans B0, qui n'en a pas) | réglage interdit | lit « autre chose » sur 31 points de la cellule (ni zéro, ni la VRAM de B0, ni A1 au même décalage : essayé) | motif lu à 0 | oracle et Vulkan suivent Mednafen (transparent) ; MiSTer reste l'attendu du banc ; écart connu, 31 points |
+
+### Écarts connus par décision (Francois, 7 décembre 2026)
+
+Les trois réglages interdits ci-dessus (`P N0 16MC 2M0 2X2 PL0`, `CY N0 256C UN SEUL MOTIF`, gradation des
+colonnes 0 et 1 : `G GRADATION NBG0`, `NBG1`, `ET ETENDU`, `PAR LE DESSOUS`) restent des écarts connus :
+on n'imite pas l'état interne de MiSTer (registres du pipeline, bus). Le banc les garde en `ECART` dans
+ses références (`tests/materiel/reference/resultats-vulkan.tsv`) et les liste dans `tests/materiel/ECARTS.md`.
