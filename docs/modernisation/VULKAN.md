@@ -46,6 +46,10 @@ composition, sortie). Sega Rally, 1500 images, machine chargée : 0,012 ms, 0,17
 0,000 ms en moyenne. Les pics de la commande de l'image (9 à 22 ms) sont mesurés par le GPU : ce ne
 sont pas des compilations de pipelines (faites par le processeur, hors de ces horodatages).
 
+**Barrières regroupées** (`upload_frame`) : les huit images de données par ligne changent de
+disposition en une barrière avant leurs copies et une après, au lieu de deux par image (16 appels).
+Gain GPU négligeable sur PC (la passe prend 0,012 ms) ; images identiques.
+
 ## Rendu par ligne (5 décembre 2026)
 
 Principe : le GPU calcule chaque point avec l'état que le VDP2 avait à cette ligne, sans

@@ -1190,24 +1190,41 @@ void YglSetPerlineBuf(u32* pbuf) { (void)pbuf; }
 
 /* Transfert d'une zone du tampon de l'image vers une image de données, qui
    repasse ensuite en lecture. Le contenu précédent est jeté (tout est réécrit). */
+/* Copie des rangées 0 à rows - 1 d'une image de données (l'image est en TRANSFER_DST_OPTIMAL). */
 static void upload_image(VkCommandBuffer cmd, VkBuffer buf, VkDeviceSize offset, KvkImage* img, uint32_t rows) {
-  kvk_image_barrier(cmd, img->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_TRANSFER_BIT);
   if (rows > img->height) rows = img->height;
-  if (rows > 0) {
-    VkBufferImageCopy region = {0};
-    region.bufferOffset = offset;
-    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    region.imageSubresource.layerCount = 1;
-    region.imageExtent.width = img->width;
-    region.imageExtent.height = rows;
-    region.imageExtent.depth = 1;
-    vkCmdCopyBufferToImage(cmd, buf, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+  if (rows == 0) return;
+  VkBufferImageCopy region = {0};
+  region.bufferOffset = offset;
+  region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  region.imageSubresource.layerCount = 1;
+  region.imageExtent.width = img->width;
+  region.imageExtent.height = rows;
+  region.imageExtent.depth = 1;
+  vkCmdCopyBufferToImage(cmd, buf, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+}
+
+/* Changement de disposition de plusieurs images de données en une seule barrière (AMD, « Vulkan
+   barriers explained » : regrouper les barrières). */
+static void data_barriers(VkCommandBuffer cmd, KvkImage* const* imgs, int n, const VkImageLayout* from, VkImageLayout to,
+                          VkAccessFlags src_access, VkAccessFlags dst_access, VkPipelineStageFlags src_stage,
+                          VkPipelineStageFlags dst_stage) {
+  VkImageMemoryBarrier b[8];
+  for (int i = 0; i < n; ++i) {
+    VkImageMemoryBarrier x = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    x.oldLayout = from[i];
+    x.newLayout = to;
+    x.srcAccessMask = from[i] == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : src_access;
+    x.dstAccessMask = dst_access;
+    x.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    x.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    x.image = imgs[i]->image;
+    x.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    x.subresourceRange.levelCount = 1;
+    x.subresourceRange.layerCount = 1;
+    b[i] = x;
   }
-  kvk_image_barrier(cmd, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, NULL, 0, NULL, (uint32_t)n, b);
 }
 
 static u32 pack_color(const float* c) {
@@ -1261,6 +1278,14 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs) {
   } else
   for (unsigned y = 0; y < R.out_h && y < 1024; ++y)
     back[y] = (varVdp2Regs->BKTAU & 0x8000) ? _Ygl->backcolor_buf[y < 512 ? y : 511] : last;
+  /* une barrière avant les copies, une après (au lieu de deux par image) ; l'image de fond est
+     neuve après un changement de taille : pas d'état connu */
+  KvkImage* const imgs[8] = {&R.reg, &R.win[0], &R.win[1], &R.cram, &R.cmap, &R.perline, &R.lncl, &R.back};
+  const VkImageLayout ro = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, dst = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  const VkImageLayout from[8] = {ro, ro, ro, ro, ro, ro, ro, VK_IMAGE_LAYOUT_UNDEFINED};
+  const VkImageLayout from_dst[8] = {dst, dst, dst, dst, dst, dst, dst, dst};
+  data_barriers(cmd, imgs, 8, from, dst, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
   upload_image(cmd, buf, UP_REG, &R.reg, 512);
   upload_image(cmd, buf, UP_WIN0, &R.win[0], 1);
   upload_image(cmd, buf, UP_WIN1, &R.win[1], 1);
@@ -1268,9 +1293,6 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs) {
   upload_image(cmd, buf, UP_CMAP, &R.cmap, 2);
   upload_image(cmd, buf, UP_PERLINE, &R.perline, 8);
   upload_image(cmd, buf, UP_LNCL, &R.lncl, 1);
-  /* l'image de fond est neuve après un changement de taille : pas d'état connu */
-  kvk_image_barrier(cmd, R.back.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
   VkBufferImageCopy region = {0};
   region.bufferOffset = UP_BACK;
   region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -1279,9 +1301,8 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs) {
   region.imageExtent.height = R.back.height;
   region.imageExtent.depth = 1;
   vkCmdCopyBufferToImage(cmd, buf, R.back.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-  kvk_image_barrier(cmd, R.back.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  data_barriers(cmd, imgs, 8, from_dst, ro, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 }
 
 
