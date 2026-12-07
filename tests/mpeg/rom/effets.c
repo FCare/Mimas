@@ -163,6 +163,22 @@ static void carre_fenetre(int k) {
   c[6] = (u16)x0; c[7] = (u16)y0; c[8] = (u16)x1; c[9] = (u16)y0;
   c[10] = (u16)x1; c[11] = (u16)y1; c[12] = (u16)x0; c[13] = (u16)y1;
 }
+// liseré : les côtés des cases de la forme qui bordent une case vide, en blanc (type 3, bit 15 à 0)
+static int case_pleine(int cx, int cy) { return cx >= 0 && cy >= 0 && cx < PNX && cy < PNY && piece_case[cy][cx] >= 0; }
+static void lisere(void) {
+  int cx, cy;
+  for (cy = 0; cy < PNY; cy++)
+    for (cx = 0; cx < PNX; cx++) {
+      const int x0 = PX0 + cx * CEL, y0 = PY0 + cy * CEL, x1 = x0 + CEL - 1, y1 = y0 + CEL - 1;
+      volatile u16 *c;
+      if (!case_pleine(cx, cy)) continue;
+      if (!case_pleine(cx, cy - 1)) { c = cmd(6); c[2] = 0x00C0; c[3] = 0x0001; c[6] = (u16)x0; c[7] = (u16)y0; c[8] = (u16)x1; c[9] = (u16)y0; }
+      if (!case_pleine(cx, cy + 1)) { c = cmd(6); c[2] = 0x00C0; c[3] = 0x0001; c[6] = (u16)x0; c[7] = (u16)y1; c[8] = (u16)x1; c[9] = (u16)y1; }
+      if (!case_pleine(cx - 1, cy)) { c = cmd(6); c[2] = 0x00C0; c[3] = 0x0001; c[6] = (u16)x0; c[7] = (u16)y0; c[8] = (u16)x0; c[9] = (u16)y1; }
+      if (!case_pleine(cx + 1, cy)) { c = cmd(6); c[2] = 0x00C0; c[3] = 0x0001; c[6] = (u16)x1; c[7] = (u16)y0; c[8] = (u16)x1; c[9] = (u16)y1; }
+    }
+}
+
 // carré texturé tourné autour de son centre
 static void piece_texturee(int k) {
   volatile u16 *c = cmd(2);
@@ -296,7 +312,7 @@ void principal(void) {
     if (s != seg) {
       seg = s;
       // remise à plat entre deux effets
-      v2w(0xD0, 0); v2w(0xD8, 0); v2w(0xDA, 0); v2w(0xEC, 0); v2w(0x110, 0);
+      v2w(0xD0, 0); v2w(0xD6, 0); v2w(0xD8, 0); v2w(0xDA, 0); v2w(0xEC, 0); v2w(0x110, 0);
       v2w(0x20, 0x0003); v2w(0x0E, 0x0300); v2w(0xE0, 0x0020); v2w(0xF0, 0x0606);
       if (seg == 2) {                                    // après les morceaux : retour à la sortie VDP2
         commande(0x9480, 0x8000, 0x8000, 0);
@@ -323,10 +339,14 @@ void principal(void) {
       const int u1 = (int)t - duree / 2, eclat = 3 * ips;   // images depuis le début de l'effet ; explosion à 3 s
       if (u1 < eclat) {
         // la vidéo vue à travers la forme : fenêtre de sprite (type 3, bit 15 posé par MSB ON, comme le banc
-        // matériel, scenes.c) ; NBG1 transparent hors de la fenêtre (N1SWE, N1SWA)
+        // matériel, scenes.c). Hors de la forme, la vidéo reste mais assombrie : calcul de couleur de NBG1
+        // avec le fond (rapport 22 : 9/32 de la vidéo), coupé dans la forme par la fenêtre de calcul de
+        // couleur (CCSWE, zone active à l'intérieur : 8.1, « pas de calcul dans la zone active ») ; liseré
         v2w(0xE0, 0x0013);
-        v2w(0xD0, 0x3000);
+        v2w(0xEC, 0x0002); v2w(0x108, (u16)(22 << 8));
+        v2w(0xD6, 0x2000);
         for (i = 0; i < (u32)np; i++) carre_fenetre((int)i);
+        lisere();
       } else {
         // la carte rend l'image au processeur : une lecture de la zone (240 x 128) en trois images, puis
         // les carrés partent avec leur morceau de vidéo
@@ -339,8 +359,10 @@ void principal(void) {
         }
         if (e < 3) {
           for (i = 0; i < (u32)np; i++) carre_fenetre((int)i);
+          lisere();
         } else {
           v2w(0xE0, 0x0020); v2w(0xD0, 0); v2w(0x02, 0);   // plus d'écran externe : la vidéo est dans les pièces
+          v2w(0xEC, 0); v2w(0xD6, 0);
           // écart à la place d'origine (0 à 256) : départ en 2 s, vol, retour en place les 2 dernières s
           const int f = e - 3, F = 2 * ips, reste = duree - eclat - 3 - f;
           int k256 = f < F ? 256 * f * (2 * F - f) / (F * F) : 256;
