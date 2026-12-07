@@ -252,3 +252,12 @@ rangée de trop en fin d'image précédente, comme Mednafen ; l'oracle et Vulkan
 Planche : `~/workspace/kronos-deps/captures/rendu-oracle-avant-apres.png`. Les empreintes de
 `docs/modernisation/empreintes-reference.txt` ne sont pas réenregistrées : à faire après validation
 de Francois.
+
+## Cas arbitrés le 7 décembre 2026
+
+| Cas | Manuel corrigé | MiSTer | Mednafen | Choix |
+|---|---|---|---|---|
+| Décalage de 8 points d'un NBG quand ses motifs sont lus hors de la fenêtre autorisée après le nom de motif | réglage interdit, effet non décrit | décale (vdp2sim : Akumajou Dracula X, écran du nom ; Sonic R ; Doom, identiques à l'oracle corrigé au point près) | ne décale pas | MiSTer (et ancienne règle de Kronos) : oracle et Vulkan décalent |
+| T812 : sprite en deuxième image du calcul étendu | « si l'écran de la deuxième image a son calcul de couleur » | prend la condition de calcul des sprites | non vérifié | relevé sur console (ticket 812 de Kronos, attendu du banc) : seul SPCCEN compte ; l'observation du matériel l'emporte |
+| Gradation, colonnes 0 et 1 | non décrit | mêle des points d'avant le bord gauche | non vérifié | non modélisé : calculer les deux points d'avant le bord comme les autres ne donne pas les valeurs de MiSTer (essayé, écart inchangé) ; à reprendre |
+| CY N0 256C UN SEUL MOTIF | réglage interdit | image partielle | non vérifié | à faire |
