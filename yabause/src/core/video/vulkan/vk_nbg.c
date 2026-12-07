@@ -99,6 +99,8 @@ int vknbg_exbg_capture(void) {
   return k;
 }
 void vknbg_exbg_set(int k) { exbg_cur = k; }
+/* Pour l'oracle (vk_oracle.c) : sortie de la carte de l'image en cours, ou NULL */
+const uint32_t* vknbg_exbg_courant(void) { return (exbg_cur >= 0 && exbg_slot[exbg_cur]) ? (const uint32_t*)exbg_slot[exbg_cur] : NULL; }
 
 
 /* Composition exacte (vk_compose_exacte.inc, d'après le cœur MiSTer) : 1 par défaut ;
@@ -451,11 +453,15 @@ static const char kNbgBody[] =
     "const uint EXW = " EXW_STR "u;\n"
     "uint exh(uint k) { return regs[EXW + k]; }\n"
     "uint exb(uint off) { uint w = regs[EXW + 32u + (off >> 2)]; return (w >> ((off & 3u) << 3)) & 0xFFu; }\n"
-    "float exmag(uint r) {\n"
-    "  float A = float((r >> 4) & 0x3FFu), B = float(max(r & 7u, 1u));\n"
+    /* inverse de l'agrandissement (guide, CDC_MpSetWinFrat), en 16.16 ; calcul entier, comme
+       l'oracle (vdp2_oracle.c, exbg_point) */
+    /* v x k / 8 arrondi vers zéro, sans division de négatifs (non définie en GLSL) */
+    "int exg(int v, int k) { return v >= 0 ? (v * k) / 8 : -((-v * k) / 8); }\n"
+    "int exinv(uint r) {\n"
+    "  int A = int((r >> 4) & 0x3FFu), B = int(max(r & 7u, 1u));\n"
     "  bool C = (r & 0x8000u) != 0u, D = (r & 8u) != 0u;\n"
-    "  if (!C) return D ? A + 1.0 + 1.0 / B : A + 2.0 - 1.0 / B;\n"
-    "  return D ? 1.0 / (A + 1.0 / B) : 1.0 / (A + 1.0 - 1.0 / B);\n"
+    "  if (!C) return D ? (65536 * B) / ((A + 1) * B + 1) : (65536 * B) / ((A + 2) * B - 1);\n"
+    "  return D ? (65536 * (A * B + 1)) / B : (65536 * ((A + 1) * B - 1)) / B;\n"
     "}\n"
     "vec4 exbg(uint x, uint y) {\n"
     "  uint h0 = exh(0u);\n"
@@ -467,39 +473,40 @@ static const char kNbgBody[] =
     "  int lv = vres == 2u ? 256 : (vres == 1u ? 240 : 224);\n"
     "  int cx = sx + int(exh(11u)) - 150, cy = sy + int(exh(12u)) - 38 + (int(exh(18u)) - lv) / 2;\n"
     "  int dpx = int(exh(7u)), dpy = int(exh(8u)), dsx = int(exh(9u)), dsy = int(exh(10u));\n"
-    "  uint r = 0u, g = 0u, b = 0u, cc = 1u;\n"
+    "  int r = 0, g = 0, b = 0;\n"
+    "  uint cc = 1u;\n"
     "  bool vis = false;\n"
     "  if ((h0 & 2u) != 0u && cx >= dpx && cx < dpx + dsx && cy >= dpy && cy < dpy + dsy) {\n"
     "    int w = int(exh(1u)), h = int(exh(2u));\n"
-    "    float u = float(exh(3u)) + float(cx - dpx) / exmag(exh(5u));\n"
-    "    float v = float(exh(4u)) + float(cy - dpy) / exmag(exh(6u));\n"
-    "    int iu = int(u), iv = int(v);\n"
+    "    int iu = int(exh(3u)) + (((cx - dpx) * exinv(exh(5u))) >> 16);\n"
+    "    int iv = int(exh(4u)) + (((cy - dpy) * exinv(exh(6u))) >> 16);\n"
     /* mosaïque (A4H : octets de CR3, puissance de 2) */
     "    uint mz = exh(16u), mh = (mz >> 8) & 0xFFu, mv = mz & 0xFFu;\n"
     "    if (mh > 0u && mh < 11u) iu -= iu % (1 << mh);\n"
     "    if (mv > 0u && mv < 11u) iv -= iv % (1 << mv);\n"
     "    if (iu >= 0 && iv >= 0 && iu < w && iv < h) {\n"
     "      uint wh = uint(w * h);\n"
-    "      float Y = float(exb(uint(iv * w + iu)));\n"
+    "      int Y = int(exb(uint(iv * w + iu)));\n"
     "      uint ci = uint((iv >> 1) * (w >> 1) + (iu >> 1));\n"
-    "      float Cb = float(exb(wh + ci)) - 128.0, Cr = float(exb(wh + wh / 4u + ci)) - 128.0;\n"
+    "      int Cb = int(exb(wh + ci)) - 128, Cr = int(exb(wh + wh / 4u + ci)) - 128;\n"
     /* clé de luminance (A4H, octet bas de CR2) : transparent sous 64, 96 ou 128 */
     "      uint key = exh(15u) & 3u;\n"
-    "      bool tp = key != 0u && Y < float(key == 1u ? 64u : (key == 2u ? 96u : 128u));\n"
+    "      bool tp = key != 0u && Y < (key == 1u ? 64 : (key == 2u ? 96 : 128));\n"
     /* fondu (A3H) : gains de -8 à 7 huitièmes, dans l'octet haut du mot de contrôle */
     "      uint fd = (exh(14u) >> 8) & 0xFFu;\n"
-    "      float gy = float(int(fd & 15u) - 8), gc = float(int(fd >> 4) - 8);\n"
-    "      Y = 16.0 + (Y - 16.0) * (8.0 + gy) / 8.0; Cb *= (8.0 + gc) / 8.0; Cr *= (8.0 + gc) / 8.0;\n"
-    "      float yy = (Y - 16.0) * 1.164;\n"
-    "      r = uint(clamp(yy + 1.596 * Cr + 0.5, 0.0, 255.0));\n"
-    "      g = uint(clamp(yy - 0.391 * Cb - 0.813 * Cr + 0.5, 0.0, 255.0));\n"
-    "      b = uint(clamp(yy + 2.018 * Cb + 0.5, 0.0, 255.0));\n"
+    "      int gy = int(fd & 15u) - 8, gc = int(fd >> 4) - 8;\n"
+    "      Y = 16 + exg(Y - 16, 8 + gy); Cb = exg(Cb, 8 + gc); Cr = exg(Cr, 8 + gc);\n"
+    /* BT.601 plage réduite, entiers (comme MpegCarteLitRGB) */
+    "      int yy = (Y - 16) * 298;\n"
+    "      r = clamp((yy + 409 * Cr + 128) >> 8, 0, 255);\n"
+    "      g = clamp((yy - 100 * Cb - 208 * Cr + 128) >> 8, 0, 255);\n"
+    "      b = clamp((yy + 516 * Cb + 128) >> 8, 0, 255);\n"
     "      vis = !tp || ((R(0x20u) >> 9) & 1u) != 0u;\n"
     "    }\n"
     "  } else if ((exh(13u) & 0x8000u) != 0u) {\n"
     /* bord (A2H) : RVB 555, bit 15 pour l'afficher */
     "    uint bc = exh(13u);\n"
-    "    r = (bc & 0x1Fu) << 3; g = ((bc >> 5) & 0x1Fu) << 3; b = ((bc >> 10) & 0x1Fu) << 3;\n"
+    "    r = int((bc & 0x1Fu) << 3); g = int(((bc >> 5) & 0x1Fu) << 3); b = int(((bc >> 10) & 0x1Fu) << 3);\n"
     "    vis = true;\n"
     "  }\n"
     "  if (!vis) return vec4(0.0);\n"

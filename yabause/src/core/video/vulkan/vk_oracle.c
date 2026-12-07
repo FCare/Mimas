@@ -351,6 +351,7 @@ static void rangee(int v, const uint16_t* r0, const u8* fb, unsigned fw, unsigne
   e.regs = r;
   e.ligne = v;
   e.trame = O.trame;
+  { extern const uint32_t* vknbg_exbg_courant(void); e.exbg = vknbg_exbg_courant(); }
   e.y = O.dbl ? 2 * v + O.trame : v;
   if (Vdp1Regs->TVMR & 2) e.vdp1 = vdp1_rot_rangee(v, r, fb, fw, fh, O.w);
   else {

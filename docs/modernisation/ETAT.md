@@ -857,6 +857,21 @@ sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-j
   sort plus de la fenêtre. Test : `kronos --resize-at N LxH --capture M f.ppm`, avec un
   `XDG_CONFIG_HOME` à part.
 
+## Carte MPEG (Video CD) (branche `carte-mpeg`, 7 décembre 2026)
+
+Carte émulée en haut niveau (choix de Francois : pas de SH-1, la carte n'a pas à être exacte) :
+commandes 90H-AFH et E0H-E2H, décodeurs MPEG-1 (pl_mpeg), écran externe EXBG du VDP2 dans le rendu
+Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauvegardes d'état, option
+`kronos_mpeg_card` (`KRONOS_MPEG_CARTE=1`). Détail et PROVISOIRE : `docs/modernisation/CARTE_MPEG.md`.
+- Lunar MPEG-ban, Gungriffon (Japon), Moon Cradle, Vatlva : vidéos jouées.
+- Homebrew `tests/mpeg/lancer.sh` : 19 vérifications conformes ; oracle = Vulkan (démo, intro de Lunar).
+- Sauvegarde en pleine vidéo : aller-retour identique, 300 images identiques après chargement.
+- Sans carte : 8 jeux de référence identiques (image et son).
+- Lecteur Video CD de la ROM (E2H, `KRONOS_MPEG_ROM`) : démarre et reconnaît un VCD fait par
+  `tests/mpeg/vcd.py`, mais attend après la connexion (pas de lecture du disque) : À FAIRE.
+- À FAIRE : A7H-AAH (images fixes, tampon de secteurs), interpolation et flou, recherche d'image,
+  lecteur Video CD maison (sans ROM).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

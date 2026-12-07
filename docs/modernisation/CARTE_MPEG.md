@@ -38,7 +38,7 @@ Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sor
   y = y VDP2 + doy - 38 + (240 ou 288 - lignes du VDP2) / 2 ; agrandissement d'après le format
   du guide (CDC_MpSetWinFrat). Sur Lunar MPEG-ban, la vidéo (320 x 224, bords noirs) remplit
   l'écran avec les réglages du jeu.
-- Conversion YCbCr vers RVB : BT.601, plage réduite.
+- Conversion YCbCr vers RVB : BT.601, plage réduite, en entiers (298, 409, 100, 208, 516).
 - Version renvoyée par Get Hardware Info après E0H : 1 (code de la carte version 1, toutes les
   cartes connues sauf MK-80310).
 - Fondu : octet bas du gain = luminance, octet haut = chrominance (ordre des octets de CR2 non
@@ -48,13 +48,18 @@ Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sor
 
 - A7H-AAH (copies d'images et de secteurs, mode tampon de secteurs), image fixe : rejetées.
 - Interpolation et flou (A4H) ; recherche d'image (« picture search »).
-- Oracle logiciel (`vdp2_oracle.c`) : l'écran externe n'y est pas encore.
 - Lecteur Video CD maison (quand pas de ROM).
-- Homebrew de démonstration et de vérification (vidéo libre).
+- Lecteur Video CD de la ROM : il démarre (menu, puis lecteur chargé par E2H) et reconnaît le VCD de
+  `tests/mpeg/vcd.py`, mais après sa connexion (9AH, recherche d'image) il ne lance pas la lecture
+  du disque : cause à trouver (état attendu de la carte, ou VCD incomplet).
 
 ## Vérifications
 
 - Lunar - Silver Star Story (Japan) (MPEG-ban) : intro vidéo et son.
 - Sauvegarde d'état en pleine vidéo (Lunar, image 2200) : aller-retour identique, 300 images
   identiques après chargement (toutes les sections, image et son).
-- Sans carte : jeux de référence (`frontend/test/reference.sh`).
+- Sans carte : jeux de référence (`frontend/test/reference.sh`) identiques (image et son).
+- Gungriffon (Japon), Moon Cradle, Vatlva : vidéos jouées.
+- Homebrew `tests/mpeg/lancer.sh` (voir son LISEZMOI) : 19 vérifications conformes.
+- Oracle (`KRONOS_ORACLE`) : l'écran externe y est, calculé en entiers comme le programme des plans ;
+  identique au rendu Vulkan sur la démo (1296 images) et l'intro de Lunar (1048 images).
