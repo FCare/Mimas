@@ -53,6 +53,54 @@ extern u32 vk_cap_win[2][512], vk_cap_lcraw[512], vk_cap_bkraw[512];  /* vidcs.c
 #define NBG_DATA_CAP 0x200000u       /* blocs de VRAM copiés par image, au plus */
 #define NBG_VRAM_SIZE 0x100000u
 #define NBG_MAX_FRAMES 8
+/* Écran externe (EXBG) : image de la carte MPEG, après la VRAM dans le tampon d'une image ; lue par
+   le programme des plans à travers le tampon des registres (binding 1). 32 mots d'en-tête puis les
+   plans Y, Cb, Cr octet par octet. */
+#define NBG_EX_OFF (NBG_REG_AREA + NBG_DATA_CAP + NBG_VRAM_SIZE)
+#define NBG_EX_BYTES (128u + 768u * 576u * 3u / 2u)
+#define EXW_STR "851968"   /* NBG_EX_OFF / 4 */
+_Static_assert(NBG_EX_OFF / 4u == 851968u, "EXW_STR");
+
+#include "mpeg_carte.h"
+
+/* Écran externe : copie de la sortie de la carte MPEG prise à chaque fin d'image par le fil
+   principal (vk_vdp2_frame_end), quatre emplacements, celui de l'image que le fil VDP2 rend. */
+static u8* exbg_slot[4];
+static int exbg_cur = -1;
+static unsigned exbg_n;
+int vknbg_exbg_capture(void) {
+  const MpegSortie* so;
+  if (!MpegCartePresente()) return -1;
+  so = MpegCarteSortie();
+  if (!so->actif) return -1;
+  int k = (int)(exbg_n++ & 3u);
+  if (!exbg_slot[k]) exbg_slot[k] = (u8*)malloc(NBG_EX_BYTES);
+  if (!exbg_slot[k]) return -1;
+  uint32_t* h = (uint32_t*)exbg_slot[k];
+  memset(h, 0, 128);
+  h[0] = 1u | (so->image ? 2u : 0u);
+  h[3] = so->fen[0][0]; h[4] = so->fen[0][1];
+  h[5] = so->fen[1][0]; h[6] = so->fen[1][1];
+  h[7] = so->fen[2][0]; h[8] = so->fen[2][1];
+  h[9] = so->fen[3][0]; h[10] = so->fen[3][1];
+  h[11] = so->fen[4][0]; h[12] = so->fen[4][1];
+  h[13] = so->bord;
+  h[14] = so->controle;
+  h[15] = so->effets[0]; h[16] = so->effets[1]; h[17] = so->effets[2];
+  h[18] = yabsys.IsPal ? 288u : 240u;
+  if (so->image) {
+    const int w = so->image->largeur, hh = so->image->hauteur;
+    h[1] = (uint32_t)w; h[2] = (uint32_t)hh;
+    u8* d = exbg_slot[k] + 128;
+    memcpy(d, so->image->y, (size_t)w * hh);
+    memcpy(d + (size_t)w * hh, so->image->cb, (size_t)w * hh / 4);
+    memcpy(d + (size_t)w * hh + (size_t)w * hh / 4, so->image->cr, (size_t)w * hh / 4);
+  }
+  return k;
+}
+void vknbg_exbg_set(int k) { exbg_cur = k; }
+/* Pour l'oracle (vk_oracle.c) : sortie de la carte de l'image en cours, ou NULL */
+const uint32_t* vknbg_exbg_courant(void) { return (exbg_cur >= 0 && exbg_slot[exbg_cur]) ? (const uint32_t*)exbg_slot[exbg_cur] : NULL; }
 /* Passe unique (VRAM versionnée) : table d'historique, en mots de 32 bits */
 #define NBG_HIST_ROWS 4096u          /* bande de chaque rangée : plans NBG, puis plans RBG */
 #define NBG_HIST_HEAD (2u * NBG_HIST_ROWS)            /* par bloc de 256 octets : début << 16 | nombre */
@@ -419,7 +467,81 @@ static const char kNbgBody[] =
     "  pn &= g_vmask;\n"
     "  return pn;\n"
     "}\n"
+    /* Écran externe (VDP2 2.5, EXBGEN) : l'image de la carte MPEG remplace NBG1 et en prend les
+       réglages (priorité, transparence, calcul de couleur ; fenêtres dans la composition). Position
+       de l'image d'après les fenêtres de la carte (guide Sega, CD MPEG part 6.1, CDC_MpSetWin*) ;
+       correspondance avec les points du VDP2 PROVISOIRE (non mesurée). */
+    "const uint EXW = " EXW_STR "u;\n"
+    "uint exh(uint k) { return regs[EXW + k]; }\n"
+    "uint exb(uint off) { uint w = regs[EXW + 32u + (off >> 2)]; return (w >> ((off & 3u) << 3)) & 0xFFu; }\n"
+    /* inverse de l'agrandissement (guide, CDC_MpSetWinFrat), en 16.16 ; calcul entier, comme
+       l'oracle (vdp2_oracle.c, exbg_point) */
+    /* v x k / 8 arrondi vers zéro, sans division de négatifs (non définie en GLSL) */
+    "int exg(int v, int k) { return v >= 0 ? (v * k) / 8 : -((-v * k) / 8); }\n"
+    "int exinv(uint r) {\n"
+    "  int A = int((r >> 4) & 0x3FFu), B = int(max(r & 7u, 1u));\n"
+    "  bool C = (r & 0x8000u) != 0u, D = (r & 8u) != 0u;\n"
+    "  if (!C) return D ? (65536 * B) / ((A + 1) * B + 1) : (65536 * B) / ((A + 2) * B - 1);\n"
+    "  return D ? (65536 * (A * B + 1)) / B : (65536 * ((A + 1) * B - 1)) / B;\n"
+    "}\n"
+    "vec4 exbg(uint x, uint y) {\n"
+    "  uint h0 = exh(0u);\n"
+    "  if ((h0 & 1u) == 0u) return vec4(0.0);\n"
+    "  uint prio = (R(0xF8u) >> 8) & 7u;\n"
+    "  if (prio == 0u) return vec4(0.0);\n"
+    "  uint tvmd = R(0x00u), vres = (tvmd >> 4) & 3u;\n"
+    "  int sx = int(((tvmd & 2u) != 0u) ? x >> 1 : x), sy = int(y >> pc.dbl);\n"
+    "  int lv = vres == 2u ? 256 : (vres == 1u ? 240 : 224);\n"
+    "  int cx = sx + int(exh(11u)) - 150, cy = sy + int(exh(12u)) - 38 + (int(exh(18u)) - lv) / 2;\n"
+    "  int dpx = int(exh(7u)), dpy = int(exh(8u)), dsx = int(exh(9u)), dsy = int(exh(10u));\n"
+    "  int r = 0, g = 0, b = 0;\n"
+    "  uint cc = 1u;\n"
+    "  bool vis = false;\n"
+    "  if ((h0 & 2u) != 0u && cx >= dpx && cx < dpx + dsx && cy >= dpy && cy < dpy + dsy) {\n"
+    "    int w = int(exh(1u)), h = int(exh(2u));\n"
+    "    int iu = int(exh(3u)) + (((cx - dpx) * exinv(exh(5u))) >> 16);\n"
+    "    int iv = int(exh(4u)) + (((cy - dpy) * exinv(exh(6u))) >> 16);\n"
+    /* mosaïque (A4H : octets de CR3, puissance de 2) */
+    "    uint mz = exh(16u), mh = (mz >> 8) & 0xFFu, mv = mz & 0xFFu;\n"
+    "    if (mh > 0u && mh < 11u) iu -= iu % (1 << mh);\n"
+    "    if (mv > 0u && mv < 11u) iv -= iv % (1 << mv);\n"
+    "    if (iu >= 0 && iv >= 0 && iu < w && iv < h) {\n"
+    "      uint wh = uint(w * h);\n"
+    "      int Y = int(exb(uint(iv * w + iu)));\n"
+    "      uint ci = uint((iv >> 1) * (w >> 1) + (iu >> 1));\n"
+    "      int Cb = int(exb(wh + ci)) - 128, Cr = int(exb(wh + wh / 4u + ci)) - 128;\n"
+    /* clé de luminance (A4H, octet bas de CR2) : transparent sous 64, 96 ou 128 */
+    "      uint key = exh(15u) & 3u;\n"
+    "      bool tp = key != 0u && Y < (key == 1u ? 64 : (key == 2u ? 96 : 128));\n"
+    /* fondu (A3H) : gains de -8 à 7 huitièmes, dans l'octet haut du mot de contrôle */
+    "      uint fd = (exh(14u) >> 8) & 0xFFu;\n"
+    "      int gy = int(fd & 15u) - 8, gc = int(fd >> 4) - 8;\n"
+    "      Y = 16 + exg(Y - 16, 8 + gy); Cb = exg(Cb, 8 + gc); Cr = exg(Cr, 8 + gc);\n"
+    /* BT.601 plage réduite, entiers (comme MpegCarteLitRGB) */
+    "      int yy = (Y - 16) * 298;\n"
+    "      r = clamp((yy + 409 * Cr + 128) >> 8, 0, 255);\n"
+    "      g = clamp((yy - 100 * Cb - 208 * Cr + 128) >> 8, 0, 255);\n"
+    "      b = clamp((yy + 516 * Cb + 128) >> 8, 0, 255);\n"
+    "      vis = !tp || ((R(0x20u) >> 9) & 1u) != 0u;\n"
+    "    }\n"
+    "  } else if ((exh(13u) & 0x8000u) != 0u) {\n"
+    /* bord (A2H) : RVB 555, bit 15 pour l'afficher */
+    "    uint bc = exh(13u);\n"
+    "    r = int((bc & 0x1Fu) << 3); g = int(((bc >> 5) & 0x1Fu) << 3); b = int(((bc >> 10) & 0x1Fu) << 3);\n"
+    "    vis = true;\n"
+    "  }\n"
+    "  if (!vis) return vec4(0.0);\n"
+    "  uint mcc = (R(0xEEu) >> 2u) & 3u;\n"
+    "  if (mcc == 1u || mcc == 2u) cc = 0u;\n"
+    "#ifdef COMPO_ANCIENNE\n"
+    "  return vec4(0.0);\n"
+    "#else\n"
+    "  uint a = (prio << 5) | (cc << 4) | 1u;\n"
+    "  return vec4(float(r), float(g), float(b), float(a)) / 255.0;\n"
+    "#endif\n"
+    "}\n"
     "vec4 nbg(uint n, uint x, uint y) {\n"
+    "  if (n == 1u && (R(0x02u) & 1u) != 0u) return exbg(x, y);\n"
     "  uint bgon = R(0x20u);\n"
     /* 4.1 : plan éteint ; R0ON et R1ON ensemble : plus de plan normal */
     "  if (((bgon >> n) & 1u) == 0u || (bgon & 0x30u) == 0x30u) return vec4(0.0);\n"
@@ -874,7 +996,7 @@ static int nbg_init(unsigned nframes) {
   for (unsigned f = 0; f < nframes; ++f)
     if (!nbg_buffer(&N.hist_stage[f], NBG_HIST_WORDS * 4u, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 1)) return 0;
   for (unsigned f = 0; f < nframes; ++f)
-    if (!nbg_buffer(&N.stage[f], NBG_REG_AREA + NBG_DATA_CAP + NBG_VRAM_SIZE,
+    if (!nbg_buffer(&N.stage[f], NBG_EX_OFF + NBG_EX_BYTES,
                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, 1))
       return 0;
   VkDescriptorSetLayoutBinding b[6] = {
@@ -908,7 +1030,7 @@ static int nbg_init(unsigned nframes) {
   dai.pSetLayouts = &N.set_layout;
   for (unsigned f = 0; f < nframes; ++f) {
     if (vkAllocateDescriptorSets(g_vk.device, &dai, &N.set[f]) != VK_SUCCESS) return 0;
-    VkDescriptorBufferInfo bi[4] = {{N.vram.buffer, 0, NBG_VRAM_SIZE}, {N.stage[f].buffer, 0, NBG_REG_BYTES},
+    VkDescriptorBufferInfo bi[4] = {{N.vram.buffer, 0, NBG_VRAM_SIZE}, {N.stage[f].buffer, 0, NBG_EX_OFF + NBG_EX_BYTES},
                                     {N.hist.buffer, 0, NBG_HIST_WORDS * 4u}, {N.delta.buffer, 0, NBG_DATA_CAP}};
     VkWriteDescriptorSet w[4] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET},
                                  {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
@@ -1165,6 +1287,7 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
       nbg_flags(r, row + 144);
       memset(row + 148, 0, (NBG_ROW - 148) * 4);
       if ((r->BGON & 0x30) != 0x30) mask |= r->BGON & 0xF;
+      if ((r->EXTEN & 1) && exbg_cur >= 0) mask |= 2;   /* écran externe à la place de NBG1 */
       rbg_mask |= r->BGON & 0x30;
     }
     {
@@ -1187,6 +1310,12 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
 
   for (int i = nl; i < (int)NBG_LINES; ++i) memcpy(rows + (size_t)i * NBG_ROW, rows + (size_t)(i - 1) * NBG_ROW, NBG_ROW * 4);
   memcpy(stage, rows, sizeof(rows));
+  if (exbg_cur >= 0 && exbg_slot[exbg_cur]) {
+    const uint32_t* h = (const uint32_t*)exbg_slot[exbg_cur];
+    memcpy(stage + NBG_EX_OFF, exbg_slot[exbg_cur], 128 + (size_t)h[1] * h[2] * 3 / 2);
+  } else {
+    memset(stage + NBG_EX_OFF, 0, 4);
+  }
 
   { /* KRONOS_NBG_TRACE=N : registres des plans à l'image N (lignes 0 et 200) */
     static int at = -2; static unsigned fr_ = 0;

@@ -34,6 +34,7 @@
 #include "scu.h"
 #include "smpc.h"
 #include "yui.h"
+#include "mpeg_carte.h"
 
 #define CDB_HIRQ_CMOK      0x0001
 #define CDB_HIRQ_DRDY      0x0002
@@ -130,6 +131,10 @@ static INLINE void Cs2SetIRQ(u32 irq){
   }
 }
 
+// Pour la carte MPEG (mpeg_carte.c)
+void Cs2LeveIRQ(u16 irq) { Cs2SetIRQ(irq); }
+void doCDReportExterne(void) { doCDReport(Cs2Area->status); }
+
 //////////////////////////////////////////////////////////////////////////////
 
 u8 FASTCALL Cs2ReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
@@ -186,7 +191,8 @@ u16 FASTCALL Cs2ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr) {
     case 0x26: Cs2Area->_command = 0;
                   return Cs2Area->reg.CR4;
     case 0x28:
-    case 0x2A: return Cs2Area->reg.MPEGRGB;
+    case 0x2A: if (MpegCartePresente()) return MpegCarteLitRGB();
+               return Cs2Area->reg.MPEGRGB;
     case 0x00:
                   // transfer info
                   switch (Cs2Area->infotranstype) {
@@ -446,7 +452,8 @@ u32 FASTCALL Cs2ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr) {
     case 0x20: return ((Cs2Area->reg.CR3 << 16) | Cs2Area->reg.CR3);
     case 0x24: Cs2Area->_command = 0;
                   return ((Cs2Area->reg.CR4 << 16) | Cs2Area->reg.CR4);
-    case 0x28: return ((Cs2Area->reg.MPEGRGB << 16) | Cs2Area->reg.MPEGRGB);
+    case 0x28: if (MpegCartePresente()) { u32 h = MpegCarteLitRGB(); return (h << 16) | MpegCarteLitRGB(); }
+               return ((Cs2Area->reg.MPEGRGB << 16) | Cs2Area->reg.MPEGRGB);
     case 0x00:
                   // Table des matières et informations de fichier lues en 32 bits : la même file que
                   // la lecture en 16 bits, deux mots de suite (Mednafen sert une seule file pour les
@@ -590,6 +597,15 @@ int Cs2Init(int coreid, const char *cdpath, const char *mpegpath) {
    Cs2Area->mpegpath = mpegpath;
    Cs2Area->cdi=NULL;
 
+   // Carte MPEG : branchée par l'option du cœur (yabsys.mpeg_carte) ou KRONOS_MPEG_CARTE=1 ;
+   // ROM facultative (lecteur Video CD), par mpegpath ou KRONOS_MPEG_ROM.
+   {
+      const char *e = getenv("KRONOS_MPEG_CARTE");
+      const char *r = getenv("KRONOS_MPEG_ROM");
+      int presente = yabsys.mpeg_carte || (e && *e && *e != '0');
+      MpegCarteInit(presente, (r && *r) ? r : mpegpath);
+   }
+
    if ((ret = Cs2ChangeCDCore(coreid, cdpath)) != 0)
       return ret;
 
@@ -677,6 +693,7 @@ int Cs2ChangeCDCore(int coreid, const char *cdpath)
 //////////////////////////////////////////////////////////////////////////////
 
 void Cs2DeInit(void) {
+   MpegCarteDeInit();
    if(Cs2Area != NULL) {
       if (Cs2Area->cdi != NULL) {
          Cs2Area->cdi->DeInit();
@@ -826,6 +843,7 @@ void Cs2Reset(void) {
   Cs2Area->_commandtiming = 0;
   Cs2Area->nextStatus = 0xFF;
   Cs2SetTiming(0);
+  MpegCarteReset();
 
   // MPEG specific stuff
   Cs2Area->mpegcon[0].audcon = Cs2Area->mpegcon[0].vidcon = 0x00;
@@ -898,6 +916,16 @@ static int Cs2Exec_CMD_unit(u32 timing) {
 // un secteur de sous-code ; unités de 44 100 x 256 par seconde, un secteur en double vitesse = 75 264) ; sous la
 // borne du manuel matériel de Sega (accès moyen sur un tiers de course : 500 ms au plus). En microsecondes.
 static int cs2_recherche_pause;   /* commande Seek : l'état passe à PAUSE à la fin de la recherche */
+/* Recherche en cours : temps restant (µs x 3). Pendant une recherche, le bloc CD continue son rapport
+   périodique et lève SCDQ toutes les 16,7 ms (Mednafen, cdb.cpp : PeriodicIdleCounter compté quelle que
+   soit la phase du lecteur). Le GFS de la bibliothèque Sega attend SCDQ après le lancement d'une lecture
+   (lecteur Video CD de la carte MPEG) : sans ce rapport, la lecture abandonne et garde le lecteur réservé. */
+static u32 cs2_recherche_reste;
+static void cs2_recherche_debut(u32 us) {
+  cs2_recherche_reste = us * 3;
+  Cs2Area->_periodiccycles = 0;
+  Cs2Area->_periodictiming = cs2_recherche_reste < 50000 ? cs2_recherche_reste : 50000;
+}
 static u32 cs2_duree_recherche_us(u32 de, u32 vers) {
   long long d = (long long)vers - (long long)(de == 0xFFFFFFFF ? 150 : de);
   unsigned long long u = 255500ull + 12ull * 75264ull + (unsigned long long)(d < 0 ? -d : d) * (d < 0 ? 28u : 26u)
@@ -939,6 +967,7 @@ static void Cs2Exec_unit(u32 timing) {
 
    if (Cs2Area->_periodiccycles >= Cs2Area->_periodictiming)
    {
+      const u32 ecoule = Cs2Area->_periodictiming;
       Cs2Area->_periodiccycles -= Cs2Area->_periodictiming;
 
       Cs2Area->_periodictiming = 0;
@@ -1048,6 +1077,12 @@ static void Cs2Exec_unit(u32 timing) {
          }
          case CDB_STAT_SEEK:
     		 {
+    			 if (cs2_recherche_reste > ecoule) {   /* recherche pas finie : rapport périodique seul */
+    				 cs2_recherche_reste -= ecoule;
+    				 Cs2Area->_periodictiming = cs2_recherche_reste < 50000 ? cs2_recherche_reste : 50000;
+    				 break;
+    			 }
+    			 cs2_recherche_reste = 0;
     			 if (cs2_recherche_pause) {   /* fin d'une commande Seek */
     				 cs2_recherche_pause = 0;
     				 setStatus(CDB_STAT_PAUSE);
@@ -1104,6 +1139,7 @@ void Cs2Exec(u32 timing) {
     }
   }
   Cs2Exec_unit(cycles);
+  MpegCarteExec();
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1151,13 +1187,21 @@ void Cs2SetCommandTiming(u8 cmd) {
 /* KRONOS_CD_LOG=1 : chaque commande du bloc CD (image, ligne, CR1 à CR4, HIRQ), sur la sortie
    d'erreur. Outil d'étude (Mass Destruction, docs/modernisation/CACHE_SH2.md). */
 static int cdlog = -1;
+static void Cs2ExecuteCorps(void);
 void Cs2Execute(void) {
+  Cs2ExecuteCorps();
+  if (cdlog > 0) fprintf(stderr, "[cd]   réponse %04x %04x %04x %04x HIRQ %04x\n", Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4, Cs2Area->reg.HIRQ);
+}
+static void Cs2ExecuteCorps(void) {
   u16 instruction = Cs2Area->reg.CR1 >> 8;
   if (cdlog < 0) cdlog = getenv("KRONOS_CD_LOG") != NULL;
   if (cdlog) fprintf(stderr, "[cd] image %u ligne %d cmd %02x CR %04x %04x %04x %04x HIRQ %04x\n", yabsys.frame_count, yabsys.LineCount,
                      instruction, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4, Cs2Area->reg.HIRQ);
 
   //Cs2Area->reg.HIRQ &= ~CDB_HIRQ_CMOK;
+
+  // Commandes MPEG (90H-AFH), et E0H-E2H pour la carte : mpeg_carte.c
+  if (MpegCarteCommande((u8)instruction)) return;
 
   switch (instruction) {
     case 0x00:
@@ -1465,16 +1509,11 @@ void Cs2GetHardwareInfo(void) {
      Cs2Area->isdiskchanged = 0;
 
   Cs2Area->reg.CR1 = Cs2Area->status << 8;
-  // hardware flags/CD Version
-  //Cs2Area->reg.CR2 = 0x0201; // mpeg card exists
-  // Version du bloc CD : 02H (Mednafen, cdb.cpp, COMMAND_GET_HWINFO ; Kronos rendait 01H)
-  Cs2Area->reg.CR2 = 0x0002; // No mpeg card exists
-  // mpeg version, it actually is required(at least by the bios)
-
-  if (Cs2Area->mpgauth)
-     Cs2Area->reg.CR3 = 0x1;
-  else
-     Cs2Area->reg.CR3 = 0;
+  // Indicateur matériel (bit 1 : carte MPEG) et version du bloc CD : 02H (Mednafen, cdb.cpp,
+  // COMMAND_GET_HWINFO ; Kronos rendait 01H)
+  Cs2Area->reg.CR2 = (MpegCartePresente() ? 0x0200 : 0) | 0x0002;
+  // Version MPEG : octet +0 du code de la carte chargé par E0H, 0 avant (RE host-commands.md, 01)
+  Cs2Area->reg.CR3 = MpegCarteVersion();
 
   // drive info/revision
   // 0600H : valeur de Mednafen (cdb.cpp, COMMAND_GET_HWINFO). Le manuel (ST-038, CDC_GetHwInfo)
@@ -1814,6 +1853,7 @@ void Cs2PlayDisc(void) {
     // Simulate a wait time - need for batman forever texture loading
     Cs2SetTiming(0); //Need a big delay to restart
     Cs2Area->_seekToStop = 0;
+    cs2_recherche_reste = 0;
   } else {
     // Calculate Seek time
     // A CD is 74 min = 74*4500 = 333000 FAD Max
@@ -1843,8 +1883,7 @@ void Cs2PlayDisc(void) {
     CDLOG("FAD and playendFad are separated from %f µm\n", abs(nbFAD-nbplayendFAD) * 1.6);
     (void)nbFAD; (void)nbplayendFAD;
     /* temps de recherche de la position courante à la position de départ (modèle de Mednafen) */
-    Cs2Area->_periodiccycles = 0;
-    Cs2Area->_periodictiming = cs2_duree_recherche_us(current_fad, Cs2Area->FAD) * 3;
+    cs2_recherche_debut(cs2_duree_recherche_us(current_fad, Cs2Area->FAD));
     cs2_recherche_pause = 0;
     CDLOG("Wait %d ms\n", Cs2Area->_periodictiming);
   }
@@ -1892,8 +1931,7 @@ void Cs2SeekDisc(void) {
       /* la recherche prend du temps : état SEEK, puis PAUSE à la fin (Cs2Exec_unit) */
       const u32 us = cs2_duree_recherche_us(Cs2Area->FAD, sdFAD);
       setStatus(CDB_STAT_SEEK);
-      Cs2Area->_periodiccycles = 0;
-      Cs2Area->_periodictiming = us * 3;
+      cs2_recherche_debut(us);
       cs2_recherche_pause = 1;
     }
     // piste qui contient le FAD demandé (la boucle d'avant prenait l'indice de la première entrée de la
@@ -4330,6 +4368,9 @@ void Cs2StateSync(StateIO *io) {
    ST8(io, c->_seekToStop); ST8(io, c->nextStatus);
 
    STS32(io, lastfad); ST16(io, group);
+   if (io->version >= 2) {   /* recherche en cours (section CS2 version 2) */
+      STS32(io, cs2_recherche_pause); ST32(io, cs2_recherche_reste);
+   }
 }
 
 u32 Cs2GetMasterStackAdress(){ if (cdip) return cdip->msh2stack; else return 0x6002000; }

@@ -144,6 +144,7 @@ static int process(const V2Msg* m) {
     }
     case M_END: {
       const int display = (int)(m->val & 1), redo = (int)((m->val >> 1) & 1);
+      { extern void vknbg_exbg_set(int k); vknbg_exbg_set((int)((m->val >> 2) & 7) - 1); }
       if (c_in_frame) { extern void vknbg_fin_image(int nl); vknbg_fin_image(max_lines()); }
       memcpy(&snap_regs, &end_regs, sizeof(Vdp2));
       memcpy(&vk_Vdp2ExternalSnap, &ext_end, sizeof(ext_end));
@@ -325,7 +326,9 @@ void vk_vdp2_frame_end(int display, int redo) {
   Vdp2Ram_Updated = 0;
   resume();  /* après vk_vdp2_sync */
   if (oracle_on) vk_oracle_fin_image();
-  push(M_END, 0, 0, 0, (u32)(display | (redo << 1)));
+  { extern int vknbg_exbg_capture(void);   /* écran externe : sortie de la carte MPEG */
+    const int ex = vknbg_exbg_capture();
+    push(M_END, 0, 0, 0, (u32)(display | (redo << 1) | ((ex + 1) << 2))); }
   ++stops_pending;
   main_paused = 1;
   wake();

@@ -67,6 +67,7 @@ int main(int argc, char** argv) {
     in.ligne = dbl ? y >> 1 : y;
     in.y = y;
     in.trame = y & 1;
+    in.exbg = NULL;
     Vdp2oSortie s;
     /* SCENE_POINT=x,y : pile du point (x, y) sur la sortie d'erreur (diagnostic) */
     static int px = -2, py = -1;

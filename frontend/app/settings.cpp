@@ -34,6 +34,8 @@ void Settings::load() {
     else if (key == "presentation") presentation = value;
     else if (key == "upscale_filter") upscale_filter = value;
     else if (key == "output_filter") output_filter = value;
+    else if (key == "mpeg_card") mpeg_card = value == "1";
+    else if (key == "mpeg_rom") mpeg_rom_path = value;
     else input.set(key, value);
   }
 }
@@ -44,7 +46,8 @@ void Settings::save() const {
   out << "core=" << core_path << "\nbios=" << bios_path << "\nlast_dir=" << last_dir << "\nwindow_w=" << window_w
       << "\nwindow_h=" << window_h << "\ninteger_scale=" << (integer_scale ? 1 : 0) << "\nsmooth=" << (smooth ? 1 : 0)
       << "\nshow_fps=" << (show_fps ? 1 : 0) << "\nno_vsync=" << (no_vsync ? 1 : 0) << "\npresentation=" << presentation
-      << "\nupscale_filter=" << upscale_filter << "\noutput_filter=" << output_filter << "\n";
+      << "\nupscale_filter=" << upscale_filter << "\noutput_filter=" << output_filter
+      << "\nmpeg_card=" << (mpeg_card ? 1 : 0) << "\nmpeg_rom=" << mpeg_rom_path << "\n";
   for (const auto& r : recent) out << "recent=" << r << "\n";
   input.write(out);
 }

@@ -897,6 +897,11 @@ void check_variables(void)
          g_videoformattype = -1;
    }
 
+   var.key = "kronos_mpeg_card";
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      yabsys.mpeg_carte = strcmp(var.value, "enabled") == 0;
+
    var.key = "kronos_skipframe";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -1621,7 +1626,12 @@ bool retro_load_game_common()
    yinit.m68kcoretype            = M68KCORE_MUSASHI;
    yinit.regionid                = REGION_AUTODETECT;
    yinit.languageid              = language_id;
-   yinit.mpegpath                = NULL;
+   /* ROM de la carte MPEG (lecteur Video CD intégré) : mpeg_card.bin dans le dossier système */
+   {
+      static char mpeg_rom[PATH_MAX];
+      snprintf(mpeg_rom, sizeof(mpeg_rom), "%s%cmpeg_card.bin", g_system_dir, slash);
+      yinit.mpegpath = path_is_valid(mpeg_rom) ? mpeg_rom : NULL;
+   }
    yinit.vsyncon                 = 0;
    yinit.clocksync               = 0;
    /* Horloge de la Saturn : heure réelle, sauf KRONOS_RTC (secondes depuis 1970) pour

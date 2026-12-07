@@ -1,0 +1,29 @@
+#!/bin/bash
+# Démonstration et vérification de la carte MPEG : construit le disque (construire.sh), le joue
+# dans kronos-run avec la carte branchée, puis affiche le rapport (tests/materiel/outils/rapport.py).
+#
+#   tests/mpeg/lancer.sh [dossier de sortie] [--video]
+#
+# --video : écrit aussi demo.mp4 (images et son de la démonstration, ffmpeg).
+set -euo pipefail
+ici="$(cd "$(dirname "$0")" && pwd)"
+depot="$(cd "$ici/../.." && pwd)"
+sortie="${1:-$depot/mpeg-demo-build}"
+video="${2:-}"
+BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin}"
+"$ici/construire.sh" "$sortie" >/dev/null
+cmake --build "$depot/build" --target kronos_libretro kronos-run >/dev/null
+opts=()
+[ "$video" = "--video" ] && { rm -f "$sortie"/v.*.ppm; opts=(--screenshot "$sortie/v" --screenshot-every 2 --son); }
+VERROU=(kronos-verrou); [ -n "${KRONOS_SANS_VERROU:-}" ] && VERROU=()
+KRONOS_RTC=915148800 KRONOS_MPEG_CARTE=1 KRONOS_WAV="$sortie/demo.wav" "${VERROU[@]}" "$depot/build/frontend/kronos-run" \
+  --core "$depot/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" --disc "$sortie/mpeg.cue" \
+  --frames 3000 --banc "$sortie/res" "${opts[@]}" > "$sortie/run.log" 2>&1 || true
+python3 "$depot/tests/materiel/outils/rapport.py" "$sortie/res.bin"
+if [ "$video" = "--video" ]; then
+  mkdir -p "$sortie/seq"; rm -f "$sortie"/seq/*.ppm
+  n=0; for f in $(ls "$sortie"/v.*.ppm | sort -t. -k2 -n); do ln -sf "$f" "$sortie/seq/$(printf %05d $n).ppm"; n=$((n + 1)); done
+  ffmpeg -loglevel error -y -framerate 29.97 -i "$sortie/seq/%05d.ppm" -i "$sortie/demo.wav" -shortest \
+    -vf "scale=640:448:flags=neighbor" -c:v libx264 -pix_fmt yuv420p -crf 18 -c:a aac -b:a 192k "$sortie/demo.mp4"
+  echo "Vidéo : $sortie/demo.mp4"
+fi

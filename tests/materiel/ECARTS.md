@@ -1069,3 +1069,16 @@ le tracé exact ; transmis au fil vdp1-exact).
 - VDP2 (`rom/registres.c`) : durée de ligne au FRT conforme ; HBLANK trop long dans Kronos (69 tics au lieu de
   53 ; HCNT à la fin de HBLANK : point 46 au lieu de 2) : Kronos efface HBLANK au début de sa ligne (point 32)
   au lieu du point 2. Transmis au fil du bus (boucle des lignes).
+
+## Écarts connus par décision : réglages interdits (Francois, 7 décembre 2026)
+
+Scènes dont l'attendu vient du VDP2 de MiSTer simulé sur des réglages que le manuel interdit ; MiSTer y
+montre l'état de ses registres internes ou de son bus (VDP2.sv), pas la mémoire de l'image. Kronos (et
+l'oracle) suivent la mémoire, comme le modèle du banc : écarts gardés tels quels dans les références.
+Détail : `docs/RENDU_ORACLE.md`, « Cas arbitrés le 7 décembre 2026 ».
+
+| Scène | Ce que fait MiSTer |
+|---|---|
+| `P N0 16MC 2M0 2X2 PL0` | motifs lus dans une banque sans accès : valeur de bus (31 points) |
+| `CY N0 256C UN SEUL MOTIF` | un seul accès aux motifs en 256 couleurs : points 4 à 7 de chaque cellule gardés du registre `NBG_CDC` |
+| `G GRADATION NBG0`, `G GRADATION NBG1`, `G GRADATION ET ETENDU`, `G GRADATION PAR LE DESSOUS` | colonnes 0 et 1 : points du pipeline lus avant le bord gauche |

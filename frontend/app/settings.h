@@ -29,6 +29,10 @@ struct Settings {
   // 6 lignes de balayage).
   std::string upscale_filter = "none";
   std::string output_filter = "0";
+  // Carte Video CD (MPEG) branchée (option du cœur kronos_mpeg_card, prise en compte au lancement
+  // d'un disque) et ROM de la carte (lecteur Video CD intégré, facultative ; clés mpeg_card, mpeg_rom).
+  bool mpeg_card = false;
+  std::string mpeg_rom_path;
   InputConfig input;  // manettes et clavier (clés « input.* »)
 
   static std::string config_dir();

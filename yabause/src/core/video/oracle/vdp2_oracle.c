@@ -340,8 +340,67 @@ static int penalite_cycles(const Ln* ln, int n) {
   return 1;
 }
 
+/* Écran externe (VDP2 2.5, EXBGEN) : l'image de la carte MPEG à la place de NBG1. Même calcul,
+   en entiers, que le programme des plans du rendu Vulkan (vk_nbg.c, exbg) ; correspondance avec
+   les points du VDP2 PROVISOIRE (docs/modernisation/CARTE_MPEG.md). */
+static int exg(int v, int k) { return v >= 0 ? (v * k) / 8 : -((-v * k) / 8); }
+static int exinv(unsigned r) {
+  const int A = (int)((r >> 4) & 0x3FF), B = (r & 7) ? (int)(r & 7) : 1, C = (r & 0x8000) != 0, D = (r & 8) != 0;
+  if (!C) return D ? (65536 * B) / ((A + 1) * B + 1) : (65536 * B) / ((A + 2) * B - 1);
+  return D ? (65536 * (A * B + 1)) / B : (65536 * ((A + 1) * B - 1)) / B;
+}
+static int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+static void exbg_point(const Ln* ln, int x, Pt* p) {
+  const uint32_t* h = ln->e->exbg;
+  if (!h || !(h[0] & 1)) return;
+  const unsigned prio = (R(0xF8) >> 8) & 7;
+  if (!prio) return;
+  const unsigned tvmd = R(0x00), vres = (tvmd >> 4) & 3;
+  const int sx = (tvmd & 2) ? x >> 1 : x, sy = ln->dbl ? ln->y >> 1 : ln->y;
+  const int lv = vres == 2 ? 256 : (vres == 1 ? 240 : 224);
+  const int cx = sx + (int)h[11] - 150, cy = sy + (int)h[12] - 38 + ((int)h[18] - lv) / 2;
+  const int dpx = (int)h[7], dpy = (int)h[8], dsx = (int)h[9], dsy = (int)h[10];
+  int r = 0, g = 0, b = 0, vis = 0;
+  if ((h[0] & 2) && cx >= dpx && cx < dpx + dsx && cy >= dpy && cy < dpy + dsy) {
+    const int w = (int)h[1], hh = (int)h[2];
+    int iu = (int)h[3] + (((cx - dpx) * exinv(h[5])) >> 16);
+    int iv = (int)h[4] + (((cy - dpy) * exinv(h[6])) >> 16);
+    const unsigned mh = (h[16] >> 8) & 0xFF, mv = h[16] & 0xFF;
+    if (mh > 0 && mh < 11) iu -= iu % (1 << mh);
+    if (mv > 0 && mv < 11) iv -= iv % (1 << mv);
+    if (iu >= 0 && iv >= 0 && iu < w && iv < hh) {
+      const uint8_t* pl = (const uint8_t*)(h + 32);
+      const unsigned wh = (unsigned)(w * hh), ci = (unsigned)((iv >> 1) * (w >> 1) + (iu >> 1));
+      int Y = pl[iv * w + iu], Cb = (int)pl[wh + ci] - 128, Cr = (int)pl[wh + wh / 4 + ci] - 128;
+      const unsigned key = h[15] & 3;
+      const int tp = key && Y < (key == 1 ? 64 : (key == 2 ? 96 : 128));
+      const unsigned fd = (h[14] >> 8) & 0xFF;
+      const int gy = (int)(fd & 15) - 8, gc = (int)(fd >> 4) - 8;
+      Y = 16 + exg(Y - 16, 8 + gy); Cb = exg(Cb, 8 + gc); Cr = exg(Cr, 8 + gc);
+      const int yy = (Y - 16) * 298;
+      r = clamp255((yy + 409 * Cr + 128) >> 8);
+      g = clamp255((yy - 100 * Cb - 208 * Cr + 128) >> 8);
+      b = clamp255((yy + 516 * Cb + 128) >> 8);
+      vis = !tp || ((R(0x20) >> 9) & 1);
+    }
+  } else if (h[13] & 0x8000) {
+    r = (int)((h[13] & 0x1F) << 3); g = (int)(((h[13] >> 5) & 0x1F) << 3); b = (int)(((h[13] >> 10) & 0x1F) << 3);
+    vis = 1;
+  }
+  if (!vis) return;
+  champs_ecran(ln, 1, p);
+  p->couche = 1;
+  const unsigned sccm = (R(0xEE) >> 2) & 3;
+  if (sccm == 1 || sccm == 2) p->cc = 0;
+  p->pal = 0;
+  p->col = (uint32_t)r | ((uint32_t)g << 8) | ((uint32_t)b << 16);
+  p->prio = (int)prio;
+  p->on = 1;
+}
+
 static void nbg_point(const Ln* ln, int n, int x, Pt* p) {
   memset(p, 0, sizeof(*p));
+  if (n == 1 && (R(0x02) & 1)) { exbg_point(ln, x, p); return; }
   const unsigned bgon = R(0x20);
   if (!((bgon >> n) & 1) || (bgon & 0x30) == 0x30) return;
   Ecran s;

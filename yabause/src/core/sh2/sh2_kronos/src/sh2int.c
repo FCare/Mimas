@@ -540,7 +540,33 @@ static FILE *itraceFile; static int itraceOn = -1; static u32 itraceFrame;
 static char itraceAhead[1 << 20]; static int itraceAheadLen;
 static void itrace(SH2_struct *c) {
   if (itraceOn < 0) { const char *f = getenv("KRONOS_ITRACE"); itraceOn = f && (itraceFile = fopen(f, "w")); itraceFrame = getenv("KRONOS_ITRACE_FRAME") ? (u32)atoi(getenv("KRONOS_ITRACE_FRAME")) : 0; }
-  if (!itraceOn || yabsys.frame_count != itraceFrame) return;
+  if (!itraceOn) return;
+  /* KRONOS_PC_GUET=a,b,... (hexadécimal) : une ligne « image pc r4 r5 r6 r7 pr » à chaque passage du
+     maître sur ces adresses, toutes images (étude d'un programme) */
+  { static int ng = -1; static u32 guet[32];
+    if (ng < 0) { const char *e = getenv("KRONOS_PC_GUET"); ng = 0;
+      while (e && *e && ng < 32) { guet[ng++] = (u32)strtoul(e, (char **)&e, 16); if (*e == ',') e++; } }
+    if (ng > 0) {
+      int i;
+      if (!c->isslave) for (i = 0; i < ng; i++) if (c->regs.PC == guet[i])
+        fprintf(itraceFile, "%u %08x %08x %08x %08x %08x pr=%08x\n", yabsys.frame_count, c->regs.PC, c->regs.R[4], c->regs.R[5], c->regs.R[6], c->regs.R[7], c->regs.PR);
+      return;
+    }
+  }
+  /* KRONOS_ITRACE_COMPLET=<dernière image> : de KRONOS_ITRACE_FRAME à cette image, une ligne par
+     instruction du maître avec l'instruction et tous les registres (étude du code d'un programme) */
+  { static int complet = -2; static u32 fin;
+    if (complet == -2) { const char *e = getenv("KRONOS_ITRACE_COMPLET"); complet = e != NULL; fin = e ? (u32)atoi(e) : 0; }
+    if (complet) {
+      int i;
+      if (c->isslave || yabsys.frame_count < itraceFrame || yabsys.frame_count > fin) return;
+      fprintf(itraceFile, "%u %08x %04x", yabsys.frame_count, c->regs.PC, krfetchlist[(c->regs.PC >> 20) & 0x0FFF](c, c->regs.PC));
+      for (i = 0; i < 16; i++) fprintf(itraceFile, " %08x", c->regs.R[i]);
+      fprintf(itraceFile, " pr=%08x sr=%03x\n", c->regs.PR, c->regs.SR.all);
+      return;
+    }
+  }
+  if (yabsys.frame_count != itraceFrame) return;
   { int i; u32 h = 0; for (i = 0; i < 16; i++) h = h * 31 + c->regs.R[i];
     if (c == g_ahead_cpu) {   // avance privée : gardé jusqu'à ce qu'elle soit acquise (ou défaite)
       char line[64]; const int n = snprintf(line, sizeof line, "%u %d %08x %08x %03x %08x\n", c->cycles + (u32)c->frameOff, c->isslave, c->regs.PC, h, c->regs.SR.all, c->regs.R[0]);
