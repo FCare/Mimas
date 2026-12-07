@@ -3203,14 +3203,15 @@ void Vdp1HBlankIN(void)
       FRAMELOG("##### VBlank on %d (%d %d)\n", eraseId, yabsys.LineCount, yabsys.DecilineCount);
       {
         /* budget de l'effacement pendant le retour vertical : formule du manuel (VDP1 4.3, tables 4.4 et 4.5),
-           (points par ligne - 200) x (lignes de l'image - lignes affichées), avec deux lignes de plus : la
-           table (58 812 points en NTSC 320) laisse une ligne noire sur l'écran titre de Guardian Heroes, que la
-           console efface (capture de Francois, 7 décembre) ; deux lignes de plus sont le moins qui l'efface
-           (lignes 0 à 190 : 61 120 points). PROVISOIRE : calé sur ce seul cas, à mesurer sur console. */
+           (points par ligne - 200) x (lignes de l'image - lignes affichées), mais 140 points retirés par ligne
+           au lieu de 200 : la table (58 812 points en NTSC 320) laisse une ligne noire sur l'écran titre de
+           Guardian Heroes, que la console efface (capture de Francois, 7 décembre) ; 140 est le plus grand
+           retrait qui l'efface (lignes 0 à 190 : 61 120 points, 1568 x 39 = 61 152), écart réparti sur chaque
+           ligne (décision de Francois). PROVISOIRE : calé sur ce seul cas, à mesurer sur console. */
         static const int aff[4] = {224, 240, 256, 256};
         const int affichees = Vdp2Regs ? aff[(Vdp2Regs->TVMD >> 4) & 3] : 224;
-        Vdp1EraseWrite(eraseId, ((yabsys.CurSH2FreqType == CLKTYPE_28MHZ ? 1820 : 1708) - 200)
-                                * (yabsys.MaxLineCount - affichees + 2));
+        Vdp1EraseWrite(eraseId, ((yabsys.CurSH2FreqType == CLKTYPE_28MHZ ? 1820 : 1708) - 140)
+                                * (yabsys.MaxLineCount - affichees));
       }
       changeDelay = getVdp1ErasePixelLine();
       if ((yabsys.VBlankLineCount + changeDelay) > (yabsys.MaxLineCount - 1)) {

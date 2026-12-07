@@ -183,14 +183,14 @@ static void scene_duree(const char *nom) {
 // budget de (points par ligne - 200) x (lignes de l'image - lignes affichées) points (tables 4.4 et 4.5,
 // 58 812 en NTSC 320 x 224) ; la console efface pourtant les lignes 0 à 190 de l'écran titre de Guardian
 // Heroes, 320 de large (capture de Francois, 7 décembre 2026 ; MiSTer, qui n'efface pas dans ce cas, est en
-// erreur). Attendu : la formule du manuel avec deux lignes de plus (le moins qui efface ce cas ; décision de
-// Francois : « juste ce qu'il faut »), PROVISOIRE. L'effacement va ligne après ligne depuis le coin haut
+// erreur). Attendu : la formule du manuel avec 140 points retirés par ligne au lieu de 200 (le plus grand
+// retrait qui efface ce cas, réparti sur chaque ligne ; décision de Francois), PROVISOIRE. L'effacement va ligne après ligne depuis le coin haut
 // gauche. Les deux tampons sont d'abord remplis de 0AAAAH par le processeur, puis les points effacés sont
 // comptés dans le tampon rendu au tracé après le changement.
 static void effacement_vblank(void) {
   u32 i, k, n, zone, budget, lignes = bm_tics_nominaux() > 62000 ? 313 : 263;
   u32 large = (REG16(0x25F80000) & 1) ? 352 : 320, affiche = 224;   // TVMD HRESO0 : 352 points
-  budget = ((large == 352 ? 1820u : 1708u) - 200) * (lignes - affiche + 2);
+  budget = ((large == 352 ? 1820u : 1708u) - 140) * (lignes - affiche);
   bm_section("VDP1 EFFACEMENT");
   bm_ref("VDP1 4.3");
   REG16(0x25D00006) = 0x1234;                          // EWDR

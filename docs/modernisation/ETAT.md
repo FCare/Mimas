@@ -1098,9 +1098,10 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   petits restes du 7604 » puis « tout côté durées sur le VDP1 ») : 35 scènes de durée du VDP1 contre MiSTer
   simulé (tous modes de couleur, calculs de couleur, maillage, HSS, MSB, découpes et pré-découpe, 8 bits,
   rotation, HDTV, double entrelacement, commandes sautées, sauts, appels), comparées à la référence ;
-  effacement pendant le retour vertical borné par la formule du manuel (VDP1 4.3) avec deux lignes de plus :
-  la table 4.5 laisse une ligne noire sur l'écran titre de Guardian Heroes, que la console efface (capture
-  de Francois) ; deux lignes sont le moins qui l'efface (décision de Francois, PROVISOIRE) ; MiSTer, qui ne
+  effacement pendant le retour vertical borné par la formule du manuel (VDP1 4.3) avec 140 points retirés par
+  ligne au lieu de 200 : la table 4.5 laisse une ligne noire sur l'écran titre de Guardian Heroes, que la
+  console efface (capture de Francois) ; 140 est le plus grand retrait qui l'efface, réparti sur chaque ligne
+  (décision de Francois, PROVISOIRE) ; MiSTer, qui ne
   lit VBE qu'au début du retour vertical, n'efface pas du tout (paysage resté, rejeu
   tests/materiel/modele/vdp1_mister/vdp1rejeu.cpp) ;
   carte MPEG (`tests/mpeg`) dans `tests/console.sh` avec sa référence ; DMAC en priorité fixe et
