@@ -1478,6 +1478,9 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   vkBeginCommandBuffer(cmd, &bi);
   static KvkGpuTimer frame_timer[KVK_MAX_FRAMES];
   kvk_timer_begin(&frame_timer[fr - R.frame], cmd, 0);
+  static KvkMarks frame_marks[KVK_MAX_FRAMES];
+  static const char* const frame_passes[] = {"données par ligne", "plans NBG et RBG", "composition", "sortie", NULL, NULL, NULL};
+  kvk_marks_begin(&frame_marks[fr - R.frame], cmd, "image", frame_passes);
   {
     /* écritures du VDP1 (calcul, transferts) visibles de la composition */
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -1512,6 +1515,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   /* composition exacte : aussi affichage coupé (le fond si BDCLMD, MiSTer et Mednafen ; l'ancienne rendait du noir) */
   if ((varVdp2Regs->TVMD & 0x8000) != 0 || vk_compo_exacte()) {
     upload_frame(cmd, fr, varVdp2Regs);
+    kvk_mark(&frame_marks[fr - R.frame], cmd, 1);
     rt3 = rnd_now();
 
     int drawScreen[enBGMAX] = {0};
@@ -1520,6 +1524,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                        R.layer[NBG0].width, R.layer[NBG0].height, R.layer_gen, R.cram.view, R.cmap.view, R.sampler,
                        {R.layer[RBG0].view, R.layer[RBG1].view}, R.layer[RBG0].width, R.layer[RBG0].height};
     const int nbg_mask = vknbg_render(cmd, (unsigned)(fr - R.frame), R.nframes, &nt);
+    kvk_mark(&frame_marks[fr - R.frame], cmd, 2);
     if (nbg_mask >= 0) {
       /* couleur de ligne tirée des coefficients (KTCTL, KLCE) : 1 = RBG0, 2 = RBG1 */
       const Vdp2* r1 = &Vdp2Lines[1];
@@ -1636,6 +1641,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   }
+  kvk_mark(&frame_marks[fr - R.frame], cmd, 3);
   /* Sortie (YglBlitFramebuffer) : agrandissement hq4x / xBRZ éventuel, puis filtre. */
   {
     static int last_aa = -1, last_up = -1;
@@ -1705,6 +1711,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   g_compose_numero++;
   if (vk_oracle_actif() && vk_oracle_veut(g_compose_numero) && R.out.image)
     ox_enregistrer(cmd, (unsigned)(fr - R.frame), g_compose_numero);
+  kvk_mark(&frame_marks[fr - R.frame], cmd, 4);
   kvk_timer_end(&frame_timer[fr - R.frame], cmd);
   vkEndCommandBuffer(cmd);
 

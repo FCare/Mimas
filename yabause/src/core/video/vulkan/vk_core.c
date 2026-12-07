@@ -356,14 +356,16 @@ static VkShaderModule compile_glsl(const char* source, VkShaderStageFlagBits sta
 static int timer_on = -1;
 static double timer_period = 1.0;
 static unsigned long long timer_ns[2], timer_n[2], timer_max[2];
+static void timer_init(void) {
+  if (timer_on >= 0) return;
+  timer_on = getenv("KRONOS_TIMING") != NULL;
+  VkPhysicalDeviceProperties pp;
+  vkGetPhysicalDeviceProperties(g_vk.gpu, &pp);
+  timer_period = pp.limits.timestampPeriod;
+  if (!pp.limits.timestampComputeAndGraphics) timer_on = 0;
+}
 void kvk_timer_begin(KvkGpuTimer* t, VkCommandBuffer cmd, int kind) {
-  if (timer_on < 0) {
-    timer_on = getenv("KRONOS_TIMING") != NULL;
-    VkPhysicalDeviceProperties pp;
-    vkGetPhysicalDeviceProperties(g_vk.gpu, &pp);
-    timer_period = pp.limits.timestampPeriod;
-    if (!pp.limits.timestampComputeAndGraphics) timer_on = 0;
-  }
+  timer_init();
   if (!timer_on) return;
   if (!t->pool) {
     VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
@@ -387,6 +389,61 @@ void kvk_timer_begin(KvkGpuTimer* t, VkCommandBuffer cmd, int kind) {
 void kvk_timer_end(KvkGpuTimer* t, VkCommandBuffer cmd) {
   if (timer_on > 0 && t->pool && t->pending) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, t->pool, 1);
 }
+/* Repères entre passes : un groupe (tampon de l'image, lot VDP1...) par appelant. */
+#define KVK_GROUPS 4
+static struct {
+  const char* group;
+  const char* const* names;
+  unsigned long long ns[KVK_MARKS], n[KVK_MARKS], max[KVK_MARKS];
+} marks_acc[KVK_GROUPS];
+static int marks_group(const char* group, const char* const* names) {
+  for (int g = 0; g < KVK_GROUPS; ++g) {
+    if (marks_acc[g].group == group) return g;
+    if (!marks_acc[g].group) {
+      marks_acc[g].group = group;
+      marks_acc[g].names = names;
+      return g;
+    }
+  }
+  return -1;
+}
+void kvk_marks_begin(KvkMarks* m, VkCommandBuffer cmd, const char* group, const char* const* names) {
+  timer_init();
+  if (timer_on <= 0) return;
+  const int g = marks_group(group, names);
+  if (g < 0) return;
+  if (!m->pool) {
+    VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+    qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
+    qi.queryCount = KVK_MARKS;
+    if (vkCreateQueryPool(g_vk.device, &qi, NULL, &m->pool) != VK_SUCCESS) { m->pool = VK_NULL_HANDLE; return; }
+  } else if (m->pending) {
+    /* valeur puis disponibilité, par repère */
+    uint64_t v[KVK_MARKS][2];
+    memset(v, 0, sizeof(v));
+    vkGetQueryPoolResults(g_vk.device, m->pool, 0, KVK_MARKS, sizeof(v), v, sizeof(v[0]),
+                          VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    if (v[0][1]) {
+      uint64_t prev = v[0][0];
+      for (int i = 1; i < KVK_MARKS; ++i) {
+        if (!v[i][1] || v[i][0] < prev) continue;
+        const unsigned long long ns = (unsigned long long)((double)(v[i][0] - prev) * timer_period);
+        marks_acc[g].ns[i] += ns;
+        marks_acc[g].n[i]++;
+        if (ns > marks_acc[g].max[i]) marks_acc[g].max[i] = ns;
+        prev = v[i][0];
+      }
+    }
+  }
+  vkCmdResetQueryPool(cmd, m->pool, 0, KVK_MARKS);
+  vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m->pool, 0);
+  m->pending = 1;
+}
+void kvk_mark(KvkMarks* m, VkCommandBuffer cmd, int index) {
+  if (timer_on > 0 && m->pool && m->pending && index > 0 && index < KVK_MARKS)
+    vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m->pool, (uint32_t)index);
+}
+
 void kvk_timer_report(void) {
   YuiMsg("[temps] programmes GLSL : %llu compilés, %llu repris du cache sur disque, %.3f s\n", g_glsl_compiled, g_glsl_cached,
          (double)g_tm_glsl_ns / 1e9);
@@ -395,4 +452,9 @@ void kvk_timer_report(void) {
     if (timer_n[k])
       YuiMsg("[temps] GPU, %s : %llu tampons de commandes, %.3f ms en moyenne, %.3f ms au plus\n", k ? "lots VDP1 et RBG" : "image (plans NBG, composition, sortie)",
              timer_n[k], (double)timer_ns[k] / (double)timer_n[k] / 1e6, (double)timer_max[k] / 1e6);
+  for (int g = 0; g < KVK_GROUPS && marks_acc[g].group; ++g)
+    for (int i = 1; i < KVK_MARKS; ++i)
+      if (marks_acc[g].n[i] && marks_acc[g].names && marks_acc[g].names[i - 1])
+        YuiMsg("[temps] GPU, %s, %s : %llu fois, %.3f ms en moyenne, %.3f ms au plus\n", marks_acc[g].group, marks_acc[g].names[i - 1],
+               marks_acc[g].n[i], (double)marks_acc[g].ns[i] / (double)marks_acc[g].n[i] / 1e6, (double)marks_acc[g].max[i] / 1e6);
 }

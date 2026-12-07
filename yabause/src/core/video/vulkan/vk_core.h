@@ -68,6 +68,18 @@ void kvk_timer_begin(KvkGpuTimer* t, VkCommandBuffer cmd, int kind);
 void kvk_timer_end(KvkGpuTimer* t, VkCommandBuffer cmd);
 void kvk_timer_report(void);
 
+/* Horodatages entre les passes d'un tampon de commandes (KRONOS_TIMING) : repère 0 au début,
+   repère i (1 à KVK_MARKS - 1) à la fin de la passe i ; un repère non écrit (passe absente de
+   cette image) est ignoré. Lus sans attendre quand le tampon est repris. */
+#define KVK_MARKS 8
+typedef struct {
+  VkQueryPool pool;
+  int pending;
+} KvkMarks;
+/* names : libellés des passes 1 à KVK_MARKS - 1 (NULL : non utilisée), gardés par l'appelant */
+void kvk_marks_begin(KvkMarks* m, VkCommandBuffer cmd, const char* group, const char* const* names);
+void kvk_mark(KvkMarks* m, VkCommandBuffer cmd, int index);
+
 /* GLSL vers SPIR-V (glslang). stage : VK_SHADER_STAGE_COMPUTE_BIT, _VERTEX_BIT, _FRAGMENT_BIT.
    Renvoie un module, ou VK_NULL_HANDLE (le journal du compilateur est écrit). */
 VkShaderModule kvk_compile_glsl(const char* source, VkShaderStageFlagBits stage, const char* name);

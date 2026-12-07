@@ -40,6 +40,12 @@ composition exacte et des plans NBG/RBG sont créés dans `YglInit` au lieu de l
 Sega Rally : 15 programmes, 0,164 s de glslang au premier lancement, 0,001 s ensuite ; images
 identiques (1500 images, cinq captures) sans cache, cache froid et cache chaud.
 
+**Horodatages par passe** (`kvk_marks_begin`, `kvk_mark`, `vk_core.c`) : avec `KRONOS_TIMING=1`,
+temps GPU de chaque passe de la commande de l'image (données par ligne, plans NBG et RBG,
+composition, sortie). Sega Rally, 1500 images, machine chargée : 0,012 ms, 0,174 ms, 0,183 ms et
+0,000 ms en moyenne. Les pics de la commande de l'image (9 à 22 ms) sont mesurés par le GPU : ce ne
+sont pas des compilations de pipelines (faites par le processeur, hors de ces horodatages).
+
 ## Rendu par ligne (5 décembre 2026)
 
 Principe : le GPU calcule chaque point avec l'état que le VDP2 avait à cette ligne, sans
