@@ -3180,8 +3180,13 @@ void Vdp1SwitchFrame(void)
   FRAMELOG("Change frames now draw %d, read %d (%d)\n", _Ygl->drawframe, _Ygl->readframe, yabsys.LineCount);
   Vdp1External.current_frame = !Vdp1External.current_frame;
   Vdp1Regs->LOPR = Vdp1Regs->COPR;
-  Vdp1Regs->COPR = 0;
-  Vdp1Regs->lCOPR = 0;
+  /* COPR n'est pas remis à zéro par le changement de tampon : il garde l'adresse de la dernière
+     commande lue jusqu'au départ d'un tracé (manuel VDP1 corrigé, 4.8 : « retained as is until
+     drawing is started by a frame change or plot trigger » ; VDP1.sv de MiSTer : FRAME_CHANGE ne
+     touche que LOPR, COPR suit CMD_ADDR, remis à 0 au départ du tracé). Alone in the Dark relit COPR
+     après le changement de tampon pour reprendre une liste inachevée (commande de saut vers COPR) :
+     avec COPR = 0 il bouclait sur sa propre commande de saut et restait figé sur le menu. Le départ
+     d'un tracé (Vdp1DrawCommands, et PTMR = 2 ci-dessous) remet toujours COPR à 0. */
 
   if (Vdp1Regs->PTMR == 0x2) {
     FRAMELOG("[VDP1] PTMR == 0x2 start drawing immidiatly %d %d EDSR %x PTMR %x\n", yabsys.LineCount, yabsys.DecilineCount, Vdp1Regs->EDSR,  Vdp1Regs->PTMR);
