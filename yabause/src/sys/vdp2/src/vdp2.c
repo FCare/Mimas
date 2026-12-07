@@ -322,12 +322,15 @@ u32 FASTCALL Vdp2ColorRamReadLong(SH2_struct *context, u8* mem, u32 addr) {
 // qui portent donc les mêmes couleurs (manuel VDP2, figure 3.10 ; cœur MiSTer, VDP2.sv, écriture de
 // la CRAM en mode 0 ; Mednafen, vdp2.cpp, CRAM_MODE_RGB555_1024). Un indice de couleur qui dépasse
 // 1024 (décalage CRAOFA/CRAOFB, 2048 couleurs, couleur de ligne) retombe ainsi sur la même couleur.
+int g_vdp2_msg_point = -1;   // point de la rangée de l'écriture en CRAM en cours (vk_vdp2_snap.c)
+int Vdp2WritePoint(SH2_struct *ctx);   // vdp2bus.inc
 static INLINE int Vdp2ColorRamMirror(u8* mem) {
    return (Vdp2Internal.ColorMode == 0) && (mem == Vdp2ColorRam);
 }
 
 void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
    addr &= 0xFFF;
+   g_vdp2_msg_point = g_vdp2_msg_write ? Vdp2WritePoint(context) : -1;
    // printf("[VDP2] Update Coloram Byte %08X:%08X\n", addr, val);
    if (val != T2ReadByte(mem, addr)) {
      T2WriteByte(mem, addr, val);
@@ -345,6 +348,7 @@ void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 v
 
 void FASTCALL Vdp2ColorRamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) {
    addr &= 0xFFF;
+   g_vdp2_msg_point = g_vdp2_msg_write ? Vdp2WritePoint(context) : -1;
    // printf("[VDP2] Update Coloram Word %08X:%08X\n", addr, val);
    if (val != T2ReadWord(mem, addr)) {
      T2WriteWord(mem, addr, val);
@@ -362,6 +366,7 @@ void FASTCALL Vdp2ColorRamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 
 
 void FASTCALL Vdp2ColorRamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) {
    addr &= 0xFFF;
+   g_vdp2_msg_point = g_vdp2_msg_write ? Vdp2WritePoint(context) : -1;
    // printf("[VDP2] Update Coloram Long %08X:%08X\n", addr, val);
    T2WriteLong(mem, addr, val);
    if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 4, addr, val);

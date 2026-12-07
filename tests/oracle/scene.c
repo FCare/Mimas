@@ -68,7 +68,12 @@ int main(int argc, char** argv) {
     in.y = y;
     in.trame = y & 1;
     Vdp2oSortie s;
+    /* SCENE_POINT=x,y : pile du point (x, y) sur la sortie d'erreur (diagnostic) */
+    static int px = -2, py = -1;
+    if (px == -2) { const char* pt = getenv("SCENE_POINT"); px = -1; if (pt) sscanf(pt, "%d,%d", &px, &py); }
+    vdp2o_detail_x = (px >= 0 && y == py) ? px : -1;
     vdp2o_ligne(&c, &in, &s);
+    if (vdp2o_detail_x >= 0) fprintf(stderr, "point (%d, %d) : %s ; oracle %06X\n", px, py, vdp2o_detail, s.rgb[px] & 0xFFFFFF);
     for (int x = 0; x < w; ++x) {
       image[(y * w + x) * 3] = (uint8_t)s.rgb[x];
       image[(y * w + x) * 3 + 1] = (uint8_t)(s.rgb[x] >> 8);

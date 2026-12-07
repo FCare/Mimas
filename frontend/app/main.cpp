@@ -47,8 +47,9 @@ struct App {
   SDL_AudioStream* audio = nullptr;
   std::string game_path, status, system_dir;
   bool paused = false, quit = false, show_settings = false, show_about = false, show_input = false, fullscreen = false;
-  std::string notice;  // message passager (manette branchée ou débranchée)
+  std::string notice;  // message passager (manette branchée ou débranchée, sauvegarde d'état)
   uint64_t notice_until = 0;
+  int state_slot = 1;  // emplacement de sauvegarde d'état choisi (1 à 9), F6 pour changer
   double accumulator = 0.0;
   uint64_t last_ticks = 0;
   // Mesure de vitesse
@@ -129,6 +130,73 @@ struct App {
     accumulator = 0.0;
     last_ticks = SDL_GetTicksNS();
     update_title();
+  }
+
+  // Taille de la fenêtre bornée par la partie utilisable de son écran. Sans borne, un
+  // redimensionnement (ou une taille enregistrée) plus grand que l'écran donnait une fenêtre que le
+  // compositeur ne montrait qu'en partie : ImGui cadrait le jeu sur la taille demandée et l'image
+  // sortait de l'écran. Rappelée quand la fenêtre change d'écran.
+  void limit_window_to_display() {
+    SDL_Rect r{};
+    const SDL_DisplayID id = SDL_GetDisplayForWindow(window);
+    if (!id || !SDL_GetDisplayUsableBounds(id, &r) || r.w <= 0 || r.h <= 0) return;
+    // La bordure et la barre de titre du gestionnaire de fenêtres ne comptent pas dans la taille.
+    int top = 0, left = 0, bottom = 0, right = 0;
+    SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right);
+    const int max_w = std::max(320, r.w - left - right), max_h = std::max(240, r.h - top - bottom);
+    SDL_SetWindowMaximumSize(window, max_w, max_h);
+    int w = 0, h = 0;
+    SDL_GetWindowSize(window, &w, &h);
+    if (!fullscreen && (w > max_w || h > max_h)) SDL_SetWindowSize(window, std::min(w, max_w), std::min(h, max_h));
+  }
+
+  void show_notice(const std::string& message) {
+    notice = message;
+    notice_until = SDL_GetTicksNS() + 4000000000ull;
+  }
+
+  // Sauvegardes d'état (format KSS, docs/SAVESTATE.md) : <dossier de config>/etats/<jeu>.<n>.kss,
+  // un fichier par emplacement (1 à 9). Le fichier se lit aussi avec kronos-run --state-load et
+  // outils/kss.py.
+  std::string state_path(int slot) const {
+    return (fs::path(kronos::Settings::config_dir()) / "etats" /
+            (fs::path(game_path).stem().string() + "." + std::to_string(slot) + ".kss")).string();
+  }
+
+  void save_state(int slot) {
+    if (!host || !host->game_loaded()) return;
+    const std::vector<uint8_t> data = host->save_state();
+    const std::string path = state_path(slot);
+    std::error_code ec;
+    fs::create_directories(fs::path(path).parent_path(), ec);
+    std::FILE* f = data.empty() ? nullptr : std::fopen(path.c_str(), "wb");
+    const bool ok = f && std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    if (f) std::fclose(f);
+    show_notice(ok ? "État sauvegardé (emplacement " + std::to_string(slot) + ") : " + path
+                   : "Échec de la sauvegarde d'état : " + path);
+  }
+
+  void load_state(int slot) {
+    if (!host || !host->game_loaded()) return;
+    const std::string path = state_path(slot);
+    std::vector<uint8_t> data;
+    if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+      std::fseek(f, 0, SEEK_END);
+      data.resize(static_cast<size_t>(std::ftell(f)));
+      std::fseek(f, 0, SEEK_SET);
+      if (std::fread(data.data(), 1, data.size(), f) != data.size()) data.clear();
+      std::fclose(f);
+    }
+    if (data.empty()) {
+      show_notice("Emplacement " + std::to_string(slot) + " vide");
+      return;
+    }
+    const bool ok = host->load_state(data);
+    if (ok && audio) SDL_ClearAudioStream(audio);
+    accumulator = 0.0;
+    last_ticks = SDL_GetTicksNS();
+    show_notice(ok ? "État chargé (emplacement " + std::to_string(slot) + ")"
+                   : "Sauvegarde refusée par le cœur : " + path);
   }
 
   // Titre de la fenêtre ; sans synchro, il porte les images par seconde réelles.
@@ -317,6 +385,17 @@ struct App {
         stop_game();
         update_title();
       }
+      ImGui::Separator();
+      if (ImGui::MenuItem("Sauvegarder l'état", "F5", false, running)) save_state(state_slot);
+      if (ImGui::MenuItem("Charger l'état", "F7", false, running)) load_state(state_slot);
+      if (ImGui::BeginMenu("Emplacement")) {
+        for (int i = 1; i <= 9; ++i) {
+          const bool exists = running && fs::exists(state_path(i));
+          const std::string label = std::to_string(i) + (exists ? "" : " (vide)");
+          if (ImGui::MenuItem(label.c_str(), i == state_slot ? "F6" : nullptr, i == state_slot)) state_slot = i;
+        }
+        ImGui::EndMenu();
+      }
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Affichage")) {
@@ -378,6 +457,7 @@ struct App {
         if (host) ImGui::Text("Cœur : %s", host->core_name().c_str());
         ImGui::Separator();
         ImGui::TextUnformatted("Espace = pause ; F11 = plein écran ; Ctrl+O = ouvrir ; Ctrl+R = réinitialiser\n"
+                               "F5 = sauvegarder l'état ; F7 = le charger ; F6 = emplacement suivant (1 à 9)\n"
                                "Les manettes sont reconnues dès qu'elles sont branchées (joueurs 1 et 2).\n"
                                "Boutons et touches : Réglages > Manettes et clavier.");
       }
@@ -412,16 +492,16 @@ struct App {
     // Branchements de manettes ; pendant la saisie d'une commande, l'événement s'arrête là.
     const bool consumed = input.handle_event(e);
     const std::string message = input.take_message();
-    if (!message.empty()) {
-      notice = message;
-      notice_until = SDL_GetTicksNS() + 4000000000ull;
-    }
+    if (!message.empty()) show_notice(message);
     if (consumed) return;
     ImGui_ImplSDL3_ProcessEvent(&e);
     switch (e.type) {
       case SDL_EVENT_QUIT: quit = true; break;
       case SDL_EVENT_DROP_FILE:
         if (e.drop.data) start_game(e.drop.data);
+        break;
+      case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        limit_window_to_display();
         break;
       case SDL_EVENT_WINDOW_RESIZED:
         if (!fullscreen) settings.window_w = e.window.data1, settings.window_h = e.window.data2;
@@ -434,6 +514,12 @@ struct App {
         else if (ctrl && e.key.key == SDLK_O) open_dialog(1);
         else if (ctrl && e.key.key == SDLK_Q) quit = true;
         else if (ctrl && e.key.key == SDLK_R && host) host->reset();
+        else if (e.key.key == SDLK_F5) save_state(state_slot);
+        else if (e.key.key == SDLK_F7) load_state(state_slot);
+        else if (e.key.key == SDLK_F6) {
+          state_slot = state_slot % 9 + 1;
+          show_notice("Emplacement de sauvegarde : " + std::to_string(state_slot));
+        }
         break;
       }
       default: break;
@@ -449,6 +535,9 @@ int main(int argc, char** argv) {
   // Test : capture de la fenêtre après N images d'émulation, puis sortie.
   unsigned capture_after = 0;
   std::string capture_path;
+  // Test : la fenêtre passe à la taille LxH à l'image N (--resize-at N LxH), comme un redimensionnement à la souris.
+  unsigned resize_at = 0;
+  int resize_w = 0, resize_h = 0;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--bios" && i + 1 < argc) app.settings.bios_path = argv[++i];
@@ -459,6 +548,10 @@ int main(int argc, char** argv) {
     else if (a == "--quit-after" && i + 1 < argc) app.quit_after = static_cast<unsigned>(std::atoi(argv[++i]));
     else if (a == "--fps-from" && i + 1 < argc) app.fps_from = static_cast<unsigned>(std::atoi(argv[++i]));
     else if (a == "--manettes") app.show_input = true;  // ouvre le réglage des manettes au démarrage
+    else if (a == "--resize-at" && i + 2 < argc) {
+      resize_at = static_cast<unsigned>(std::atoi(argv[++i]));
+      std::sscanf(argv[++i], "%dx%d", &resize_w, &resize_h);
+    }
     else if (a == "--capture" && i + 2 < argc) capture_after = static_cast<unsigned>(std::atoi(argv[++i])), capture_path = argv[++i];
     else if (a[0] != '-') app.game_path = a;
   }
@@ -481,6 +574,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "erreur : fenêtre : %s\n", SDL_GetError());
     return 1;
   }
+  app.limit_window_to_display();
   trace("fenêtre créée");
   kronos::VkDisplay vk_display;
   IMGUI_CHECKVERSION();
@@ -523,6 +617,11 @@ int main(int argc, char** argv) {
     while (SDL_PollEvent(&e)) app.handle_event(e);
     app.poll_dialog();
 
+    if (resize_at && app.total_frames >= resize_at && resize_w > 0 && resize_h > 0) {
+      SDL_SetWindowSize(app.window, resize_w, resize_h);
+      SDL_SyncWindow(app.window);
+      resize_at = 0;
+    }
     app.vk->set_no_vsync(app.no_vsync());
     app.vk->new_frame();
     ImGui_ImplSDL3_NewFrame();

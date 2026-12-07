@@ -87,8 +87,8 @@ typedef struct {
    ne recopier que ce qui a changé). */
 enum {
   UP_CRAM = 0,                         /* 2048 x 512 x 4 */
-  UP_CMAP = UP_CRAM + 2048 * 512 * 4,  /* 512 x 4 */
-  UP_REG = UP_CMAP + 512 * 4,          /* NB_VDP2_REG x 512 */
+  UP_CMAP = UP_CRAM + 2048 * 512 * 4,  /* 512 x 2 x 4 : rangée de CRAM, puis coupure en cours de rangée */
+  UP_REG = UP_CMAP + 2 * 512 * 4,         /* NB_VDP2_REG x 512 */
   UP_WIN0 = UP_REG + NB_VDP2_REG * 512,
   UP_WIN1 = UP_WIN0 + 512 * 4,
   UP_PERLINE = UP_WIN1 + 512 * 4,      /* 512 x 8 x 4 */
@@ -647,7 +647,7 @@ static int vk_render_init(void) {
   vkCreateSampler(g_vk.device, &sci, NULL, &R.sampler);
 
   if (!data_image(&R.lut, hq4x_LUT.width, hq4x_LUT.height, VK_FORMAT_R8G8B8A8_UNORM)) return 0;
-  if (!data_image(&R.cram, 2048, 512, VK_FORMAT_R8G8B8A8_UNORM) || !data_image(&R.cmap, 512, 1, VK_FORMAT_R8G8B8A8_UNORM) ||
+  if (!data_image(&R.cram, 2048, 512, VK_FORMAT_R8G8B8A8_UNORM) || !data_image(&R.cmap, 512, 2, VK_FORMAT_R8G8B8A8_UNORM) ||
       !data_image(&R.reg, NB_VDP2_REG, 512, VK_FORMAT_R8_UNORM) || !data_image(&R.win[0], 512, 1, VK_FORMAT_R8G8B8A8_UNORM) ||
       !data_image(&R.win[1], 512, 1, VK_FORMAT_R8G8B8A8_UNORM) ||
       !data_image(&R.perline, 512, 8, VK_FORMAT_R8G8B8A8_UNORM) || !data_image(&R.lncl, 512, 1, VK_FORMAT_R8G8B8A8_UNORM) ||
@@ -1233,6 +1233,8 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs) {
   /* rangée r : CRAM en place au début de la ligne r + 1 de l'émulation (voir vk_nbg.c) */
   memcpy(up + UP_CMAP, _Ygl->colorRamIndexFull + 1, 511 * 4);
   memcpy(up + UP_CMAP + 511 * 4, _Ygl->colorRamIndexFull + 511, 4);
+  memcpy(up + UP_CMAP + 512 * 4, _Ygl->colorRamSplit + 1, 511 * 4);
+  memset(up + UP_CMAP + 1023 * 4, 0, 4);
   _Ygl->ColorRamNeedSync = 0;
   YabThreadUnLock(_Ygl->crammutex);
   /* décalage de couleur par ligne, couleur de ligne */
@@ -1255,7 +1257,7 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs) {
   upload_image(cmd, buf, UP_WIN0, &R.win[0], 1);
   upload_image(cmd, buf, UP_WIN1, &R.win[1], 1);
   upload_image(cmd, buf, UP_CRAM, &R.cram, cram_rows);
-  upload_image(cmd, buf, UP_CMAP, &R.cmap, 1);
+  upload_image(cmd, buf, UP_CMAP, &R.cmap, 2);
   upload_image(cmd, buf, UP_PERLINE, &R.perline, 8);
   upload_image(cmd, buf, UP_LNCL, &R.lncl, 1);
   /* l'image de fond est neuve après un changement de taille : pas d'état connu */
