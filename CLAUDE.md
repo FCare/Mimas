@@ -49,6 +49,8 @@ build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so -
                                                        # (--fps-from N : im/s mesurées ; --readback : relit chaque image)
 build/frontend/test-manettes                           # manettes de l'interface (branchement à chaud, correspondance, saisie) sur des manettes virtuelles, sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
+KRONOS_WAV=son.wav build/frontend/kronos <disque>     # enregistre la sortie son dans un WAV (aussi avec kronos-run)
+frontend/test/son-wav.sh <sortie hors dépôt> [images] [jeu...]   # WAV du SCSP exact (défaut) et de l'ancien mode horizons sur six jeux, comparaison.txt
 frontend/test/perf.sh <sortie> avant=<binaires> apres=<binaires>   # performance machine calme (prend les 8 emplacements jeu par jeu) ; synthèse : frontend/test/perf_analyse.py <sortie> avant,apres
 tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (1 min 30) : interpréteur et dynarec, à relancer après tout changement de l'un ou de l'autre
 frontend/test/sh2-dynarec.sh "<jeu>" [images]        # dynarec SH-2 (cœur par défaut) contre l'interpréteur (KRONOS_SH2=interp) : traces par image et temps
