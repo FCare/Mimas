@@ -1,8 +1,10 @@
 // Démonstration de la carte MPEG : quatre effets avec l'écran externe (EXBG) du VDP2, sur une vidéo
 // libre (piste 2, faite par ffmpeg : effets.sh).
 //
-//   1. la vidéo vue à travers un cube du VDP1 qui tourne : fenêtre de sprite (SPWINEN, sprites de type 2,
-//      bit SD) appliquée à NBG1, qui est l'écran externe ;
+//   1. une planète à anneau faite de carrés : d'abord la vidéo vue à travers (fenêtre de sprite, SPWINEN,
+//      bit 15 posé par MSB ON, sur NBG1 qui est l'écran externe), puis la forme explose et chaque carré
+//      emporte la vidéo de sa place d'origine (image rendue par la carte au processeur, 94H sortie hôte,
+//      A5H, MPEGRGB, copiée en texture du VDP1), avant de revenir en place ;
 //   2. la vidéo à moitié transparente (calcul de couleur de NBG1) au-dessus d'un plan RBG0 en bitmap qui
 //      tourne, des sprites devant (priorité 6) et derrière (priorité 4), une teinte qui pulse (décalage de
 //      couleur) ;
@@ -110,6 +112,83 @@ static void sommets(volatile u16 *c, int f) {
   for (k = 0; k < 4; k++) { c[6 + k * 2] = (u16)px[face[f][k]]; c[7 + k * 2] = (u16)py[face[f][k]]; }
 }
 
+// ---- planète à anneau en carrés (effet 1) ---------------------------------------------------------------
+// Zone de 30 x 16 cases de 8 points en (40, 40) ; chaque case de la forme est une pièce carrée, tracée en
+// sprite déformé avec sa texture de 8 x 8 points (le morceau de vidéo de sa place).
+#define CEL 8
+#define PX0 40
+#define PY0 40
+#define PNX 30
+#define PNY 16
+#define PTEX 0x20000                                   // textures des pièces en VRAM du VDP1, 128 octets chacune
+#define NPMAX (PNX * PNY)
+static s16 piece_case[PNY][PNX];                       // pièce de la case (-1 : hors de la forme)
+static int np;
+static struct { s16 cx, cy, x, y, vx, vy, a, va; } pc[NPMAX];
+// planète (disque de rayon 50) et anneau incliné (entre deux ellipses), en (160, 104)
+static int dans_forme(int x, int y) {
+  int dx = x - 160, dy = y - 104, ey = dy + dx / 4;   // anneau incliné
+  if (dx * dx + dy * dy <= 50 * 50) return 1;
+  {
+    int ex = dx * 100 / 118, ey2 = ey * 100 / 28, ix = dx * 100 / 82, iy = ey * 100 / 16;
+    return ex * ex + ey2 * ey2 <= 10000 && ix * ix + iy * iy >= 10000;
+  }
+}
+static void pieces_prepare(void) {
+  int cx, cy;
+  u32 i;
+  np = 0;
+  for (cy = 0; cy < PNY; cy++)
+    for (cx = 0; cx < PNX; cx++) {
+      piece_case[cy][cx] = -1;
+      if (!dans_forme(PX0 + cx * CEL + CEL / 2, PY0 + cy * CEL + CEL / 2)) continue;
+      piece_case[cy][cx] = (s16)np;
+      {
+        int a = (int)((cx * 7 + cy * 13) * 37) & 255;
+        // centre du carré et vitesse vers l'extérieur, rotation
+        pc[np].cx = (s16)(PX0 + cx * CEL + CEL / 2); pc[np].cy = (s16)(PY0 + cy * CEL + CEL / 2);
+        pc[np].vx = (s16)((pc[np].cx - 160) / 2 + (sn(a) >> 11));
+        pc[np].vy = (s16)((pc[np].cy - 104) / 2 + (cs(a) >> 11) - 24);
+        pc[np].va = (s16)((a & 15) - 8); if (!pc[np].va) pc[np].va = 5;
+        np++;
+      }
+    }
+  for (i = 0; i < (u32)np * CEL * CEL; i++) REG16(VRAM1 + PTEX + i * 2) = 0;
+}
+// carré de la fenêtre de sprite
+static void carre_fenetre(int k) {
+  volatile u16 *c = cmd(4);
+  int x0 = pc[k].cx - CEL / 2, y0 = pc[k].cy - CEL / 2, x1 = x0 + CEL - 1, y1 = y0 + CEL - 1;
+  c[2] = 0x80C0; c[3] = 0;
+  c[6] = (u16)x0; c[7] = (u16)y0; c[8] = (u16)x1; c[9] = (u16)y0;
+  c[10] = (u16)x1; c[11] = (u16)y1; c[12] = (u16)x0; c[13] = (u16)y1;
+}
+// carré texturé tourné autour de son centre
+static void piece_texturee(int k) {
+  volatile u16 *c = cmd(2);
+  static const signed char coin[4][2] = {{-CEL / 2, -CEL / 2}, {CEL / 2, -CEL / 2}, {CEL / 2, CEL / 2}, {-CEL / 2, CEL / 2}};
+  int i, ca = cs(pc[k].a), sa = sn(pc[k].a);
+  c[2] = 0x00A8;                                       // couleurs directes, codes de fin ignorés
+  c[4] = (u16)((PTEX + k * CEL * CEL * 2) / 8); c[5] = (u16)(((CEL / 8) << 8) | CEL);
+  for (i = 0; i < 4; i++) {
+    int x = coin[i][0], y = coin[i][1];
+    c[6 + i * 2] = (u16)(pc[k].x + ((x * ca - y * sa) >> 14));
+    c[7 + i * 2] = (u16)(pc[k].y + ((x * sa + y * ca) >> 14));
+  }
+}
+// lecture d'une partie de l'image rendue (rangées [r0, r1) de la zone) vers les textures des pièces
+static void pieces_textures(int r0, int r1) {
+  int y, x;
+  for (y = r0; y < r1; y++) {
+    const int cy = y / CEL, v = y % CEL;
+    for (x = 0; x < PNX * CEL; x++) {
+      const u16 w = MPEGRGB;
+      const int k = piece_case[cy][x / CEL], u = x % CEL;
+      if (k >= 0) REG16(VRAM1 + PTEX + k * CEL * CEL * 2 + (v * CEL + u) * 2) = w;
+    }
+  }
+}
+
 // ---- RBG0 en bitmap 512 x 256, 256 couleurs, en VRAM A1 (20000H) ; table de paramètres en 7F000H -------
 #define U 1024
 static void rbg0_prepare(void) {
@@ -197,6 +276,8 @@ void principal(void) {
   bm_init();
   for (i = 1; i < 28; i++) ecrit(1, i, 0, "                                      ");
   ecrit(1, 1, 0, "CARTE MPEG : QUATRE EFFETS");
+  ecrit(1, 26, 0, "BIG BUCK BUNNY (C) BLENDER FOUNDATION");
+  ecrit(1, 27, 0, "CC BY 3.0  BIGBUCKBUNNY.ORG");
   rbg0_prepare();
   // VDP1 : une image sur deux tracée à chaque changement (mode une image), effacement automatique en
   // transparent
@@ -217,9 +298,14 @@ void principal(void) {
       // remise à plat entre deux effets
       v2w(0xD0, 0); v2w(0xD8, 0); v2w(0xDA, 0); v2w(0xEC, 0); v2w(0x110, 0);
       v2w(0x20, 0x0003); v2w(0x0E, 0x0300); v2w(0xE0, 0x0020); v2w(0xF0, 0x0606);
+      if (seg == 2) {                                    // après les morceaux : retour à la sortie VDP2
+        commande(0x9480, 0x8000, 0x8000, 0);
+        commande(0xA100, 0x0001, 0, 0); commande(0xA103, 0x0001, 320, 224);
+        v2w(0x02, 0x0001);
+      }
       switch (seg) {
         case 0: titre("LA VIDEO, TELLE QUELLE"); break;
-        case 1: titre("1 VUE A TRAVERS UN CUBE (FENETRE SPRITE)"); break;
+        case 1: titre("1 VUE A TRAVERS, PUIS EN MORCEAUX"); pieces_prepare(); break;
         case 2: titre("2 TRANSPARENTE SUR RBG0 QUI TOURNE"); break;
         case 3: titre("3 BORDS ONDULES (FENETRE PAR LIGNE)"); break;
         case 4:
@@ -234,15 +320,43 @@ void principal(void) {
     }
     liste_debut();
     if (seg == 1) {
-      // fenêtre de sprite : sprites de type 3, bit 15 posé par MSB ON (comme le banc matériel, scenes.c) ;
-      // NBG1 transparent hors de la fenêtre (N1SWE, N1SWA)
-      v2w(0xE0, 0x0013);
-      v2w(0xD0, 0x3000);
-      cube_projete((int)t, (int)(t * 3 / 2), (int)(t / 2), 70, 160, 112);
-      for (i = 0; i < 6; i++)
-        if (face_visible((int)i)) { volatile u16 *c = cmd(4); c[2] = 0x80C0; c[3] = 0; sommets(c, (int)i); }
-      for (i = 0; i < 6; i++)                            // arêtes en blanc (bit 15 à 0 : sprite visible)
-        if (face_visible((int)i)) { volatile u16 *c = cmd(5); c[2] = 0x00C0; c[3] = 0x0001; sommets(c, (int)i); }
+      const int u1 = (int)t - duree / 2, eclat = 3 * ips;   // images depuis le début de l'effet ; explosion à 3 s
+      if (u1 < eclat) {
+        // la vidéo vue à travers la forme : fenêtre de sprite (type 3, bit 15 posé par MSB ON, comme le banc
+        // matériel, scenes.c) ; NBG1 transparent hors de la fenêtre (N1SWE, N1SWA)
+        v2w(0xE0, 0x0013);
+        v2w(0xD0, 0x3000);
+        for (i = 0; i < (u32)np; i++) carre_fenetre((int)i);
+      } else {
+        // la carte rend l'image au processeur : une lecture de la zone (240 x 128) en trois images, puis
+        // les carrés partent avec leur morceau de vidéo
+        const int e = u1 - eclat, tour = e % 3;
+        if (e == 0) {
+          commande(0x9480, 0x8001, 0x8000, 0);           // sortie vers l'hôte
+          commande(0xA100, 0x0001, (u16)(PX0 - 16), (u16)(PY0 + (pal ? 24 : 0)));
+          commande(0xA103, 0x0001, PNX * CEL, PNY * CEL);
+          for (i = 0; i < (u32)np; i++) { pc[i].x = pc[i].cx; pc[i].y = pc[i].cy; pc[i].a = 0; }
+        }
+        if (e < 3) {
+          for (i = 0; i < (u32)np; i++) carre_fenetre((int)i);
+        } else {
+          v2w(0xE0, 0x0020); v2w(0xD0, 0); v2w(0x02, 0);   // plus d'écran externe : la vidéo est dans les pièces
+          // écart à la place d'origine (0 à 256) : départ en 2 s, vol, retour en place les 2 dernières s
+          const int f = e - 3, F = 2 * ips, reste = duree - eclat - 3 - f;
+          int k256 = f < F ? 256 * f * (2 * F - f) / (F * F) : 256;
+          if (reste < F) k256 = reste <= 0 ? 0 : 256 * reste * reste / (F * F);
+          for (i = 0; i < (u32)np; i++) {
+            pc[i].x = (s16)(pc[i].cx + pc[i].vx * k256 / 96);
+            pc[i].y = (s16)(pc[i].cy + pc[i].vy * k256 / 96);
+            pc[i].a = (s16)(pc[i].va * k256 / 8);
+            piece_texturee((int)i);
+          }
+        }
+        liste_fin();
+        if (tour == 0) commande(0xA500, 0, 0, 0);
+        pieces_textures(tour * PNY * CEL / 3, (tour + 1) * PNY * CEL / 3);
+        continue;
+      }
     } else if (seg == 2 || seg == 3) {
       // RBG0 en bitmap qui tourne, derrière
       {

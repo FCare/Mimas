@@ -5,7 +5,8 @@
 #
 # PROGRAMME=effets : rom/effets.c (démonstration des quatre effets) au lieu de rom/mpeg.c ; disque
 # <sortie>/effets.cue. REGION=pal : disque de zone E (PAL), flux au format Video CD PAL (352 x 288,
-# 25 images/s). SOURCE=mandelbrot ou testsrc2 : autre vidéo de ffmpeg au lieu de la mire.
+# 25 images/s). SOURCE=mandelbrot ou testsrc2 : autre vidéo de ffmpeg au lieu de la mire ; SOURCE=film : extrait d'un film
+# (FILM, FILM_DEBUT).
 #
 # Piste 1 : le programme (rom/mpeg.c, avec le socle du banc matériel : tests/materiel/rom/banc.c).
 # Piste 2 : un flux MPEG-1 système libre fait par ffmpeg (mire « testsrc » avec son compteur,
@@ -36,9 +37,18 @@ if [ "$region" = pal ]; then taille=352x288; cadence=25; cible=pal-vcd; else tai
 if [ "$source" = mandelbrot ]; then video="mandelbrot=size=$taille:rate=$cadence,trim=duration=$duree"
 elif [ "$source" = testsrc2 ]; then video="testsrc2=size=$taille:rate=$cadence:duration=$duree"
 else video="testsrc=size=$taille:rate=$cadence:duration=$duree"; fi
+if [ "$source" = film ]; then
+  # FILM : vidéo hors du dépôt (par défaut Big Buck Bunny, Blender Foundation, CC BY 3.0, téléchargée par
+  # effets.sh dans ~/.cache/kronos-videos), FILM_DEBUT : début de l'extrait en secondes ; recadrée en 4/3
+  film="${FILM:-$HOME/.cache/kronos-videos/bbb/BigBuckBunny_640x360.m4v}"
+  h=${taille#*x}
+  ffmpeg -loglevel error -y -ss "${FILM_DEBUT:-95}" -t "$duree" -i "$film" \
+    -vf "scale=-2:$h,crop=352:$h,fps=$cadence" -ac 2 -ar 44100 -target $cible "$sortie/flux.mpg"
+else
 ffmpeg -loglevel error -y -f lavfi -i "$video" \
   -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=$duree" \
   -target $cible "$sortie/flux.mpg"
+fi
 # Secteurs de la piste 2 (elle suit la piste 1 sans prégap : FAD 150 + 4096)
 nsect=$(python3 - "$sortie/flux.mpg" "$sortie/piste2.bin" <<'PY'
 import sys
