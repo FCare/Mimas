@@ -26,6 +26,7 @@ struct Image {
   uint64_t t_lecture1 = 0;   // première lecture d'un port par le cœur
   uint64_t t_lecture_n = 0;  // dernière lecture (INTBACK de l'image, s'il y en a un)
   unsigned lectures = 0;
+  uint64_t t_lecture_appui = 0;  // première lecture qui voit un bouton enfoncé
   uint64_t t_video = 0;      // video_cb (composition faite au VBLANK-IN)
   uint64_t t_fin = 0;        // retour de retro_run
   uint16_t boutons = 0;
@@ -123,11 +124,12 @@ void arreter() {
   g_stop = true;
   if (g_fil.joinable()) g_fil.join();
   if (FILE* f = std::fopen((g_dossier + "/images.csv").c_str(), "w")) {
-    std::fprintf(f, "boucle,t_sondage,t_debut,t_lecture1,t_lecture_n,lectures,t_video,t_fin,boutons\n");
+    std::fprintf(f, "boucle,t_sondage,t_debut,t_lecture1,t_lecture_n,lectures,t_video,t_fin,boutons,t_lecture_appui\n");
     for (const Image& i : g_images)
-      std::fprintf(f, "%llu,%llu,%llu,%llu,%llu,%u,%llu,%llu,%u\n", (unsigned long long)i.boucle, (unsigned long long)i.t_sondage,
+      std::fprintf(f, "%llu,%llu,%llu,%llu,%llu,%u,%llu,%llu,%u,%llu\n", (unsigned long long)i.boucle, (unsigned long long)i.t_sondage,
                    (unsigned long long)i.t_debut, (unsigned long long)i.t_lecture1, (unsigned long long)i.t_lecture_n, i.lectures,
-                   (unsigned long long)i.t_video, (unsigned long long)i.t_fin, i.boutons);
+                   (unsigned long long)i.t_video, (unsigned long long)i.t_fin, i.boutons,
+                   (unsigned long long)i.t_lecture_appui);
     std::fclose(f);
   }
   {
@@ -166,12 +168,13 @@ void fin_image() {
   if (!g_images.empty()) g_images.back().t_fin = maintenant();
 }
 
-void lecture_entree() {
+void lecture_entree(uint16_t boutons) {
   if (!g_actif || g_images.empty() || g_images.back().t_fin) return;
   Image& i = g_images.back();
   const uint64_t t = maintenant();
   if (!i.lectures++) i.t_lecture1 = t;
   i.t_lecture_n = t;
+  if (boutons && !i.t_lecture_appui) i.t_lecture_appui = t;
 }
 
 void image_rendue() {

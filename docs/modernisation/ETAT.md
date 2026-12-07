@@ -30,6 +30,8 @@ Dernière mise à jour : 4 décembre 2026.
   `~/.config/kronos/kronos.ini` ; le BIOS est lié (pas copié) dans `~/.config/kronos/system`.
   Latence d'entrée mesurée le 7 décembre 2026 (`docs/modernisation/LATENCE.md`, outil
   `KRONOS_LATENCE`) : 1,6 à 2,4 images de plus que la console en MAILBOX, machine calme (estimé).
+  Sondage tardif des manettes (à chaque INTBACK) et réglage `presentation` (auto = FIFO sur écran
+  au moins 1,5 fois plus rapide que l'émulation), branche `latence-manettes`.
   Vérifié sur Sega Rally (capture après 1500 images).
   - **Manettes** (`frontend/app/input.{h,cpp}`, fenêtre `input_ui.cpp`, 5 décembre 2026) :
     manettes reconnues par l'API gamepad de SDL, branchées et débranchées à chaud (message dans
