@@ -1721,14 +1721,19 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
 /* VDP1 : tampons d'image (yglcs.c, commongl.c) ; le tracé est dans vk_vdp1.c */
 /* ------------------------------------------------------------------------- */
 
-static u32 g_vdp1_write[2][512 * 256];   /* tampon écrit par le processeur (vdp1AccessTex) */
+static u32 g_vdp1_write[2][0x40000];   /* tampon écrit par le processeur (vdp1AccessTex) : un point par entrée, index = adresse (mots en 16 bits, octets en 8 bits) */
 static unsigned g_vdp1_w, g_vdp1_h;
 
 /* vdp1_compute_init quand la taille du tampon VDP1 change. */
 static void vdp1_ensure(void) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (!R.ready) return;
-  if (vk1_ready() && g_vdp1_w == (unsigned)_Ygl->vdp1width && g_vdp1_h == (unsigned)_Ygl->vdp1height) return;
+  extern void vk1_taille_alloc(int w, int h, int* aw, int* ah);
+  int aw, ah, gw, gh;
+  vk1_taille_alloc(_Ygl->vdp1width, _Ygl->vdp1height, &aw, &ah);
+  vk1_taille_alloc((int)g_vdp1_w, (int)g_vdp1_h, &gw, &gh);
+  /* tampons recréés seulement si leur taille réelle change (pas au changement de mode de TVMR) */
+  if (vk1_ready() && g_vdp1_w && aw == gw && ah == gh) { g_vdp1_w = (unsigned)_Ygl->vdp1width; g_vdp1_h = (unsigned)_Ygl->vdp1height; return; }
   vdp1_compute_init(_Ygl->vdp1width, _Ygl->vdp1height, _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f);
   g_vdp1_w = (unsigned)_Ygl->vdp1width;
   g_vdp1_h = (unsigned)_Ygl->vdp1height;
@@ -1819,7 +1824,7 @@ void clearVDP1Framebuffer(int frame) {
   _Ygl->vdp1fb_read_buf[frame] = NULL;
   if (_Ygl->FBDirty[frame] != 0) {
     u32* buf = getVDP1WriteFramebuffer(frame);
-    memset(buf, 0, 512 * 256 * 4);
+    memset(buf, 0, sizeof(g_vdp1_write[0]));
     updateVdp1DrawingFBMem(frame);
     _Ygl->FBDirty[frame] = 0;
   }

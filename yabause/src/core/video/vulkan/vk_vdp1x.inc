@@ -152,8 +152,8 @@ static int vk1x_init(void) {
 
 /* Le tampon d'image a-t-il la disposition du tracé exact (échelle 1) ? */
 static int vk1x_tampon_ok(void) {
-  if (!V.ready || V.h != 256) return 0;
-  return V.w == 512 || V.w == 1024;
+  /* tampon unique de 1024 x 512 au tracé non agrandi (vk1_taille_alloc) */
+  return V.ready && V.w == 1024 && V.h == 512;
 }
 
 /* Copie d'un tableau du processeur vers un tampon du GPU, par tranches de l'anneau. */
