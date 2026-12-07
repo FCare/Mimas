@@ -796,6 +796,16 @@ la ligne du VDP2 commence à la déciligne 12 (`VLINE_STEP`, `yabause.c`), aprè
   HBLANK-IN, une écriture en CRAM tombait une rangée après les registres écrits au même moment (banc :
   T CRAM LIGNE 112 et T CRAM 8 LIGNES, de nouveau conformes). 8 jeux de référence et 36 jeux
   identiques au point près ; oracle sur 19 jeux : mêmes écarts qu'avant.
+- Rendu (branche `cram-milieu`, 7 décembre 2026) :
+  - CRAM changée pendant le tracé d'une rangée : coupée au point de l'écriture (`Vdp2WritePoint`,
+    `vk_cram_midline`). PROVISOIRE : une coupure par rangée ; 352 et 704 points.
+  - RBG0/RBG1 : noms et motifs lus seulement dans les banques que RDBS leur donne, 0 ailleurs (comme
+    l'oracle et Mednafen ; banc R DEPASSEMENT 2X2 256C). NBG : banque sans accès aux motifs jugée à
+    l'adresse de chaque point (banc P N0 16MC 2M0 2X2 PL0). Vulkan identique à l'oracle sur ces scènes.
+  - RBG en 640/704 points : calculés sur 320/352 points et doublés (Mednafen, oracle). Athlete Kings
+    (départ du 100 m) conforme à Mednafen, oracle 522/522 ; Virtua Fighter 2 et 3D Baseball changent
+    (sol des RBG en haute résolution), empreintes à réenregistrer après validation de Francois.
+  - Banc complet : aucune scène perdue (1653 conformes sur 1678 avec banc-materiel).
 
 ## Bus au cycle et étape D (branche `bus-cycle-exact`, 6 décembre 2026)
 
