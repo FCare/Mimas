@@ -83,9 +83,11 @@ static int max_lines(void) { return yabsys.VBlankLineCount < 270 ? yabsys.VBlank
 static int c_in_frame = 0;   /* une ligne 0 a été traitée depuis la dernière fin d'image */
 static int c_next_line = 0;  /* ligne que touchent les écritures en cours */
 
+int vk_cram_dirty = 1;  /* vidcs.c : CRAM de la copie changée depuis la dernière rangée relevée */
 static void apply_write(const V2Msg* m) {
   if (m->type == M_CRAM) {
     u8* mem = vk_Vdp2ColorRamSnap;
+    vk_cram_dirty = 1;
     if (m->size == 1) T2WriteByte(mem, m->addr, (u8)m->val);
     else if (m->size == 2) T2WriteWord(mem, m->addr, (u16)m->val);
     else T2WriteLong(mem, m->addr, m->val);
@@ -271,6 +273,7 @@ static void v2_line(int line) {
       memcpy(vk_Vdp2RamSnap, Vdp2Ram, 0x100000);
       vknbg_rec_all();
       memcpy(vk_Vdp2ColorRamSnap, Vdp2ColorRam, 0x1000);
+      vk_cram_dirty = 1;
       g_vdp2_msg_resync = 0;
       ring_overflow = 0;
     }

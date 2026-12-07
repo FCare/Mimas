@@ -11,6 +11,8 @@
 #include <libretro.h>
 #include <libretro_vulkan.h>
 
+#include "host/wav_writer.h"
+
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -133,6 +135,7 @@ class LibretroHost {
   int16_t analog_[2][4] = {};
   unsigned port_device_[2] = {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD};
   AudioSink audio_;
+  WavWriter wav_;   // KRONOS_WAV=fichier.wav : copie de toute la sortie son
   std::map<std::string, std::string> options_;
 
   VulkanSetup vk_setup_;

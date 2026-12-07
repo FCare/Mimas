@@ -232,8 +232,8 @@ void resetSyncVideo(void) {
 // (39375000.0 / 11.0) * 8.0 * 1.0 / (60/1.001) / 263 = 477750cycles/263 lines = 1817 cycles/lines => 35ns/cycle
 #define MIN_STEP_RUN (32)
 /* Quantum par défaut : l'intervalle entier jusqu'au prochain événement de la ligne, plafonné
-   à 128 cycles. Le seul intervalle plus long est le dernier de la ligne en NTSC (260
-   cycles). Le quantum est aussi le délai de réponse d'un SH-2 à l'autre : l'introduction de
+   à 128 cycles. Le seul intervalle plus long est le dernier de la ligne (161 cycles en 320
+   points, 263 en 352). Le quantum est aussi le délai de réponse d'un SH-2 à l'autre : l'introduction de
    Mass Destruction ne s'affiche plus quand il atteint 256 cycles (elle s'affiche de 32 à
    240), et ni le SCU ni un seul des deux SH-2 découpé plus fin n'y change rien : c'est
    l'alternance elle-même qui compte. 128 laisse une marge de deux. */
@@ -261,6 +261,15 @@ extern int g_sh2_signal;
 #define VBLANKOUT_STEP    (13)
 
 int Vdp2VlineStep(void) { return VLINE_STEP; }   // vdp2.c (VCNT)
+/* Durée des décilignes : [déciligne][0 : SH-2, 1 : SMPC et CD][horloge : 0 = 320 points
+   (CLKTYPE_26MHZ), 1 = 352 points (CLKTYPE_28MHZ)]. Une ligne dure 427 points en 320 et 455 en
+   352, un point valant 4 cycles du SH-2, soit 1708 et 1820 cycles, en NTSC comme en PAL :
+   VDP2.sv de MiSTer (BREAK_DOT 15AH puis saut de 3B0H à 3FFH : 347 + 80 points ; 176H : 375 + 80 ;
+   un point tous les 4 fronts, DOTCLK_DIV, sans dépendance à PAL) et Mednafen (vdp2.cpp, HTimings :
+   1ABH et 1C7H points ; ss.cpp : point = horloge / 4) concordent ; le manuel du SMPC (CKCHG352,
+   CKCHG320) change l'horloge du système, et donc la durée de la ligne en cycles. Avant : la colonne
+   était choisie par la norme (NTSC 1817 cycles, PAL 1702), quelle que soit l'horloge ; en NTSC
+   320 points le FRT comptait 6,4 % de trop par image (banc matériel). */
 static const u32 cycles[DECILINE_STEP][2][2] = {
   {{12,12},{1,1}}, //HBlankout //Start of displayed line
   {{128,128},{4,5}},
@@ -279,8 +288,9 @@ static const u32 cycles[DECILINE_STEP][2][2] = {
   {{125,125},{5,4}},
   {{40,40},{2,1}},
   {{15,25},{1,1}},
-  {{155,260},{5,9}}
+  {{161,263},{5,9}}
 };
+static int clockCol(void) { return yabsys.CurSH2FreqType == CLKTYPE_28MHZ; }
 
 void YabauseChangeTiming(int freqtype) {
 
@@ -1362,7 +1372,7 @@ int YabauseEmulate(void) {
      /* durée de l'image des SH-2 : somme de la table des décilignes sur toutes les lignes */
      u64 sh2_frame = 0;
      int d;
-     for (d = 0; d < DECILINE_STEP; d++) sh2_frame += cycles[d][0][!yabsys.IsPal];
+     for (d = 0; d < DECILINE_STEP; d++) sh2_frame += cycles[d][0][clockCol()];
      ScspExactFrameBegin(sh2_frame * (u64)yabsys.MaxLineCount);
    }
    SyncCPUtoSCSP();
@@ -1456,8 +1466,8 @@ int YabauseEmulate(void) {
     TM_MARK(0);
     THREAD_LOG("Unlock MSH2\n");
 
-    g_master_cycles += cycles[yabsys.DecilineCount][0][!yabsys.IsPal];
-    sh2RunSpan(cycles[yabsys.DecilineCount][0][!yabsys.IsPal]);
+    g_master_cycles += cycles[yabsys.DecilineCount][0][clockCol()];
+    sh2RunSpan(cycles[yabsys.DecilineCount][0][clockCol()]);
 
     TM_MARK(1);
     if (g_scsp_horizon) {
@@ -1480,10 +1490,10 @@ int YabauseEmulate(void) {
 
     TM_MARK(2);
     PROFILE_START("SMPC");
-    SmpcExec(cycles[yabsys.DecilineCount][1][!yabsys.IsPal]);
+    SmpcExec(cycles[yabsys.DecilineCount][1][clockCol()]);
     PROFILE_STOP("SMPC");
     PROFILE_START("CDB");
-    Cs2Exec(cycles[yabsys.DecilineCount][1][!yabsys.IsPal]);
+    Cs2Exec(cycles[yabsys.DecilineCount][1][clockCol()]);
     PROFILE_STOP("CDB");
     // }
       // printf("Deciline %d line %d\n", yabsys.DecilineCount, yabsys.LineCount);

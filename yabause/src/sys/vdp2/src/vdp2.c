@@ -694,21 +694,8 @@ void Vdp2HBlankIN(void) {
 
 extern int vdp1_clock;
 void Vdp2StartVisibleLine(void) {
-  if(yabsys.LineCount == 0) {
-    //Mettre a jour la texture des index.
-    //Copier la ligne 0 avec la derniere ligne
-    if ((_Ygl->colorRamIndex!= 0)||(nbAddrToUpdate != 0)) {
-      syncVDP2ColorLine(0);
-      memset(_Ygl->colorRamIndexFull,0,512);
-      nbAddrToUpdate = 0;
-    }
-  } else {
-    _Ygl->colorRamIndexFull[yabsys.LineCount] = _Ygl->colorRamIndex;
-    if (nbAddrToUpdate != 0){
-      syncVDP2ColorLine(++_Ygl->colorRamIndex);
-      nbAddrToUpdate = 0;
-    }
-  }
+  /* CRAM par ligne : relevée par le fil VDP2 du rendu avec les registres de la ligne (vidcs.c,
+     vk_cram_line) */
 
   Vdp2Regs->TVSTAT &= ~0x0004;
   if (yabsys.LineCount == 1) {

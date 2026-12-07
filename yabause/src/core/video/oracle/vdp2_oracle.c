@@ -8,6 +8,7 @@
     Le calcul est fait point par point, sans chercher la vitesse : c'est une référence. */
 #include "vdp2_oracle.h"
 
+#include <stdio.h>
 #include <string.h>
 
 const char* const vdp2o_noms[9] = {"NBG0", "NBG1", "NBG2", "NBG3", "RBG0", "RBG1", "sprite", "fond", "éteint"};
@@ -301,6 +302,44 @@ static void champs_ecran(const Ln* ln, int n, Pt* p) {
   p->boken = ((R(0xEC) >> 15) & 1) && ((R(0xEC) >> 12) & 7) == (unsigned)bokn[n] && ((R(0x0E) >> 12) & 3) == 0;
 }
 
+/* Motifs lus hors de la fenêtre que le manuel autorise après le nom de motif (cycles d'accès à la
+   VRAM) : le plan est décalé de 8 points et le premier motif est perdu. Le manuel interdit ces
+   réglages sans dire ce qui s'affiche ; MiSTer simulé décale ainsi (vérifié avec vdp2sim sur
+   Akumajou Dracula X, écran du nom de la sauvegarde, et Sonic R, « PRESS START »), comme la
+   règle de Kronos (Vdp2CheckCharAccessPenalty, reprise ici) ; Mednafen ne décale pas. Fenêtres
+   autorisées, nom en Tn : normale T(n+4) à T3 du cycle suivant ; haute résolution (4 accès)
+   T0-T2 pour T0, T1-T3, T0/T2/T3, T0/T1/T3, motif pas avant le nom. NBG0 et NBG1 : pas de contrainte
+   si un nom est lu en T0. */
+static int penalite_cycles(const Ln* ln, int n) {
+  unsigned car = 0, nom = 0;
+  const unsigned ramctl = R(0x0E);
+  for (int bk = 0; bk < 4; ++bk) {
+    int src = bk;
+    if (bk == 1 && !(ramctl & 0x100)) src = 0;
+    if (bk == 3 && !(ramctl & 0x200)) src = 2;
+    const unsigned lo = R(0x10 + src * 4), hi = R(0x12 + src * 4);
+    for (int j = 0; j < 8; ++j) {
+      const unsigned v = ((j < 4 ? lo : hi) >> (12 - 4 * (j & 3))) & 15;
+      if (v == 4u + (unsigned)n) car |= 1u << j;
+      if (v == (unsigned)n) nom |= 1u << j;
+    }
+  }
+  if (!car || !nom) return 0;
+  if (n < 2 && (nom & 1)) return 0;
+  if (R(0x00) & 2) {   /* 640 ou 704 points */
+    static const unsigned fen[4] = {0x07, 0x0E, 0x0D, 0x0B};
+    for (int t = 0; t < 4; ++t)
+      if ((nom >> t) & 1) {
+        if (car & fen[t]) return car < nom;
+      }
+    return 1;
+  }
+  static const unsigned fen[8] = {0xF7, 0xEF, 0xCF, 0x8F, 0x0F, 0x0E, 0x0C, 0x08};
+  for (int t = 0; t < 8; ++t)
+    if (((nom >> t) & 1) && (car & fen[t])) return 0;
+  return 1;
+}
+
 static void nbg_point(const Ln* ln, int n, int x, Pt* p) {
   memset(p, 0, sizeof(*p));
   const unsigned bgon = R(0x20);
@@ -323,15 +362,18 @@ static void nbg_point(const Ln* ln, int n, int x, Pt* p) {
   const unsigned mz = R(0x22);
   const int mosaique = (mz >> n) & 1;
   if (mosaique) { x -= x % (int)(((mz >> 8) & 15) + 1); y -= y % (((mz >> 12) & 15) + 1); }
-  unsigned X, Y;
+  unsigned X, Y, hpx = (unsigned)x, sxi;
+  int lscroll = 0;
   if (n < 2) {
     /* 5.2 : coordonnée affichée = défilement + incrément x compteur, fraction jetée (MiSTer) */
     const unsigned b = n ? 0x80 : 0x70;
     unsigned zx = ((R(b + 8) & 7) << 8) | (R(b + 10) >> 8);
+    sxi = R(b) & 0x7FF;
     const unsigned zy = ((R(b + 12) & 7) << 8) | (R(b + 14) >> 8);
     const unsigned sc = (R(0x9A) >> (n * 8)) & 0x3F;
     unsigned sx = ((R(b) & 0x7FF) << 8) | (R(b + 2) >> 8), sy = ((R(b + 4) & 0x7FF) << 8) | (R(b + 6) >> 8);
     unsigned depuis = y;
+    lscroll = (sc & 0x0E) != 0;
     if (sc & 0x0E) {
       /* 5.3 : table par ligne lue toutes les 1, 2, 4 ou 8 rangées (X, Y, incrément X) ; entre deux
          lectures de Y la coordonnée avance de l'incrément vertical (MiSTer) */
@@ -351,9 +393,11 @@ static void nbg_point(const Ln* ln, int n, int x, Pt* p) {
       t += (((unsigned)x + ((sx >> 8) & 7)) >> 3) * (deux ? 8u : 4u) + ((deux && n) ? 4u : 0u);
       sy += fix11(ln, t);
     }
+    hpx = (zx * (unsigned)x) >> 8;
     X = (sx + zx * (unsigned)x) >> 8;
     Y = (sy + zy * depuis) >> 8;
   } else {
+    sxi = R(n == 2 ? 0x90 : 0x94) & 0x7FF;
     X = (R(n == 2 ? 0x90 : 0x94) & 0x7FF) + (unsigned)x;
     Y = (R(n == 2 ? 0x92 : 0x96) & 0x7FF) + y;
   }
@@ -366,6 +410,11 @@ static void nbg_point(const Ln* ln, int n, int x, Pt* p) {
     const uint32_t dcc = lire_bitmap(ln, base, bl, s.chcn, X, Y, ln->cg_ok[n]);
     point_fini(ln, &s, dcc, (bm & 7) << 4, (bm >> 5) & 1, (bm >> 4) & 1, p);
     return;
+  }
+  if (!lscroll && penalite_cycles(ln, n)) {
+    const unsigned pw = s.chsz ? 16 : 8;
+    if (hpx + (sxi & (pw - 1)) < 8) { memset(p, 0, sizeof(*p)); return; }
+    X -= 8;
   }
   nbg_cellule(ln, &s, n, X, Y, p);
 }
@@ -712,6 +761,8 @@ static inline uint32_t demi(uint32_t c) { return (c >> 1) & 0x7F7F7F; }
 static inline uint32_t quart(uint32_t c) { return (c >> 2) & 0x3F3F3F; }
 static inline unsigned comp(uint32_t c, int k) { return (c >> (k * 8)) & 0xFF; }
 
+int vdp2o_detail_x = -1;
+char vdp2o_detail[1024];
 void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
   Ln lnb, *ln = &lnb;
   memset(ln, 0, sizeof(*ln));
@@ -803,6 +854,18 @@ void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
     bk.cosl = (R(0x112) >> 5) & 1;
     bk.sd = ((R(0xE2) >> 5) & 1) && sd.sd;
     bk.couche = VDP2O_FOND;
+    if (x == vdp2o_detail_x) {
+      /* diagnostic (KRONOS_ORACLE_POINT) : pile du point, après tri */
+      static const char* nm[] = {"NBG0", "NBG1", "NBG2", "NBG3", "RBG0", "RBG1", "sprite", "fond", "éteint"};
+      int o = snprintf(vdp2o_detail, sizeof(vdp2o_detail), "sprite mot %04X (tp %d pr %u cc %u sd %d wn %d) ; ccw %d ; pile :",
+                       (e->vdp1 && x >= 0) ? e->vdp1[x] : 0, sd.tp, sd.pr, sd.cc, sd.sd, wn, ccw);
+      for (int i = 0; i < np && o < (int)sizeof(vdp2o_detail) - 128; ++i)
+        o += snprintf(vdp2o_detail + o, sizeof(vdp2o_detail) - o, " [%s prio %d %s %06X cc %d m3 %d ratio %d coen %d cosl %d sd %d lcen %d]",
+                      nm[pile[i].couche % 9], pile[i].prio, pile[i].pal ? "pal" : "rvb", pile[i].col, pile[i].cc, pile[i].ccm3, pile[i].ratio,
+                      pile[i].coen, pile[i].cosl, pile[i].sd, pile[i].lcen);
+      for (int k = 0; k < 4 && o < (int)sizeof(vdp2o_detail) - 64; ++k)
+        if (!n[k].on) o += snprintf(vdp2o_detail + o, sizeof(vdp2o_detail) - o, " (NBG%d absent)", k);
+    }
     Pt fst = np > 0 ? pile[0] : bk, sec = np > 1 ? pile[1] : bk, thd = np > 2 ? pile[2] : bk, fth;
     /* MiSTer : RBG0 ne va jamais en troisième position (il n'entre qu'en FST ou SEC), mais il n'y
        a que le sprite qui puisse le précéder : sans effet */

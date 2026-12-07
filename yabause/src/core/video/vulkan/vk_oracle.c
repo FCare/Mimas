@@ -279,6 +279,63 @@ extern u8* vk1_state_read(int frame, int kind, unsigned* w, unsigned* h);
 
 static void fini(u8* fb, size_t fin, const uint16_t* regs0, int rendre, long numero);
 /* Rend la rangée de la ligne v (rangée d'image 2v + trame en double densité). */
+/* Tampon du VDP1 en mode rotation (TVM 2 et 3), lu comme MiSTer (VDP1.sv) : le VDP2 envoie au VDP1
+   à chaque ligne Xst, Yst, DXst, DYst, DX, DY du jeu de paramètres A (table en VRAM) ; le VDP1
+   garde RXst, RYst (Xst, Yst à la première ligne, puis + DXst, DYst), et pour chaque point
+   OUT_RX = RXst + x DX, OUT_RY = RYst + x DY (11 bits entiers, 9 de fraction). Mot lu :
+   TVM 2 (16 bits) {RY[7:0], RX[8:0]}, 0 si RX[10:9] ou RY[10:8] non nuls ; TVM 3 (8 bits)
+   {RY[8:0], RX[8:1]}, octet haut pour un point d'écran pair, mot 00xx, 0 si RX[10:9] ou RY[10:9]
+   non nuls. Lecture du tampon : mode B (tampon de l'oracle, mots matériels) ou mode A (texture du
+   rendu, point (RX, RY) en 16 bits, octet (RX pair + parité de x, RY) en 8 bits). */
+extern int vk_oracle_v1_mot(unsigned mot, uint16_t* v);   /* vk_oracle_vdp1.c, mode B */
+static int32_t rot_rxst, rot_ryst;
+static inline int32_t rc_debut(uint32_t w) {
+  const unsigned i = (w >> 16) & 0x1FFF, v11 = (((i >> 12) & 1) << 10) | (i & 0x3FF);
+  return ((int32_t)v11 - ((v11 & 0x400) ? 0x800 : 0)) * 512 + (int32_t)(((w >> 6) & 0x3FF) >> 1);
+}
+static inline int32_t rc_pas(uint32_t w) {
+  const unsigned i = (w >> 16) & 7;
+  return ((int32_t)i - ((i & 4) ? 8 : 0)) * 512 + (int32_t)(((w >> 6) & 0x3FF) >> 1);
+}
+static inline uint32_t o_v32(uint32_t a) {
+  a &= 0x7FFFC;
+  return ((uint32_t)O.vram[a] << 24) | ((uint32_t)O.vram[a + 1] << 16) | ((uint32_t)O.vram[a + 2] << 8) | O.vram[a + 3];
+}
+static uint16_t ligne_rot[VDP2O_LMAX];
+static const uint16_t* vdp1_rot_rangee(int v, const uint16_t* r, const u8* fb, unsigned fw, unsigned fh, int w) {
+  const unsigned tvm = Vdp1Regs->TVMR & 3;
+  const uint32_t t = ((((uint32_t)r[0xBC >> 1] & 7) << 16 | r[0xBE >> 1]) << 1) & 0x7FF7C;
+  if (v == 0) { rot_rxst = rc_debut(o_v32(t)); rot_ryst = rc_debut(o_v32(t + 4)); }
+  else { rot_rxst += rc_pas(o_v32(t + 0x0C)); rot_ryst += rc_pas(o_v32(t + 0x10)); }
+  const int32_t dx = rc_pas(o_v32(t + 0x14)), dy = rc_pas(o_v32(t + 0x18));
+  int32_t rx = rot_rxst, ry = rot_ryst;
+  for (int x = 0; x < w; ++x, rx += dx, ry += dy) {
+    const unsigned ix = ((uint32_t)rx >> 9) & 0x7FF, iy = ((uint32_t)ry >> 9) & 0x7FF;
+    uint16_t val = 0;
+    if (tvm == 2) {
+      if (!((ix >> 9) & 3) && !((iy >> 8) & 7)) {
+        const unsigned mot = ((iy & 0xFF) << 9) | (ix & 0x1FF);
+        if (!vk_oracle_v1_mot(mot, &val)) {
+          const unsigned fx = ix & 0x1FF, fy = iy & 0xFF;
+          val = (fb && fx < fw && fy < fh) ? (uint16_t)(fb[((size_t)fy * fw + fx) * 4] | (fb[((size_t)fy * fw + fx) * 4 + 1] << 8)) : 0;
+        }
+      }
+    } else {
+      if (!((ix >> 9) & 3) && !((iy >> 9) & 3)) {
+        const unsigned mot = ((iy & 0x1FF) << 8) | ((ix & 0x1FF) >> 1);
+        uint16_t m;
+        if (vk_oracle_v1_mot(mot, &m)) val = (x & 1) ? (m & 0xFF) : (m >> 8);
+        else {
+          const unsigned fx = (ix & 0x1FE) | (x & 1), fy = iy & 0x1FF;
+          val = (fb && fx < fw && fy < fh) ? fb[((size_t)fy * fw + fx) * 4] : 0;
+        }
+      }
+    }
+    ligne_rot[x] = val;
+  }
+  return ligne_rot;
+}
+
 static int disp_int;   /* affichage en service pour l'image (MiSTer DISP_INT) */
 static void rangee(int v, const uint16_t* r0, const u8* fb, unsigned fw, unsigned fh, int huit, int nlignes) {
   if (v < 0 || v >= nlignes) return;
@@ -295,10 +352,21 @@ static void rangee(int v, const uint16_t* r0, const u8* fb, unsigned fw, unsigne
   e.ligne = v;
   e.trame = O.trame;
   e.y = O.dbl ? 2 * v + O.trame : v;
-  e.vdp1 = vk_oracle_v1_rangee(e.y, O.w);
-  if (!e.vdp1) { e.vdp1 = vdp1_rangee(fb, fw, fh, huit, e.y, O.w); O.mode_a++; }
+  if (Vdp1Regs->TVMR & 2) e.vdp1 = vdp1_rot_rangee(v, r, fb, fw, fh, O.w);
+  else {
+    e.vdp1 = vk_oracle_v1_rangee(e.y, O.w);
+    if (!e.vdp1) { e.vdp1 = vdp1_rangee(fb, fw, fh, huit, e.y, O.w); O.mode_a++; }
+  }
   Vdp2oSortie s;
+  /* KRONOS_ORACLE_POINT=x,y : pile du point (x, y) dans oracle.log, à chaque image rendue */
+  static int px = -2, py = -1;
+  if (px == -2) { const char* pt = getenv("KRONOS_ORACLE_POINT"); px = -1; if (pt) sscanf(pt, "%d,%d", &px, &py); }
+  vdp2o_detail_x = (px >= 0 && e.y == py) ? px : -1;
   vdp2o_ligne(&O.ctx, &e, &s);
+  if (vdp2o_detail_x >= 0 && O.log) {
+    fprintf(O.log, "point (%d, %d) image %ld : %s ; oracle %06X\n", px, py, O.numero + 1, vdp2o_detail, s.rgb[px] & 0xFFFFFF);
+    vdp2o_detail_x = -1;
+  }
   if (e.y < 512) {
     const int w = s.w < O.w ? s.w : O.w;
     memcpy(&O.img[(size_t)e.y * VDP2O_LMAX], s.rgb, (size_t)w * 4);
@@ -319,7 +387,8 @@ void vk_oracle_rendre(long numero) {
   const int rendre = numero >= O.depuis && (numero % O.pas) == 0;
   unsigned fw = 0, fh = 0;
   /* tampon du rendu relu si les points viennent du mode A (mode B absent ou ne sachant pas lire) */
-  u8* fb = rendre && !vk_oracle_v1_rangee(0, 1) ? vk1_state_read(_Ygl->readframe, 0, &fw, &fh) : NULL;
+  uint16_t essai;
+  u8* fb = rendre && (!vk_oracle_v1_rangee(0, 1) && !vk_oracle_v1_mot(0, &essai)) ? vk1_state_read(_Ygl->readframe, 0, &fw, &fh) : NULL;
   O.v1_ecart = -1;
   if (rendre) {
     int px = 0, py = 0;
@@ -443,6 +512,23 @@ static void capture(long n, const u8* vk, unsigned vw) {
 /* Compare la sortie Vulkan (RGBA, vw x vh) de l'image `numero` à l'image de l'oracle. */
 void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
   if (O.etat != 1 || !attente_reprendre(numero)) return;
+  {
+    /* KRONOS_ORACLE_POINT : point des six cibles des plans du rendu Vulkan (format de la composition
+       exacte : couleur 24 bits ou indice de CRAM ; alpha = priorité << 5 | calcul << 4 | palette << 3 | présent) */
+    extern uint32_t vk_oracle_couches[6];
+    extern int vk_oracle_couches_ok;
+    if (vk_oracle_couches_ok && getenv("KRONOS_ORACLE_POINT") && O.log) {
+      static const char* nm[6] = {"NBG0", "NBG1", "NBG2", "NBG3", "RBG0", "RBG1"};
+      fprintf(O.log, "point image %ld, cibles Vulkan :", numero);
+      for (int i = 0; i < 6; ++i) {
+        const uint32_t t = vk_oracle_couches[i];
+        const unsigned a = t >> 24;
+        if (a & 1) fprintf(O.log, " [%s prio %u cc %u %s %06X]", nm[i], a >> 5, (a >> 4) & 1, (a & 8) ? "pal" : "rvb", t & 0xFFFFFF);
+        else fprintf(O.log, " [%s absent]", nm[i]);
+      }
+      fprintf(O.log, "\n");
+    }
+  }
   if (numero < O.depuis) return;
   O.images++;
   if ((int)vw == O.w && (int)vh > O.h && O.log)
@@ -505,6 +591,22 @@ void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
         for (int i = 0; i < 0x800; ++i) { const u16 w = T2ReadWord(Vdp2ColorRam, i * 2); fputc(w >> 8, m); fputc(w & 0xFF, m); }
         fclose(m);
       }
+    }
+    {
+      /* état de scène KBE1 (format du banc matériel : vdp2sim, vdp2ref, tests/oracle/scene) : registres
+         de la rangée du premier écart, CRAM et VRAM de l'oracle en fin d'image, points du VDP1 lus ;
+         pour confronter l'image au VDP2 de MiSTer simulé */
+      static uint8_t k[0xC2000];
+      memset(k, 0, sizeof(k));
+      memcpy(k, "KBE1", 4);
+      for (int i = 0; i < VDP2O_NREGS; ++i) { k[4 + i * 2] = (uint8_t)(O.regs_rangee[py][i] >> 8); k[5 + i * 2] = (uint8_t)O.regs_rangee[py][i]; }
+      memcpy(k + 0x200, O.cram, 0x1000);
+      for (int y = 0; y < O.h && y < 256; ++y)
+        for (int x = 0; x < O.w && x < 512; ++x) { const uint16_t v = O.v1_rangee[y][x]; k[0x2000 + (y * 512 + x) * 2] = (uint8_t)(v >> 8); k[0x2001 + (y * 512 + x) * 2] = (uint8_t)v; }
+      memcpy(k + 0x42000, O.vram, 0x80000);
+      snprintf(f, sizeof(f), "%s/ecart-%06ld.etat", O.dossier, numero);
+      FILE* ke = fopen(f, "wb");
+      if (ke) { fwrite(k, 1, sizeof(k), ke); fclose(ke); }
     }
     snprintf(f, sizeof(f), "%s/ecart-%06ld.regs.txt", O.dossier, numero);
     FILE* t = fopen(f, "w");

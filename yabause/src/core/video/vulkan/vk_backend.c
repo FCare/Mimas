@@ -896,8 +896,14 @@ int VIDCSStateDisplayRead(u8** pix, unsigned* w, unsigned* h) {
 static struct { KvkBuffer buf; size_t taille; long numero; unsigned w, h; } ox[KVK_MAX_FRAMES];
 extern int vk_oracle_veut(long numero);
 
+/* KRONOS_ORACLE_POINT=x,y : le point (x, y) de chacune des six cibles des plans (format de la
+   composition exacte) est recopié avec la sortie, pour le journal de l'oracle. */
+uint32_t vk_oracle_couches[6];
+int vk_oracle_couches_ok;
 static void ox_enregistrer(VkCommandBuffer cmd, unsigned slot, long numero) {
-  const size_t bytes = (size_t)R.out.width * R.out.height * 4;
+  static int px = -2, py = -1;
+  if (px == -2) { const char* pt = getenv("KRONOS_ORACLE_POINT"); px = -1; if (pt) sscanf(pt, "%d,%d", &px, &py); }
+  const size_t bytes = (size_t)R.out.width * R.out.height * 4 + 6 * 4;
   if (ox[slot].taille != bytes) {
     if (ox[slot].taille) buffer_destroy(&ox[slot].buf);
     ox[slot].taille = 0;
@@ -914,6 +920,23 @@ static void ox_enregistrer(VkCommandBuffer cmd, unsigned slot, long numero) {
   region.imageExtent.height = R.out.height;
   region.imageExtent.depth = 1;
   vkCmdCopyImageToBuffer(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, ox[slot].buf.buffer, 1, &region);
+  for (int i = 0; i < 6 && px >= 0; ++i) {
+    if (!R.layer[i].image || (unsigned)px >= R.layer[i].width || (unsigned)py >= R.layer[i].height) continue;
+    kvk_image_barrier(cmd, R.layer[i].image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                      VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                      VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    VkBufferImageCopy r1 = {0};
+    r1.bufferOffset = (VkDeviceSize)R.out.width * R.out.height * 4 + (VkDeviceSize)i * 4;
+    r1.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    r1.imageSubresource.layerCount = 1;
+    r1.imageOffset.x = px;
+    r1.imageOffset.y = py;
+    r1.imageExtent.width = r1.imageExtent.height = r1.imageExtent.depth = 1;
+    vkCmdCopyImageToBuffer(cmd, R.layer[i].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, ox[slot].buf.buffer, 1, &r1);
+    kvk_image_barrier(cmd, R.layer[i].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  }
   kvk_image_barrier(cmd, R.out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                     VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -1431,7 +1454,10 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     /* rendu oracle : la commande précédente de cet emplacement est exécutée, sa sortie recopiée */
     const unsigned slot = (unsigned)(fr - R.frame);
     if (ox[slot].numero > 0 && ox[slot].taille) {
+      memcpy(vk_oracle_couches, (const u8*)ox[slot].buf.mapped + (size_t)ox[slot].w * ox[slot].h * 4, sizeof(vk_oracle_couches));
+      vk_oracle_couches_ok = 1;
       vk_oracle_comparer((const u8*)ox[slot].buf.mapped, ox[slot].w, ox[slot].h, ox[slot].numero);
+      vk_oracle_couches_ok = 0;
       ox[slot].numero = 0;
     }
   }

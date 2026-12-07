@@ -3069,7 +3069,7 @@ static int getVdp1ErasePixelLine() {
   int limits[4];
   if (!Vdp1EraseLimits(limits)) return 0;  /* un point : rien à compter */
   int nbPix = ((limits[2]-limits[0])*(limits[3]-limits[1]))>>(Vdp1Regs->TVMR & 0x1);
-  if (yabsys.IsPal == 0) {
+  if (yabsys.CurSH2FreqType == CLKTYPE_28MHZ) {   // durée de la ligne selon l'horloge (yabause.c, cycles)
     return nbPix/(1820 - 200);
   } else {
     return nbPix/(1708 - 200);
