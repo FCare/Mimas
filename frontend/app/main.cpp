@@ -47,8 +47,9 @@ struct App {
   SDL_AudioStream* audio = nullptr;
   std::string game_path, status, system_dir;
   bool paused = false, quit = false, show_settings = false, show_about = false, show_input = false, fullscreen = false;
-  std::string notice;  // message passager (manette branchée ou débranchée)
+  std::string notice;  // message passager (manette branchée ou débranchée, sauvegarde d'état)
   uint64_t notice_until = 0;
+  int state_slot = 1;  // emplacement de sauvegarde d'état choisi (1 à 9), F6 pour changer
   double accumulator = 0.0;
   uint64_t last_ticks = 0;
   // Mesure de vitesse
@@ -129,6 +130,55 @@ struct App {
     accumulator = 0.0;
     last_ticks = SDL_GetTicksNS();
     update_title();
+  }
+
+  void show_notice(const std::string& message) {
+    notice = message;
+    notice_until = SDL_GetTicksNS() + 4000000000ull;
+  }
+
+  // Sauvegardes d'état (format KSS, docs/SAVESTATE.md) : <dossier de config>/etats/<jeu>.<n>.kss,
+  // un fichier par emplacement (1 à 9). Le fichier se lit aussi avec kronos-run --state-load et
+  // outils/kss.py.
+  std::string state_path(int slot) const {
+    return (fs::path(kronos::Settings::config_dir()) / "etats" /
+            (fs::path(game_path).stem().string() + "." + std::to_string(slot) + ".kss")).string();
+  }
+
+  void save_state(int slot) {
+    if (!host || !host->game_loaded()) return;
+    const std::vector<uint8_t> data = host->save_state();
+    const std::string path = state_path(slot);
+    std::error_code ec;
+    fs::create_directories(fs::path(path).parent_path(), ec);
+    std::FILE* f = data.empty() ? nullptr : std::fopen(path.c_str(), "wb");
+    const bool ok = f && std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    if (f) std::fclose(f);
+    show_notice(ok ? "État sauvegardé (emplacement " + std::to_string(slot) + ") : " + path
+                   : "Échec de la sauvegarde d'état : " + path);
+  }
+
+  void load_state(int slot) {
+    if (!host || !host->game_loaded()) return;
+    const std::string path = state_path(slot);
+    std::vector<uint8_t> data;
+    if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+      std::fseek(f, 0, SEEK_END);
+      data.resize(static_cast<size_t>(std::ftell(f)));
+      std::fseek(f, 0, SEEK_SET);
+      if (std::fread(data.data(), 1, data.size(), f) != data.size()) data.clear();
+      std::fclose(f);
+    }
+    if (data.empty()) {
+      show_notice("Emplacement " + std::to_string(slot) + " vide");
+      return;
+    }
+    const bool ok = host->load_state(data);
+    if (ok && audio) SDL_ClearAudioStream(audio);
+    accumulator = 0.0;
+    last_ticks = SDL_GetTicksNS();
+    show_notice(ok ? "État chargé (emplacement " + std::to_string(slot) + ")"
+                   : "Sauvegarde refusée par le cœur : " + path);
   }
 
   // Titre de la fenêtre ; sans synchro, il porte les images par seconde réelles.
@@ -317,6 +367,17 @@ struct App {
         stop_game();
         update_title();
       }
+      ImGui::Separator();
+      if (ImGui::MenuItem("Sauvegarder l'état", "F5", false, running)) save_state(state_slot);
+      if (ImGui::MenuItem("Charger l'état", "F7", false, running)) load_state(state_slot);
+      if (ImGui::BeginMenu("Emplacement")) {
+        for (int i = 1; i <= 9; ++i) {
+          const bool exists = running && fs::exists(state_path(i));
+          const std::string label = std::to_string(i) + (exists ? "" : " (vide)");
+          if (ImGui::MenuItem(label.c_str(), i == state_slot ? "F6" : nullptr, i == state_slot)) state_slot = i;
+        }
+        ImGui::EndMenu();
+      }
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Affichage")) {
@@ -378,6 +439,7 @@ struct App {
         if (host) ImGui::Text("Cœur : %s", host->core_name().c_str());
         ImGui::Separator();
         ImGui::TextUnformatted("Espace = pause ; F11 = plein écran ; Ctrl+O = ouvrir ; Ctrl+R = réinitialiser\n"
+                               "F5 = sauvegarder l'état ; F7 = le charger ; F6 = emplacement suivant (1 à 9)\n"
                                "Les manettes sont reconnues dès qu'elles sont branchées (joueurs 1 et 2).\n"
                                "Boutons et touches : Réglages > Manettes et clavier.");
       }
@@ -412,10 +474,7 @@ struct App {
     // Branchements de manettes ; pendant la saisie d'une commande, l'événement s'arrête là.
     const bool consumed = input.handle_event(e);
     const std::string message = input.take_message();
-    if (!message.empty()) {
-      notice = message;
-      notice_until = SDL_GetTicksNS() + 4000000000ull;
-    }
+    if (!message.empty()) show_notice(message);
     if (consumed) return;
     ImGui_ImplSDL3_ProcessEvent(&e);
     switch (e.type) {
@@ -434,6 +493,12 @@ struct App {
         else if (ctrl && e.key.key == SDLK_O) open_dialog(1);
         else if (ctrl && e.key.key == SDLK_Q) quit = true;
         else if (ctrl && e.key.key == SDLK_R && host) host->reset();
+        else if (e.key.key == SDLK_F5) save_state(state_slot);
+        else if (e.key.key == SDLK_F7) load_state(state_slot);
+        else if (e.key.key == SDLK_F6) {
+          state_slot = state_slot % 9 + 1;
+          show_notice("Emplacement de sauvegarde : " + std::to_string(state_slot));
+        }
         break;
       }
       default: break;
