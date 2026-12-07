@@ -186,36 +186,37 @@ static void scene_duree(const char *nom) {
 // sont d'abord remplis de 0AAAAH par le processeur, puis le nombre de points effacés est compté dans le
 // tampon rendu au tracé après le changement.
 static void effacement_vblank(void) {
-  u32 i, n, budget, lignes = bm_tics_nominaux() > 62000 ? 313 : 263;
+  u32 i, n, zone, budget, lignes = bm_tics_nominaux() > 62000 ? 313 : 263;
   u32 large = (REG16(0x25F80000) & 1) ? 352 : 320, affiche = 224;   // TVMD HRESO0 : 352 points
   budget = ((large == 352 ? 1820u : 1708u) - 200) * (lignes - affiche);
   bm_section("VDP1 EFFACEMENT");
   bm_ref("VDP1 4.3");
-  // les deux tampons à 0AAAAH (changement manuel entre les deux)
+  REG16(0x25D00006) = 0x1234;                          // EWDR
+  REG16(0x25D00008) = 0;                               // EWLR : (0, 0)
+  REG16(0x25D0000A) = (u16)((63u << 9) | 255u);        // EWRR : X3 = 63 (x 8), Y3 = 255
+  // manuel seul (VBE = 0, FCM = 1, FCT = 0) : effacement pendant l'affichage de l'image suivante, toute la
+  // zone ; puis changement manuel pour relire le tampon effacé. Le nombre de points effacés donne la zone.
+  for (i = 0; i < 0x40000; i += 4) REG32(TAMPON + i) = 0xAAAAAAAAu;
+  attente_vblank(); FBCR_ = 2;                         // effacement à l'image suivante
+  attente_vblank(); attente_vblank();
+  FBCR_ = 3; attente_vblank(); attente_vblank();       // changement : le tampon effacé devient celui du tracé
+  for (zone = 0, i = 0; i < 512 * 256; i++) zone += REG16(TAMPON + i * 2) == 0x1234;
+  bm_releve("EFFACEMENT MANUEL POINTS", zone);
+  bm_verifie("EFFACEMENT MANUEL ENTIER", 1, (u32)(zone >= 320 * 224));
+  // les deux tampons à 0AAAAH
   for (n = 0; n < 2; n++) {
     attente_vblank(); FBCR_ = 3; attente_vblank();
     for (i = 0; i < 0x40000; i += 4) REG32(TAMPON + i) = 0xAAAAAAAAu;
   }
-  REG16(0x25D00006) = 0x1234;                          // EWDR
-  REG16(0x25D00008) = 0;                               // EWLR : (0, 0)
-  REG16(0x25D0000A) = (u16)((63u << 9) | 255u);        // EWRR : X3 = 63 (x 8), Y3 = 255
   attente_vblank();
   TVMR_ = 0x0008;                                      // VBE
   FBCR_ = 3;                                           // effacement puis changement (juste après VBLANK-IN)
   while (REG16(0x25F80004) & 8) {}                     // changement fait à la fin de ce retour vertical
   TVMR_ = 0;                                           // VBE remis à 0 après VBLANK-OUT
   for (n = 0, i = 0; i < 512 * 256; i++) n += REG16(TAMPON + i * 2) == 0x1234;
+  if (budget > zone) budget = zone;                    // zone plus petite que le budget : effacée en entier
   bm_releve("EFFACEMENT VBE POINTS", n);
   bm_verifie("EFFACEMENT VBE BUDGET", budget, (n + 64 >= budget && n <= budget + 64) ? budget : n);
-  // manuel seul (VBE = 0, FCM = 1, FCT = 0) : effacement pendant l'affichage de l'image suivante, toute la
-  // zone ; puis changement manuel pour relire le tampon effacé
-  for (i = 0; i < 0x40000; i += 4) REG32(TAMPON + i) = 0xAAAAAAAAu;
-  attente_vblank(); FBCR_ = 2;                         // effacement à l'image suivante
-  attente_vblank(); attente_vblank();
-  FBCR_ = 3; attente_vblank(); attente_vblank();       // changement : le tampon effacé devient celui du tracé
-  for (n = 0, i = 0; i < 512 * 256; i++) n += REG16(TAMPON + i * 2) == 0x1234;
-  bm_releve("EFFACEMENT MANUEL POINTS", n);
-  bm_verifie("EFFACEMENT MANUEL ENTIER", 1, (u32)(n >= 320 * 224));
 }
 
 // Lecture du tampon par le processeur pendant un tracé : 40 polygones plein écran puis un petit polygone
