@@ -55,7 +55,7 @@ de sécurité et les codes de zone sont recopiés du BIOS de l'utilisateur : rie
   est dans la partition (images fixes de vcdimager : quelques secteurs, le dernier marqué EOF) ;
   une seule image décodée suffit quand le flux est fini.
 - Lecteur de Kronos : interface du lecteur CD du BIOS (appels du module, octet de GBR) relevée sur
-  le BIOS v1.01 seulement.
+  le BIOS v1.01 ; le lecteur démarre aussi avec les BIOS États-Unis v1.00, Europe, Japon v1.00 et v1.01.
 - Fondu : octet bas du gain = luminance, octet haut = chrominance (ordre des octets de CR2 non
   vérifié).
 
