@@ -34,7 +34,7 @@ peut y figurer quand le compilateur a prouvé la branche morte (`infoFile` de cd
 
 | Outil | Avant | Après |
 |---|---|---|
-| Sources jamais compilées ni incluses | 1063 | 5 (gardées : `m68k_in.c`, `m68kdasm.c`, `sh2dyn_a64.h`, `cdbase.c`, `debug.c`) |
+| Sources jamais compilées ni incluses | 1063 | 4 (gardées : `m68k_in.c`, `m68kdasm.c`, `sh2dyn_a64.h`, `debug.c`) |
 | Sections retirées par l'éditeur de liens (sources de Kronos) | 345 | 44 (gardées, voir plus bas) |
 | `-Wunused-function` / `-Wunused-variable` / `-Wunused-macros` | 38 / 117 / 49 | 16 / 27 / 32 |
 | cppcheck `unusedFunction` (hors tiers) | 334 | 169 |
@@ -91,9 +91,9 @@ Chiffres « après » mesurés sur la branche rebasée sur modernisation 52abb18
 
 ## À signaler
 
-- `utils/src/cdbase.c` n'est compilé par aucun build, mais le commit 91611a4a2 (lecteur VCD, .cue à
-  un seul fichier) l'a modifié en croyant qu'il servait : la correction utile est celle de
-  cd-libretro.c. Fichier laissé en place (cdbase.h, lui, sert), à retirer si Francois le confirme.
+- `utils/src/cdbase.c` n'était compilé par aucun build, mais le commit 91611a4a2 (lecteur VCD, .cue à
+  un seul fichier) l'avait modifié : la correction utile est celle de cd-libretro.c. Retiré au lot 13
+  (accord de Francois) ; cdbase.h, lui, sert.
 - `SH2DumpHistory` (option `DMPHISTORY`) appelle `SH2Disasm`, dont la source n'était déjà plus
   compilée avant ce nettoyage : l'option ne se lie pas, ni avant ni après.
 - `debug.c` n'est pas dans CMakeLists.txt : définir `DEBUG` casse l'édition de liens (déjà avant).
