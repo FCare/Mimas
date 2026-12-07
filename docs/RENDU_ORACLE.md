@@ -252,3 +252,13 @@ rangée de trop en fin d'image précédente, comme Mednafen ; l'oracle et Vulkan
 Planche : `~/workspace/kronos-deps/captures/rendu-oracle-avant-apres.png`. Les empreintes de
 `docs/modernisation/empreintes-reference.txt` ne sont pas réenregistrées : à faire après validation
 de Francois.
+
+## Cas arbitrés le 7 décembre 2026
+
+| Cas | Manuel corrigé | MiSTer | Mednafen | Choix |
+|---|---|---|---|---|
+| Décalage de 8 points d'un NBG quand ses motifs sont lus hors de la fenêtre autorisée après le nom de motif | réglage interdit, effet non décrit | décale (vdp2sim : Akumajou Dracula X, écran du nom ; Sonic R ; Doom, identiques à l'oracle corrigé au point près) | ne décale pas | MiSTer (et ancienne règle de Kronos) : oracle et Vulkan décalent |
+| T812 : sprite en deuxième image du calcul étendu | « si l'écran de la deuxième image a son calcul de couleur » | prend la condition de calcul des sprites | non vérifié | relevé sur console (ticket 812 de Kronos, attendu du banc) : seul SPCCEN compte ; l'observation du matériel l'emporte |
+| Gradation, colonnes 0 et 1 | non décrit | mêle des points d'avant le bord gauche | non vérifié | non modélisé : calculer les deux points d'avant le bord comme les autres ne donne pas les valeurs de MiSTer (essayé, écart inchangé) ; à reprendre |
+| CY N0 256C UN SEUL MOTIF (NBG0 256 couleurs, un seul accès aux motifs par cycle) | réglage interdit, effet non décrit | points 0 à 3 de chaque rangée de cellule justes, points 4 à 7 d'une couleur constante (F06058 sur la scène 939, absente de la CRAM : donnée de bus restée) | non vérifié | MiSTer selon la règle, mais la couleur constante n'est pas encore expliquée : oracle et Vulkan affichent les 8 points (comme le modèle du banc) ; à reprendre avec la simulation de MiSTer (VDP2.sv, NBG_CH_EN) |
+| P N0 16MC 2M0 2X2 PL0 (cellule 16 M de couleurs dont les motifs débordent de A1, qui a les accès, dans B0, qui n'en a pas) | réglage interdit | lit « autre chose » sur 31 points de la cellule (ni zéro, ni la VRAM de B0, ni A1 au même décalage : essayé) | motif lu à 0 | oracle et Vulkan suivent Mednafen (transparent) ; MiSTer reste l'attendu du banc ; écart connu, 31 points |
