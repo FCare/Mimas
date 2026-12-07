@@ -1,8 +1,8 @@
 #!/bin/bash
-# Démonstration des quatre effets de l'écran externe (rom/effets.c) : disques NTSC et PAL, passage dans
+# Démonstration des cinq effets de l'écran externe (rom/effets.c) : disques NTSC et PAL, passage dans
 # Kronos avec la carte MPEG, vidéos MP4 et images pour ODE (un BIN et sa CUE, ode.py).
 #
-#   tests/mpeg/effets.sh [dossier de sortie, défaut mpeg-effets-build] [durée de la vidéo en s, défaut 48]
+#   tests/mpeg/effets.sh [dossier de sortie, défaut mpeg-effets-build] [durée de la vidéo en s, défaut 62]
 #
 # Sortie : effets.cue (NTSC) et effets-pal.cue (PAL) pour Kronos ; ode/effets-ntsc.{bin,cue} et
 # ode/effets-pal.{bin,cue} à copier sur la carte de l'ODE ; effets-ntsc.mp4 et effets-pal.mp4.
@@ -10,7 +10,7 @@ set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
 sortie="${1:-$depot/mpeg-effets-build}"
-duree="${2:-48}"
+duree="${2:-62}"
 BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin}"
 mkdir -p "$sortie/ode"
 # vidéo : extrait de Big Buck Bunny (Blender Foundation, CC BY 3.0), téléchargé une fois hors du dépôt

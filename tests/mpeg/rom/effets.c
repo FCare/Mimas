@@ -1,4 +1,4 @@
-// Démonstration de la carte MPEG : quatre effets avec l'écran externe (EXBG) du VDP2, sur une vidéo
+// Démonstration de la carte MPEG : cinq effets avec l'écran externe (EXBG) du VDP2, sur une vidéo
 // libre (piste 2, faite par ffmpeg : effets.sh).
 //
 //   1. une planète à anneau faite de carrés : d'abord la vidéo vue à travers (fenêtre de sprite, SPWINEN,
@@ -10,7 +10,9 @@
 //      couleur) ;
 //   3. la vidéo aux bords ondulés : fenêtre W0 ligne par ligne (table en VRAM) sur NBG1 ;
 //   4. la vidéo plaquée sur un cube qui tourne : la carte rend l'image au processeur (94H sortie hôte, A5H
-//      puis registre MPEGRGB), copiée en texture du VDP1 (couleurs directes) et tracée en sprites déformés.
+//      puis registre MPEGRGB), copiée en texture du VDP1 (couleurs directes) et tracée en sprites déformés ;
+//   5. la vidéo en drapeau : même voie, grille de 8 x 6 sprites déformés dont les sommets ondulent, ombrés
+//      par le dégradé de Gouraud du VDP1 selon la pente de la vague, le tout qui zoome et tourne.
 // Registres : manuel VDP2 corrigé (2.5, 8, 9, 11, 12), VDP1 ; commandes de la carte : guide Sega
 // « CD communication I/F (MPEG part) ». Sur console : graver effets-pal.cue (ou effets.cue) avec la carte.
 #include "banc.h"
@@ -205,6 +207,50 @@ static void pieces_textures(int r0, int r1) {
   }
 }
 
+// ---- drapeau (effet 5) : image rendue de 128 x 96 points, découpée en 8 x 6 cases de 16 x 16 ----------
+#define DTEX 0x40000                                   // textures des cases, 512 octets chacune
+#define DGRD 0x48000                                   // tables de Gouraud, 8 octets par case
+#define DNX 8
+#define DNY 6
+static int dvx[DNY + 1][DNX + 1], dvy[DNY + 1][DNX + 1], dlum[DNY + 1][DNX + 1];
+static void drapeau_textures(int r0, int r1) {
+  int y, x;
+  for (y = r0; y < r1; y++)
+    for (x = 0; x < DNX * 16; x++) {
+      const u16 w = MPEGRGB;
+      REG16(VRAM1 + DTEX + ((y >> 4) * DNX + (x >> 4)) * 512 + ((y & 15) * 16 + (x & 15)) * 2) = w;
+    }
+}
+static void drapeau(int t) {
+  const int zoom = 200 + (sn(t) >> 7), ang = sn(t / 2) >> 9;   // zoom en 1/256, angle en 1/256 de tour
+  int i, j;
+  for (j = 0; j <= DNY; j++)
+    for (i = 0; i <= DNX; i++) {
+      const int ph = i * 28 + j * 6 - t * 5;          // vague qui court le long du drapeau
+      int x = (i - DNX / 2) * 32, y = (j - DNY / 2) * 32 + (sn(ph) * (4 + i * 2) >> 14), xr, yr;
+      x = x * zoom >> 8; y = y * zoom >> 8;
+      xr = (x * cs(ang) - y * sn(ang)) >> 14; yr = (x * sn(ang) + y * cs(ang)) >> 14;
+      dvx[j][i] = 160 + xr; dvy[j][i] = 112 + yr;
+      dlum[j][i] = cs(ph) >> 11;                       // -8 à 8 : pente de la vague, ombre ou lumière
+    }
+  for (j = 0; j < DNY; j++)
+    for (i = 0; i < DNX; i++) {
+      const int q = j * DNX + i;
+      static const signed char di[4] = {0, 1, 1, 0}, dj[4] = {0, 0, 1, 1};
+      volatile u16 *c = cmd(2);
+      int k;
+      c[2] = 0x00AC;                                   // couleurs directes, codes de fin ignorés, Gouraud
+      c[4] = (u16)((DTEX + q * 512) / 8); c[5] = (u16)((2 << 8) | 16);
+      for (k = 0; k < 4; k++) {
+        const int l = 16 + dlum[j + dj[k]][i + di[k]];
+        c[6 + k * 2] = (u16)dvx[j + dj[k]][i + di[k]];
+        c[7 + k * 2] = (u16)dvy[j + dj[k]][i + di[k]];
+        REG16(VRAM1 + DGRD + q * 8 + k * 2) = (u16)(0x8000 | l | (l << 5) | (l << 10));
+      }
+      c[14] = (u16)((DGRD + q * 8) / 8);
+    }
+}
+
 // ---- RBG0 en bitmap 512 x 256, 256 couleurs, en VRAM A1 (20000H) ; table de paramètres en 7F000H -------
 #define U 1024
 static void rbg0_prepare(void) {
@@ -291,7 +337,7 @@ void principal(void) {
 
   bm_init();
   for (i = 1; i < 28; i++) ecrit(1, i, 0, "                                      ");
-  ecrit(1, 1, 0, "CARTE MPEG : QUATRE EFFETS");
+  ecrit(1, 1, 0, "CARTE MPEG : CINQ EFFETS");
   ecrit(1, 26, 0, "BIG BUCK BUNNY (C) BLENDER FOUNDATION");
   ecrit(1, 27, 0, "CC BY 3.0  BIGBUCKBUNNY.ORG");
   rbg0_prepare();
@@ -306,7 +352,7 @@ void principal(void) {
   v2w(0x02, 0x0001);                                   // EXTEN : EXBGEN
   v2w(0xF8, 0x0507);                                   // PRINA : NBG0 7, NBG1 5
   v2w(0x20, 0x0003);
-  for (t = 0; t < (u32)(5 * duree + ips * 3); t++) {
+  for (t = 0; t < (u32)(6 * duree + ips * 3); t++) {
     const int s = t < (u32)(duree / 2) ? 0 : 1 + (int)((t - duree / 2) / duree);
     attente_vblank();
     if (s != seg) {
@@ -330,6 +376,13 @@ void principal(void) {
           commande(0xA100, 0x0001, 112, 76);             // fenêtre de l'image rendue : 128 x 88 au centre
           commande(0xA103, 0x0001, TW, TH);
           v2w(0x02, 0); v2w(0x20, 0x0011);               // plus d'écran externe ; RBG0 derrière
+          break;
+        case 5:
+          titre("5 EN DRAPEAU (SORTIE HOTE, GOURAUD)");
+          commande(0x9480, 0x8001, 0x8000, 0);
+          commande(0xA100, 0x0001, 112, 72);             // 128 x 96 au centre
+          commande(0xA103, 0x0001, DNX * 16, DNY * 16);
+          v2w(0x02, 0); v2w(0x20, 0x0011);
           break;
         default: titre("FIN"); break;
       }
@@ -430,7 +483,17 @@ void principal(void) {
           sommets(c, (int)i);
         }
     }
+    else if (seg == 5) {
+      v2w(0x0E, 0x030C); v2w(0x2A, 0x1200); v2w(0x3E, 0x0001); v2w(0xBC, 0x0003); v2w(0xBE, 0xF800);
+      v2w(0xE6, 0x0001); v2w(0xFC, 0x0003); rbg0_angle((int)t / 2, 48);
+      drapeau((int)t);
+    }
     liste_fin();
+    // drapeau : image rendue lue en deux images (moitié haute puis basse)
+    if (seg == 5) {
+      if (!(t & 1)) { if (commande(0xA500, 0, 0, 0)) drapeau_textures(0, DNY * 8); }
+      else drapeau_textures(DNY * 8, DNY * 16);
+    }
     // cube vidéo : image rendue par la carte, une image sur deux, 128 x 88 points en couleurs directes
     // (après la liste : la copie déborde du retour vertical)
     if (seg == 4 && !(t & 1) && commande(0xA500, 0, 0, 0))
