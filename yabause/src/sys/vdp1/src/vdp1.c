@@ -728,9 +728,45 @@ static void checkFBSync() {
   }
 }
 
+/* Enregistrement pour le rejeu sur le VDP1 de MiSTer simulé (KRONOS_V1_REJEU=<fichier>,
+   tests/materiel/modele/vdp1_mister/vdp1rejeu.cpp) : instants en lignes (image, ligne, déciligne),
+   écritures des registres du VDP1 et, avant chaque ordre de tracé (PTMR) et chaque changement de tampon,
+   les mots de la VRAM changés depuis la fois précédente. Lignes de texte :
+     « R image ligne déciligne registre valeur » et « V image ligne déciligne n » suivie de n lignes
+     « adresse(mots) valeur ». Sans effet sur l'émulation. */
+static FILE *v1_rejeu;
+static int v1_rejeu_init, v1_rejeu_image, v1_rejeu_ligne_av = -1;
+static u16 *v1_rejeu_vram;
+static int v1_rejeu_ouvert(void) {
+  if (!v1_rejeu_init) {
+    const char *f = getenv("KRONOS_V1_REJEU");
+    v1_rejeu_init = 1;
+    if (f && (v1_rejeu = fopen(f, "w")) != NULL) v1_rejeu_vram = (u16 *)calloc(0x40000, 2);
+  }
+  if (v1_rejeu && yabsys.LineCount < v1_rejeu_ligne_av) v1_rejeu_image++;
+  if (v1_rejeu) v1_rejeu_ligne_av = yabsys.LineCount;
+  return v1_rejeu != NULL;
+}
+static void v1_rejeu_vram_diff(void) {
+  u32 i, n = 0;
+  if (!v1_rejeu_ouvert()) return;
+  for (i = 0; i < 0x40000; i++) if (T1ReadWord(Vdp1Ram, i * 2) != v1_rejeu_vram[i]) n++;
+  fprintf(v1_rejeu, "V %d %d %d %u\n", v1_rejeu_image, yabsys.LineCount, yabsys.DecilineCount, n);
+  for (i = 0; i < 0x40000; i++) {
+    const u16 w = T1ReadWord(Vdp1Ram, i * 2);
+    if (w != v1_rejeu_vram[i]) { fprintf(v1_rejeu, "%x %x\n", i, w); v1_rejeu_vram[i] = w; }
+  }
+}
+static void v1_rejeu_reg(u32 reg, u16 val) {
+  if (!v1_rejeu_ouvert()) return;
+  if (reg == 4) v1_rejeu_vram_diff();
+  fprintf(v1_rejeu, "R %d %d %d %x %x\n", v1_rejeu_image, yabsys.LineCount, yabsys.DecilineCount, reg, val);
+}
+
 void FASTCALL Vdp1WriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) {
   u16 oldVal = 0;
   addr &= 0xFF;
+  if (addr <= 0xC) v1_rejeu_reg(addr, val);
   switch(addr) {
     case 0x0:
       if ((Vdp1Regs->FBCR & 3) != 3) val = (val & (~0x4));
@@ -3107,6 +3143,23 @@ static void Vdp1EraseWrite(int id, int budget){
    traitement de VBLANK-OUT : lu après l'échange, il croyait le tracé inachevé et effaçait son menu. */
 void Vdp1FrameChange(void)
 {
+    v1_rejeu_vram_diff();
+    /* KRONOS_V1_REJEU_IMAGE=<n> : les deux tampons rangés dans <rejeu>.tampon au changement de tampon de
+       l'image n (avant l'échange), 2 x 512 x 256 mots de 16 bits gros-boutistes */
+    if (v1_rejeu && getenv("KRONOS_V1_REJEU_IMAGE") && v1_rejeu_image == atoi(getenv("KRONOS_V1_REJEU_IMAGE"))) {
+      char nom[1024];
+      FILE *f;
+      snprintf(nom, sizeof nom, "%s.tampon", getenv("KRONOS_V1_REJEU"));
+      if ((f = fopen(nom, "wb")) != NULL) {
+        extern u32* vk_vdp1_tampon(int frame);
+        int t;
+        for (t = 0; t < 2; t++) {   // tampon 0 puis 1 ; _Ygl->drawframe dit lequel est tracé
+          u32 *b = vk_vdp1_tampon(t), i;
+          for (i = 0; i < 512 * 256; i++) { const u16 w = (u16)(T1ReadLong((u8*)b, i * 4) & 0xFFFF); u8 o[2] = {(u8)(w >> 8), (u8)w}; fwrite(o, 1, 2, f); }
+        }
+        fclose(f);
+      }
+    }
 
 
     FRAMELOG("### Update FBCR for next field %d %d\n", yabsys.LineCount, yabsys.DecilineCount);
@@ -3139,6 +3192,7 @@ void Vdp1FrameChange(void)
 void Vdp1HBlankIN(void)
 {
   int changeDelay = 0;
+  if (v1_rejeu || !v1_rejeu_init) v1_rejeu_ouvert();   // compte des images du rejeu (KRONOS_V1_REJEU)
   /* premier HBLANK-IN après VBLANK-IN, qui tombe maintenant à la déciligne VLINE_STEP de la ligne
      VBlankLineCount - 1 (yabause.c) : celui de la ligne VBlankLineCount */
   if (yabsys.LineCount == yabsys.VBlankLineCount) {

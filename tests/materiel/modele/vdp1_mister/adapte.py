@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Prépare pour la simulation (Verilator) une copie du VDP1 du cœur MiSTer Saturn :
-#  - entrées de banc : SIM_TVMR, SIM_FBCR, SIM_EWDR, SIM_EWLR et SIM_EWRR forcent ces registres, SIM_START lance un
+#  - entrées de banc (SIM_FORCE à 1 ; à 0, registres écrits par le bus, vdp1rejeu) : SIM_TVMR, SIM_FBCR, SIM_EWDR, SIM_EWLR et SIM_EWRR forcent ces registres, SIM_START lance un
 #    tracé (comme une écriture de PTMR = 1) sans passer par le bus du processeur ;
 #  - les mémoires « altdpram » d'Altera remplacées par leur équivalent comportemental
 #    (écriture sur front, lecture non registrée).
@@ -39,9 +39,9 @@ remplace("""			3'b111: begin A = BACK[15] ? GOUR_HALF : GOUR_ONE; B = BACK[15] ?
 open(os.path.join(sys.argv[2], "VDP1_pkg.sv"), "w").write(s)
 s = open(os.path.join(sys.argv[1], "VDP1.sv")).read()
 remplace("input      [ 7: 0] DBG_EXT\n",
-         "input      [ 7: 0] DBG_EXT,\n\tinput      [15: 0] SIM_TVMR,\n\tinput      [15: 0] SIM_FBCR,\n\tinput              SIM_START,\n\tinput      [15: 0] SIM_EWDR,\n\tinput      [15: 0] SIM_EWLR,\n\tinput      [15: 0] SIM_EWRR\n")
+         "input      [ 7: 0] DBG_EXT,\n\tinput              SIM_FORCE,\n\tinput      [15: 0] SIM_TVMR,\n\tinput      [15: 0] SIM_FBCR,\n\tinput              SIM_START,\n\tinput      [15: 0] SIM_EWDR,\n\tinput      [15: 0] SIM_EWLR,\n\tinput      [15: 0] SIM_EWRR\n")
 remplace("\t\t\tSTART_DRAW_PEND <= 0;\n\t\t\tDRAW_TERMINATE <= 0;\n",
-         "\t\t\tSTART_DRAW_PEND <= 0;\n\t\t\tDRAW_TERMINATE <= 0;\n\t\t\tTVMR <= SIM_TVMR & TVMR_MASK;\n\t\t\tFBCR <= SIM_FBCR & FBCR_MASK;\n\t\t\tif (SIM_START) START_DRAW_PEND <= 1;\n\t\t\tEWDR <= SIM_EWDR; EWLR <= SIM_EWLR; EWRR <= SIM_EWRR;\n")
+         "\t\t\tSTART_DRAW_PEND <= 0;\n\t\t\tDRAW_TERMINATE <= 0;\n\t\t\tif (SIM_FORCE) begin TVMR <= SIM_TVMR & TVMR_MASK; FBCR <= SIM_FBCR & FBCR_MASK; EWDR <= SIM_EWDR; EWLR <= SIM_EWLR; EWRR <= SIM_EWRR; end\n\t\t\tif (SIM_START) START_DRAW_PEND <= 1;\n")
 # sorties affectées dans des blocs « always » : Verilator les veut déclarées « reg »
 remplace("output             IRQ_N,", "output reg         IRQ_N,")
 remplace("output     [15: 0] VOUTO,", "output reg [15: 0] VOUTO,")

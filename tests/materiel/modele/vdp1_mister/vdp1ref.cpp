@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
   t->CS_N = 1; t->AD_N = 1; t->DTEN_N = 1; t->REQ_N = 1; t->DI = 0;
   t->DCE_R = 0; t->DCE_F = 0; t->HTIM_N = 1; t->VTIM_N = 1; t->VOUTI = 0;
   t->VRAM_RDY = 0; t->VRAM_Q = 0; t->FB_RDY = 1; t->FAST = 0; t->BLUR_MESH = 0; t->DBG_EXT = 0;
-  t->SIM_TVMR = (uint16_t)((e[4] << 8) | e[5]); t->SIM_FBCR = (uint16_t)((e[6] << 8) | e[7]); t->SIM_START = 0;
+  t->SIM_TVMR = (uint16_t)((e[4] << 8) | e[5]); t->SIM_FBCR = (uint16_t)((e[6] << 8) | e[7]); t->SIM_START = 0; t->SIM_FORCE = 1;
   bool vram_att = false;
   uint32_t vram_adr = 0;
   long fin = -1;

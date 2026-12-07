@@ -27,7 +27,7 @@ int main(int argc, char **argv) {
   t->RST_N = 0; t->RES_N = 1; t->EN = 1;
   t->CS_N = 1; t->AD_N = 1; t->DTEN_N = 1; t->REQ_N = 1; t->DI = 0;
   t->VOUTI = 0; t->VRAM_RDY = 1; t->VRAM_Q = 0x8000; t->FB_RDY = 1; t->FAST = 0; t->BLUR_MESH = 0; t->DBG_EXT = 0;
-  t->SIM_TVMR = 0x0008; t->SIM_FBCR = 0x0003; t->SIM_START = 0;
+  t->SIM_TVMR = 0x0008; t->SIM_FBCR = 0x0003; t->SIM_START = 0; t->SIM_FORCE = 1;
   t->SIM_EWDR = 0x1234; t->SIM_EWLR = (uint16_t)ewlr; t->SIM_EWRR = (uint16_t)ewrr;
   const long clk_ligne = ppl * 8, clk_image = clk_ligne * nl;
   std::set<unsigned> effaces;

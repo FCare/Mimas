@@ -1874,6 +1874,7 @@ static u32* vdp1_framebuffer(int frame) {
 }
 
 u32* getVDP1ReadFramebuffer(void) { return vdp1_framebuffer(_Ygl->drawframe); }
+u32* vk_vdp1_tampon(int frame) { return vdp1_framebuffer(frame & 1); }   // rejeu sur MiSTer (vdp1.c)
 
 u32* getVDP1WriteFramebuffer(int frame) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
