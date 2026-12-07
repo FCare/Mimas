@@ -88,6 +88,7 @@ typedef struct {
   VkCommandBuffer cmd;
   VkFence fence;
   int recording, submitted;
+  unsigned gen;       /* enregistrements commencés (repères de temps : un lot mesuré par enregistrement) */
   VkDeviceSize used;  /* octets utilisés dans la tranche de ce lot */
   void* timer;        /* mesure du temps GPU (KRONOS_TIMING) */
 } Vk1Batch;
@@ -165,6 +166,7 @@ static Vk1Batch* begin(void) {
   vkBeginCommandBuffer(b->cmd, &bi);
   { static KvkGpuTimer bt[VK1_BATCHES]; kvk_timer_begin(&bt[V.cur], b->cmd, 1); b->timer = &bt[V.cur]; }
   b->recording = 1;
+  b->gen++;
   b->used = 0;
   return b;
 }
