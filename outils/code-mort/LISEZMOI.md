@@ -16,6 +16,8 @@ l'entrée du générateur Musashi. Chercher chaque symbole dans tout le dépôt 
 
 `outils/code-mort/si0.py [--liste] <fichier>...` retire les blocs `#if 0` (garde la partie `#else`).
 
+`outils/code-mort/locales.py <journal de compilation> [--liste]` retire les variables locales que GCC signale inutilisées, seulement quand leur initialiseur n'appelle rien.
+
 `outils/code-mort/retirer.py <fichier.c> <nom>... --entetes <fichier.h>...` retire les
 définitions de premier niveau et leurs prototypes (outil d'édition mécanique : relire le diff,
 recompiler ; il refuse une définition dont il ne trouve pas la fin). Les sections retirées
