@@ -252,10 +252,14 @@ void sc_modele_milieu(const char *nom, const char *ref, int ligne, int point, in
     while (TVSTAT_C & 8) {}
     avant = TVSTAT_C & 4;
     for (l = 0; l < ligne;) { t = TVSTAT_C; if ((t & 4) && !avant) l++; avant = t & 4; }
+    // HCNT : HCT x 2 ; HCT compte 0 à 15AH puis saute à 1B0H-1FFH pendant le retour de ligne (VDP2 de
+    // MiSTer). On attend d'abord la partie affichée de la ligne (HCT < 320), puis le point voulu.
+    for (k = 0; k < 4000; k++) { (void)REG16(0x25F80002); if ((REG16(0x25F80008) & 0x3FF) < 2 * 320) break; }
     for (k = 0; k < 4000; k++) { (void)REG16(0x25F80002); if ((REG16(0x25F80008) & 0x3FF) >= (u16)(2 * point)) break; }
     for (i = 0; i < n; i++) ecrit_coupe(adr[i], nouv[i]);
     (void)REG16(0x25F80002);
     h = (u16)((REG16(0x25F80008) & 0x3FF) >> 1);
+    if (h >= 0x1B0) h = 0;                       // retour de ligne d'avant le début : comme le point 0
     if (f == 4) {
       for (i = 0; i < n; i++) {
         REG32(BM_ETAT + 0x138 + i * 12) = adr[i];
