@@ -303,6 +303,7 @@ typedef struct {
    int trouve;       /* un paquet de la partie */
    int autre;        /* un paquet qui n'est pas de la partie */
    int fin;          /* code de fin du système */
+   int sans_pack;    /* données sans en-tête de pack (ou couche élémentaire) : le secteur entier */
    int a_pts;
    u64 pts;
    u32 std;
@@ -315,9 +316,12 @@ static void analyse_secteur(int partie, int suivant, block_struct *b, int envoie
    const u8 *d = donnees(b, &len);
    MpCon *c = &C.con[suivant][partie];
    memset(a, 0, sizeof(*a));
-   if (c->couche & 0x01) {
-      /* couche élémentaire : le secteur tel quel */
+   /* couche élémentaire, ou couche système sans en-tête de pack : le secteur compte entier
+      (RE task-9.md « The video » : « Data without a pack ... starts the stream at once » ;
+      task-8.md « Video data » : mode 1 et forme 1, 2048 octets, forme 2, 2324). Vatlva. */
+   if ((c->couche & 0x01) || len < 4 || !(d[0] == 0 && d[1] == 0 && d[2] == 1 && d[3] == 0xBA)) {
       a->trouve = 1;
+      a->sans_pack = 1;
       if (len >= 4 && d[0] == 0 && d[1] == 0 && d[2] == 1 && d[3] == 0xB9) a->fin = 1;
       if (envoie) {
          if (partie == P_VID) MpegDecVideoPousse(d, len); else MpegDecSonPousse(d, len);
@@ -386,11 +390,11 @@ static void prepare(int partie, int suivant) {
       block_struct *b = pt->block[*pos];
       if (!b) break;
       analyse_secteur(partie, suivant, b, 0, 0, &a);
-      if (a.trouve && ((c->couche & 1) || a.a_pts || (partie == P_VID && (c->mode & CM_IGPTS)))) {
+      if (a.trouve && (a.sans_pack || a.a_pts || (partie == P_VID && (c->mode & CM_IGPTS)))) {
          if (!suivant) {
             if (partie == P_VID) {
                if (a.a_pts) { C.pts_v1 = a.pts; C.pts_v_vu = 1; }
-               C.tampon_std = a.std ? (a.std + 2047) / 2048 : ((c->couche & 1) ? 28 : C.tampon_std);
+               C.tampon_std = a.std ? (a.std + 2047) / 2048 : (a.sans_pack ? 28 : C.tampon_std);
             } else if (a.a_pts) C.pts_a = (a.pts - 783) & 0x1FFFFFFFFull;
             C.etat[partie] = E_PREP2;
             C.prepare[partie] |= 1;
