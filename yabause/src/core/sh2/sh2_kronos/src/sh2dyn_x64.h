@@ -158,6 +158,13 @@ static void be_ram_check(patch_t p[3]) {
   EB(0x80); x64_ctx(7, OFF_CACHEON); EB(0);            /* cmp byte [cacheOn], 0 */
   EB(0x0F); EB(0x85); ED(0); p[2] = E - 4;
 }
+/* Same for a read; an unaligned word or longword also leaves (address error, by the memory function). */
+static int be_ram_rcheck(int size, patch_t p[4]) {
+  be_ram_check(p);
+  if (size == 1) return 3;
+  EB(0xF7); EB(0xC6); ED((u32)size - 1); EB(0x0F); EB(0x85); ED(0); p[3] = E - 4;   /* test esi, size - 1 */
+  return 4;
+}
 static void be_ram_load(int size) {
   /* coût d'un succès de cache (SH2BusHit) : busQ += 2, la retenue va aux cycles */
   EB(0x0F); EB(0xB6); x64_ctx(0, OFF_BUSQ);            /* movzx eax, byte [busQ] */

@@ -455,6 +455,7 @@ CACHE_LOG("%s reset\n", (context==SSH2)?"SSH2":"MSH2" );
    context->wdt.leftover = 0;
 
    context->cycleFrac = 0;
+   context->aeVec = 0;
 
    // Reset Onchip modules
    OnchipReset(context);
@@ -2583,11 +2584,16 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
       int type = ((*dmac->CHCR & 0x0C00) >> 10);
       const int eat = (int)dmacUnitQ(*dmac->SAR, *dmac->DAR, type);   // quarts de cycle
       /* adresse non alignée sur la taille (mots longs pour 16 octets) : erreur d'adresse du DMAC, AE (bit 2
-         de DMAOR) à 1 et toutes les voies arrêtées (manuel SH7604, 9.3.7). PROVISOIRE : l'exception du
-         processeur (vecteur 10) n'est pas émise. */
+         de DMAOR) à 1 et toutes les voies arrêtées (manuel SH7604, 9.3.7) ; exception d'erreur d'adresse
+         du DMAC (vecteur 10, 4.1.3 et 4.3), prise par le processeur à la fin de son instruction en cours
+         (SH2AddressErrorTake ; le recompilateur rend la main par SH2CacheStateHook). */
       {
          const u32 al = type == 0 ? 0 : type == 1 ? 1 : 3;
          if ((*dmac->SAR | *dmac->DAR) & al) {
+            if (!(context->onchip.DMAOR & 0x4)) {
+               context->aeVec = 10;
+               if (SH2CacheStateHook) SH2CacheStateHook(context);
+            }
             context->onchip.DMAOR |= 0x4;
             return;
          }
@@ -2861,6 +2867,9 @@ void SH2StateSync(SH2_struct *context, StateIO *io)
    // Version 2 : registre TEMP du FRT (accès octet à FRC, OCRA/B, FICR)
    if (io->version >= 2) ST8(io, context->frtTemp);
    else if (io->loading) context->frtTemp = 0;
+   // Version 3 : erreur d'adresse en attente (processeur ou DMAC, SH2AddressErrorTake)
+   if (io->version >= 3) ST8(io, context->aeVec);
+   else if (io->loading) context->aeVec = 0;
 
    if (io->loading) {
       // État déduit : boucle d'exécution selon les blocages, recompilateur prévenu d'un

@@ -295,11 +295,13 @@ static void wrCall(int size);
 static void rd(int size) {
   /* high work RAM, same row as the last access, bus state unchanged: the memory function
      would do nothing but read; otherwise call it */
-  patch_t p[3], done;
-  be_ram_check(p);
+  /* an unaligned word or longword goes to the memory function, which raises the address error */
+  patch_t p[4], done;
+  int i;
+  const int np = be_ram_rcheck(size, p);
   be_ram_load(size);
   done = be_jmp();
-  be_bind(p[0], E); be_bind(p[1], E); be_bind(p[2], E);
+  for (i = 0; i < np; i++) be_bind(p[i], E);
   rdCall(size);
   be_bind(done, E);
 }
@@ -318,7 +320,7 @@ static INLINE void dynReadKind(SH2_struct *sh, u32 addr) {
 static int dynFast = -1;
 #define DYN_FAST_READ(sh, addr, size) do { u32 v_; \
     if (dynFast < 0) dynFast = getenv("KRONOS_SH2DYN_NOFAST") == NULL; \
-    if (dynFast && (sh)->cacheOn && ((addr) >> 29) == 0 && !SH2_BUS_STALLED(sh) && SH2CacheReadFast((sh), (addr), (size), &v_)) return v_; } while (0)
+    if (dynFast && !((addr) & ((size) - 1)) && (sh)->cacheOn && ((addr) >> 29) == 0 && !SH2_BUS_STALLED(sh) && SH2CacheReadFast((sh), (addr), (size), &v_)) return v_; } while (0)
 static u8 FASTCALL dynReadByte(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); DYN_FAST_READ(sh, addr, 1); return SH2MappedMemoryReadByte(sh, addr); }
 static u16 FASTCALL dynReadWord(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); DYN_FAST_READ(sh, addr, 2); return SH2MappedMemoryReadWord(sh, addr); }
 static u32 FASTCALL dynReadLong(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); DYN_FAST_READ(sh, addr, 4); return SH2MappedMemoryReadLong(sh, addr); }
@@ -726,6 +728,9 @@ static void leave(u32 dest, int dni) {
       ccall((void *)SH2DynWait, 0);
     }
     addFix(be_cyc_check(), FX_LEAVE, dest, 0);
+    /* exit flag raised by C code (address error, cache state, SCU DMA): back to the dispatcher
+       rather than through the link to the next block */
+    if (tr.hadCall) addFix(be_flag_check(), FX_LEAVE, dest, 0);
     addFix(be_jmp(), FX_LINK, dest, 0);
   }
 }
@@ -1089,6 +1094,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     u8 *entry = NULL;
     u32 id;
     context->doNotInterrupt = 0;
+    if (UNLIKELY(context->aeVec != 0)) { SH2AddressErrorTake(context); continue; }   // erreur d'adresse en attente (le code natif est sorti après l'instruction fautive)
     /* Cache éteint, chaque instruction coûte sa lecture sur le bus (SH2FetchCost) : le code
        natif ne la compte pas, l'interpréteur s'en charge. Cache allumé, le code natif lit ses
        instructions par le cache comme l'interpréteur (emitFetch). Le code natif sort dès que l'état

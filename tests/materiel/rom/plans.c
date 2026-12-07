@@ -762,7 +762,11 @@ void tests_plans(void) {
         v2w(0xB2, 0); v2w(0xB4, 0); v2w(0xB6, 0);
         v2w(0x2A, (u16)((grand << 8) | (couleurs << 12)));       // CHCTLB : RBG0
         v2w(0x28, 0);
-        v2w(0x38, mots == 2 ? 0 : (u16)(0x8000 | (mots == 1 ? 0x4000 : 4)));   // PNCR
+        // PNCR. En deux mots, les 10 bits bas ne servent qu'au motif de dépassement (OVPNR, lu comme un
+        // nom de motif d'un mot complété par PNCR, manuel corrigé p. 115) : SCN = 4 met son motif en A1
+        // (numéros 1000H-13FFH), la banque réservée aux motifs de RBG0 (RAMCTL 032CH). Avec 0, il tombait
+        // en A0, banque sans accès aux motifs (réglage interdit : MiSTer y lit la valeur du bus).
+        v2w(0x38, mots == 2 ? 0x0004 : (u16)(0x8000 | (mots == 1 ? 0x4000 : 4)));
         v2w(0x3A, (u16)((q->plsz | (q->over << 2)) << (ab ? 12 : 8)));
         v2w(0x3E, 0);
         page = mots == 2 ? (grand ? 0x1000 : 0x4000) : (grand ? 0x800 : 0x2000);

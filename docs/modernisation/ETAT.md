@@ -888,6 +888,8 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   ou un Photo CD (photos une à une, diaporama ; Kodak Photo Sampler et un Portfolio vérifiés) ;
   menus des Video CD 2.0 (PSD : listes de lecture, de choix, de fin, segments, points d'entrée),
   chapitres. Vérifié aussi sur Flashdance et Crocodile Dundee II.
+- Carte : Lunar MPEG-ban ne gèle plus quand on appuie sur START pendant une vidéo (registre 06H du
+  décodeur, bit 14 « au repos », lu par AFH ; PROVISOIRE).
 - Carte : flux d'une seule image (images fixes des menus) affiché ; transfert lancé dès qu'un
   secteur de fin est arrivé ; fin de flux aussi sur le bit EOF (PROVISOIRE).
   Sécurité et codes de zone recopiés du BIOS de l'utilisateur. PROVISOIRE : BIOS v1.01 seul vérifié ;
@@ -1109,8 +1111,8 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   CS1 (`rom/scu.c`). Kronos corrigé (`sh2core.c`, `sh2int.c`) : écriture des registres du BSC sans la clé
   A55AH ignorée, compteur de rafraîchissement RTCNT et CMF, SBYCR relu, MSTP1 (FRT remis à zéro et
   arrêté), sortie de veille profonde par la NMI (FRT et DMAC remis à zéro), AE du DMAC sur adresse non
-  alignée. À FAIRE : exceptions d'erreur d'adresse du processeur (vecteur 9) et du DMAC (vecteur 10),
-  contrôle à chaque accès dans l'interpréteur et le recompilateur ; interruption CMIE du BSC. PROVISOIRE :
+  alignée. Exceptions d'erreur d'adresse faites le 7 décembre (branche `ecarts-restants`, voir plus bas,
+  « Écarts restants du banc ») ; À FAIRE : interruption CMIE du BSC. PROVISOIRE :
   la veille profonde se quitte aussi par une autre interruption. Jeux de référence identiques sauf
   Virtua Fighter 2 : il passe par la veille profonde au changement d'horloge, la remise à zéro du FRT au
   réveil décale sa démo de quelques images (même déroulé, empreinte réenregistrée).
@@ -1242,3 +1244,27 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   Le jeu marche avec l'ancien fil son (KRONOS_SCSP_THREAD=1), pas en mode synchrone ni en horizons :
   défaut du 68000 entrelacé avec les SH-2, À FAIRE (trace du 68000 comparée entre les deux modes).
 - Fins de ligne : deux commits (CD, SMPC) avaient converti des fichiers CRLF en LF ; rétablis.
+
+## Écarts restants du banc (branche `ecarts-restants`, 7 décembre 2026)
+
+- Exceptions d'erreur d'adresse du SH7604 (manuel matériel SH7604, 4.3, 4.6, 4.7, 4.8.3 ; seule source) :
+  - processeur (vecteur 9) : mot à une adresse impaire, mot long hors d'une limite de mot long, en lecture
+    comme en écriture. Contrôle dans `SH2MappedMemoryRead/WriteWord/Long` (`memory.c`) : un test par accès,
+    qui pose `aeVec` et fait rendre la main au recompilateur (`SH2CacheStateHook`) ; l'accès lui-même se fait
+    comme avant (PROVISOIRE : le manuel ne dit pas ce que fait le cycle de bus fautif) ;
+  - DMAC (vecteur 10) : posée avec AE de DMAOR (`sh2core.c`), une fois ;
+  - prise : `SH2AddressErrorTake` (`sh2_opcodes.c`) en tête de chaque tour des boucles d'exécution
+    (interpréteur, ExecSave, interpréteur de débogage, aiguillage du recompilateur), donc après la fin de
+    l'instruction fautive et de sa case de retard ; SR puis PC de l'instruction suivante empilés, masque
+    inchangé ; les erreurs d'adresse dues à cet empilement sont ignorées (4.8.3) ; sort du mode veille ;
+  - recompilateur : lecture rapide en RAM haute non alignée envoyée au chemin lent (`be_ram_rcheck`, x86-64
+    et ARM64), lecture rapide par le cache réservée aux adresses alignées, test du drapeau de sortie avant
+    un saut lié vers un autre bloc quand l'instruction a appelé du C ;
+  - instruction rejouée par ExecSave : `aeVec` rendu à sa valeur d'avant ;
+  - sauvegardes d'état : sections `MSH2`/`SSH2` version 3 (`aeVec`).
+  Non fait : lecture d'instruction à une adresse impaire ou dans l'espace des modules internes, accès par
+  octet en FFFFFF00H-FFFFFFFFH, mot long en FFFFFE00H-FFFFFEFFH, adressage relatif au PC ou TAS.B dans les
+  espaces du cache ou des modules (table 4.6) : sans scène au banc.
+  Résultat : `EXC ADRESSE CPU` (vecteur, PC suivant) et `EXC ADRESSE DMAC` conformes avec l'interpréteur et
+  le recompilateur ; banc SH-2 (`tests/sh2`) inchangé ; 8 jeux de référence identiques.
+

@@ -1160,6 +1160,17 @@ static void cmd_ae_af(u8 cmd) {
       case 0x12: v = C.bord; break;
       case 0x14: v = C.mode | 0xFF00; break;
       case 0x1A: v = C.mot86a; break;
+      case 0x06:
+         /* registre 06H du décodeur vidéo : bits 0 à 5, référence temporelle de l'image montrée ;
+            bits 6 et 7, son banc (RE, video-and-audio.md et 98H). Bit 14 : décodeur au repos ;
+            PROVISOIRE (non documenté : Lunar MPEG-ban, après START pendant une vidéo, coupe les
+            connexions puis attend ce bit par AF avant de continuer ; sans lui, le jeu gèle) */
+         if (C.affiche >= 0) {
+            MpegImage *im = MpegDecBanc(C.affiche);
+            v = (u16)((im->info.tref & 0x3F) | ((C.affiche & 3) << 6));
+         }
+         if (C.etat[P_VID] != E_TRNS && C.etat[P_VID] != E_CHNG && C.etat[P_VID] != E_RCV) v |= 0x4000;
+         break;
       default: v = 0; break;
    }
    if (cmd == 0xAF && !(Cs2Area->reg.CR1 & 1)) { LOG("AF : écriture %04x au registre %02x ignorée\n", Cs2Area->reg.CR4, off); rapport_ok(); return; }

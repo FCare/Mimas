@@ -965,8 +965,23 @@ u16 FASTCALL SH2MappedMemoryFetchWord(SH2_struct *context, u32 addr)
    }
 }
 
+/* Erreur d'adresse du processeur (manuel SH7604, 4.3, table 4.6) : mot à une adresse impaire, mot long
+   hors d'une limite de mot long. Le cycle de bus a lieu (son effet n'est pas décrit par le manuel :
+   PROVISOIRE, l'accès est fait comme avant) ; l'exception (vecteur 9) est prise à la fin de
+   l'instruction, par la boucle d'exécution (SH2AddressErrorTake). Le recompilateur rend la main
+   (SH2CacheStateHook lève son drapeau de sortie). */
+extern void (*SH2CacheStateHook)(SH2_struct *context);
+static void sh2AddressError(SH2_struct *context)
+{
+   if (context->aeVec != 0) return;
+   context->aeVec = 9;
+   if (SH2CacheStateHook) SH2CacheStateHook(context);
+}
+#define SH2_ALIGN_CHECK(context, addr, m) do { if (UNLIKELY(((addr) & (m)) != 0) && (context) != NULL) sh2AddressError(context); } while (0)
+
 u16 FASTCALL SH2MappedMemoryReadWord(SH2_struct *context, u32 addr)
 {
+  SH2_ALIGN_CHECK(context, addr, 1);
   /* avance privée (mode exact) : seuls les succès de cache et les registres internes ne sortent pas */
   if (context != NULL && context == g_ahead_cpu && (addr >> 29) != 7 && (addr >> 29) != 3 && (addr >> 29) != 6
       && !((addr >> 29) == 0 && context->cacheOn && !g_ahead_nodata && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
@@ -1030,6 +1045,7 @@ u32 FASTCALL DMAMappedMemoryReadLong(u32 addr)
 
 u32 FASTCALL SH2MappedMemoryReadLong(SH2_struct *context, u32 addr)
 {
+  SH2_ALIGN_CHECK(context, addr, 3);
   /* avance privée (mode exact) : seuls les succès de cache et les registres internes ne sortent pas */
   if (context != NULL && context == g_ahead_cpu && (addr >> 29) != 7 && (addr >> 29) != 3 && (addr >> 29) != 6
       && !((addr >> 29) == 0 && context->cacheOn && !g_ahead_nodata && SH2CacheHasLine(context, addr)) && SH2AheadBlock(context)) return 0;
@@ -1188,6 +1204,7 @@ void FASTCALL DMAMappedMemoryWriteWord(u32 addr, u16 val)
 
 void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
 {
+   SH2_ALIGN_CHECK(context, addr, 1);
    if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
    if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);
    int id = addr >> 29;
@@ -1264,6 +1281,7 @@ void FASTCALL DMAMappedMemoryWriteLong(u32 addr, u32 val)
 
 void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
 {
+   SH2_ALIGN_CHECK(context, addr, 3);
    if (SH2AheadBlock(context)) return;   // avance privée : écriture rejouée plus tard
    int id = addr >> 29;
    if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);

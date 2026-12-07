@@ -93,7 +93,7 @@ zstd ni LZ4 n'y sont. Fin de fichier : `KSSE` + CRC32 de tout ce qui précède.
 | `MEM ` | RAM haute, RAM basse, mémoire de sauvegarde interne |
 | `CART` | type de cartouche, RAM d'extension, RAM de sauvegarde, flash de l'Action Replay |
 | `CS2 ` | bloc CD entier : registres, minuteries, filtres, partitions, 200 secteurs, répertoire, MPEG |
-| `MSH2`, `SSH2` | registres, modules internes, cache du SH7604 (données, étiquettes, validité, LRU, lignes gardées), compteurs, temps de bus, crochets de la table de code décodé ; version 2 : registre TEMP du FRT |
+| `MSH2`, `SSH2` | registres, modules internes, cache du SH7604 (données, étiquettes, validité, LRU, lignes gardées), compteurs, temps de bus, crochets de la table de code décodé ; version 2 : registre TEMP du FRT ; version 3 : erreur d'adresse en attente (`aeVec`, vecteur 9 ou 10) |
 | `SCSP` | 68000 (état du cœur Musashi), voix, registres, DSP, RAM son, son du CD en attente, avancement dans l'image ; version 2 (son exact, décembre 2026) : horloge du 68000 et prise des interruptions au cycle près (date d'apparition du niveau, attente, NMI, fin du dernier STOP, dernière instruction), lignes d'interruption du SCSP (niveau vers le 68000, ligne vers la SCU), temps du son dans l'image (mode exact), DSP : mot lu brut, NOFL des deux pas précédents, accès en cours, instructions armées (DSP_MPRO_SET). Une sauvegarde v1 se charge : niveaux recalculés depuis les registres, toutes les instructions du DSP armées |
 | `SCU ` | registres, minuteries, interruptions, moteur de DMA, DSP |
 | `SMPC` | registres, INTBACK en cours, ports, horloge |

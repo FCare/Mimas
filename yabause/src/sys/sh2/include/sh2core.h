@@ -404,6 +404,7 @@ void SH2StepOut(SH2_struct *context, void (*func)(void *, u32, void *));
 
 int SH2TrackInfLoopInit(SH2_struct *context);
 void SH2TrackInfLoopDeInit(SH2_struct *context);
+void SH2AddressErrorTake(SH2_struct *context);   // sh2_opcodes.c : exception d'erreur d'adresse en attente (aeVec)
 void SH2TrackInfLoopStart(SH2_struct *context);
 void SH2TrackInfLoopStop(SH2_struct *context);
 void SH2TrackInfLoopClear(SH2_struct *context);
@@ -468,7 +469,7 @@ typedef struct SH2_struct_s
    u16 instruction;
    s16 branchDepth;
    u8 doNotInterrupt;
-   u8 not_used;
+   u8 aeVec;   // erreur d'adresse en attente : 9 processeur, 10 DMAC, 0 aucune (SH2AddressErrorTake) ; section SH-2 version 3
 
 #ifdef DMPHISTORY
    u32 pchistory[MAX_DMPHISTORY];
