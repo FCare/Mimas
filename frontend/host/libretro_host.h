@@ -96,6 +96,10 @@ class LibretroHost {
   // Options du cœur (clé -> valeur), lues par le cœur au chargement et sur changement.
   void set_option(const std::string& key, const std::string& value);
   bool quiet = false;
+  // Mesure de latence (interface autonome, KRONOS_LATENCE) : appelés pendant retro_run quand le
+  // cœur lit l'état d'un port et quand il rend son image. Nuls d'ordinaire.
+  static inline void (*hook_input_read)() = nullptr;
+  static inline void (*hook_video)() = nullptr;
 
  private:
   static bool environ_cb(unsigned cmd, void* data);
