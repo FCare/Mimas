@@ -5,4 +5,4 @@ Virtua Fighter 2 (USA) : 6000 images ; dernière image 704x448 ; son 4410000 éc
 Sega Rally Championship (USA) : 6000 images ; dernière image 352x224 ; son 4410000 échantillons ; empreinte 9829EE507E60E313
 Virtual Hydlide (USA) (P5H) : 6000 images ; dernière image 320x224 ; son 4410000 échantillons ; empreinte 61676BFCACABC6E3
 Alone in the Dark - One-Eyed Jack's Revenge (USA) : 6000 images ; dernière image 352x240 ; son 4410000 échantillons ; empreinte 11789EBD38FB0F13
-3D Baseball (USA) : 6000 images ; dernière image 640x240 ; son 4410000 échantillons ; empreinte 33C6F4A697114B94
+3D Baseball (USA) : 6000 images ; dernière image 640x240 ; son 4410000 échantillons ; empreinte A239D4F8C73D284D
