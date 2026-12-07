@@ -128,5 +128,5 @@ void tests_smpc(void) {
     SMPC(0x75) = 0x60;
     SMPC(0x79) = 0x00;
     SMPC(0x7D) = 0x00;
-  }
+  }  tests_manettes();
 }

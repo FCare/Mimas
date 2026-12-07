@@ -116,7 +116,8 @@ void tests_sh2(void);
 void tests_esclave(void);
 void tests_sauvegarde(void);
 void tests_sh2_suite(void);
-void tests_cartouche(void);    // rom/cartouche.c : cartouche du bus A selon son identifiant    // rom/sh2_suite.c : FRT, WDT, SCI, DMAC, UBC   // rom/sauvegarde.c : mémoire sauvegardée interne   // rom/esclave.c : SH-2 esclave (SSHON, SSHOFF, MINIT, SINIT)
+void tests_cartouche(void);
+void tests_manettes(void);     // rom/manettes.c : manettes de tous types selon le manuel    // rom/cartouche.c : cartouche du bus A selon son identifiant    // rom/sh2_suite.c : FRT, WDT, SCI, DMAC, UBC   // rom/sauvegarde.c : mémoire sauvegardée interne   // rom/esclave.c : SH-2 esclave (SSHON, SSHOFF, MINIT, SINIT)
 void tests_scu(void);    // rom/scu.c : minuteries de la SCU dans la machine    // rom/sh2.c : DIVU, DMAC, FRT du SH7604   // rom/scsp.c : SCSP vu du SH-2 (mémoire du son, minuteries)     // rom/cd.c : bloc CD (commandes et réponses)   // rom/smpc.c : commandes du SMPC contre le SMPC de MiSTer simulé
 
 #endif

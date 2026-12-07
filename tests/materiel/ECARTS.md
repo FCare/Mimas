@@ -1040,3 +1040,12 @@ Virtua Fighter 2 et Sega Rally (jeux en 352 points) démarrent un peu plus tard 
 - SH-2 (`rom/sh2_suite.c`) : FRT (comparaison B, CCLRA, débordement), DMAC (octets, unités de 16 octets,
   source fixe), WDT en chien de garde (Kronos corrigé : WOVF jamais levé, RSTCSR illisible en FFFFFE83H ;
   À FAIRE : la remise à zéro quand RSTE vaut 1). UBC et SCI hors du banc (décision de Francois).
+
+### Manettes de tous types (7 décembre)
+
+`rom/manettes.c` lit l'INTBACK des périphériques et vérifie ce qui est branché d'après le manuel du SMPC
+(état de port, identifiant, taille, valeurs au repos) ; `tests/materiel/manettes.sh` joue chaque branchement
+offert par le cœur libretro (manette, manette 3D, volant, souris, rien, adaptateur 6 joueurs ;
+kronos-run `--manette1`, `--manette2`). Tout est conforme. Les axes analogiques sont relevés (80H au centre,
+00H pour les gâchettes : le manuel ne fixe pas la valeur au repos). Le clavier, le pistolet et les manettes
+à deux sticks ne sont pas offerts par le cœur libretro : non testés.

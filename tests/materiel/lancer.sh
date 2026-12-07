@@ -34,6 +34,10 @@ enregistrer=0; rendu=vulkan; opt="--vulkan"; pal=""; disque=banc.cue
 # CARTOUCHE=<valeur de kronos_addon_cartridge> : autre cartouche (rom/cartouche.c s'adapte à son identifiant)
 # par défaut, la cartouche de sauvegarde de 512 Ko (valeur par défaut du cœur libretro)
 opt="$opt --option kronos_addon_cartridge=${CARTOUCHE:-512K_backup_ram}"
+# MANETTES=<p1>,<p2> (pad, 3d, volant, souris, aucune) et MULTITAP=1 (adaptateur 6 joueurs sur le port 1) :
+# autres branchements (rom/manettes.c lit ce qui est branché ; tests/materiel/manettes.sh les joue tous)
+[ -n "${MANETTES:-}" ] && opt="$opt --manette1 ${MANETTES%%,*} --manette2 ${MANETTES##*,}"
+[ -n "${MULTITAP:-}" ] && opt="$opt --option kronos_multitap_port1=enabled"
 while [ "${1:-}" = "--enregistrer" ] || [ "${1:-}" = "--vulkan" ] || [ "${1:-}" = "--pal" ]; do
   [ "$1" = "--enregistrer" ] && enregistrer=1
   [ "$1" = "--pal" ] && { pal="-pal"; disque=banc-pal.cue; }

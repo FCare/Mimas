@@ -119,6 +119,7 @@ void usage(const char* argv0) {
 
 int main(int argc, char** argv) {
   std::string core, bios, disc, shot, banc, state_in, state_out, sauvegardes;
+  unsigned manette[2] = {1u, 1u};   // RETRO_DEVICE_JOYPAD sur les deux ports
   unsigned state_at = 120, state_every = 0;
   struct Tap { unsigned mask, debut, periode; };
   std::vector<Tap> taps;
@@ -145,6 +146,12 @@ int main(int argc, char** argv) {
     // --sauvegardes <dossier> : fichiers de sauvegarde du cœur repris de ce dossier au départ et rangés à la fin
     // (persistance de la mémoire sauvegardée d'un lancement à l'autre ; banc matériel)
     else if (a == "--sauvegardes") sauvegardes = next();
+    // --manette1 / --manette2 <pad|3d|volant|souris|aucune> : périphérique branché (libretro.c, périphériques)
+    else if (a == "--manette1" || a == "--manette2") {
+      const std::string t = next();
+      const unsigned dev = t == "3d" ? 5u : t == "volant" ? ((1u << 8) | 5u) : t == "souris" ? 2u : t == "aucune" ? 0u : 1u;
+      manette[a == "--manette2" ? 1 : 0] = dev;
+    }
     else if (a == "--state") state_in = next();
     else if (a == "--state-at") state_at = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--state-out") state_out = next();
@@ -230,6 +237,8 @@ int main(int argc, char** argv) {
       for (size_t k = 0; k < n * 2; ++k) audio_hash = (audio_hash ^ static_cast<uint16_t>(s[k])) * 1099511628211ull;   // deux voies par échantillon
     });
     host.set_directories(tmp.string(), tmp.string());
+    host.set_port_device(0, manette[0]);
+    host.set_port_device(1, manette[1]);
     for (const auto& [k, v] : options) host.set_option(k, v);
     host.set_vulkan(vk);
     if (!host.load_core(core, &error) || !host.load_game(fs::absolute(disc).string(), &error)) {
