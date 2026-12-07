@@ -769,19 +769,22 @@ fin:
 
 /* Coûts en cycles d'horloge du système par grandeur et par type de commande (COMM 0 à 7),
    calés par moindres carrés sur 15 000 commandes du VDP1 de MiSTer simulé (tests/vdp1/temps.py :
-   écart médian par commande de 1 à 6 %, 90e centile de 8 à 22 %). PROVISOIRE : la simulation sert
+   écart médian par commande de 1 à 5 %, 90e centile de 8 à 22 %). Fixés, d'après l'étage d'écriture
+   de MiSTer : un point écrit coûte 2 cycles pour les polygones et les lignes, un point lu puis écrit
+   3 de plus pour les déformés, polygones et lignes (le calage libre les sous-estimait de 20 % sur
+   les grandes figures : banc matériel, « D POLYGONES DEMI TRANSP »). PROVISOIRE : la simulation sert
    la VRAM et le tampon sans attente. Colonnes : commande, table de couleurs, Gouraud, lignes
    tracées, lignes sautées, pas de rangée, points, anticrénelage, motifs, points lus-écrits,
    motifs sautés. */
 static const float v1x_couts[8][11] = {
   {144.098f, 48.737f, -12.421f, 14.184f, -4.589f, 9.595f, 1.616f, 0.000f, 1.616f, 1.698f, 0.000f},
   {141.585f, 48.828f, -12.498f, 24.022f, 4.022f, 1.011f, 2.359f, 0.000f, 0.704f, 1.972f, 1.982f},
-  {140.731f, 37.641f, -13.292f, 31.435f, 4.009f, 1.016f, 1.900f, 1.928f, 0.555f, 2.332f, 1.864f},
-  {141.999f, 49.439f, -13.639f, 29.380f, 4.048f, 0.984f, 1.949f, 2.074f, -0.055f, 2.372f, 2.875f},
-  {95.881f, 0.000f, 13.630f, 17.858f, -6.422f, 11.436f, 2.067f, 1.538f, 0.000f, 1.967f, 0.000f},
-  {6.191f, 0.000f, 13.274f, 23.155f, 1.608f, 18.572f, 1.906f, 2.204f, 0.000f, 2.635f, 0.000f},
-  {46.736f, 0.000f, 13.541f, 37.178f, 9.558f, 0.000f, 1.480f, 2.540f, 0.000f, 2.681f, 0.000f},
-  {6.265f, 0.000f, 13.544f, 23.663f, 1.395f, 18.794f, 1.911f, 2.082f, 0.000f, 2.638f, 0.000f},
+  {141.029f, 37.277f, -13.281f, 31.140f, 4.009f, 1.014f, 1.795f, 1.713f, 0.478f, 3.000f, 1.925f},
+  {142.056f, 50.002f, -13.672f, 28.779f, 4.042f, 0.989f, 1.852f, 2.006f, -0.144f, 3.000f, 2.923f},
+  {96.446f, 0.000f, 14.209f, 16.771f, -5.888f, 10.883f, 2.000f, 0.888f, 0.000f, 3.000f, 0.000f},
+  {6.059f, 0.000f, 13.411f, 22.320f, 1.917f, 18.178f, 2.000f, 1.726f, 0.000f, 3.000f, 0.000f},
+  {44.835f, 0.000f, 12.989f, 33.122f, 11.713f, 0.000f, 2.000f, 1.375f, 0.000f, 3.000f, 0.000f},
+  {6.093f, 0.000f, 13.654f, 22.568f, 1.804f, 18.279f, 2.000f, 1.633f, 0.000f, 3.000f, 0.000f},
 };
 
 void v1x_etat_init(V1xEtat* s) {
