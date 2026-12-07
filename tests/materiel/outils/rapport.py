@@ -124,12 +124,40 @@ def comparer_une_scene(prefixe, modele, n):
             if etat[0x10:0x14] == b"DUR1":
                 # scène de durée (V1-5) : durée mesurée (tics du FRT / tics par image) contre cycles du VDP1
                 # simulé / cycles par image ; écart admis : 10 %
-                mesure, image = struct.unpack(">II", etat[0x14:0x1C])
+                mesure, image, par_image = struct.unpack(">III", etat[0x14:0x20])
                 cycles = int(sortie_std.split()[1]) if sortie_std.startswith("cycles") else 0
                 mesure_i = mesure / image if image else 0.0       # en images
-                attendu_i = cycles / 898408.0                      # 263 lignes de 3416 cycles
+                # cycles du VDP1 par image rangés par le disque (norme et horloge) ; sinon 263 lignes de 3416
+                par_image = par_image or 898408
+                attendu_i = cycles / float(par_image)
                 r["ecarts"] = 0 if attendu_i and abs(mesure_i - attendu_i) <= 0.1 * attendu_i else 1
                 r["detail"] = "" if r["ecarts"] == 0 else "durée mesurée %.3f image, attendu %.3f (%d cycles du VDP1)" % (mesure_i, attendu_i, cycles)
+                # avancée de COPR : instant où chaque commande devient la commande en cours, contre l'instant où le
+                # VDP1 de MiSTer simulé lit sa table (journal « C cycle adresse » de vdp1ref) ; 10 % de la durée
+                # totale près (sondage du processeur, attente de la VRAM)
+                n_copr = struct.unpack(">I", etat[0x20:0x24])[0]
+                if 0 < n_copr <= 64 and image:
+                    journal = base + ".copr.txt"
+                    env = dict(os.environ, VDP1REF_JOURNAL=journal)
+                    subprocess.run([v1, base + ".etat", base + ".copr.ppm"], env=env, capture_output=True)
+                    debut = {}
+                    for ligne in open(journal):
+                        if ligne.startswith("C "):
+                            _, cyc, adr = ligne.split()
+                            debut.setdefault(int(adr, 16) // 4, int(cyc))   # adresse en mots -> COPR (adresse / 8)
+                    pire = None
+                    for k in range(n_copr):
+                        t, copr = struct.unpack(">II", etat[0x24 + k * 8:0x2C + k * 8])
+                        if copr not in debut:
+                            continue
+                        mes = t / float(image) * par_image
+                        att = debut[copr]
+                        if abs(mes - att) > 0.1 * max(cycles, 1) + 2000 and (pire is None or abs(mes - att) > abs(pire[1] - pire[2])):
+                            pire = (copr, mes, att)
+                    r["copr"] = n_copr
+                    if pire is not None:
+                        r["ecarts"] += 1
+                        r["detail"] = (r["detail"] + " ; " if r["detail"] else "") + "COPR %X en cours à %d cycles, attendu %d" % (pire[0], pire[1], pire[2])
                 return r
             _, _, pm = lire_ppm(base + ".modele.ppm")
             ecarts, premier, x0, y0, x1, y1, quart = 0, None, 320, 224, -1, -1, 0
@@ -164,6 +192,12 @@ def comparer_une_scene(prefixe, modele, n):
             prog = os.path.join(os.path.dirname(modele), "vdp2sim")
             if not os.path.exists(prog):
                 r["detail"] = "simulation du VDP2 absente (modele/vdp2_mister/construire.sh)"
+                return r
+        elif etat[0x124:0x128] == b"ORA1":
+            # attendu de l'oracle du rendu (tests/oracle/scene.c, construit par construire.sh)
+            prog = os.path.join(os.path.dirname(modele), "vdp2oracle")
+            if not os.path.exists(prog):
+                r["detail"] = "oracle du rendu absent (construire.sh)"
                 return r
         code, sortie_std, erreur = lance_modele(prog, base + ".etat", base + ".modele.ppm")
         if code != 0:

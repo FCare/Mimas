@@ -38,6 +38,8 @@ done
 
 # Modèle de référence du VDP2, pour l'hôte
 gcc -O2 -Wall -Wextra -o "$sortie/vdp2ref" "$ici/modele/vdp2ref.c"
+# oracle du rendu (attendu des scènes marquées ORA1)
+gcc -O2 -Wall -o "$sortie/vdp2oracle" "$ici/../oracle/scene.c" "$ici/../../yabause/src/core/video/oracle/vdp2_oracle.c" -I"$ici/../../yabause/src/core/video/oracle"
 # Modèle du tracé du VDP1 : le VDP1 du cœur MiSTer simulé par Verilator (Docker) ; sans lui, les
 # scènes « V1 ... » sont rapportées sans attendu
 "$ici/modele/vdp1_mister/construire.sh" "$sortie" || echo "attention : modèle du VDP1 non construit (Docker, copie du cœur MiSTer)"
@@ -62,4 +64,32 @@ xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "BANC_MATERIEL" -vols
   -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
   -G "$sortie/IP_PAL.BIN" -o "$sortie/banc-pal.iso" "$sortie/cd"
 truncate -s $((4096 * 2048)) "$sortie/banc-pal.iso"
+# Piste 2 : 8 secteurs en mode 2 forme 1 (2352 octets) qui portent des sous-en-têtes connus, pour le
+# filtrage du bloc CD (rom/cd.c) : fichier 1 ou 2 (pair, impair), canal = rang & 3, sous-mode 08H ;
+# données : 4D320000H + rang. Elle suit la piste 1 sans prégap : FAD 150 + 4096 à 150 + 4103.
+python3 - "$sortie/piste2.bin" <<'PY'
+import sys
+out = bytearray()
+for i in range(8):
+    fad = 150 + 4096 + i
+    m, s, f = fad // 4500, (fad // 75) % 60, fad % 75
+    bcd = lambda v: ((v // 10) << 4) | (v % 10)
+    sec = bytearray(2352)
+    sec[0:12] = b"\x00" + b"\xff" * 10 + b"\x00"
+    sec[12:16] = bytes([bcd(m), bcd(s), bcd(f), 2])
+    sh = bytes([1 if i % 2 == 0 else 2, i & 3, 0x08, 0x00])
+    sec[16:20] = sh; sec[20:24] = sh
+    sec[24:28] = (0x4D320000 + i).to_bytes(4, "big")
+    out += sec
+open(sys.argv[1], "wb").write(out)
+PY
+# Piste 3 : 150 secteurs audio (2 s) d'un niveau constant, gauche 1234H, droite 5678H (16 bits petit-boutiste,
+# comme les pistes audio des images BIN), pour la lecture des pistes audio vers le SCSP (EXTS, rom/cd.c)
+python3 - "$sortie/piste3.bin" <<'PY'
+import sys
+open(sys.argv[1], "wb").write((b"\x34\x12\x78\x56" * 588) * 150)
+PY
+for d in banc banc-pal; do
+  printf 'FILE "%s.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\nFILE "piste2.bin" BINARY\n  TRACK 02 MODE2/2352\n    INDEX 01 00:00:00\nFILE "piste3.bin" BINARY\n  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n' "$d" > "$sortie/$d.cue"
+done
 echo "Disque de test : $sortie/banc.iso ($(stat -c %s "$sortie/cd/0BANC.BIN") octets de programme)"

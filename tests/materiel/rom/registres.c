@@ -123,4 +123,36 @@ void tests_registres(void) {
   for (i = 0; i < 2000; i++) { h = hcnt(); if (h > hmax) hmax = h; }
   // MiSTer : 9 bits de compteur décalés d'un rang en 320 points, qui finit à 1FFH
   bm_verifie("HCNT MAX", 0x3FE, hmax);
+  // durées d'une ligne (VDP2.sv de MiSTer : 427 points de 4 cycles en 320 points ; HBLANK du point 323,
+  // HCT 143H, au point 2 de la ligne suivante : 106 points) : HBLANK compté au FRT (φ/8, 2 points par tic
+  // en 320 points, horloge relevée par bm_tics_nominaux) ; HCNT au début et à la fin de HBLANK
+  {
+    u32 k, dans = 0, tour = 0, j;
+    u16 a, b, f, hdeb, hfin;
+    REG8(0xFFFFFE16) = 0;
+    for (k = 0; k < 8; k++) {
+      while (R_TVSTAT & 8) {}
+      while (R_TVSTAT & 4) {}
+      while (!(R_TVSTAT & 4)) {}
+      a = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+      while (R_TVSTAT & 4) {}
+      b = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+      while (!(R_TVSTAT & 4)) {}
+      f = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+      dans += (u16)(b - a); tour += (u16)(f - a);
+    }
+    dans = bm_tics_vers_reels(dans) / 8; tour = bm_tics_vers_reels(tour) / 8;
+    j = bm_tics_nominaux() / ((R_TVSTAT & 1) ? 313u : 263u);     // tics nominaux par ligne
+    bm_verifie("LIGNE : DUREE AU FRT", j, (tour + 2 >= j && tour <= j + 2) ? j : tour);
+    bm_verifie("HBLANK : DUREE 106 POINTS", j * 106 / 427, (dans + 3 >= j * 106 / 427 && dans <= j * 106 / 427 + 3) ? j * 106 / 427 : dans);
+    while (R_TVSTAT & 8) {}
+    while (R_TVSTAT & 4) {}
+    while (!(R_TVSTAT & 4)) {}
+    hdeb = hcnt();
+    while (R_TVSTAT & 4) {}
+    hfin = hcnt();
+    // à 24 points près (le temps de voir le drapeau puis de verrouiller le compteur)
+    bm_verifie("HCNT AU DEBUT DE HBLANK", 0x286, (hdeb >= 0x286 && hdeb <= 0x286 + 48) ? 0x286 : hdeb);
+    bm_verifie("HCNT A LA FIN DE HBLANK", 0x004, (hfin >= 0x004 && hfin <= 0x004 + 48) ? 0x004 : hfin);
+  }
 }

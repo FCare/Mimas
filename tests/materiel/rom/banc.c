@@ -134,6 +134,7 @@ void bm_init(void) {
   bloc[0] = 0x4B424D31;                         // "KBM1"
   bm_affichage();
   ecrit(1, 1, 0, "BANC MATERIEL KRONOS");
+  (void)bm_tics_nominaux();                     // horloge 320 ou 352 relevée dès le départ (INTBACK, état seul)
 }
 
 void bm_section(const char *nom) {
@@ -199,6 +200,7 @@ void bm_etat_tampon(void) {
 
 void bm_etat_scene(int avec) {
   u32 i;
+  REG32(BM_ETAT + 0x124) = 0;                    // marque « SIM2 » de la scène précédente
   if (!avec) { REG32(BM_ETAT) = 0; return; }
   for (i = 0; i < 0x120; i += 2) REG16(BM_ETAT + 4 + i) = ombre_vdp2[i >> 1];
   REG16(BM_ETAT + 4 + 0x04) = TVSTAT;            // TVSTAT relu (bit 0 : PAL) à la place de son ombre
@@ -229,9 +231,9 @@ void bm_fin(void) {
 
 // BM_TRANCHES (construire.sh, variable BANC_TRANCHES) : masque des tranches à jouer, pour ne relancer
 // que les tests touchés par un correctif (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé, 32 cache,
-// 64 SMPC, 128 CD, 256 SCSP, 512 SH7604 ; 1024 ajoute les cas qui font planter Kronos). Les verdicts d'une passe partielle ne se comparent pas à la référence enregistrée.
+// 64 SMPC, 128 CD, 256 SCSP, 512 SH7604, 2048 SCU ; 1024 ajoute les cas qui font planter Kronos). Les verdicts d'une passe partielle ne se comparent pas à la référence enregistrée.
 #ifndef BM_TRANCHES
-#define BM_TRANCHES 0x3FF
+#define BM_TRANCHES 0xBFF
 #endif
 void principal(void) {
   bm_init();
@@ -241,13 +243,15 @@ void principal(void) {
   }
   if (BM_TRANCHES & 2) tests_scenes();
   if (BM_TRANCHES & 4) tests_plans();
-  if (BM_TRANCHES & 8) tests_registres();
+  if (BM_TRANCHES & 8) { tests_registres(); tests_sauvegarde(); tests_cartouche(); }
   if (BM_TRANCHES & 16) tests_trace();
   if (BM_TRANCHES & 32) tests_cache();
   if (BM_TRANCHES & 64) tests_smpc();
   if (BM_TRANCHES & 128) tests_cd();
   if (BM_TRANCHES & 256) tests_scsp();
   if (BM_TRANCHES & 512) tests_sh2();
+  if (BM_TRANCHES & 2048) tests_scu();
+  if (BM_TRANCHES & 64) tests_smpc_fin();
   bm_fin();
   for (;;) attente_vblank();
 }
@@ -256,6 +260,26 @@ void principal(void) {
 // bon rythme (vérifié à part, « FRT TICS PAR IMAGE ») ; on mesure ses tics sur deux images et on rapporte
 // chaque durée aux tics nominaux d'une image (263 ou 313 lignes de 427 points de 4 φ).
 static u32 tics_par_image;
+// Tics nominaux d'une image : 263 ou 313 lignes de 427 points (horloge du système en mode 320) ou de 455
+// points (mode 352, après CKCHG352 : le BIOS peut laisser l'une ou l'autre), 4 φ par point, FRT à φ/8.
+// Le mode vient du bit DOTSEL d'OREG10 (INTBACK, état seul ; manuel du SMPC).
+static int horloge_352 = -1;
+u32 bm_tics_nominaux(void) {
+  if (horloge_352 < 0) {
+    while (REG8(0x20100063) & 1) {}
+    REG8(0x20100001) = 0x01; REG8(0x20100003) = 0x00; REG8(0x20100005) = 0xF0;
+    REG8(0x20100063) = 1; REG8(0x2010001F) = 0x10;
+    while (REG8(0x20100063) & 1) {}
+    horloge_352 = (REG8(0x20100035) >> 6) & 1;
+  }
+  return ((REG16(0x25F80004) & 1) ? 313u : 263u) * (horloge_352 ? 455u : 427u) / 2u;
+}
+// Fréquence φ de l'horloge du système (SH-2) : NTSC 26,874 ou 28,636 MHz, PAL 26,6875 ou 28,4375 MHz
+u32 bm_phi_hz(void) {
+  (void)bm_tics_nominaux();
+  if (REG16(0x25F80004) & 1) return horloge_352 ? 28437500u : 26687500u;
+  return horloge_352 ? 28636360u : 26874100u;
+}
 u32 bm_tics_vers_reels(u32 t) {
   if (!tics_par_image) {
     u32 tot = 0, j;
@@ -270,5 +294,16 @@ u32 bm_tics_vers_reels(u32 t) {
     }
     tics_par_image = tot / 2 ? tot / 2 : 1;
   }
-  return (u32)(((unsigned long long)t * ((REG16(0x25F80004) & 1) ? 66826u : 56150u)) / tics_par_image);
+  return (u32)(((unsigned long long)t * bm_tics_nominaux()) / tics_par_image);
+}
+
+// Attend `n` images au FRT, sans regarder TVSTAT (écran éteint : VBLANK peut rester à 1)
+void bm_attend_images(u32 n) {
+  u32 t = 0, cible;
+  u16 av, tt;
+  (void)bm_tics_vers_reels(1);                    // mesure les tics par image si ce n'est pas fait
+  cible = n * tics_par_image;
+  REG8(0xFFFFFE16) = 0;
+  av = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+  while (t < cible) { tt = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13)); t += (u16)(tt - av); av = tt; }
 }

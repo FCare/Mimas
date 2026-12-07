@@ -7,7 +7,7 @@
 // 64 bits : ces deux cas ne sont joués qu'avec la tranche 1024 (BANC_TRANCHES), sinon la passe entière
 // est perdue. Voir ECARTS.md.
 #ifndef BM_TRANCHES
-#define BM_TRANCHES 0x3FF
+#define BM_TRANCHES 0xBFF
 #endif
 #define PLANTAGES ((BM_TRANCHES & 1024) != 0)
 
@@ -145,6 +145,37 @@ static void dmac(void) {
   DMAOR = 0;
 }
 
+// DMAC sur demande d'un périphérique interne : voie 1 vers le registre d'émission de la SCI (TDR), à la
+// demande TXI (DRCR1 : RS = 10), octet par octet, source croissante, destination fixe ; SCI en asynchrone,
+// émetteur en marche, TIE = 1 (manuel SH7604, chapitres DMAC et SCI)
+#define SAR1  REG32(0xFFFFFF90)
+#define DAR1  REG32(0xFFFFFF94)
+#define TCR1  REG32(0xFFFFFF98)
+#define CHCR1 REG32(0xFFFFFF9C)
+#define DRCR1 REG8(0xFFFFFE72)
+static void dmac_sci(void) {
+  volatile u8 *src = (volatile u8 *)0x26072000;
+  u32 i;
+  bm_ref("SH7604 DMAC SCI");
+  for (i = 0; i < 8; i++) src[i] = (u8)(0x41 + i);
+  DMAOR = 0; CHCR1 = 0;
+  REG8(0xFFFFFE02) = 0;                          // SCR
+  REG8(0xFFFFFE00) = 0;                          // SMR : asynchrone, 8 bits, φ/4
+  REG8(0xFFFFFE01) = 0;                          // BRR : le plus rapide
+  SAR1 = (u32)src; DAR1 = 0xFFFFFE03; TCR1 = 8;
+  DRCR1 = 2;                                     // TXI
+  CHCR1 = (1u << 12) | 1u;                       // DM = 00, SM = 01, TS = 00 (octet), AR = 0, DE = 1
+  DMAOR = 1;
+  REG8(0xFFFFFE02) = 0xA0;                       // SCR : TIE, TE
+  for (i = 0; i < 2000000; i++) if (CHCR1 & 2) break;
+  bm_verifie("DMAC SCI TE", 2, CHCR1 & 2);
+  bm_verifie("DMAC SCI TCR A ZERO", 0, TCR1 & 0xFFFFFF);
+  bm_verifie("DMAC SCI SAR APRES", (u32)src + 8, SAR1);
+  bm_verifie("DMAC SCI DAR FIXE", 0xFFFFFE03, DAR1);
+  REG8(0xFFFFFE02) = 0;
+  CHCR1 = 0; DMAOR = 0; DRCR1 = 0;
+}
+
 // FRT : OCFA (FTCSR bit 3) passe à 1 quand FRC atteint OCRA
 #define FTCSR REG8(0xFFFFFE11)
 #define FRC_H REG8(0xFFFFFE12)
@@ -203,10 +234,77 @@ static void wdt(void) {
   }
 }
 
+// INTC : deux sources internes, le diviseur (dépassement, OVFIE ; vecteur dans VCRDIV, niveau dans IPRA
+// bits 15-12) et le FRT (comparaison A, OCIAE ; vecteur FOCV dans VCRC, niveau dans IPRB bits 11-8).
+// Les gestionnaires notent leur passage et l'ordre ; le masque du SR (I3-I0) doit les retenir.
+#define VCRC  REG16(0xFFFFFE66)
+#define IPRB  REG16(0xFFFFFE60)
+#define TIER  REG8(0xFFFFFE10)
+#define VCRDIV REG32(0xFFFFFF0C)
+static volatile u32 it_ordre, it_divu, it_frt;
+static void __attribute__((interrupt_handler)) gest_divu(void) { it_divu = ++it_ordre; DVCR = DVCR & ~1u; }
+static void __attribute__((interrupt_handler)) gest_frt(void) { it_frt = ++it_ordre; FTCSR = (u8)(FTCSR & ~0x08); }
+static u32 lit_vbr(void) { u32 v; __asm__ volatile("stc vbr,%0" : "=r"(v)); return v; }
+static u32 lit_sr(void) { u32 v; __asm__ volatile("stc sr,%0" : "=r"(v)); return v; }
+static void ecrit_sr(u32 v) { __asm__ volatile("ldc %0,sr" : : "r"(v)); }
+static void intc(void) {
+  volatile u32 *vbr = (volatile u32 *)lit_vbr();
+  u32 anc_d = vbr[0x60], anc_f = vbr[0x61], sr = lit_sr(), ipra = IPRA, iprb = IPRB, vcrc = VCRC, vcrdiv = VCRDIV, i;
+  u16 f;
+  bm_ref("SH7604 INTC");
+  vbr[0x60] = (u32)gest_divu; vbr[0x61] = (u32)gest_frt;
+  VCRDIV = 0x60; VCRC = (u16)((vcrc & 0x7F00) | 0x61);
+  IPRA = (u16)((ipra & 0x0FFF) | (10u << 12));                  // diviseur : niveau 10
+  IPRB = (u16)((iprb & ~0x0F00) | (6u << 8));                    // FRT : niveau 6
+  // 1. masque à 15 : le dépassement du diviseur reste en attente
+  ecrit_sr((sr & ~0xF0u) | 0xF0u);
+  it_ordre = it_divu = it_frt = 0;
+  DVCR = 2; DVSR = 0; DVDNT = 5;
+  for (i = 0; i < 1000; i++) {}
+  bm_verifie("INTC MASQUE 15 RETIENT", 0, it_divu);
+  // 2. masque à 9 (sous 10) : il part, par le vecteur de VCRDIV
+  ecrit_sr((sr & ~0xF0u) | 0x90u);
+  for (i = 0; i < 1000 && !it_divu; i++) {}
+  bm_verifie("INTC DIVU NIVEAU 10 SOUS 9", 1, it_divu);
+  // 3. masque à 10 : pas de départ (niveau égal au masque)
+  ecrit_sr((sr & ~0xF0u) | 0xA0u);
+  it_divu = 0;
+  DVCR = 2; DVSR = 0; DVDNT = 5;
+  for (i = 0; i < 1000; i++) {}
+  bm_verifie("INTC NIVEAU EGAL AU MASQUE", 0, it_divu);
+  ecrit_sr((sr & ~0xF0u) | 0xF0u);
+  DVCR = 0;
+  // 4. les deux en attente sous un masque à 15, puis masque à 0 : le niveau 10 (diviseur) passe avant le 6 (FRT)
+  it_ordre = it_divu = it_frt = 0;
+  TCR_ = 0;
+  FTCSR = (u8)(FTCSR & ~0x08);
+  f = (u16)((FRC_H << 8) | FRC_L);
+  f = (u16)(f + 50);
+  OCR_H = (u8)(f >> 8); OCR_L = (u8)f;
+  TIER = (u8)(TIER | 0x08);
+  for (i = 0; i < 100000 && !(FTCSR & 0x08); i++) {}
+  DVCR = 2; DVSR = 0; DVDNT = 5;
+  ecrit_sr(sr & ~0xF0u);
+  for (i = 0; i < 1000 && !(it_divu && it_frt); i++) {}
+  ecrit_sr((sr & ~0xF0u) | 0xF0u);
+  bm_verifie("INTC PRIORITE DIVU D'ABORD", 1, it_divu);
+  bm_verifie("INTC PRIORITE FRT ENSUITE", 2, it_frt);
+  TIER = (u8)(TIER & ~0x08);
+  DVCR = 0;
+  // remise en état
+  IPRA = (u16)ipra; IPRB = (u16)iprb; VCRC = (u16)vcrc; VCRDIV = vcrdiv;
+  vbr[0x60] = anc_d; vbr[0x61] = anc_f;
+  ecrit_sr(sr);
+}
+
 void tests_sh2(void) {
   bm_section("SH7604 PERIPHERIQUES");
   frt();
   dmac();
+  dmac_sci();
   divu();
   wdt();
+  intc();
+  tests_sh2_suite();
+  tests_esclave();
 }

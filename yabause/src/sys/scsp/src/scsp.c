@@ -301,81 +301,7 @@ enum EnvelopeStates
    RELEASE
 };
 
-//0x30 to 0x3f only
-const u8 attack_rate_table[][4] =
-{
-   { 4,4,4,4 },//0x30
-   { 3,4,4,4 },
-   { 3,4,3,4 },
-   { 3,3,3,4 },
 
-   { 3,3,3,3 },
-   { 2,3,3,3 },
-   { 2,3,2,3 },
-   { 2,2,2,3 },
-
-   { 2,2,2,2 },
-   { 1,2,2,2 },
-   { 1,2,1,2 },
-   { 1,1,1,2 },
-
-   { 1,1,1,1 },//0x3c
-   { 1,1,1,1 },//0x3d
-   { 1,1,1,1 },//0x3e
-   { 1,1,1,1 },//0x3f
-};
-
-const u8 decay_rate_table[][4] =
-{
-   { 1,1,1,1 },//0x30
-   { 2,1,1,1 },
-   { 2,1,2,1 },
-   { 2,2,2,1 },
-
-   { 2,2,2,2 },
-   { 4,2,2,2 },
-   { 4,2,4,2 },
-   { 4,4,4,2 },
-
-   { 4,4,4,4 },
-   { 8,4,4,4 },
-   { 8,4,8,4 },
-   { 8,8,8,4 },
-
-   { 8,8,8,8 },//0x3c
-   { 8,8,8,8 },//0x3d
-   { 8,8,8,8 },//0x3e
-   { 8,8,8,8 },//0x3f
-};
-
-#define EFFECTIVE_RATE_END 0xffff
-
-//effective rate step table
-//settings 0x2 to 0x5, then repeats with bigger shifts
-//EFFECTIVE_RATE_END represents going back to the beginning of a row since
-//the number of steps is not the same for each setting
-#define MAKE_TABLE(SHIFT) \
-   { 8192 >> SHIFT, 4096 >> SHIFT, 4096 >> SHIFT, EFFECTIVE_RATE_END,EFFECTIVE_RATE_END,EFFECTIVE_RATE_END,EFFECTIVE_RATE_END, EFFECTIVE_RATE_END }, \
-   { 8192 >> SHIFT, 4096 >> SHIFT, 4096 >> SHIFT, 4096 >> SHIFT, 4096 >> SHIFT, 4096 >> SHIFT, 4096 >> SHIFT, EFFECTIVE_RATE_END }, \
-   { 4096 >> SHIFT, EFFECTIVE_RATE_END,EFFECTIVE_RATE_END,EFFECTIVE_RATE_END,EFFECTIVE_RATE_END, EFFECTIVE_RATE_END,EFFECTIVE_RATE_END , EFFECTIVE_RATE_END }, \
-   { 4096 >> SHIFT, 4096 >> SHIFT, 4096 >> SHIFT, 2048 >> SHIFT, 2048 >> SHIFT, EFFECTIVE_RATE_END, EFFECTIVE_RATE_END, EFFECTIVE_RATE_END },
-
-const u16 envelope_table[][8] =
-{
-   MAKE_TABLE(0)
-   MAKE_TABLE(1)
-   MAKE_TABLE(2)
-   MAKE_TABLE(3)
-   MAKE_TABLE(4)
-   MAKE_TABLE(5)
-   MAKE_TABLE(6)
-   MAKE_TABLE(7)
-   MAKE_TABLE(8)
-   MAKE_TABLE(9)
-   MAKE_TABLE(10)
-   MAKE_TABLE(11)
-   MAKE_TABLE(12)
-};
 
 //unknown stored bits are unknown1-5
 struct SlotRegs
@@ -528,33 +454,13 @@ void fill_plfo_tables()
 {
    int i;
 
-   //saw
+   // Formes du LFO de hauteur selon Mednafen (scsp.inc, GetPLFO), que suit SCSP.sv de MiSTer : le
+   // manuel (table 4.23) ne donne que l'allure des courbes
    for (i = 0; i < 256; i++)
    {
-      if (i < 128)
-         plfo.saw_table[i] = i;
-      else
-         plfo.saw_table[i] = -256 + i;
-   }
-
-   //square
-   for (i = 0; i < 256; i++)
-   {
-      if (i < 128)
-         plfo.square_table[i] = 127;
-      else
-         plfo.square_table[i] = -128;
-   }
-
-   //triangular
-   for (i = 0; i < 256; i++)
-   {
-      if (i < 64)
-         plfo.tri_table[i] = i * 2;
-      else if (i < 192)
-         plfo.tri_table[i] = 255 - (i * 2);
-      else
-         plfo.tri_table[i] = (i * 2) - 512;
+      plfo.saw_table[i] = (s8)(i & ~1);
+      plfo.square_table[i] = (i & 0x80) ? -128 : 0x7E;
+      plfo.tri_table[i] = (s8)(((i & 0x3F) ^ ((i & 0x40) ? 0x3F : 0) ^ ((i & 0x80) ? 0x7F : 0)) << 1);
    }
 
    //noise
@@ -568,28 +474,12 @@ void fill_alfo_tables()
 {
    int i;
 
-   //saw
+   // Formes du LFO d'amplitude selon Mednafen (GetALFO), comme SCSP.sv de MiSTer
    for (i = 0; i < 256; i++)
    {
-      alfo.saw_table[i] = i;
-   }
-
-   //square
-   for (i = 0; i < 256; i++)
-   {
-      if (i < 128)
-         alfo.square_table[i] = 0;
-      else
-         alfo.square_table[i] = 0xff;
-   }
-
-   //triangular
-   for (i = 0; i < 256; i++)
-   {
-      if (i < 128)
-         alfo.tri_table[i] = i * 2;
-      else
-         alfo.tri_table[i] = 255 - (i * 2);
+      alfo.saw_table[i] = (u8)(i & ~1);
+      alfo.square_table[i] = (i & 0x80) ? 0xFE : 0;
+      alfo.tri_table[i] = (u8)((i ^ ((i & 0x80) ? 0xFF : 0)) << 1);
    }
 
    //noise
@@ -598,6 +488,10 @@ void fill_alfo_tables()
       alfo.noise_table[i] = rand() & 0xff;
    }
 }
+
+// Bruit des tranches (SSCTL = 1) : registre de Mednafen sur 17 bits, avancé à chaque tranche.
+// PROVISOIRE : hors des sauvegardes d'état (le bruit reprend à sa graine).
+static u32 scsp_lfsr = 1;
 
 //pg, plfo
 void op1(struct Slot * slot)
@@ -608,9 +502,7 @@ void op1(struct Slot * slot)
    int plfo_val = 0;
    int plfo_shifted = 0;
 
-   if (slot->state.attenuation >= 0x3bf)
-      return;
-
+   // le LFO tourne pour toutes les tranches, jouées ou non (Mednafen : RunLFO à chaque échantillon)
    if (slot->state.lfo_counter % lfo_step_table[slot->regs.lfof] == 0)
    {
       slot->state.lfo_counter = 0;
@@ -619,6 +511,12 @@ void op1(struct Slot * slot)
       if (slot->state.lfo_pos > 0xff)
          slot->state.lfo_pos = 0;
    }
+   // LFORE : le LFO reste remis à zéro tant que le bit est à 1 (manuel, LFORE ; Mednafen, RunLFO)
+   if (slot->regs.re)
+      slot->state.lfo_pos = 0;
+
+   if (slot->state.attenuation >= 0x3bf)
+      return;
 
    if (slot->regs.plfows == 0)
       plfo_val = plfo.saw_table[slot->state.lfo_pos];
@@ -629,7 +527,16 @@ void op1(struct Slot * slot)
    else if (slot->regs.plfows == 3)
       plfo_val = plfo.noise_table[slot->state.lfo_pos];
 
-   plfo_shifted = (plfo_val * (1<<slot->regs.plfos)) >> 2;
+   // Mednafen (GetPLFO) : forme >> (7 - PLFOS), nulle à PLFOS = 0, puis pondérée par le haut de FNS ;
+   // elle s'ajoute à 400H ^ FNS avant le décalage d'octave
+   if (slot->regs.plfows == 3)
+      plfo_val &= ~1;
+   if (slot->regs.plfos)
+   {
+      plfo_val >>= (7 - slot->regs.plfos);
+      plfo_val = ((int)(0x40 ^ (slot->regs.fns >> 4)) * plfo_val) >> 6;
+      plfo_shifted = plfo_val * (1 << oct);
+   }
 
    slot->state.waveform_phase_value &= (1 << 18) - 1;//18 fractional bits
    slot->state.waveform_phase_value += (phase_increment + plfo_shifted);
@@ -650,21 +557,15 @@ void op2(struct Slot * slot, struct Scsp * s)
    if (slot->state.attenuation >= 0x3bf)
       return;
 
-   if (slot->regs.mdl)
+   // manuel, table 4.17 : aucun décalage de MDL 0 à 4 ; au-delà (X + Y) >> (16 - MDL) (Mednafen)
+   if (slot->regs.mdl > 4)
    {
-      //averaging operation
       u32 x_sel = get_slot(slot, slot->regs.mdxsl);
       u32 y_sel = get_slot(slot, slot->regs.mdysl);
-      s16 xd = s->sound_stack[x_sel];
-      s16 yd = s->sound_stack[y_sel];
+      s32 xd = (s16)s->sound_stack[x_sel];
+      s32 yd = (s16)s->sound_stack[y_sel];
 
-      s32 zd = (xd + yd) / 2;
-
-      //modulation operation
-      u16 shift = 0xf - (slot->regs.mdl);
-      zd >>= shift;
-
-      md_out = zd;
+      md_out = (xd + yd) >> (16 - slot->regs.mdl);
    }
 
    //address pointer
@@ -751,7 +652,13 @@ void op3(struct Slot * slot)
    else
      slot->state.wave = SoundRamReadByte(NULL, SoundRam, addr) << 8; //SoundRamReadByte(addr) << 8;
 
-   slot->state.output = slot->state.wave;
+   // SSCTL (table 4.12) : 0 onde en mémoire, 1 bruit, 2 et 3 données nulles ; SBCTL (table 4.11) :
+   // bits 14-0 et bit 15 inversés, sur la source choisie (Mednafen : SB_XOR_Table)
+   {
+      static const u16 sb_xor[4] = { 0x0000, 0x7FFF, 0x8000, 0xFFFF };
+      u16 e = slot->regs.ssctl == 0 ? slot->state.wave : slot->regs.ssctl == 1 ? (u16)(scsp_lfsr << 8) : 0;
+      slot->state.output = (s16)(e ^ sb_xor[slot->regs.sbctl & 3]);
+   }
 }
 
 void change_envelope_state(struct Slot * slot, enum EnvelopeStates new_state)
@@ -762,128 +669,64 @@ void change_envelope_state(struct Slot * slot, enum EnvelopeStates new_state)
   }
 }
 
-int need_envelope_step(int effective_rate, u32 sample_counter, struct Slot* slot)
+// Enveloppe (EG) selon Mednafen (scsp.inc, RunEG), que suit SCSP.sv de MiSTer : le manuel ne donne
+// pas les durées. key_eg_scale : KRS = FH -> 0, sinon KRS + OCT signé, borné à 0..FH. Compteur
+// d'échantillons commun : sample_counter de la tranche, avancé une fois par échantillon pour toutes
+// (op7) et jamais remis à zéro.
+static unsigned eg_key_scale(struct Slot * slot)
 {
-   if (sample_counter == 0)
-      return 0;
-
-   if (effective_rate == 0 || effective_rate == 1)
-   {
-      return 0;//never step
-   }
-   else if (effective_rate >= 0x30)
-   {
-      if ((sample_counter & 1) == 0)
-      {
-         slot->state.envelope_steps_taken++;
-         return 1;
-      }
-      else
-         return 0;
-   }
-   else
-   {
-      int pos = effective_rate - 2;
-
-      int result = 0;
-
-      int value = envelope_table[pos][slot->state.step_count];
-
-      if (sample_counter % value == 0)
-      {
-         result = 1;
-
-         slot->state.envelope_steps_taken++;
-         slot->state.step_count++;
-
-         if (envelope_table[pos][slot->state.step_count] == EFFECTIVE_RATE_END)
-            slot->state.step_count = 0;//reached the end of the array
-      }
-
-      return result;
-   }
-   return 0;
-}
-
-s32 get_rate(struct Slot * slot, int rate)
-{
-   s32 result = 0;
-
+   int k;
    if (slot->regs.krs == 0xf)
-      result = rate * 2;
-   else
-   {
-      result = (slot->regs.krs * 2) + (rate * 2) + ((slot->regs.fns >> 9) & 1);
-      result = (8 ^ slot->regs.oct) + (result - 8);
-   }
-
-   if (result <= 0)
       return 0;
-
-   if (result >= 0x3c)
-      return 0x3c;
-
-   return result;
-}
-
-void do_decay(struct Slot * slot, int rate_in)
-{
-   int rate = get_rate(slot, rate_in);
-   int sample_mod_4 = slot->state.envelope_steps_taken & 3;
-   int decay_rate;
-
-   if (rate <= 0x30)
-      decay_rate = decay_rate_table[0][sample_mod_4];
-   else
-      decay_rate = decay_rate_table[rate - 0x30][sample_mod_4];
-
-   if (need_envelope_step(rate, slot->state.sample_counter, slot))
-   {
-      if (slot->state.attenuation < 0x3bf) {
-         slot->state.attenuation += decay_rate;
-      }
-   }
+   k = (int)slot->regs.krs + (int)(slot->regs.oct ^ 8) - 8;
+   return k < 0 ? 0 : k > 0xf ? 0xf : (unsigned)k;
 }
 
 //interpolation
 //eg
 void op4(struct Slot * slot)
 {
-   int sample_mod_4 = slot->state.envelope_steps_taken & 3;
+   const u32 sc = slot->state.sample_counter;
+   const u32 scxc = (sc ^ (sc - 1)) & (sc ^ 1);
+   const unsigned ks = eg_key_scale(slot);
+   const u32 cache = slot->state.attenuation;
+   unsigned brut, taux, wbt, adj;
+   int horloge;
 
-   if (slot->state.attenuation >= 0x3bf)
-      return;
-
-   if (slot->state.envelope == ATTACK)
+   switch (slot->state.envelope)
    {
-      int rate = get_rate(slot, slot->regs.ar);
-      int need_step = need_envelope_step(rate, slot->state.sample_counter, slot);
-
-      if (need_step)
-      {
-         int attack_rate = 0;
-
-         if (rate <= 0x30)
-            attack_rate = attack_rate_table[0][sample_mod_4];
-         else
-            attack_rate = attack_rate_table[rate - 0x30][sample_mod_4];
-         slot->state.attenuation -= ((slot->state.attenuation >> attack_rate)) + 1;
-
-         if (slot->state.attenuation == 0)
-            change_envelope_state(slot, DECAY1);
-      }
+   case ATTACK: brut = slot->regs.ar; break;
+   case DECAY1: brut = slot->regs.d1r; break;
+   case DECAY2: brut = slot->regs.d2r; break;
+   default: brut = slot->regs.rr; break;
    }
-   else if (slot->state.envelope == DECAY1)
+   taux = brut + ks > 0x1f ? 0x1f : brut + ks;
+   wbt = (0x18 - (taux < 0x18 ? taux : 0x18)) >> 1;
+   adj = (taux < 0x18) & taux;
+   horloge = (((scxc | (scxc >> adj)) >> (wbt + adj)) & 1) && brut;
+   if (slot->state.envelope == ATTACK && brut + ks >= 0x20)
+      horloge = 0;
+
+   if (horloge)
    {
-      do_decay(slot,slot->regs.d1r);
-      if ((slot->state.attenuation >> 5) >= slot->regs.dl){
+      const unsigned em = taux < 0x18 ? 0x18 : taux > 0x1e ? 0x1e : taux;
+      const u32 srac = ((0x20 - em) >> 1) + (em & 1 & (sc >> (wbt + 1)));
+      const s32 base = slot->state.envelope == ATTACK ? (s32)~cache : 16;
+      s32 n = (s32)cache + (base >> srac);
+      slot->state.attenuation = n > 0x3ff ? 0x3ff : n < 0 ? 0 : (u16)n;
+   }
+
+   if (slot->state.envelope == DECAY1)
+   {
+      if ((cache >> 5) == slot->regs.dl)
          change_envelope_state(slot, DECAY2);
-       }
    }
-   else if (slot->state.envelope == DECAY2){
-      do_decay(slot, slot->regs.d2r);}
-   else if (slot->state.envelope == RELEASE){
-      do_decay(slot, slot->regs.rr);}
+   else if (slot->state.envelope == ATTACK)
+   {
+      // LPSLNK : passage en décroissance à l'entrée dans la boucle
+      if ((slot->regs.ls && slot->state.sample_offset >= slot->regs.lsa) || (!slot->regs.ls && cache == 0))
+         change_envelope_state(slot, DECAY1);
+   }
 }
 
 s16 apply_volume(u16 tl, u16 slot_att, const s16 s)
@@ -928,8 +771,14 @@ void op5(struct Slot * slot)
       if( slot->regs.sd ){
         sample = slot->state.output;
       }else{
-        lfo_add = (((alfo_val + 1)) >> (7 - slot->regs.alfos)) << 1;
-        sample = apply_volume(slot->regs.tl, slot->state.attenuation + lfo_add, slot->state.output);
+        // Mednafen (GetALFO) : forme >> (7 - ALFOS), nulle à ALFOS = 0 ; EGHOLD tient l'enveloppe à 0
+        // pendant l'attaque, EGBP la contourne (figure 4.12)
+        if (slot->regs.alfows == 3)
+           alfo_val &= ~1;
+        lfo_add = slot->regs.alfos ? (alfo_val >> (7 - slot->regs.alfos)) : 0;
+        sample = apply_volume(slot->regs.tl,
+                              ((slot->state.envelope == ATTACK && slot->regs.hold) || slot->regs.unknown1) ? lfo_add : slot->state.attenuation + lfo_add,
+                              slot->state.output);
       }
       slot->state.output = sample;
    }
@@ -1052,8 +901,8 @@ void keyon(struct Slot * slot)
    if (slot->state.envelope == RELEASE )
    {
      change_envelope_state(slot, ATTACK);
-      slot->state.attenuation = 0x280;
-      slot->state.sample_counter = 0;
+      // Mednafen et MiSTer : départ de l'attaque à 280H, ou 0 si elle est instantanée
+      slot->state.attenuation = (slot->regs.ar + eg_key_scale(slot) >= 0x20) ? 0 : 0x280;
       slot->state.sample_offset = 0;
       slot->state.envelope_steps_taken = 0;
 
@@ -1191,8 +1040,6 @@ void scsp_slot_write_byte(struct Scsp *s, u32 addr, u8 data)
       slot->regs.d1r = (slot->regs.d1r & 0x1c) | ((data >> 6) & 3);
       slot->regs.hold = (data >> 5) & 1;
       slot->regs.ar = data & 0x1f;
-      if (slot->regs.ar < 0x010) slot->regs.ar = 0x10; // for Darius Gaiden
-      if (slot->regs.hold) slot->regs.ar = 0x1f; // SCSP Users manual 4.2
       break;
    case 10:
       slot->regs.unknown1 = (data >> 7) & 1;
@@ -1410,8 +1257,6 @@ void scsp_slot_write_word(struct Scsp *s, u32 addr, u16 data)
       slot->regs.d1r = (data >> 6) & 0x1f;
       slot->regs.hold = (data >> 5) & 1;
       slot->regs.ar = data & 0x1f;
-      if (slot->regs.ar < 0x010) slot->regs.ar = 0x10; // for Darius Gaiden
-      if (slot->regs.hold) slot->regs.ar = 0x1f; // SCSP Users manual 4.2
       break;
    case 5:
       slot->regs.unknown1 = (data >> 15) & 1;
@@ -1563,6 +1408,8 @@ int get_sdl_shift(int sdl)
    else return (7 - sdl);
 }
 
+static void scsp_midi_tick(void);
+
 void generate_sample(struct Scsp * s, int rbp, int rbl, s16 * out_l, s16* out_r, int mvol, s16 cd_in_l, s16 cd_in_r)
 {
    int step_num = 0;
@@ -1571,6 +1418,8 @@ void generate_sample(struct Scsp * s, int rbp, int rbl, s16 * out_l, s16* out_r,
    s32 outl32 = 0;
    s32 outr32 = 0;
 
+   scsp_midi_tick();
+
    //run 32 steps to generate 1 full sample (512 clock cycles at 22579200hz)
    //7 operations happen simultaneously on different channels due to pipelining
    for (step_num = 0; step_num < 32; step_num++)
@@ -1578,6 +1427,7 @@ void generate_sample(struct Scsp * s, int rbp, int rbl, s16 * out_l, s16* out_r,
       int last_step = (step_num - 6) & 0x1f;
       int debug_muted = 0;
 
+      scsp_lfsr = (scsp_lfsr >> 1) | ((((scsp_lfsr >> 5) ^ scsp_lfsr) & 1) << 16);
       op1(&s->slots[step_num]);//phase, pitch lfo
       op2(&s->slots[(step_num - 1) & 0x1f],s);//address pointer, modulation data read
       op3(&s->slots[(step_num - 2) & 0x1f]);//waveform dram read
@@ -2017,12 +1867,13 @@ scsp_dma (void)
       // dsp -> scsp_ram
       SCSPLOG ("scsp dma: scsp_ram(%08lx) <- reg(%08lx) * %08lx\n",
                scsp.dmea, scsp.drga, scsp.dmlen);
-      u32 from = scsp.dmea;
-      u32 to = scsp.drga;
+      // registres (DRGA) vers la mémoire du son (DMEA) ; DGATE écrit des zéros (Mednafen, RunDMA)
+      u32 from = scsp.drga;
+      u32 to = scsp.dmea;
       u32 cnt = scsp.dmlen>>1;
       for (int i = 0; i < cnt; i++) {
         u16 val = scsp_r_w(NULL, NULL, from);
-        //if (scsp.dmfl & 0x40) val = 0;
+        if (scsp.dmfl & 0x40) val = 0;
         SoundRamWriteWord(NULL, SoundRam, to, val);
         from += 2;
         to += 2;
@@ -2039,7 +1890,7 @@ scsp_dma (void)
       u32 cnt = scsp.dmlen>>1;
       for (int i = 0; i < cnt; i++) {
         u16 val = SoundRamReadWord(NULL, SoundRam, from);
-        //if (scsp.dmfl & 0x40) val = 0;
+        if (scsp.dmfl & 0x40) val = 0;
         scsp_w_w(NULL, NULL, to,val);
         from += 2;
         to += 2;
@@ -3074,8 +2925,8 @@ scsp_get_b (u32 a)
     case 0x05: // MIBUF
       return scsp_midi_in_read();
 
-    case 0x07: // MOBUF
-      return scsp_midi_out_read();
+    case 0x07: // MOBUF : écriture seule (Mednafen), la sortie se vide au rythme du MIDI
+      return 0;
 
     case 0x08: // CA(highest 3 bits)
       return (scsp.ca >> 8);
@@ -3128,8 +2979,8 @@ scsp_get_w (u32 a)
       return d;
     }
 
-    case 0x06: // MOBUF
-      return scsp_midi_out_read();
+    case 0x06: // MOBUF : écriture seule
+      return 0;
 
     case 0x08: // CA/SGC/EG
       return (scsp.ca & 0x780) | (scsp.sgc << 5) | scsp.eg;
@@ -3997,9 +3848,12 @@ scsp_update (s32 *bufL, s32 *bufR, u32 len)
 void
 scsp_update_monitor(void)
 {
-   scsp.ca = new_scsp.slots[scsp.mslc].state.sample_offset >> 5;
-   scsp.sgc = new_scsp.slots[scsp.mslc].state.envelope;
-   scsp.eg = new_scsp.slots[scsp.mslc].state.attenuation >> 5;
+   // Mednafen (SlotMonitorData) : CA = bits 15-12 de la position, SGC = phase (0 attaque à 3
+   // relâchement), EG = 5 bits hauts du niveau (0 pendant l'attaque tenue par EGHOLD, ou avec EGBP)
+   struct Slot *m = &new_scsp.slots[scsp.mslc];
+   scsp.ca = m->state.sample_offset >> 5;
+   scsp.sgc = (m->state.envelope - 1) & 3;
+   scsp.eg = ((m->state.envelope == ATTACK && m->regs.hold) || m->regs.unknown1) ? 0 : (m->state.attenuation >> 5);
 #ifdef PSP
    WRITE_THROUGH(scsp.ca);
    WRITE_THROUGH(scsp.sgc);
@@ -4165,6 +4019,31 @@ scsp_midi_out_read (void)
     }
 
   return 0xFF;
+}
+
+// Sortie MIDI au rythme de la ligne (31 250 bit/s, 10 bits par octet) selon Mednafen (MIDI_Run) : 32/45
+// de bit par échantillon ; l'octet suivant part dès que le précédent est sorti, la sortie est vide (MOEMP,
+// interruption 200H) quand le dernier quitte la file. PROVISOIRE : compteurs hors des sauvegardes d'état.
+static void scsp_midi_tick(void)
+{
+  static u32 diviseur, bits;
+  u8 data;
+  diviseur += 32;
+  if (diviseur < 45)
+    return;
+  diviseur -= 45;
+  if (!bits && scsp.midoutcnt)
+    {
+      bits = 10;
+      data = scsp_midi_out_read();
+#ifdef USE_SCSPMIDI
+      SNDCore->MidiOut(data);
+#else
+      (void)data;
+#endif
+    }
+  if (bits)
+    bits--;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -6005,10 +5884,6 @@ void ScspExecAsync() {
   }
 
 
-  while (scsp.midoutcnt)
-  {
-     SNDCore->MidiOut(scsp_midi_out_read());
-  }
 #endif
 
 }

@@ -556,7 +556,9 @@ encore la manette que la simulation lui présente (ports lus F0H, aucun périph�
 33 vérifications, 12 conformes. Écarts de Kronos (confirmés dans `smpc.c`) :
 - SETTIME (16H) n'est pas traité : l'horloge relue par INTBACK reste l'heure de l'hôte (ces lignes,
   qui changent d'un lancement à l'autre, sont marquées `~`), et OREG31 garde la commande précédente.
-- SSHOFF n'écrit pas OREG31 (3 attendu).
+- SSHON et SSHOFF n'écrivent pas OREG31 (2 et 3 attendus) ; CDOFF et CDON non plus (9 et 8), et
+  OREG11 ne montre pas l'état du CD après CDON (42H attendu, 0 rendu). CDOFF et CDON sont joués à la fin
+  du banc, après le CD et le SCSP (`S_PAUSE` dans le script).
 - SNDON et SNDOFF ne changent pas le bit SNDRES de OREG10 ; OREG10 vaut 34H (2EH puis 2FH attendus),
   OREG11 vaut 0 (42H attendu), OREG8 (cartouche) 0 (1 attendu), SR après INTBACK 40H (4FH attendu).
 - Toutes les commandes finissent en une dizaine de cycles du SMPC ; MiSTer en met de 120 (SSHOFF,
@@ -570,7 +572,7 @@ seul »). Sur le banc : 838 → 965 conformes en NTSC (1226 vérifications), 843
 aucune vérification perdue, 127 gagnées (zoom et réduction des NBG, mosaïque, défilement par ligne et
 par colonne, scènes `T ... LIGNE n`). Les onze scènes de réduction instables rendent maintenant la même
 image à chaque lancement : leur marqueur `~` est retiré (8 deviennent conformes). Restent marqués `~` :
-le relevé du FRT, l'heure relue par INTBACK et les durées du SMPC.
+le relevé du FRT, l'heure relue par INTBACK (`~*` : Kronos y rend l'heure de l'hôte, qui peut tomber juste) et les durées du SMPC.
 
 ## Bloc CD (6 décembre)
 
@@ -591,15 +593,18 @@ Delete Sector Data. Écarts de Kronos :
 - Sprites en double densité : le VDP1 trace une trame sur deux (DIE, DIL alterné à chaque trame) et le
   VDP2 les entrelace ; il faut une scène sur deux trames, côté modèle et côté simulation.
 - Manette dans le SMPC simulé : le programme du SMPC ne reconnaît pas la manette présentée par
-  `smpcsim` (ports lus F0H) ; il faut trouver ce qu'il attend des lignes TH, TR, TL au démarrage. En
-  attendant, les manettes sont vérifiées d'après le manuel.
+  `smpcsim` (ports lus F0H). Constaté : il pilote TH une seule fois au démarrage, puis plus jamais, même
+  pendant un INTBACK des périphériques, avec le retour vertical (INT2) et le bouton de reset (D3)
+  branchés. Piste : le SMPC_HLE de MiSTer ne lit les manettes qu'à un moment calculé d'après la durée
+  mesurée du retour vertical (INTBACK_OPTIM_TIME, INTBACK_NOT_OPTIM_TIME) ; le programme réel attend
+  sans doute une condition semblable. En attendant, les manettes sont vérifiées d'après le manuel.
 
 ## SCSP vu du SH-2 (6 décembre)
 
 `rom/scsp.c`, 13 vérifications, le 68000 arrêté par SNDOFF. Attendus du manuel ST-077 : durée d'une
 minuterie = (FFH - TIM) x cycle de comptage, cycle = 22,6757 µs x 2^TxCTL (table 4.36).
 Conformes : mémoire du son en 32, 16 et 8 bits (octet voisin intact), MCIRE qui efface le drapeau,
-demande d'interruption vers le SCU (bit 6 de IST, seulement avec MCIEB), drapeau d'un échantillon (bit 10).
+demande d'interruption vers le SCU (bit 6 de IST, seulement avec MCIEB), drapeau d'un échantillon (bit 10, verdict variable dans Kronos : marqué `~*`).
 Écarts de Kronos : les drapeaux des minuteries A et B (MCIPD bits 6 et 7) ne montent pas au bon moment
 et sans rapport régulier avec la durée attendue (une fois les durées ramenées au temps émulé, voir
 plus bas : 16 µs au lieu de 340 µs pour TIMA = F0H, 2,2 ms au lieu de 2,9 ms pour TIMA = 80H). Le SCSP de
@@ -715,3 +720,352 @@ TME = 0) est en écart et varie d'un lancement à l'autre (marqué `~*`).
   corrigé, deux cas limites passent en écart (80000000H / 1 en dépassement, et un quotient
   de 32 bits déclaré en dépassement par Kronos).
 - WDT : WTCNT s'écrit maintenant compteur en marche.
+
+### Bloc CD : tampons, filtres, système de fichiers (6 décembre)
+
+18 vérifications de plus (`rom/cd.c`). Conformes : Get Buffer Size (200 blocs, 24 filtres), plage, mode,
+sous-en-tête et connexions d'un filtre relus à l'identique, Change Directory vers la racine, Get File
+Information de 0BANC.BIN (taille = celle du programme chargé), lecture de son premier secteur par Play à
+son FAD et par Read File, égal au début du programme en mémoire. Écarts de Kronos : Get Filter Range et
+Get Filter Subheader Conditions ne rendent pas le numéro du filtre dans l'octet haut de CR3 (Mednafen
+le rend).
+
+### INTC du SH7604 (6 décembre)
+
+5 vérifications (`rom/sh2.c`) : interruption du diviseur par le vecteur de VCRDIV, retenue par un masque
+du SR égal ou supérieur à son niveau, et, les deux en attente, le diviseur (niveau 10) servi avant la
+comparaison du FRT (niveau 6). Kronos est conforme.
+
+### SCSP : une tranche suivie par MSLC (6 décembre)
+
+4 vérifications (`rom/scsp.c`) : la tranche 0 joue un PCM 16 bits en boucle à 44 100 échantillons par
+seconde ; MSLC (100408H) la désigne et CA rend le nombre d'échantillons lus par pas de 4096, SGC l'état de
+l'enveloppe (manuel, et Mednafen : `CurrentAddr >> 12`, `EnvPhase`). Attendus : état 1 (décroissance 1)
+juste après une attaque instantanée, CA = 1 à 140 ms, CA = 3 à 330 ms, état 3 après le relâchement.
+Kronos rend l'état 3 après l'attaque, CA = 11 puis 13, et l'état 0 au relâchement : son moniteur de
+tranche ne suit pas la tranche jouée. Valeurs marquées `~` (statut seul comparé).
+
+### SCSP : timer C et demandes vers le 68000 (6 décembre)
+
+Minuterie C (marquée `~*`, comme A et B) ; côté 68000 : SCIPD voit la demande de la minuterie A, SCIRE
+l'efface, le bit 5 de SCIPD s'écrit (demande manuelle) et SCIEB se relit. Kronos est conforme sur ces
+quatre registres.
+
+### SCSP : DMA (6 décembre)
+
+6 vérifications (`rom/scsp.c`, formats et sémantique de Mednafen, `RunDMA`) : 16 mots entre la mémoire
+du son et les coefficients du DSP (COEF, 100700H). Conformes : mémoire vers registres, DEXE remis à 0 à
+la fin, bit 4 de MCIPD (fin de DMA), source intacte avec DGATE. Écarts de Kronos : dans le sens registres
+vers mémoire (DDIR = 1), rien n'est écrit en mémoire du son, ni la copie ni les zéros de DGATE.
+
+### SCU dans la machine : minuteries (6 décembre)
+
+5 vérifications (`rom/scu.c`, tranche 2048) : drapeau de la minuterie 0 (IST bit 3) à la ligne T0C (40,
+100, 200, à une ligne près), drapeau de la minuterie 1 à chaque ligne, et seulement sur la ligne de T0C
+avec T1MD bit 8 ; et drapeaux V-blank IN (ligne 224, VBLANK à 1), V-blank OUT (VBLANK à 0), H-blank IN
+(HBLANK à 1). Kronos est conforme sur les 9.
+
+### VDP1 : rotation en 16 bits et HDTV (6 décembre)
+
+Quatre scènes (`V1 ROTATION16 ...` avec TVMR = 2, `V1 HDTV ...` avec TVMR = 4 ; tampon de 512 x 256 en
+16 bits), attendu du VDP1 de MiSTer simulé. Kronos est presque conforme sur les polygones (36 et 49 mots
+en écart) et s'écarte sur les déformés (17 000 à 22 000 mots), comme en mode normal.
+
+### RBG0 : table de coefficients en CRAM (6 décembre)
+
+Trois scènes `K CRAM ...` (CRKTE, CRAM mode 1, coefficients d'un mot dans la seconde moitié de la CRAM,
+lus à chaque point), attendu du VDP2 de MiSTer simulé : ce chemin du cœur (`CT_CRAM_Q`) ne passe pas par
+la validation `RBG_CT_EN` qui bloque les tables en VRAM, et l'image rendue suit bien la table. Kronos
+s'en écarte sur tout l'écran (62 000 à 69 000 points).
+Une quatrième, `K CRAM COULEUR DE LIGNE` (KLCE, coefficients de deux mots dont les bits 30-24 donnent le
+bas de l'adresse de la couleur de ligne, écran de couleur de ligne et calcul de couleur sous RBG0) :
+Kronos en écart sur tout l'écran.
+
+### SCU dans la machine : DMA (6 décembre)
+
+6 vérifications (`rom/scu.c`) : niveau 0 vers la VRAM du VDP2, niveau 1 vers la mémoire du son (mode
+direct, départ par DnEN, fin sur IST), niveau 2 en mode indirect avec une table de deux transferts.
+Kronos est conforme.
+
+### Changement au milieu d'une ligne (6 décembre)
+
+`T CRAM MILIEU DE LIGNE` (`sc_modele_milieu`, liste « KBL3 ») : huit couleurs de CRAM changées au milieu de
+la ligne 100. Le programme attend que HCNT atteigne le point 160, écrit, relève HCNT et donne ce point au
+modèle, qui applique le changement à partir de là (la CRAM est lue à chaque point). Dans Kronos, HCNT reste
+à 0 (écart déjà relevé) : le point relevé est 0, la scène ne vérifie donc que la ligne, et Kronos s'en
+écarte de 274 points (la ligne 100 et quelques points plus bas). Sur une vraie console le point relevé
+serait vers 160 ; la simulation de MiSTer ne joue pas encore les changements en cours d'image.
+
+### Lecture du tampon du VDP1 pendant un tracé (6 décembre)
+
+2 vérifications (`rom/trace.c`) : 40 polygones plein écran puis un petit polygone ; juste après l'ordre de
+tracé, son point n'est pas encore dans le tampon relu par le processeur, il y est après CEF (le VDP1 du
+cœur MiSTer met plus d'une image pour les 40 premiers). Kronos est conforme.
+
+### Sprites en entrelacé (6 décembre)
+
+Trois scènes (`E SPRITES 320X224`, `E ENTRELACE DOUBLE SPRITES`, `E ENTRELACE SIMPLE SPRITES`) : un tampon
+de sprites tracé une fois, sans double entrelacement du VDP1, affiché en 224 lignes, en double densité
+(448 lignes) et en entrelacé simple ; attendu du VDP2 de MiSTer simulé, qui en double densité montre
+chaque ligne du tampon deux fois. Kronos n'affiche aucun sprite en double densité (écart de 92 000
+points) et s'écarte de 1520 points en entrelacé simple ; il est conforme en 224 lignes.
+
+Contrôle ajouté dans `barres()` (« BARRES DANS LE TAMPON ») : le tampon de tracé relu doit porter la
+première barre. Il a montré qu'une passe partielle sans la tranche 1 laisse le VDP1 sans tracé (ses
+sprites restent ceux d'avant) ; en passe complète, les 20 contrôles sont conformes.
+
+### Manettes d'après le manuel du SMPC (6 décembre)
+
+Sur la décision de Francois (« suivre la doc » : aucun émulateur, MiSTer compris, ne gère bien les
+manettes), les manettes se vérifient d'après le manuel ST-169. Ajoutés : SR après un INTBACK des
+périphériques (C0H : PDL = 1, NPE = 0, ports en 15 octets), port 1 en mode 0 octet (figure 3.11 : les
+données du port 1 sont retirées, OREG0 commence par le port 2 ; SR = C3H), et le mode direct du SH-2
+(IOSEL1, TH et TR en sortie, table 3.36 : les quatre quartets d'une manette standard au repos).
+Kronos est conforme partout. SR en mode 0 octet était faux (C0H) : Kronos tirait les modes des ports
+d'IREG0 au lieu d'IREG1, et ne les prenait pas pour un INTBACK des périphériques seuls ; corrigé dans
+`smpc.c` (demande de Francois). L'essai du mode 0 octet écrivait d'abord un IREG1 faux (0BH), corrigé (3AH).
+
+### SMPC : NMIREQ et CKCHG en fin de banc (6 décembre)
+
+NMIREQ, CKCHG352 puis CKCHG320 sont joués en tout dernier (attendus du SMPC simulé). CKCHG remet à zéro
+VDP1, VDP2, SCU et son et envoie une NMI au maître (Mednafen) : le programme compte trois NMI (conforme
+dans Kronos) et remet l'affichage en place. Écarts de Kronos : CKCHG352 et CKCHG320 n'écrivent pas
+OREG31 (0EH et 0FH attendus), OREG10 ne reflète pas le changement d'horloge (66H puis 26H attendus,
+74H et 34H rendus), et les commandes durent bien moins que les 100 ms du SMPC (durées marquées `~`).
+SYSRES reste hors du banc : il relance toute la machine.
+
+### Bloc CD : piste 2 en mode 2, filtrage, copie et déplacement (6 décembre)
+
+Le disque de test devient une image CUE : piste 1 (l'ISO, 4096 secteurs) puis piste 2, 8 secteurs en
+mode 2 forme 1 aux sous-en-têtes connus (fichier 1 ou 2, canal, sous-mode 08H). Table des matières mise à
+jour (piste 2 au FAD 4246, A1 = piste 2, fin au FAD 4254). 9 vérifications de plus, attendus du manuel et
+de Mednafen (`TestFilterCond`, copie et déplacement vers un filtre) : un filtre « fichier = 1 » envoie
+4 secteurs vers sa connexion vraie et 4 vers la fausse, le premier faux est le secteur de rang 1, la copie
+garde la source, le déplacement la vide. Kronos est conforme sur les 9.
+
+### DMAC sur demande de la SCI (6 décembre)
+
+4 vérifications (`rom/sh2.c`) : voie 1 vers le registre d'émission de la SCI, à la demande TXI, octet par
+octet ; TE, TCR, SAR et DAR après la fin. Kronos est conforme. Les demandes externes (DREQ) ne sont pas
+reliées sur la Saturn ; la NMI est couverte par le SMPC (NMIREQ, CKCHG).
+
+### SCSP : interruption reçue par le 68000 (6 décembre)
+
+3 vérifications (`rom/scsp.c`) : un petit programme 68000 en mémoire du son (boucle qui compte,
+gestionnaire de l'autovecteur de niveau 6 qui compte et efface SCIPD par SCIRE) ; la minuterie A est
+reliée au niveau 6 par SCILV0-2 et permise par SCIEB. Le 68000 tourne après SNDON, prend
+l'interruption et l'efface. Kronos est conforme.
+
+### Changements du VDP2 par interruption de la SCU (6 décembre)
+
+Deux scènes (`sc_modele_it`) : la minuterie 0 de la SCU (T0C = ligne) déclenche une interruption de
+niveau 12 dont le gestionnaire écrit le défilement X (ligne 100) ou huit couleurs de CRAM (ligne 60),
+comme les jeux ; même attendu que les scènes `T ... LIGNE n` faites par attente active. Kronos n'applique
+pas le défilement changé ainsi (écart sur toute la fin de l'écran, alors que la même écriture faite par
+attente active est conforme) et s'écarte de 218 points sur la CRAM.
+
+### Bordure : BDCLMD (6 décembre)
+
+Dans le cœur MiSTer (`BACK_DC` remis à zéro quand l'affichage est coupé et BDCLMD = 0) comme dans le
+manuel, BDCLMD ne se voit que l'écran éteint (TVMD, DISP = 0) : l'image entière prend la couleur de
+l'écran de fond (celle de chaque ligne ici) si BDCLMD = 1, du noir sinon. La zone de bord hors de l'image
+active, elle, n'est sortie ni par Kronos ni par MiSTer. Deux scènes `E ECRAN ETEINT BDCLMD 0` et `1`
+(`sc_modele_eteint` : attentes au FRT, TVSTAT n'étant plus un repère), attendu du modèle : la
+simulation de MiSTer, partie d'un reset avec l'écran déjà éteint, n'a jamais chargé de couleur de fond
+et rend du noir dans les deux cas. Kronos rendait du noir dans les deux cas (écart sur BDCLMD = 1) ; corrigé le soir même (voir plus bas).
+Correction du banc au passage : la marque « SIM2 » d'une scène est effacée au début de la suivante
+(`bm_etat_scene`), plus à la fin de la sienne.
+
+### SCSP : durée des minuteries (6 décembre)
+
+Signalé par le fil son-68k : le manuel compte FFH - TIM cycles avant le drapeau, MiSTer et Mednafen un de
+plus (TIM chargé au premier cycle, drapeau quand le compteur atteint FFH). Ils concordent et font foi :
+l'attendu devient (100H - TIM) x cycle.
+
+### Moniteur exclusif (6 décembre, essai)
+
+Quatre scènes en HRESO 4 à 7 ont été essayées puis retirées : Kronos sort 224 lignes au lieu de 480
+(capture 320 x 224, 352 x 224, 640 x 224, 704 x 224), donc il ne gère pas ce mode ; mais le montage de
+simulation du VDP2 de MiSTer ne sert pas la VRAM au bon moment à ce rythme de points (image noire, 160
+points par ligne), et le modèle ne couvre pas le mode : pas encore d'attendu sûr. À reprendre en réglant
+le service de la VRAM du montage pour HRESO[2] = 1.
+
+### Écran éteint dans Kronos : corrigé (6 décembre, demande de Francois)
+
+Deux défauts du rendu Vulkan : écran éteint, Kronos ne rendait que la première image, avec les registres
+du début de cette image où l'écran était encore allumé, si bien que l'image restait figée ; et il
+effaçait toujours au noir. Maintenant chaque image est rendue écran éteint, au noir, ou à la couleur de
+l'écran de fond si BDCLMD = 1 (`vidcs.c`, `vk_backend.c`). Les scènes de l'écran éteint passent en une
+seule couleur de fond (MiSTer garde la dernière couleur lue : sûr seulement avec une couleur pour tout
+l'écran). Les deux scènes sont conformes ; jeux de référence identiques (reference.sh, 6000 images).
+kronos-run : si le cœur ne rend plus d'image pendant 6 images, la capture prend la dernière.
+
+### Bloc CD : temps de recherche (6 décembre)
+
+Demande de Francois (le temps de recherche compte). Sources : le manuel matériel de la Saturn donne pour
+le lecteur double vitesse un temps d'accès moyen sur un tiers de course de 500 ms au plus (borne vérifiée) ;
+pour la durée elle-même, le modèle de Mednafen (`cdb.cpp` : démarrage de 255 500 unités de 44 100 x 256 par
+seconde, 12 secteurs, 26 ou 28 unités par secteur parcouru, un secteur de plus vers l'arrière ou au-delà de
+150 secteurs, puis un secteur de sous-code) ; les lecteurs double vitesse des années 1990 annonçaient 250 à
+350 ms en moyenne, sur des courses bien plus longues que les 4096 secteurs du disque de test. Trois
+recherches (+10, +4096, -4096 secteurs), attendus 109 à 126 ms à 25 % près : Kronos rend l'état PAUSE dès
+le premier sondage (2 ms) : sa recherche est instantanée. Valeurs marquées `~` (sondage toutes les 2 ms).
+
+Corrigé dans Kronos le même jour (demande de Francois : « fait en sorte que le temps de search soit
+représentatif ») : `cs2.c` calcule la durée d'une recherche (commande Seek Disc par adresse et départ
+de Play Disc) avec le même modèle que Mednafen, au lieu de son modèle radial pour Play et de rien pour
+Seek. Seek passe par l'état SEEK puis PAUSE au bout de cette durée. Les trois recherches du banc sont
+conformes. Jeux de référence : NiGHTS, Virtua Fighter 2 et 3D Baseball changent d'empreinte (chargements
+décalés dans le temps, images comparées une à une, aucun défaut visible) ; nouvelles empreintes
+enregistrées.
+
+### SH-2 esclave, bus A (6 décembre)
+
+`rom/esclave.c` (13 vérifications : SSHON, SSHOFF, nouveau départ, entrée posée par SYS_SETSINT, bit MASTER
+de BCR1, diviseurs séparés, MINIT vers l'esclave, SINIT vers le maître) et registres du bus A, RSEL et
+version de la SCU dans `rom/scu.c` (6) : tous conformes.
+
+### SCSP : sortie des tranches (6 décembre)
+
+`rom/scsp_tranche.c` : le DSP du SCSP recopie MIXS0 et MIXS1 dans EFREG0 et EFREG1, relus par le SH-2.
+Une onde constante donne le gain d'une tranche, une rampe sa position. Attendus : manuel pour le sens et
+les rapports (TL, hauteur, boucles, fréquences du LFO, décalage de la FM), modèle de Mednafen recalculé sur
+le SH-2 pour les valeurs exactes et les durées de l'enveloppe (SCSP.sv de MiSTer suit le même modèle).
+Conformes : TL, SDIR, IMXL, somme de deux tranches dans MIXS, PCM 8 bits, durées d'attaque (AR 10H, KRS),
+de décroissance jusqu'à DL et de relâchement, EGHOLD, hauteur (OCT, FNS), les quatre boucles, période de
+l'ALFO, FM à MDL 9 et A. Écarts de Kronos (`scsp.c`) :
+- SBCTL et SSCTL ne sont jamais appliqués à l'échantillon (lus et rangés, pas utilisés) : inversion des
+  bits et source nulle sans effet.
+- ALFO deux fois trop profond : `((alfo + 1) >> (7 - ALFOS)) << 1` donne 40H en créneau à ALFOS 4 là où
+  Mednafen et MiSTer donnent FEH >> 3 = 1FH.
+- PLFO huit fois trop faible (13 échantillons d'écart en 20 ms au lieu de 108 à PLFOS 7 en créneau).
+- MDL de 1 à 4 module déjà (le manuel, table 4.17 : aucun décalage de 0 à 4).
+- Attaque lente trop rapide : à AR 2, Kronos fait deux pas en 2 ms (280H vers 233H) au lieu d'au plus un
+  pas toutes les 4096 échantillons.
+- MIDI : un octet écrit dans MOBUF ne part jamais (MOEMP reste à 0) ; Mednafen le fait partir au rythme
+  du MIDI et la sortie redevient vide.
+
+Correction du même soir : ces scènes ne sont pas instables. Deux passes complètes de suite donnent un
+rapport identique au caractère près ; leur verdict ne changeait qu'avec le contenu tiré au hasard, qui
+bouge quand on ajoute des scènes avant elles. Les marques `~*` sont retirées. Ce qui reste :
+- `T IT SCU ...` : le banc était faux. Quand le SH-2 prend une interruption de la SCU, IMS revient à
+  BFFFH (MiSTer et Mednafen) ; le gestionnaire ne récrivait pas IMS, et une interruption restée présentée
+  pendant le masque partait d'abord : la minuterie 0 n'arrivait jamais. Les gestionnaires récrivent
+  maintenant IMS, comme les jeux, et les vecteurs 40H à 4DH sont tenus pendant la scène. Nouvelle
+  vérification dans `rom/scu.c` (`IT MINUTERIE 0 RECUES`, à la ligne 60). `T IT SCU CRAM LIGNE 60` devient
+  conforme. `T IT SCU DEFILEMENT X 100` : Kronos applique le défilement écrit par le gestionnaire dès la
+  ligne 99 (le relevé des registres de la ligne vient un pas de ligne après l'interruption HBLANK-IN, et
+  prend l'écriture), le modèle à partir de la ligne 100. Avancer le relevé avant l'interruption décale
+  les scènes faites par attente active : PROVISOIRE, à reprendre avec l'ordonnanceur.
+- `T CRAM MILIEU DE LIGNE` : le rendu de Kronos relit la CRAM par ligne, pas par point ; un changement
+  au milieu de la ligne 100 vaut pour toute la ligne. Écart de fidélité, déterministe.
+
+Corrigé dans Kronos le même soir (Francois : « oui corrige ») : formes et profondeurs des LFO, PLFO,
+SBCTL et SSCTL (bruit par le registre à 17 bits de Mednafen), MDL de 0 à 4 sans effet, enveloppe
+reprise de Mednafen (RunEG ; départ de l'attaque à 280H, EGHOLD et EGBP sur le volume ; les rustines
+« AR au moins 10H pour Darius Gaiden » et « EGHOLD force AR à 1FH » sont retirées), sortie MIDI vidée au
+rythme de la ligne, moniteur de tranche (SGC de 0 à 3, EG tenu à 0 par EGHOLD), DMA des registres vers la
+mémoire (adresses inversées) et DGATE. `TRANCHE ETAT APRES ATTAQUE` attend désormais 2 : avec DL = 0, la
+décroissance 1 s'arrête aussitôt (MiSTer et Mednafen). Tranche SCSP : 71 conformes sur 72 (la minuterie
+à deux cycles reste instable).
+
+### Compteur H et drapeau HBLANK : corrigés (6 décembre au soir)
+
+HCNT est calculé à l'instant de la lecture d'EXTEN, d'après HCT du VDP2 de MiSTer (un point toutes les 4
+cycles du SH-2, saut de 15AH à 1B0H, HCNT = HCT << 1) et le repère de ligne de `vdp2bus.inc` ; il restait à
+0. `HCNT MAX` devient conforme ; jeux de référence identiques. Le drapeau HBLANK pendant le retour vertical
+a été essayé puis retiré : Kronos sortant du retour vertical deux lignes avant la ligne 0, les programmes
+qui comptent les HBLANK depuis cette sortie se décalaient de deux lignes (T CRAM LIGNE 112) ; À FAIRE avec
+le cadencement des lignes. Le reste du groupe (225 lignes affichées, fin du
+retour vertical deux lignes avant la ligne 0, VCNT brut) relève du cadencement des lignes, confié au fil
+du bus au cycle.
+
+### SMPC : CKCHG corrigé (6 décembre au soir)
+
+CKCHG352 et CKCHG320 durent 406 560 cycles du SMPC (101,6 ms) jusqu'à SF = 0 et la NMI, comme le SMPC de
+MiSTer simulé avec son programme (Kronos : 1600 cycles), rendent OREG31 = 0EH ou 0FH, et le bit MSHNMI
+d'OREG10 passe à 0 après eux (PROVISOIRE : son retour à 1 n'est pas connu). Jeux de référence : NiGHTS,
+Virtua Fighter 2 et Sega Rally (jeux en 352 points) démarrent un peu plus tard ; images comparées à 1000,
+3000 et 6000 images, seulement décalées ; empreintes réenregistrées.
+
+### Bloc CD et réduction au quart (6 décembre au soir)
+
+- `CD PREMIER FAUX = RANG 1` : régression venue de modernisation (a6abe2eba) : Get Sector Data remettait le
+  type de transfert à -1, et la lecture du port de données en 16 bits rendait 0. Get Sector Data pose
+  maintenant le type « données » comme Get Then Delete Sector Data. Get Filter Range, Get Filter Subheader
+  Conditions, Get Filter Mode et Get Filter Connection rendent le numéro du filtre dans l'octet haut de CR3
+  (Mednafen). Tranche CD : 56 conformes sur 56 ; jeux de référence identiques.
+- Réduction au quart (`Z ... X2AB`, `X400`) : l'attendu suit le manuel et Mednafen (modèle de l'hôte), plus
+  MiSTer simulé (règle de Francois, fe8b6296a) : les 8 scènes sont conformes.
+
+### Minuterie 0, V-Blank OUT, coefficients en CRAM (7 décembre, nuit)
+
+- Attendus refaits selon MiSTer et Mednafen, d'accord entre eux (le manuel ne le montre que par une
+  figure) : V-Blank OUT arrive au début de la dernière ligne, le drapeau VBLANK vaut encore 1 à cet instant,
+  HBLANK-IN compte aussi pendant le retour vertical : le drapeau de la minuterie 0 se lève à la ligne T0C - 2.
+  Les scènes `T IT SCU` posent T0C = ligne + 1. Tout est conforme avec le cadencement des lignes fusionné.
+- `K CRAM` : attendu de l'oracle du rendu (manuel et Mednafen ; la simulation de MiSTer s'en écarte),
+  décision de Francois. Nouvelle marque ORA1 (`sc_modele_oracle`), oracle construit par `construire.sh`.
+
+### Minuteries du SCSP, durées au FRT, horloge (7 décembre, matin)
+
+- Minuteries A, B, C : TIM n'est chargé qu'au premier coup de l'horloge de la minuterie (tous les 2^CTL
+  échantillons), puis le drapeau monte à FFH (Mednafen, MiSTer) : la durée tombe entre (FFH - TIM) cycles
+  plus un échantillon et (100H - TIM) cycles. Attendu en fenêtre : les 6 vérifications sont conformes et
+  stables, marques `~*` retirées.
+- Les durées mesurées au FRT sont rapportées aux tics nominaux de la norme et de l'horloge (bit DOTSEL
+  d'OREG10, relevé par un INTBACK au départ : 427 ou 455 points par ligne) et converties en µs avec la
+  fréquence φ correspondante ; les scènes de durée du VDP1 rangent les cycles par image dans leur état.
+  PAL : `FRT TICS PAR IMAGE` et les 8 durées du VDP1 deviennent conformes.
+- NTSC : le FRT compte 59 730 tics par image au lieu de 56 150 alors que le SMPC dit horloge 320 : la table
+  `cycles` de `yabause.c` est choisie par la norme (colonne NTSC à 1817 cycles par ligne, horloge 352) et non
+  par l'horloge (`CurSH2FreqType`, jamais lu). Signalé au fil du bus au cycle, qui tient la boucle des lignes.
+- SCSP : LFORE n'était pas appliqué et le LFO ne tournait que pour les tranches jouées ; corrigé (le LFO
+  avance pour toutes les tranches, remis à zéro tant que LFORE vaut 1, comme Mednafen). Jeux de référence
+  identiques. `T0 A LA LIGNE 40` attend une sortie du retour vertical après TENB (qui remet la minuterie 0 à
+  zéro à l'instant de l'écriture).
+
+### Sauvegarde, cartouches, SH-2 (7 décembre)
+
+- Mémoire sauvegardée interne (`rom/sauvegarde.c`) : octets impairs, mots (octet bas, octet haut relu FFH),
+  accès de 32 bits en deux mots (Mednafen ; MiSTer range aussi la donnée dans l'octet bas). Kronos corrigé
+  (`memory.c`) : le mot relu portait l'octet en haut, l'écriture de mot rangeait l'octet haut, la lecture de
+  32 bits rendait 0 ou 1.
+- Bibliothèque de sauvegarde du BIOS (celle des jeux) : écriture, lecture, vérification, répertoire,
+  suppression, dans la mémoire interne et dans la cartouche, et persistance d'un lancement à l'autre
+  (kronos-run `--sauvegardes`, dossier `banc-materiel-build/<copie>/sauvegardes-<rendu>`) : conformes.
+- Cartouches (`rom/cartouche.c`, `CARTOUCHE=...` pour lancer.sh, sauvegarde de 512 Ko par défaut) : Kronos
+  corrigé (`cs0.c`) : l'identifiant des cartouches de sauvegarde n'était jamais rendu, les accès de 16 et 32
+  bits étaient sans effet. Extensions de RAM de 1 et 4 Mo conformes.
+- SH-2 (`rom/sh2_suite.c`) : FRT (comparaison B, CCLRA, débordement), DMAC (octets, unités de 16 octets,
+  source fixe), WDT en chien de garde (Kronos corrigé : WOVF jamais levé, RSTCSR illisible en FFFFFE83H ;
+  À FAIRE : la remise à zéro quand RSTE vaut 1). UBC et SCI hors du banc (décision de Francois).
+
+### Manettes de tous types (7 décembre)
+
+`rom/manettes.c` lit l'INTBACK des périphériques et vérifie ce qui est branché d'après le manuel du SMPC
+(état de port, identifiant, taille, valeurs au repos) ; `tests/materiel/manettes.sh` joue chaque branchement
+offert par le cœur libretro (manette, manette 3D, volant, souris, rien, adaptateur 6 joueurs ;
+kronos-run `--manette1`, `--manette2`). Tout est conforme. Les axes analogiques sont relevés (80H au centre,
+00H pour les gâchettes : le manuel ne fixe pas la valeur au repos). Le clavier, le pistolet et les manettes
+à deux sticks ne sont pas offerts par le cœur libretro : non testés.
+
+### VDP1 : avancée de COPR (7 décembre)
+
+Les scènes de durée relèvent COPR à chaque tour de sondage et rangent l'instant de chaque changement ;
+`outils/rapport.py` le compare à l'instant où le VDP1 de MiSTer simulé lit la table de la commande (journal de
+vdp1ref), à 10 % de la durée totale près. Kronos corrigé (`vdp1.c`) : COPR passait à la commande suivante dès
+que la précédente était exécutée d'un coup, avant que son temps de tracé soit écoulé (en avance d'environ la
+moitié de la liste) ; il ne passe maintenant que quand le VDP1 peut commencer la commande. Jeux de référence
+identiques. Reste : « D POLYGONES DEMI TRANSP » 17 % trop rapide (durée estimée de la demi-transparence dans
+le tracé exact ; transmis au fil vdp1-exact).
+
+### Bloc CD : piste audio, longueur de secteur ; VDP2 : HBLANK (7 décembre)
+
+- Le disque de test a une piste 3 audio (150 secteurs, niveau constant) : pendant sa lecture, l'entrée
+  EXTS du SCSP porte les échantillons du disque (conforme). Table des matières mise à jour.
+- Set Sector Length vaut maintenant au transfert : un secteur rangé dans une autre longueur est relu sur le
+  disque par son FAD et reconverti (`cs2.c`, Cs2ApplyGetSectLen). Tranche CD : 84 conformes sur 84.
+- VDP2 (`rom/registres.c`) : durée de ligne au FRT conforme ; HBLANK trop long dans Kronos (69 tics au lieu de
+  53 ; HCNT à la fin de HBLANK : point 46 au lieu de 2) : Kronos efface HBLANK au début de sa ligne (point 32)
+  au lieu du point 2. Transmis au fil du bus (boucle des lignes).

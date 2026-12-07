@@ -90,6 +90,7 @@ int main(int argc, char **argv) {
   if (!f) return 1;
   std::fprintf(f, "// Produit par smpcsim (SMPC du cœur MiSTer simulé) : ne pas modifier.\nstatic const unsigned smpc_attendu[] = {\n");
   for (const smpc_op *o = smpc_script; o->op != S_FIN; o++) {
+    if (o->op == S_PAUSE) continue;
     if (o->op == S_ECRIT) ecrit(o->reg, o->val);
     else if (o->op == S_ATTEND) for (int i = 0; i < o->val * 100; i++) tic();
     else if (o->op == S_LIT) {

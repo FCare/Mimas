@@ -81,6 +81,8 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 0x20000; i++) fb[0][i] = fb[1][i] = be16(O_TAMPON + i * 2);
   unsigned tvmd = be16(O_REGS), L = (const int[]){320, 352, 640, 704}[tvmd & 3], H = (((tvmd >> 4) & 3) == 2 ? 256 : ((tvmd >> 4) & 3) ? 240 : 224) * ((tvmd & 0xC0) == 0xC0 ? 2 : 1);
     // limite du banc de simulation : un état figé (pas les changements en cours d'image)
+  // moniteur exclusif (HRESO 4 à 7) : 480 lignes dans le cœur, mais le montage ne sert pas la VRAM au bon
+  // moment à ce rythme de points (image noire, 160 points par ligne) : hors de la simulation pour l'instant
   if (tvmd & 4) { std::fprintf(stderr, "hors de la simulation : moniteur exclusif\n"); return 2; }
   const bool haute = (tvmd & 2) != 0, double_d = (tvmd & 0xC0) == 0xC0;
   if (!std::memcmp(e.data() + 0x130, "KBL1", 4)) { std::fprintf(stderr, "hors de la simulation : changements en cours d'image\n"); return 2; }

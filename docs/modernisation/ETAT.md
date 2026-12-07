@@ -807,6 +807,16 @@ la ligne du VDP2 commence à la déciligne 12 (`VLINE_STEP`, `yabause.c`), aprè
   HBLANK-IN, une écriture en CRAM tombait une rangée après les registres écrits au même moment (banc :
   T CRAM LIGNE 112 et T CRAM 8 LIGNES, de nouveau conformes). 8 jeux de référence et 36 jeux
   identiques au point près ; oracle sur 19 jeux : mêmes écarts qu'avant.
+- Rendu (branche `cram-milieu`, 7 décembre 2026) :
+  - CRAM changée pendant le tracé d'une rangée : coupée au point de l'écriture (`Vdp2WritePoint`,
+    `vk_cram_midline`). PROVISOIRE : une coupure par rangée ; 352 et 704 points.
+  - RBG0/RBG1 : noms et motifs lus seulement dans les banques que RDBS leur donne, 0 ailleurs (comme
+    l'oracle et Mednafen ; banc R DEPASSEMENT 2X2 256C). NBG : banque sans accès aux motifs jugée à
+    l'adresse de chaque point (banc P N0 16MC 2M0 2X2 PL0). Vulkan identique à l'oracle sur ces scènes.
+  - RBG en 640/704 points : calculés sur 320/352 points et doublés (Mednafen, oracle). Athlete Kings
+    (départ du 100 m) conforme à Mednafen, oracle 522/522 ; Virtua Fighter 2 et 3D Baseball changent
+    (sol des RBG en haute résolution), empreintes à réenregistrer après validation de Francois.
+  - Banc complet : aucune scène perdue (1653 conformes sur 1678 avec banc-materiel).
 
 ## Bus au cycle et étape D (branche `bus-cycle-exact`, 6 décembre 2026)
 
@@ -820,6 +830,30 @@ sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-j
 - PROVISOIRE : esclave qui garde le bus sur des accès enchaînés (MiSTer) non reproduit ; DMA de la
   SCU vers la VRAM du VDP2 sans créneaux ; SCSP d'après lecture de `SCSP.sv` (voix et DSP non pris
   en compte) ; durée du DMA du DSP de la SCU (`scudsp.c`).
+
+## Alone in the Dark, interface autonome (branche `manette-affichage`, 7 décembre 2026)
+
+- **Manette « qui ne marche pas » dans Alone in the Dark** : le SMPC transmet bien les boutons,
+  le jeu restait figé par le VDP1.
+  - One-Eyed Jack's Revenge (USA) : le jeu relit EDSR et COPR après le changement de tampon et
+    reprend une liste inachevée par un saut vers COPR. Kronos remettait COPR à 0 au changement de
+    tampon : le saut visait la commande 0, réécrite par le jeu, et le VDP1 bouclait. COPR est
+    maintenant gardé jusqu'au départ d'un tracé (manuel VDP1 corrigé 4.8, VDP1.sv de MiSTer).
+  - Alone in the Dark 2 (Japon) : le menu s'affichait une image puis disparaissait. Le jeu lit
+    EDSR depuis son traitement de VBLANK-OUT, environ une ligne plus tard ; Kronos changeait de
+    tampon au HBLANK-IN de la fin de la ligne 262 du VDP2 (Mednafen), MiSTer 236 cycles plus tard,
+    au début de la ligne 0 (VTIM retombe au point 3DFH de VCT = 0, FRAME_CHANGE 11 points après).
+    Le manuel (4.2) ne date l'échange qu'à une ligne près : MiSTer fait foi. Nouveau point
+    `Vdp1FrameChange` (yabause.c, ligne 0 de Kronos, déciligne `VDP1_FRAME_CHANGE_STEP` = 15).
+  - Les deux jeux passent le menu et la partie démarre. Jeux de référence : seul Alone in the
+    Dark change (il entre dans la partie). Banc matériel NTSC et PAL : verdicts identiques avant et
+    après (1342 conformes sur 1384 et 1393).
+- **Interface autonome** (fusionné dans `modernisation` le 7 décembre) : sauvegardes d'état par
+  emplacement (F5, F7, F6, menu Émulation ; `~/.config/kronos/etats/<jeu>.<n>.kss`) ; hq4x n'écrivait
+  pas l'alpha et sortait noir (l'interface mélange l'image) ; fenêtre bornée à l'écran et chaîne
+  d'images refaite à chaque changement de taille (Wayland ne le signale pas toujours) : le jeu ne
+  sort plus de la fenêtre. Test : `kronos --resize-at N LxH --capture M f.ppm`, avec un
+  `XDG_CONFIG_HOME` à part.
 
 ## En cours
 
@@ -1012,6 +1046,50 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   cache et du bus écrits dans les sauvegardes depuis la branche `savestate`). À FAIRE : le dynarec a perdu une partie de son avance
   (succès de cache des instructions et des données traités par appel de fonction).
 
+- Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
+  dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
+  BDCLMD 0 et 1 conformes ; jeux de référence identiques.
+- Banc matériel (7 décembre, matin) : minuteries du SCSP attendues en fenêtre (chargement de TIM au premier
+  coup d'horloge, Mednafen et MiSTer) ; durées au FRT rapportées à la norme et à l'horloge (DOTSEL) ; minuterie
+  0 et V-Blank OUT selon MiSTer et Mednafen ; K CRAM contre l'oracle (décision de Francois) ; SCSP : LFORE
+  appliqué et LFO de toutes les tranches. NTSC 1566 conformes sur 1597, PAL 1577 sur 1606. Restent surtout le
+  tampon 8 bits du VDP1 en haute résolution, la durée de ligne selon l'horloge en NTSC (branche horloge-ligne),
+  RBG0 2x2 256 couleurs hors zone, la gradation aux colonnes 0 et 1 et T812.
+- Écarts corrigés ensuite (6 décembre au soir) : HCNT compté au point près (HCT de MiSTer ; drapeau
+  HBLANK pendant le retour vertical : À FAIRE avec le cadencement des lignes, fil du bus au cycle) ;
+  CKCHG du SMPC en 101,6 ms avec OREG31 et MSHNMI (NiGHTS, Virtua Fighter 2 et Sega Rally démarrent plus
+  tard, empreintes réenregistrées) ; bloc CD : Get Sector Data lisible en 16 bits (régression de
+  a6abe2eba) et numéro du filtre dans CR3. Banc : NTSC 1532 conformes sur 1597, PAL 1529 sur 1606.
+  Restent surtout le rendu Vulkan (calcul de couleur, gradation, coefficients en CRAM, tampon 8 bits du
+  VDP1), le cadencement des lignes et 9 scènes de changement en cours d'image décalées d'une ligne depuis
+  la fusion 3e2d12d88 (signalées).
+- SCSP (6 décembre au soir, Francois : « oui corrige ») : enveloppe reprise de Mednafen (RunEG ; rustines
+  « Darius Gaiden » et « EGHOLD force AR » retirées : à vérifier dans Darius Gaiden), LFO, SBCTL, SSCTL,
+  MDL 0 à 4, sortie MIDI, moniteur de tranche, DMA des registres vers la mémoire. Tranche SCSP du banc :
+  71 conformes sur 72. Images des jeux de référence identiques avec et sans ces corrections.
+  PROVISOIRE : registre de bruit et compteurs du MIDI hors des sauvegardes d'état.
+- Banc matériel : scènes `T IT SCU` corrigées (le gestionnaire récrit IMS, remis à BFFFH à chaque prise) ;
+  Kronos applique le défilement écrit dans l'interruption HBLANK-IN une ligne trop tôt (relevé des
+  registres un pas après l'interruption) : PROVISOIRE. NTSC 1514 conformes sur 1597, PAL 1511 sur 1606 ;
+  deux passes de suite identiques.
+- Banc matériel, couverture (6 décembre au soir, demande de Francois : « un banc à 100 % ») : SH-2
+  esclave (SSHON, SSHOFF, BCR1, diviseurs, MINIT et SINIT, caches indépendants), registres du bus A et
+  version de la SCU, bit ID du cache, sortie des tranches du SCSP relue par le DSP (TL, enveloppe,
+  hauteur, boucles, LFO, FM, SBCTL, SSCTL, PCM 8 bits) et MIDI, décalage de couleur en CRAM modes 1 et 2,
+  fonctions spéciales des bitmaps. NTSC 1500 conformes sur 1595, PAL 1496 sur 1604. Nouveaux écarts de
+  Kronos, dans `scsp.c` (SBCTL et SSCTL ignorés, ALFO trop profond, PLFO trop faible, MDL 1 à 4 actif,
+  attaque lente trop rapide, sortie MIDI jamais vidée) : voir `tests/materiel/ECARTS.md`.
+- CD (6 décembre, demande de Francois) : temps de recherche du bloc CD selon le modèle de Mednafen
+  (`cs2_duree_recherche_us` dans `cs2.c`, pour Seek Disc par adresse et le départ de Play Disc ;
+  Seek rend PAUSE à la fin, plus instantané). Banc matériel : `CD RECHERCHE` conformes (borne de
+  500 ms du manuel respectée). Empreintes de référence changées et réenregistrées pour NiGHTS,
+  Virtua Fighter 2 et 3D Baseball (chargements décalés, images vérifiées) ; après la fusion de
+  `modernisation` (3e2d12d88) : NiGHTS 02342BE29D5E7676, Virtua Fighter 2 BAB42EF9804B149F,
+  3D Baseball E9D10A27A29AE0C7, les cinq autres identiques à `modernisation`. Banc matériel sur la
+  fusion : NTSC 1433 conformes sur 1522, PAL 1433 sur 1531.
+- SMPC (6 décembre, demande de Francois) : SR après INTBACK reporte les modes des ports P2MD et P1MD
+  d'IREG1 (Kronos les prenait d'IREG0, et pas du tout pour un INTBACK des périphériques seuls) ;
+  vérifié par le banc matériel (`MANETTES 0 OCTET SR`).
 - Reprise de `modernisation` (909c35ab9, 5 décembre au soir) : banc en Vulkan seul (OpenGL
   abandonné), références NTSC (1131 vérifications, 818 conformes) et PAL (1140, 824) ; banc des
   caches du SH7604 conforme. `lancer.sh --tout` fait les deux passes en parallèle (2 min 30) et

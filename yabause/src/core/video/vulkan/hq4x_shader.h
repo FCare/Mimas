@@ -98,7 +98,9 @@ HQ4X_F_DECL
 "	float sum = dot(weights, vec4(1));\n"
 "	vec3 res = pixels * (weights / sum);\n"
 "\n"
-"	fragColor.rgb = res;\n"
+"	// alpha à 1 : l'interface autonome dessine l'image avec mélange alpha (ImGui) ; sans alpha\n"
+"	// écrit, l'image agrandie y sortait noire (kronos-run, qui ignore l'alpha, ne le voyait pas)\n"
+"	fragColor = vec4(res, 1.0);\n"
 "}\n";
 
 #endif

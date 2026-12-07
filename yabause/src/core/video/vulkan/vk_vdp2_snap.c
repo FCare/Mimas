@@ -51,6 +51,7 @@ static int ring_overflow = 0; /* file pleine pendant l'arrêt : copie entière �
 extern void (*g_vdp2_msg_write)(int cram, int size, u32 addr, u32 val);
 extern void (*g_vdp2_line_hook)(int line);
 extern int g_vdp2_msg_resync;
+extern int g_vdp2_msg_point;
 
 /* État du fil principal recopié pour le fil VDP2 (lu après le message qui l'annonce) */
 static Vdp2 line_regs[270];
@@ -83,10 +84,12 @@ static int max_lines(void) { return yabsys.VBlankLineCount < 270 ? yabsys.VBlank
 static int c_in_frame = 0;   /* une ligne 0 a été traitée depuis la dernière fin d'image */
 static int c_next_line = 0;  /* ligne que touchent les écritures en cours */
 
+extern void vk_cram_midline(int point);  /* vidcs.c */
 int vk_cram_dirty = 1;  /* vidcs.c : CRAM de la copie changée depuis la dernière rangée relevée */
 static void apply_write(const V2Msg* m) {
   if (m->type == M_CRAM) {
     u8* mem = vk_Vdp2ColorRamSnap;
+    if (m->line) vk_cram_midline((int)m->line - 1);  /* écriture en cours de rangée : coupure avant elle */
     vk_cram_dirty = 1;
     if (m->size == 1) T2WriteByte(mem, m->addr, (u8)m->val);
     else if (m->size == 2) T2WriteWord(mem, m->addr, (u16)m->val);
@@ -241,7 +244,8 @@ static int oracle_on = 0;
 
 static void v2_msg_write(int cram, int size, u32 addr, u32 val) {
   if (oracle_on) vk_oracle_ecriture(cram, size, addr, val);
-  push(cram ? M_CRAM : M_VRAM, (u8)size, 0, addr, val);
+  /* CRAM : point de la rangée où tombe l'écriture (vdp2.c, g_vdp2_msg_point), 0 si aucun */
+  push(cram ? M_CRAM : M_VRAM, (u8)size, cram && g_vdp2_msg_point >= 0 ? (u16)(g_vdp2_msg_point + 1) : 0, addr, val);
 }
 
 static int stops_pending = 0;  /* arrêts demandés (fin d'image, synchronisation) non encore attendus */

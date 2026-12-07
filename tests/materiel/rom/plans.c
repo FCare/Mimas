@@ -32,6 +32,9 @@ static void vide_sprites(void) {
   c[16] = 4; c[18] = 0x00C0; c[24] = 511; c[26] = 511; c[27] = 255; c[29] = 255;   // polygone 0000 sur tout le tampon
   c[32] = 0x8000;
   REG16(0x25D00004) = 1;
+  // CEF peut encore montrer la fin du tracé précédent : attendre qu'il retombe, puis qu'il remonte
+  for (i = 0; i < 20000; i++)
+    if (!(REG16(0x25D00010) & 2)) break;
   for (i = 0; i < 2000000; i++)
     if (REG16(0x25D00010) & 2) break;
   bm_etat_tampon();
@@ -63,8 +66,18 @@ static void barres(const u16 *v, int y0, int y1) {
   }
   c[n * 16] = 0x8000;
   REG16(0x25D00004) = 1;
+  // CEF peut encore montrer la fin du tracé précédent : attendre qu'il retombe, puis qu'il remonte
+  for (i = 0; i < 20000; i++)
+    if (!(REG16(0x25D00010) & 2)) break;
   for (i = 0; i < 2000000; i++)
     if (REG16(0x25D00010) & 2) break;
+  // contrôle : le tampon de tracé relu par le processeur porte bien la première barre (en mode manuel,
+  // le processeur lit le tampon où le VDP1 trace, manuel VDP1 chapitre 4)
+  for (k = 0; k < 8; k++)
+    if (v && v[k]) {
+      bm_verifie("BARRES DANS LE TAMPON", v[k], REG16(0x25C80000 + ((u32)((y0 + y1) / 2) * 512 + (u32)(k * 40 + 20)) * 2));
+      break;
+    }
   bm_etat_tampon();
   attente_vblank();
   REG16(0x25D00002) = 3;
@@ -102,6 +115,9 @@ static void trace8(int x0, int y0, int x1, int y1, u16 c) {
   q[26] = (u16)x1; q[27] = (u16)y1; q[28] = (u16)x0; q[29] = (u16)y1;
   q[32] = 0x8000;
   REG16(0x25D00004) = 1;
+  // CEF peut encore montrer la fin du tracé précédent : attendre qu'il retombe, puis qu'il remonte
+  for (i = 0; i < 20000; i++)
+    if (!(REG16(0x25D00010) & 2)) break;
   for (i = 0; i < 2000000; i++)
     if (REG16(0x25D00010) & 2) break;
 }
@@ -320,10 +336,10 @@ void tests_plans(void) {
             nom[16 + i] = "0123456789ABCDEF"[(z[k / 2].zy >> (8 - 4 * i)) & 15];
           }
           if (fraction) nom[20] = 'F';
-          // réduction au quart : 8 points d'écran couvrent 5 cellules quand le défilement n'est pas aligné, et
-          // le VDP2 n'en lit que 4 ; le manuel ne dit pas ce qui s'affiche. L'attendu vient du cœur MiSTer simulé.
-          if (z[k / 2].zmctl == 2) sc_modele_sim(nom, "VDP2 5.2");
-          else sc_modele(nom, "VDP2 5.2");
+          // réduction au quart : attendu du manuel (5.2), que suit Mednafen (vdp2_render.cpp, T_DrawNBG) ;
+          // MiSTer s'en écarte par une erreur d'indice probable de VDP2.sv (MISTER.md), non suivie (règle de
+          // Francois : le manuel corrigé prime quand il est clair)
+          sc_modele(nom, "VDP2 5.2");
           scene++;
           v2w(0x98, 0);
           v2w(b + 2, 0); v2w(b + 6, 0);
@@ -497,6 +513,9 @@ void tests_plans(void) {
       {"C ETENDU SANS SPR CRAM 1", 0x0407, 0x2000, 0, 0, 0, 0, 0, 0, 0, 1}, {"C ETENDU SANS SPR CRAM 2", 0x0407, 0x2000, 0, 0, 0, 0, 0, 0, 0, 2},
       {"C ETENDU MELES CRAM 1", 0x0447, 0x2020, 0, 0, 0, 3, 0, 0, 0, 1}, {"C ETENDU MELES CRAM 2", 0x0447, 0x2020, 0, 0, 0, 3, 0, 0, 0, 2},
       {"LC ETENDU CRAM 1", 0x0427, 0, 0, 0, 0, 0, 0, 0x07, 1, 1}, {"LC ETENDU CRAM 2", 0x0427, 0, 0, 0, 0, 0, 0, 0x07, 1, 2},
+      // décalage de couleur (13) sur des couleurs de CRAM modes 1 et 2 (RVB 5 et 8 bits) : attendu du cœur MiSTer simulé
+      {"C DECALAGE CRAM 1", 0, 0, 0, 0x006F, 0, 0, 0, 0, 0, 1}, {"C DECALAGE CRAM 2", 0, 0, 0, 0x006F, 0, 0, 0, 0, 0, 2},
+      {"C DECALAGE ET CALCUL CRAM 2", 0x0047, 0x2000, 0, 0x006F, 0, 0, 0, 0, 0, 2},
       {"LC FOND PAR LIGNE", 0, 0, 0, 0, 0, 0, 0, 0, 2}, {"LC FOND PAR LIGNE ET CALCUL", 0x0007, 0, 0, 0, 0, 0, 0, 0, 2},
       // gradation (12.2) : bord gauche selon le cœur MiSTer
       {"G GRADATION NBG0", 0xA001, 0, 0, 0, 0, 0, 0, 0, 0}, {"G GRADATION NBG1", 0xC003, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -624,6 +643,54 @@ void tests_plans(void) {
     v2w(0xEA, 0); v2w(0xEE, 0); v2w(0xEC, 0); v2w(0x24, 0); v2w(0x26, 0);
     v2w(0x108, 0); v2w(0x10A, 0);
     v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
+  }
+
+  // fonctions spéciales sur des bitmaps (10.3, 11.2, 12.3) : bits BMPR et BMCC de BMPNA. NBG0 et NBG1 en
+  // bitmaps de 256 couleurs (512 x 256, banques A0 et A1), NBG0 un cran sous NBG1.
+  {
+    static const struct { const char *nom; u16 sfprmd, sfccmd, sfcode, ccctl, bmpna; } f[] = {
+      {"S BITMAP PRIORITE BMPR", 0x0001, 0, 0, 0, 0x0020}, {"S BITMAP PRIORITE BMPR NUL", 0x0001, 0, 0, 0, 0x0000},
+      {"S BITMAP PRIORITE PAR POINT", 0x0002, 0, 0xA55A, 0, 0x0020},
+      {"S BITMAP CALCUL BMCC", 0, 0x0001, 0, 0x0001, 0x0010}, {"S BITMAP CALCUL BMCC NUL", 0, 0x0001, 0, 0x0001, 0x0000},
+      {"S BITMAP CALCUL PAR POINT", 0, 0x0002, 0x3CC3, 0x0001, 0x0010},
+      {"S BITMAP NBG1 BMPR ET BMCC", 0x0004, 0x0004, 0, 0x0002, 0x3000},
+    };
+    unsigned k;
+    u16 cyc[8], ramctl = v2r(0x0E);
+    for (k = 0; k < 8; k++) cyc[k] = v2r(0x10 + k * 2);
+    v2w(0x20, 0);
+    for (i = 0; i < 0x40000; i += 4) REG32(VRAM2 + i) = hasard();
+    for (k = 0; k < sizeof f / sizeof f[0]; k++) {
+      v2w(0x20, 0);
+      mode_cram = -1;
+      v2w(0x0E, 0x0300);
+      for (i = 0; i < 0x400; i++) REG16(CRAM + i * 2) = (u16)hasard();
+      mode_cram = -1;
+      v2w(0x10, 0x4444); v2w(0x12, 0x4444); v2w(0x14, 0x5555); v2w(0x16, 0x5555);
+      v2w(0x18, 0xFFFF); v2w(0x1A, 0xFFFF); v2w(0x1C, 0xFFFF); v2w(0x1E, 0xFFFF);
+      v2w(0x28, 0x1212);                                         // NBG0 et NBG1 : bitmaps 512 x 256, 256 couleurs
+      v2w(0x2A, 0);
+      v2w(0x2C, f[k].bmpna);
+      v2w(0x3C, 0x0010);                                         // MPOFN : NBG1 dans le bloc 20000H
+      v2w(0x70, (u16)(hasard() & 0x1FF)); v2w(0x72, 0); v2w(0x74, (u16)(hasard() & 0xFF)); v2w(0x76, 0);
+      v2w(0x80, (u16)(hasard() & 0x1FF)); v2w(0x82, 0); v2w(0x84, (u16)(hasard() & 0xFF)); v2w(0x86, 0);
+      v2w(0xF8, 0x0504); v2w(0xFA, 0);                           // NBG0 4, NBG1 5
+      v2w(0x108, 0x140A);
+      v2w(0x24, 0); v2w(0x26, f[k].sfcode);
+      v2w(0xEA, f[k].sfprmd); v2w(0xEE, f[k].sfccmd);
+      v2w(0xEC, f[k].ccctl);
+      v2w(0x20, 0x0003);
+      for (i = 0; f[k].nom[i]; i++) nom[i] = f[k].nom[i];
+      nom[i] = 0;
+      sc_tolerance(f[k].ccctl ? 1 : 0);
+      sc_modele(nom, "VDP2 11.2 12.3");
+      scene++;
+    }
+    v2w(0x20, 0);
+    v2w(0xEA, 0); v2w(0xEE, 0); v2w(0xEC, 0); v2w(0x26, 0); v2w(0x2C, 0); v2w(0x3C, 0); v2w(0x28, 0);
+    v2w(0x108, 0);
+    for (k = 0; k < 8; k++) v2w(0x10 + k * 2, cyc[k]);   // état laissé tel que les scènes suivantes l'attendent
+    v2w(0x0E, ramctl);
   }
 
   // ---- RBG0 (chapitre 6), sans table de coefficients. Les transformations sont choisies pour
@@ -773,7 +840,7 @@ void tests_plans(void) {
     // coefficients qui sont des puissances de deux, pour que tout tombe juste.
     {
       // kt : bits de KTCTL du jeu (1 table, 2 un mot, 4 et 8 mode) ; point : une banque réservée aux coefficients
-      static const struct { const char *nom; u8 kt, point, msb, rpmd, wctld; } c[] = {
+      static const struct { const char *nom; u8 kt, point, msb, rpmd, wctld, cram; } c[] = {
         {"K LIGNE 2 MOTS", 0x01, 0, 0, 0, 0}, {"K LIGNE 1 MOT", 0x03, 0, 0, 0, 0},
         {"K LIGNE KX", 0x05, 0, 0, 0, 0}, {"K LIGNE KY", 0x0B, 0, 0, 0, 0},
         {"K LIGNE XP 2 MOTS", 0x0D, 0, 0, 0, 0}, {"K LIGNE XP 1 MOT", 0x0F, 0, 0, 0, 0},
@@ -782,14 +849,22 @@ void tests_plans(void) {
         {"K MODE 2 BASCULE VERS B", 0x01, 1, 1, 2, 0},
         {"K MODE 3 FENETRE INT", 0x00, 0, 0, 3, 0x02}, {"K MODE 3 FENETRE EXT", 0x00, 0, 0, 3, 0x03},
         {"K PARAMETRE B AVEC TABLE", 0x01, 1, 0, 1, 0},
+        // table en CRAM (CRKTE, CRAM mode 1, seconde moitié de la CRAM) : lue à chaque point ; le modèle ne
+        // la couvre pas, attendu du VDP2 de MiSTer simulé
+        {"K CRAM 1 MOT", 0x03, 1, 0, 0, 0, 1}, {"K CRAM 1 MOT KX", 0x07, 1, 0, 0, 0, 1},
+        {"K CRAM TRANSPARENCE", 0x03, 1, 1, 0, 0, 1},
+        // couleur de ligne tirée des coefficients (KLCE, deux mots : bits 30-24 = bas de l'adresse de la
+        // couleur de ligne), écran de couleur de ligne inséré sous RBG0 avec calcul de couleur
+        {"K CRAM COULEUR DE LIGNE", 0x11, 1, 0, 0, 0, 2},
       };
       static const s32 puissances[8] = {K / 2, K, 2 * K, K / 4, K, K, 2 * K, K / 2};
       for (k = 0; k < sizeof c / sizeof c[0]; k++) {
         int un_mot = (c[k].kt >> 1) & 1, mode = (c[k].kt >> 2) & 3, jeu;
         u32 ca = PLAN_A / 0x2000, cb = PLAN_B / 0x2000;
         v2w(0x20, 0);
-        pose_cram(0);
-        v2w(0x0E, (u16)(0x032C | (c[k].point ? 0x40 : 0)));      // RAMCTL : B1 réservée aux coefficients, ou non
+        pose_cram(c[k].cram ? 1 : 0);
+        if (c[k].cram) v2w(0x0E, 0x932C);                         // RAMCTL : CRKTE, CRAM mode 1, aucune banque de coefficients
+        else v2w(0x0E, (u16)(0x032C | (c[k].point ? 0x40 : 0)));  // RAMCTL : B1 réservée aux coefficients, ou non
         remplit_plan(PLAN_A, 0, 0, 0, 1);
         remplit_plan(PLAN_B, 0, 0, 0, 1);
         for (jeu = 0; jeu < 2; jeu++) {
@@ -799,7 +874,7 @@ void tests_plans(void) {
           REG16(t + 0x1C) = 1; REG16(t + 0x2C) = 1;               // A = 1, E = 1
           REG16(t + 0x44) = (u16)(jeu ? 600 : 100); REG16(t + 0x48) = (u16)(jeu ? 300 : 50);
           REG16(t + 0x4C) = 1; REG16(t + 0x50) = 1;               // kx = ky = 1
-          REG16(t + 0x54) = (u16)(un_mot ? 0 : 0x8000);           // KAst : avec KTAOF, la table est en 0x60000
+          REG16(t + 0x54) = (u16)(un_mot || c[k].cram ? 0 : 0x8000);   // KAst : avec KTAOF, la table est en 0x60000
           REG16(t + 0x58) = (u16)(c[k].point ? 2 : 1);            // dKAst
           REG16(t + 0x5C) = (u16)(c[k].point ? 1 : 0);            // dKAx
         }
@@ -810,7 +885,9 @@ void tests_plans(void) {
             else REG32(VRAM2 + 0x60000 + i * 4) = (m << 31) | (((h >> 8) & 0x3FF) << 8);
           } else {
             u32 v = (u32)puissances[(h >> 8) & 7];
-            if (un_mot) REG16(VRAM2 + 0x60000 + i * 2) = (u16)((m << 15) | (v >> 6));
+            if (c[k].cram == 2) { if (i < 512) REG32(CRAM + 0x800 + i * 4) = (m << 31) | ((h & 0x7F) << 24) | v; }
+            else if (c[k].cram) REG16(CRAM + 0x800 + i * 2) = (u16)((m << 15) | (v >> 6));
+            else if (un_mot) REG16(VRAM2 + 0x60000 + i * 2) = (u16)((m << 15) | (v >> 6));
             else REG32(VRAM2 + 0x60000 + i * 4) = (m << 31) | v;
           }
         }
@@ -833,10 +910,21 @@ void tests_plans(void) {
         v2w(0x20, 0x1010);                                        // RBG0, point 0 opaque : seuls les coefficients rendent transparent
         for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
         nom[i] = 0;
-        sc_modele(nom, "VDP2 6.4");
+        if (c[k].cram == 2) {
+          for (i = 0; i < 224; i++) REG16(VRAM2 + 0x61000 + i * 2) = (u16)(0x0080 | (hasard() & 0x380));   // table de couleur de ligne
+          v2w(0xA8, 0x8003); v2w(0xAA, 0x0800);                   // LCTA : 0x61000, une par ligne
+          v2w(0xE8, 0x0010);                                      // LNCLEN : RBG0
+          v2w(0xEC, 0x0010); v2w(0x10C, 0x000C); v2w(0x10E, 0x0008);   // calcul de couleur de RBG0, rapports
+        }
+        // coefficients en CRAM : le modèle du manuel ne les couvre pas et la simulation de MiSTer s'écarte de
+        // Mednafen (ECARTS.md) ; attendu de l'oracle du rendu (manuel et Mednafen, décision de Francois du
+        // 6 décembre 2026)
+        if (c[k].cram) { sc_modele_oracle(nom, "VDP2 6.4"); mode_cram = -1; }
+        else sc_modele(nom, "VDP2 6.4");
         scene++;
       }
       v2w(0xB4, 0); v2w(0xB6, 0); v2w(0xD6, 0);
+      v2w(0xA8, 0); v2w(0xAA, 0); v2w(0xE8, 0); v2w(0xEC, 0); v2w(0x10C, 0); v2w(0x10E, 0);
       for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
     }
     // ---- RBG1 (6.2) : toujours le jeu B, registres de NBG0 ; RBG0 garde le jeu A. Banques fixées par
@@ -1056,7 +1144,10 @@ void tests_plans(void) {
   // accès VRAM aux temps T0 et T1 seulement (les seuls avec T2 et T3 en haute résolution), sprites
   // vides ; fenêtre W0 dont les coordonnées horizontales comptent en points de haute résolution (8.1).
   {
-    static const struct { const char *nom; u16 tvmd; u8 fen; } m[] = {
+    static const struct { const char *nom; u16 tvmd; u8 fen, spr; } m[] = {
+      // sprites en double densité : tampon du VDP1 tracé une fois, sans double entrelacement, et laissé tel
+      // quel (pas de changement de tampon) ; attendu du VDP2 de MiSTer simulé
+      {"E SPRITES 320X224", 0x8000, 0, 1}, {"E ENTRELACE DOUBLE SPRITES", 0x80C0, 0, 1}, {"E ENTRELACE SIMPLE SPRITES", 0x8080, 0, 1},
       {"E 352X224", 0x8001, 0}, {"E 320X240", 0x8010, 0}, {"E 352X240", 0x8011, 0},
       {"E 640X224", 0x8002, 0}, {"E 704X224", 0x8003, 0}, {"E 704X240", 0x8013, 0},
       {"E 352X240 FENETRE", 0x8011, 1}, {"E 704X224 FENETRE", 0x8003, 1}, {"E 640X240 FENETRE", 0x8012, 1},
@@ -1073,6 +1164,10 @@ void tests_plans(void) {
       int haute = (m[k].tvmd & 2) != 0;
       if (((m[k].tvmd >> 4) & 3) == 2 && !(REG16(0x25F80004) & 1)) continue;   // 256 lignes hors PAL : interdit
       v2w(0x20, 0);
+      if (m[k].spr == 1) {
+        static const u16 spr[8] = {0x0200, 0x4A01, 0x9202, 0xDA03, 0x2204, 0x6A05, 0xB206, 0xFA07};
+        barres(spr, 40, 183);
+      }
       pose_cram(0);
       remplit_plan(PLAN_A, 0, 0, 0, 1);
       remplit_plan(PLAN_B, 0, 0, 0, 1);
@@ -1096,16 +1191,26 @@ void tests_plans(void) {
       // haute résolution : types de sprites de 8 bits (le VDP1 envoie un octet haut à FFH, qu'un type de 16 bits
       // prendrait pour un sprite opaque sur tout l'écran)
       v2w(0xE0, haute ? 0x0008 : 0x0000);
+      if (m[k].spr == 1) { v2w(0xF0, 0x0606); v2w(0xF2, 0x0606); }
       v2w(0x00, m[k].tvmd);
       v2w(0x20, 0x0003);
       for (i = 0; m[k].nom[i]; i++) nom[i] = m[k].nom[i];
       nom[i] = 0;
-      sc_modele(nom, "VDP2 3.1");
+      if (m[k].spr == 2) sc_modele_sim(nom, "VDP2 3.1");
+      else if (m[k].spr) { sc_modele_sim(nom, "VDP2 3.1"); vide_sprites(); v2w(0xF0, 0); v2w(0xF2, 0); }
+      else sc_modele(nom, "VDP2 3.1");
       scene++;
       v2w(0x00, 0x8000);
       v2w(0xD0, 0);
       for (i = 0xC0; i < 0xC8; i += 2) v2w(i, 0);
     }
+    // écran éteint (DISP = 0) : BDCLMD choisit l'écran de fond (une seule couleur : MiSTer garde la dernière
+    // couleur lue, ce qui n'est sûr qu'avec une couleur pour tout l'écran) ou le noir
+    v2w(0xAC, 0x0003); v2w(0xAE, 0x0800);           // BKTA : 0x61000, une couleur
+    REG16(VRAM2 + 0x61000) = 0x2D6B;
+    sc_modele_eteint("E ECRAN ETEINT BDCLMD 1", "VDP2 3.1", 0x0100);
+    sc_modele_eteint("E ECRAN ETEINT BDCLMD 0", "VDP2 3.1", 0x0000);
+    v2w(0xAC, 0x0003); v2w(0xAE, 0xFFFF);
     v2w(0x20, 0);
     v2w(0x14, 0xFFFF); v2w(0x18, 0xFFFF);
   }
@@ -1123,7 +1228,7 @@ void tests_plans(void) {
     u16 o_sx[1], n_sx[1], o_sy[1], n_sy[1], o_cram[8], n_cram[8], o_vram[16], n_vram[16];
     unsigned k;
     vide_sprites();
-    for (k = 0; k < 12; k++) {
+    for (k = 0; k < 15; k++) {
       v2w(0x20, 0);
       pose_cram(0);
       remplit_plan(PLAN_A, 0, 0, 0, 1);
@@ -1187,7 +1292,14 @@ void tests_plans(void) {
           sc_modele_coupes("T CRAM 8 LIGNES", "VDP2 3.4", 8, l, a, o, nv);
           break;
         }
-        default: {
+        case 13: sc_modele_it("T IT SCU DEFILEMENT X 100", "SCU VDP2", 100, 1, a_sx, o_sx, n_sx); break;
+        case 14: sc_modele_it("T IT SCU CRAM LIGNE 60", "SCU VDP2", 60, 8, a_cram, o_cram, n_cram); break;
+        case 12:
+          // huit couleurs de la palette changées au milieu de la ligne 100 (vers le point 160) : la CRAM est lue
+          // à chaque point, le changement se voit à partir du point où il a lieu
+          sc_modele_milieu("T CRAM MILIEU DE LIGNE", "VDP2 3.4", 100, 160, 8, a_cram, o_cram, n_cram);
+          break;
+        case 11: {
           static const u16 l[3] = {30, 100, 170};
           static const u32 a[3] = {0xF8, 0x74, 0xF8};
           u16 o[3], nv[3];

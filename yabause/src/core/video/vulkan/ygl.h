@@ -355,6 +355,7 @@ typedef struct {
    GLuint cram_map_tex;
    u32 colorRamIndex;
    int colorRamIndexFull[512];
+   int colorRamSplit[512];   /* coupure de CRAM en cours de rangée : rangée d'avant | (point << 16) (vidcs.c) */
    u8 ColorRamNeedSync;
    YabMutex * crammutex;
 

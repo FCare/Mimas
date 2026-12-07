@@ -1448,6 +1448,7 @@ int YabauseEmulate(void) {
        début de l'affichage, un peu avant. Avant : deux lignes plus tôt (MaxLineCount - 2), drapeau
        compris. */
     if ((yabsys.DecilineCount == VLINE_STEP) && (yabsys.LineCount == 0)) Vdp2VBlankEnd();
+    if ((yabsys.DecilineCount == VDP1_FRAME_CHANGE_STEP) && (yabsys.LineCount == 0)) Vdp1FrameChange();
     if ((yabsys.DecilineCount == VBLANKOUT_IT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-1))) {
       // VBlankOUT
       PROFILE_START("VDP2");

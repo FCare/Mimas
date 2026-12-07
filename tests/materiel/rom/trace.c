@@ -143,18 +143,29 @@ static void scene_duree(const char *nom) {
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x2000 + i) = REG32(VRAM1 + i);
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x42000 + i) = REG32(TAMPON + i);
   TCR_ = 0;                                               // φ/8
-  avant = frc();
-  PTMR_ = 1;
-  for (i = 0; i < 8000000; i++) {
-    t = frc();
-    total += (u16)(t - avant);
-    avant = t;
-    if (EDSR_ & 2) break;
+  // COPR (adresse / 8 de la commande en cours) relu à chaque tour : chaque changement est rangé avec son
+  // instant (en 20H : nombre, puis paires instant, COPR), pour comparer l'avancée de la liste au VDP1 de
+  // MiSTer (outils/rapport.py)
+  {
+    u32 n = 0;
+    u16 copr, copr_av = 0xFFFF;
+    avant = frc();
+    PTMR_ = 1;
+    for (i = 0; i < 8000000; i++) {
+      t = frc();
+      total += (u16)(t - avant);
+      avant = t;
+      copr = REG16(0x25D00014);
+      if (copr != copr_av && n < 64) { REG32(BM_ETAT + 0x24 + n * 8) = total; REG32(BM_ETAT + 0x28 + n * 8) = copr; n++; copr_av = copr; }
+      if (EDSR_ & 2) break;
+    }
+    REG32(BM_ETAT + 0x20) = n;
   }
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x82000 + i) = REG32(TAMPON + i);
   REG32(BM_ETAT + 0x10) = 0x44555231;                     // "DUR1" : scène de durée
   REG32(BM_ETAT + 0x14) = total;
   REG32(BM_ETAT + 0x18) = tics_image;
+  REG32(BM_ETAT + 0x1C) = bm_tics_nominaux() * 16;        // cycles du VDP1 (2 φ) par image : norme et horloge
   REG32(BM_ETAT) = 0x4B425631;
   // PROVISOIRE : le banc de simulation sert la VRAM et le tampon sans attente, la durée du cœur réel peut
   // être plus longue ; et la mesure dépend du FRT de l'émulateur, dont le rythme est vérifié à part
@@ -162,6 +173,33 @@ static void scene_duree(const char *nom) {
   sc_modele_vdp1(nom, "VDP1 DUREE");
   REG32(BM_ETAT) = 0;
   REG32(BM_ETAT + 0x10) = 0;
+}
+
+// Lecture du tampon par le processeur pendant un tracé : 40 polygones plein écran puis un petit polygone
+// en (300, 200). Juste après l'ordre de tracé, ce point n'est pas encore tracé (le VDP1 du cœur MiSTer met
+// plus d'une image à faire les 40 premiers) ; après CEF, il l'est.
+static void lecture_pendant_trace(void) {
+  volatile u16 *c;
+  u32 i;
+  u16 avant, apres, couleur = 0x8000 | 0x1234;
+  bm_ref("VDP1 TRACE LECTURE");
+  debut_liste(0, 0, 319, 223, 0, 0);
+  for (i = 0; i < 40; i++) {
+    c = commande(4);
+    c[2] = 0x00C0; c[3] = (u16)(hasard() | 0x8000);
+    c[6] = 0; c[7] = 0; c[8] = 319; c[9] = 0; c[10] = 319; c[11] = 223; c[12] = 0; c[13] = 223;
+  }
+  c = commande(4);
+  c[2] = 0x00C0; c[3] = couleur;
+  c[6] = 298; c[7] = 198; c[8] = 302; c[9] = 198; c[10] = 302; c[11] = 202; c[12] = 298; c[13] = 202;
+  commande(0x8000);
+  REG16(TAMPON + (200 * 512 + 300) * 2) = 0;
+  PTMR_ = 1;
+  avant = REG16(TAMPON + (200 * 512 + 300) * 2);
+  for (i = 0; i < 8000000; i++) if (EDSR_ & 2) break;
+  apres = REG16(TAMPON + (200 * 512 + 300) * 2);
+  bm_verifie("POINT PAS ENCORE TRACE", 0, avant);
+  bm_verifie("POINT TRACE APRES CEF", couleur, apres);
 }
 
 void tests_trace(void) {
@@ -235,15 +273,20 @@ void tests_trace(void) {
     static const struct { const char *nom; u8 genre, n; u16 pmod, tvmr; } r[] = {
       {"V1 ROTATION POLYGONES", 2, 6, 0x00C0, 3}, {"V1 ROTATION DEFORMES 256C", 3, 5, 0x0020, 3},
       {"V1 ROTATION LIGNES", 0, 16, 0x00C0, 3}, {"V1 8 BITS DEFORMES 256C", 3, 5, 0x0020, 1},
+      // TVM = 2 : rotation en 16 bits (512 x 256) ; TVM = 4 : HDTV (16 bits, 512 x 256)
+      {"V1 ROTATION16 POLYGONES", 2, 6, 0x00C0, 2}, {"V1 ROTATION16 DEFORMES", 3, 5, 0x0028, 2},
+      {"V1 HDTV POLYGONES", 2, 6, 0x00C0, 4}, {"V1 HDTV DEFORMES", 3, 5, 0x0028, 4},
     };
     for (k = 0; k < sizeof r / sizeof r[0]; k++) {
       tvmr_mode = r[k].tvmr;
-      debut_liste(0, 0, 511, r[k].tvmr == 3 ? 511 : 255, 0, 0);
+      debut_liste(0, 0, 511, r[k].tvmr == 3 ? 511 : 255, 0, 0);   // HDTV : 512 x 256 aussi
       for (i = 0; i < r[k].n; i++) figure(r[k].genre, r[k].pmod, 0, 0, 500, r[k].tvmr == 3 ? 500 : 250);
       scene(r[k].nom);
       tvmr_mode = 0;
     }
   }
+
+  lecture_pendant_trace();
 
   // durées de tracé (V1-5)
   {
@@ -268,9 +311,11 @@ void tests_trace(void) {
         while (!(REG16(0x25F80004) & 8)) { tt = frc(); tot += (u16)(tt - av); av = tt; }
         while (REG16(0x25F80004) & 8) { tt = frc(); tot += (u16)(tt - av); av = tt; }
       }
-      // une image NTSC de 224 lignes = 263 lignes de 427 points de 4 φ = 449 204 φ, soit 56 150 tics à φ/8
+      // une image NTSC = 263 lignes de 427 points de 4 φ (449 204 φ, 56 150 tics à φ/8) ; 313 lignes en PAL,
+      // 455 points en horloge 352 (bm_tics_nominaux)
       bm_ref("SH2 FRT");
-      bm_verifie("FRT TICS PAR IMAGE A 1 %", 1, (u32)(tot / 2 >= 55589 && tot / 2 <= 56712));
+      { u32 nom_ = bm_tics_nominaux();
+        bm_verifie("FRT TICS PAR IMAGE A 1 %", 1, (u32)(tot / 2 >= nom_ - nom_ / 100 && tot / 2 <= nom_ + nom_ / 100)); }
       bm_releve("FRT TICS PAR IMAGE", tot / 2);
       tics_image = tot / 2;
     }

@@ -322,12 +322,15 @@ u32 FASTCALL Vdp2ColorRamReadLong(SH2_struct *context, u8* mem, u32 addr) {
 // qui portent donc les mêmes couleurs (manuel VDP2, figure 3.10 ; cœur MiSTer, VDP2.sv, écriture de
 // la CRAM en mode 0 ; Mednafen, vdp2.cpp, CRAM_MODE_RGB555_1024). Un indice de couleur qui dépasse
 // 1024 (décalage CRAOFA/CRAOFB, 2048 couleurs, couleur de ligne) retombe ainsi sur la même couleur.
+int g_vdp2_msg_point = -1;   // point de la rangée de l'écriture en CRAM en cours (vk_vdp2_snap.c)
+int Vdp2WritePoint(SH2_struct *ctx);   // vdp2bus.inc
 static INLINE int Vdp2ColorRamMirror(u8* mem) {
    return (Vdp2Internal.ColorMode == 0) && (mem == Vdp2ColorRam);
 }
 
 void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
    addr &= 0xFFF;
+   g_vdp2_msg_point = g_vdp2_msg_write ? Vdp2WritePoint(context) : -1;
    // printf("[VDP2] Update Coloram Byte %08X:%08X\n", addr, val);
    if (val != T2ReadByte(mem, addr)) {
      T2WriteByte(mem, addr, val);
@@ -345,6 +348,7 @@ void FASTCALL Vdp2ColorRamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 v
 
 void FASTCALL Vdp2ColorRamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) {
    addr &= 0xFFF;
+   g_vdp2_msg_point = g_vdp2_msg_write ? Vdp2WritePoint(context) : -1;
    // printf("[VDP2] Update Coloram Word %08X:%08X\n", addr, val);
    if (val != T2ReadWord(mem, addr)) {
      T2WriteWord(mem, addr, val);
@@ -362,6 +366,7 @@ void FASTCALL Vdp2ColorRamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 
 
 void FASTCALL Vdp2ColorRamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) {
    addr &= 0xFFF;
+   g_vdp2_msg_point = g_vdp2_msg_write ? Vdp2WritePoint(context) : -1;
    // printf("[VDP2] Update Coloram Long %08X:%08X\n", addr, val);
    T2WriteLong(mem, addr, val);
    if (g_vdp2_msg_write && mem == Vdp2ColorRam) g_vdp2_msg_write(1, 4, addr, val);
@@ -661,9 +666,8 @@ void Vdp2VBlankIN(void) {
    déciligne ; la déciligne 1 le baisse dans tous les cas. Écran exclusif (HRESO 4 à 7) : À FAIRE. */
 static u32 hblankEnd;
 void Vdp2HBlankIN_It(void) {
-  if (yabsys.LineCount < yabsys.VBlankLineCount) {
-    Vdp2Regs->TVSTAT |= 0x0004;
-  }
+  /* le drapeau HBLANK de TVSTAT bat aussi pendant le retour vertical (manuel du VDP2, 2 ; MiSTer) */
+  Vdp2Regs->TVSTAT |= 0x0004;
   hblankEnd = ScuNow() + 4 * ((Vdp2Regs->TVMD & 1) ? 103u : 107u);
   /* HBLANK-IN vers la SCU à chaque ligne, retour vertical compris : MiSTer (VDP2.sv, HINT à chaque
      ligne ; SCU.sv, HBL_IN compte la minuterie 0 sans condition) et Mednafen (scu.inc, SCU_SetHBVB :
@@ -709,10 +713,7 @@ void Vdp2StartVisibleLine(void) {
   /* CRAM par ligne : relevée par le fil VDP2 du rendu avec les registres de la ligne (vidcs.c,
      vk_cram_line) */
 
-  if (yabsys.LineCount < yabsys.VBlankLineCount)
-  {
-    Vdp2Regs->TVSTAT &= ~0x0004;
-  }
+  Vdp2Regs->TVSTAT &= ~0x0004;
   if (yabsys.LineCount == 1) {
     updateCyclePattern();
   }
@@ -810,6 +811,25 @@ void Vdp2SendExternalLatch(int trigger, int hcnt, int vcnt)
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Compteur H au moment de la lecture (verrou par EXTEN), d'après le VDP2 de MiSTer (VDP2.sv, HCT) : un
+   point toutes les 4 cycles du SH-2 ; HCT compte de 0 à 15AH (176H en 352 points) puis saute à 1B0H et
+   finit à 1FFH ; HCNT = HCT << 1, le bit 0 donnant la moitié du point en 640 et 704 points. Point de la
+   ligne de Kronos : repère de vdp2bus.inc (début de ligne au point 32, HBLANK au point 323 = 143H).
+   Écran exclusif (HRESO 4 à 7) : À FAIRE. */
+static u16 Vdp2HcntNow(SH2_struct *context) {
+  const int large = Vdp2Regs->TVMD & 1, haute = (Vdp2Regs->TVMD >> 1) & 1;
+  const int points = large ? 455 : 427, saut = large ? 0x176 : 0x15A;
+  u32 t, dt;
+  int d, hct;
+  if (context == NULL) return 0;
+  t = context->cycles + (u32)context->frameOff;
+  dt = t - vdp2LineStart;
+  d = (int)((dt >> 2) % (u32)points) + 32;
+  if (d >= points) d -= points;
+  hct = d <= saut ? d : d - (saut + 1) + 0x1B0;
+  return (u16)(((hct & 0x1FF) << 1) | (haute ? ((dt >> 1) & 1) : 0));
+}
+
 u8 FASTCALL Vdp2ReadByte(SH2_struct *context, u8* mem, u32 addr) {
    YuiMsg("Non supported VDP2 register byte read = %08X\n", addr);
    addr &= 0x1FF;
@@ -830,7 +850,7 @@ u16 FASTCALL Vdp2ReadWord(SH2_struct *context, u8* mem, u32 addr) {
          if (!(Vdp2Regs->EXTEN & 0x200))
          {
             // Latch HV counter on read
-            // Vdp2Regs->HCNT = (yabsys.DecilineCount * _Ygl->rwidth / DECILINE_STEP) << 1;
+            Vdp2Regs->HCNT = Vdp2HcntNow(context);
             Vdp2Regs->VCNT = Vdp2VcntNow();
             Vdp2Regs->TVSTAT |= 0x200;
          }

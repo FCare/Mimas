@@ -66,7 +66,11 @@ void bm_scene(u32 numero);               // signale la scène à capturer et la 
 void bm_fin(void);
 
 void attente_vblank(void);
-u32 bm_tics_vers_reels(u32 t);            // tics du FRT mesurés -> tics nominaux (rythme du FRT de l'émulateur corrigé)               // attend le début du prochain retour de trame
+u32 bm_tics_vers_reels(u32 t);
+u32 bm_tics_nominaux(void);
+u32 bm_phi_hz(void);          // fréquence de l'horloge du système (φ) selon la norme et l'horloge   // tics du FRT par image selon la norme et l'horloge (320 ou 352)
+void bm_attend_images(u32 n);              // attente au FRT (écran éteint)
+void sc_modele_eteint(const char *nom, const char *ref, u16 tvmd);   // scène écran éteint (DISP = 0)            // tics du FRT mesurés -> tics nominaux (rythme du FRT de l'émulateur corrigé)               // attend le début du prochain retour de trame
 void ecrit(int col, int lig, int palette, const char *texte);
 void ecrit_hex(int col, int lig, int palette, u32 v, int chiffres);
 void ecrit_dec(int col, int lig, int palette, u32 v);
@@ -80,13 +84,18 @@ void sc_tolerance(u32 t);
 void sc_modele(const char *nom, const char *ref);   // scène dont l'image attendue vient du modèle de l'hôte
 void bm_scene_sans_attente(u32 numero);
 void sc_modele_vdp1(const char *nom, const char *ref);
-void sc_modele_sim(const char *nom, const char *ref);    // attendu du VDP2 du cœur MiSTer simulé   // scène de tracé du VDP1 (état KBV1 déjà rangé)
+void sc_modele_sim(const char *nom, const char *ref);
+void sc_modele_oracle(const char *nom, const char *ref);   // attendu de l'oracle du rendu (ORA1)    // attendu du VDP2 du cœur MiSTer simulé   // scène de tracé du VDP1 (état KBV1 déjà rangé)
 void tests_trace(void);
 // Scène à modèle dont l'image change à la ligne `ligne` : à chaque image, adr[i] reçoit nouv[i] au
 // début de la ligne et anc[i] au retour vertical. adr : registre VDP2 (< 0x200), 0x100000 + décalage
 // en CRAM, sinon décalage en VRAM. Au plus 25 changements.
 void sc_modele_coupe(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv);
 // Variante à plusieurs lignes : le changement i a lieu au début de la ligne lignes[i] (croissantes).
+// Changement au milieu de la ligne `ligne`, vers le point `point` (relevé par HCNT, liste « KBL3 »).
+void sc_modele_milieu(const char *nom, const char *ref, int ligne, int point, int n, const u32 *adr, const u16 *anc, const u16 *nouv);
+// Changement par interruption de la minuterie 0 de la SCU à la ligne `ligne` (liste « KBL1 »).
+void sc_modele_it(const char *nom, const char *ref, int ligne, int n, const u32 *adr, const u16 *anc, const u16 *nouv);
 void sc_modele_coupes(const char *nom, const char *ref, int n, const u16 *lignes, const u32 *adr, const u16 *anc, const u16 *nouv);
 
 // ---- État de scène pour le modèle de référence sur l'hôte (modele/vdp2ref.c) ------------
@@ -99,8 +108,16 @@ void bm_etat_tampon(void);                 // copie le tampon de tracé du VDP1 
 void bm_etat_scene(int avec);              // avec = 1 : copie registres, CRAM et VRAM ; 0 : pas d'état pour cette scène
 void tests_cache(void);
 void tests_smpc(void);
+void tests_smpc_fin(void);   // fin du script du SMPC (CDOFF, CDON), après le CD et le SCSP
 void tests_cd(void);
 void tests_scsp(void);
-void tests_sh2(void);    // rom/sh2.c : DIVU, DMAC, FRT du SH7604   // rom/scsp.c : SCSP vu du SH-2 (mémoire du son, minuteries)     // rom/cd.c : bloc CD (commandes et réponses)   // rom/smpc.c : commandes du SMPC contre le SMPC de MiSTer simulé
+void tests_scsp_tranches(void);   // rom/scsp_tranche.c : sortie des tranches par le DSP (EFREG0)
+void tests_sh2(void);
+void tests_esclave(void);
+void tests_sauvegarde(void);
+void tests_sh2_suite(void);
+void tests_cartouche(void);
+void tests_manettes(void);     // rom/manettes.c : manettes de tous types selon le manuel    // rom/cartouche.c : cartouche du bus A selon son identifiant    // rom/sh2_suite.c : FRT, WDT, SCI, DMAC, UBC   // rom/sauvegarde.c : mémoire sauvegardée interne   // rom/esclave.c : SH-2 esclave (SSHON, SSHOFF, MINIT, SINIT)
+void tests_scu(void);    // rom/scu.c : minuteries de la SCU dans la machine    // rom/sh2.c : DIVU, DMAC, FRT du SH7604   // rom/scsp.c : SCSP vu du SH-2 (mémoire du son, minuteries)     // rom/cd.c : bloc CD (commandes et réponses)   // rom/smpc.c : commandes du SMPC contre le SMPC de MiSTer simulé
 
 #endif

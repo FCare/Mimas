@@ -20,10 +20,10 @@ def lignes(chemin):
 
 
 def cle(ligne):
-    """Ce qui désigne la vérification : nom et référence (et section) ; pour une scène, sans son
-    numéro, qui bouge quand on en ajoute. Ni le statut ni les valeurs."""
+    """Ce qui désigne la vérification : nom et référence, sans le numéro de section ou de scène, qui
+    bougent quand on en ajoute. Ni le statut ni les valeurs."""
     t = ligne.split("\t")
-    return "\t".join(t[1:3] if t[0].startswith("scène ") else t[0:3])
+    return "\t".join(t[1:3])
 
 
 def instable(ligne, libre=False):

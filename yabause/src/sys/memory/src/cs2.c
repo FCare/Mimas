@@ -348,6 +348,26 @@ void FASTCALL Cs2WriteWord(SH2_struct *context, UNUSED u8* memory, u32 addr, u16
   addr &= 0x3F; // fix me(I should really have proper mapping)
 
   switch(addr) {
+    case 0x00:
+    case 0x02:
+      // Put Sector Data par le registre de données en 16 bits (Mednafen accepte les deux largeurs ;
+      // Kronos n'acceptait que 32 bits, en 18000H)
+      if (Cs2Area->datatranstype == CDB_DATATRANSTYPE_PUTSECTOR && Cs2Area->datanumsecttrans < Cs2Area->datasectstotrans)
+      {
+        block_struct *b = Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans];
+        if (b == NULL) return;
+        if (Cs2Area->datatransoffset + 1 < sizeof(b->data)) T1WriteWord(b->data, Cs2Area->datatransoffset, val);
+        Cs2Area->cdwnum += 2;
+        Cs2Area->datatransoffset += 2;
+        if (Cs2Area->datatransoffset >= b->size)
+        {
+          Cs2Area->datatransoffset = 0;
+          Cs2Area->datanumsecttrans++;
+          if (Cs2Area->datanumsecttrans >= Cs2Area->datasectstotrans)
+            Cs2SetIRQ(CDB_HIRQ_EHST);
+        }
+      }
+      return;
     case 0x08:
     case 0x0A:
       Cs2Area->reg.HIRQ = Cs2Area->reg.HIRQ & val;
@@ -873,6 +893,18 @@ static int Cs2Exec_CMD_unit(u32 timing) {
   return 0;
 }
 
+// Temps de recherche du lecteur, modèle de Mednafen (cdb.cpp : démarrage 255 500, 12 secteurs, 26 ou 28 unités
+// par secteur parcouru vers l'avant ou l'arrière, un secteur de plus vers l'arrière ou au-delà de 150 secteurs,
+// un secteur de sous-code ; unités de 44 100 x 256 par seconde, un secteur en double vitesse = 75 264) ; sous la
+// borne du manuel matériel de Sega (accès moyen sur un tiers de course : 500 ms au plus). En microsecondes.
+static int cs2_recherche_pause;   /* commande Seek : l'état passe à PAUSE à la fin de la recherche */
+static u32 cs2_duree_recherche_us(u32 de, u32 vers) {
+  long long d = (long long)vers - (long long)(de == 0xFFFFFFFF ? 150 : de);
+  unsigned long long u = 255500ull + 12ull * 75264ull + (unsigned long long)(d < 0 ? -d : d) * (d < 0 ? 28u : 26u)
+                         + ((d < 0 || d >= 150) ? 75264ull : 0) + 75264ull;
+  return (u32)(u * 1000000ull / 11289600ull);
+}
+
 static void Cs2Exec_unit(u32 timing) {
    Cs2Area->_statuscycles += timing * 3;
    Cs2Area->_periodiccycles += timing * 3;
@@ -1016,6 +1048,12 @@ static void Cs2Exec_unit(u32 timing) {
          }
          case CDB_STAT_SEEK:
     		 {
+    			 if (cs2_recherche_pause) {   /* fin d'une commande Seek */
+    				 cs2_recherche_pause = 0;
+    				 setStatus(CDB_STAT_PAUSE);
+    				 Cs2SetTiming(0);
+    				 break;
+    			 }
     			 if (!Cs2Area->isbufferfull){
     				 setStatus(CDB_STAT_PLAY);
              Cs2Area->_periodiccycles = 0;
@@ -1176,7 +1214,7 @@ void Cs2Execute(void) {
       break;
     case 0x31:
       CDLOG("cs2\t: Command: Get CD Device Connection\n");
-      Cs2SetCDDeviceConnection();
+      Cs2GetCDDeviceConnection();   // appelait Set : la connexion relue changeait (banc matériel)
       CDLOG("cs2\t: ret: %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
       break;
     case 0x32:
@@ -1803,7 +1841,11 @@ void Cs2PlayDisc(void) {
     }
 
     CDLOG("FAD and playendFad are separated from %f µm\n", abs(nbFAD-nbplayendFAD) * 1.6);
-    Cs2Area->_periodictiming = (int)(800.0 / 37500.0 *  abs(nbFAD-nbplayendFAD) * 1.6 * 3);
+    (void)nbFAD; (void)nbplayendFAD;
+    /* temps de recherche de la position courante à la position de départ (modèle de Mednafen) */
+    Cs2Area->_periodiccycles = 0;
+    Cs2Area->_periodictiming = cs2_duree_recherche_us(current_fad, Cs2Area->FAD) * 3;
+    cs2_recherche_pause = 0;
     CDLOG("Wait %d ms\n", Cs2Area->_periodictiming);
   }
   setStatus(CDB_STAT_SEEK);      // need to be seek
@@ -1846,15 +1888,19 @@ void Cs2SeekDisc(void) {
 
      sdFAD = ((Cs2Area->reg.CR1 & 0xFF) << 16) | Cs2Area->reg.CR2;
      sdFAD = (sdFAD & 0xFFFFF);
-    setStatus(CDB_STAT_PAUSE);
-    for (i = 0; i < 99; i++){
-       u32 tfad = Cs2Area->TOC[i] & 0x00FFFFFF;
-       if (tfad >= sdFAD){
-          Cs2SetupDefaultPlayStats(i, 1);
-          Cs2Area->FAD = sdFAD;
-          break;
-       }
+    {
+      /* la recherche prend du temps : état SEEK, puis PAUSE à la fin (Cs2Exec_unit) */
+      const u32 us = cs2_duree_recherche_us(Cs2Area->FAD, sdFAD);
+      setStatus(CDB_STAT_SEEK);
+      Cs2Area->_periodiccycles = 0;
+      Cs2Area->_periodictiming = us * 3;
+      cs2_recherche_pause = 1;
     }
+    // piste qui contient le FAD demandé (la boucle d'avant prenait l'indice de la première entrée de la
+    // table au FAD supérieur ou égal, soit la piste 0 pour le début du disque : sous-code Q faux)
+    (void)i;
+    Cs2SetupDefaultPlayStats(Cs2FADToTrack(sdFAD), 1);
+    Cs2Area->FAD = sdFAD;
 	CDLOG("[CDB] Seek pos = FAD:%02X", Cs2Area->FAD );
   }
   else
@@ -2027,7 +2073,8 @@ void Cs2GetFilterRange(void) {
 
    Cs2Area->reg.CR1 = (Cs2Area->status << 8) | ((Cs2Area->filter[sfrfilternum].FAD & 0xFF0000) >> 16);
    Cs2Area->reg.CR2 = Cs2Area->filter[sfrfilternum].FAD & 0xFFFF;
-   Cs2Area->reg.CR3 = ((Cs2Area->filter[sfrfilternum].range & 0xFF0000) >> 16);
+   // numéro du filtre dans l'octet haut de CR3 (Mednafen, cdb.cpp, COMMAND_GET_FILTRANGE ; banc matériel)
+   Cs2Area->reg.CR3 = (sfrfilternum << 8) | ((Cs2Area->filter[sfrfilternum].range & 0xFF0000) >> 16);
    Cs2Area->reg.CR4 = Cs2Area->filter[sfrfilternum].range & 0xFFFF;
    Cs2SetIRQ(CDB_HIRQ_CMOK);
 }
@@ -2059,7 +2106,7 @@ void Cs2GetFilterSubheaderConditions(void) {
 
   Cs2Area->reg.CR1 = (Cs2Area->status << 8) | Cs2Area->filter[gfscfilternum].chan;
   Cs2Area->reg.CR2 = (Cs2Area->filter[gfscfilternum].smmask << 8) | Cs2Area->filter[gfscfilternum].cimask;
-  Cs2Area->reg.CR3 = Cs2Area->filter[gfscfilternum].fid;
+  Cs2Area->reg.CR3 = (gfscfilternum << 8) | Cs2Area->filter[gfscfilternum].fid;   // numéro du filtre en haut (Mednafen)
   Cs2Area->reg.CR4 = (Cs2Area->filter[gfscfilternum].smval << 8) | Cs2Area->filter[gfscfilternum].cival;
   Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_ESEL);
 }
@@ -2099,7 +2146,7 @@ void Cs2GetFilterMode(void) {
 
   Cs2Area->reg.CR1 = (Cs2Area->status << 8) | Cs2Area->filter[gfmfilternum].mode;
   Cs2Area->reg.CR2 = 0;
-  Cs2Area->reg.CR3 = 0;
+  Cs2Area->reg.CR3 = gfmfilternum << 8;   // num�ro du filtre en haut (Mednafen)
   Cs2Area->reg.CR4 = 0;
   Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_ESEL);
 }
@@ -2136,7 +2183,7 @@ void Cs2GetFilterConnection(void) {
 
    Cs2Area->reg.CR1 = (Cs2Area->status << 8);
    Cs2Area->reg.CR2 = (Cs2Area->filter[sfcfilternum].condtrue << 8) | Cs2Area->filter[sfcfilternum].condfalse;
-   Cs2Area->reg.CR3 = 0;
+   Cs2Area->reg.CR3 = sfcfilternum << 8;   // num�ro du filtre en haut (Mednafen)
    Cs2Area->reg.CR4 = 0;
 
    Cs2SetIRQ(CDB_HIRQ_CMOK);
@@ -2362,8 +2409,29 @@ void Cs2GetSectorInfo(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Recherche de FAD (55H, 56H) d'après Mednafen (cdb.cpp, COMMAND_EXEC_FADSRCH) : à partir du secteur offs de
+   la partition (FFFFH : le dernier), le secteur au plus grand FAD qui ne dépasse pas celui demandé.
+   PROVISOIRE : résultat hors des sauvegardes d'état. */
+static u16 fadsrch_pos = 0xFFFF;
+static u8 fadsrch_part;
+static u32 fadsrch_fad;
 void Cs2ExecFadSearch(void) {
-   // finish me
+   const u32 offs = Cs2Area->reg.CR2, pnum = Cs2Area->reg.CR3 >> 8;
+   const u32 sfad = ((Cs2Area->reg.CR3 & 0xFF) << 16) | Cs2Area->reg.CR4;
+   partition_struct *p;
+   u32 i, debut;
+   int trouve = 0;
+   if (pnum >= MAX_SELECTORS || (p = Cs2Area->partition + pnum)->numblocks == 0 || (offs != 0xFFFF && offs >= p->numblocks)) {
+      Cs2Area->reg.CR1 = (CDB_STAT_REJECT << 8) | (Cs2Area->reg.CR1 & 0xFF);
+      Cs2SetIRQ(CDB_HIRQ_CMOK);
+      return;
+   }
+   fadsrch_pos = 0xFFFF; fadsrch_part = (u8)pnum; fadsrch_fad = 0;
+   debut = offs == 0xFFFF ? p->numblocks - 1u : offs;
+   for (i = debut; i < p->numblocks; i++) {
+      const u32 fad = p->block[i] ? p->block[i]->FAD : 0;
+      if (fad <= sfad && fad >= fadsrch_fad + (u32)trouve) { fadsrch_pos = (u16)i; fadsrch_fad = fad; trouve = 1; }
+   }
    doCDReport(Cs2Area->status);
    Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_ESEL);
 }
@@ -2371,7 +2439,10 @@ void Cs2ExecFadSearch(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 void Cs2GetFadSearchResults(void) {
-   // finish me
+   Cs2Area->reg.CR1 = Cs2Area->status << 8;
+   Cs2Area->reg.CR2 = fadsrch_pos;
+   Cs2Area->reg.CR3 = (u16)((fadsrch_part << 8) | ((fadsrch_fad >> 16) & 0xFF));
+   Cs2Area->reg.CR4 = (u16)fadsrch_fad;
    Cs2SetIRQ(CDB_HIRQ_CMOK);
 }
 
@@ -2432,6 +2503,30 @@ static INLINE void CalcSectorOffsetNumber(u32 bufno, u32 *sectoffset, u32 *sectn
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Longueur de secteur appliquée au transfert (Mednafen, cdb.cpp : les secteurs sont gardés bruts et
+   convertis selon GetSecLen à la lecture) : Kronos les convertit au remplissage ; un secteur rangé dans une
+   autre longueur que celle demandée maintenant est relu sur le disque par son FAD et reconverti (banc
+   matériel, CD SECTEUR 2352). Les secteurs écrits par Put Sector Data (FAD < 150) restent tels quels. */
+static void Cs2ApplyGetSectLen(partition_struct *p, u32 offs, u32 num) {
+   u32 i;
+   static u8 brut[2448];   /* ReadSectorFAD écrit le secteur et son sous-code (workblock : 2448) */
+   for (i = offs; i < offs + num && i < p->numblocks; i++) {
+      block_struct *b = p->block[i];
+      s32 taille = Cs2Area->getsectsize;
+      if (b == NULL || b->size == taille || b->FAD < 150) continue;
+      if (!Cs2Area->cdi->ReadSectorFAD(b->FAD, brut)) continue;
+      switch (taille) {
+         case 2048: memcpy(b->data, brut + (brut[0xF] == 0x02 ? 24 : 16), 2048); break;
+         case 2336: memcpy(b->data, brut + 16, 2336); break;
+         case 2340: memcpy(b->data, brut + 12, 2340); break;
+         case 2352: memcpy(b->data, brut, 2352); break;
+         default: continue;
+      }
+      p->size += taille - b->size;
+      b->size = taille;
+   }
+}
+
 void Cs2GetSectorData(void)
 {
    u32 gsdsectoffset;
@@ -2461,6 +2556,7 @@ void Cs2GetSectorData(void)
    }
 
    CalcSectorOffsetNumber(gsdbufno, &gsdsectoffset, &gsdsectnum);
+   Cs2ApplyGetSectLen(Cs2Area->partition + gsdbufno, gsdsectoffset, gsdsectnum);
 
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
@@ -2472,6 +2568,10 @@ void Cs2GetSectorData(void)
    Cs2Area->datanumsecttrans = 0;
    Cs2Area->datatranssectpos = (u16)gsdsectoffset;
    Cs2Area->datasectstotrans = (u16)gsdsectnum;
+
+   // lecture par le port de données en 16 bits (comme Get Then Delete Sector Data) : sans cela la
+   // lecture rendait 0 sauf si un transfert précédent avait laissé ce type (banc matériel, CD PREMIER FAUX)
+   Cs2Area->infotranstype = 5;
 
    doCDReport(Cs2Area->status);
    Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_DRDY | CDB_HIRQ_EHST);
@@ -2557,6 +2657,7 @@ void Cs2GetThenDeleteSectorData(void)
    }
 
    CalcSectorOffsetNumber(gtdsdbufno, &gtdsdsectoffset, &gtdsdsectnum);
+   Cs2ApplyGetSectLen(Cs2Area->partition + gtdsdbufno, gtdsdsectoffset, gtdsdsectnum);
 
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
@@ -3697,7 +3798,7 @@ int Cs2ReadFileSystem(filter_struct * curfilter, u32 fid, int isoffset)
 
       if (workbuffer[0] == 0)
       {
-         Cs2Area->numfiles = i;
+         Cs2Area->numfiles = i + 1;   // nombre d'entrées lues (« . » et « .. » compris)
          break;
       }
    }
@@ -3774,7 +3875,7 @@ int Cs2ReadFileSystem(filter_struct * curfilter, u32 fid, int isoffset)
          }
          else
          {
-            Cs2Area->numfiles = i;
+            Cs2Area->numfiles = i + 1;   // nombre d'entrées lues (« . » et « .. » compris)
             break;
          }
       }

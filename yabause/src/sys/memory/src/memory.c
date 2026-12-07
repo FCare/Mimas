@@ -521,18 +521,21 @@ static u8 FASTCALL BupRamMemoryReadByte(SH2_struct *context, UNUSED u8* memory, 
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Mémoire sauvegardée : un octet par mot de 16 bits, dans l'octet bas ; l'octet haut se relit FFH, une
+   écriture de mot range son octet bas, un accès de 32 bits passe en deux mots (Mednafen, ss.cpp ; le
+   cœur MiSTer range aussi la donnée dans l'octet bas ; banc matériel, rom/sauvegarde.c). Avant : le mot
+   relu portait l'octet en haut, l'écriture de mot rangeait l'octet haut, et la lecture de 32 bits
+   rendait 0 ou 1 (« || »). */
 static u16 FASTCALL BupRamMemoryReadWord(SH2_struct *context, UNUSED u8* memory, USED_IF_DEBUG u32 addr)
 {
-   // LOG("bup\t: BackupRam read word - %08X\n", addr);
-   return (BupRamMemoryReadByte(context, memory, addr | 0x1) << 8);
+   return (u16)(0xFF00 | BupRamMemoryReadByte(context, memory, addr | 0x1));
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 static u32 FASTCALL BupRamMemoryReadLong(SH2_struct *context, UNUSED u8* memory, USED_IF_DEBUG u32 addr)
 {
-   // LOG("bup\t: BackupRam read long - %08X\n", addr);
-   return ((BupRamMemoryReadByte(context, memory, addr | 0x1) << 8) || (BupRamMemoryReadByte(context, memory, addr | 0x3) << 16));
+   return ((u32)BupRamMemoryReadWord(context, memory, addr) << 16) | BupRamMemoryReadWord(context, memory, addr + 2);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -565,17 +568,15 @@ static void FASTCALL BupRamMemoryWriteByte(SH2_struct *context, UNUSED u8* memor
 
 static void FASTCALL BupRamMemoryWriteWord(SH2_struct *context, UNUSED u8* memory, USED_IF_DEBUG u32 addr, UNUSED u16 val)
 {
-   // LOG("bup\t: BackupRam write word - %08X %x\n", addr, val);
-   BupRamMemoryWriteByte(context, memory, addr | 0x1, (val>>8) & 0xFF);
+   BupRamMemoryWriteByte(context, memory, addr | 0x1, val & 0xFF);   // octet bas du mot (voir plus haut)
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
 static void FASTCALL BupRamMemoryWriteLong(SH2_struct *context, UNUSED u8* memory, USED_IF_DEBUG u32 addr, UNUSED u32 val)
 {
-   // LOG("bup\t: BackupRam write long - %08X %x\n", addr, val);
-   BupRamMemoryWriteByte(context, memory, addr | 0x1, (val>>8) & 0xFF);
-   BupRamMemoryWriteByte(context, memory, addr | 0x3, (val>>24) & 0xFF);
+   BupRamMemoryWriteByte(context, memory, addr | 0x1, (val>>16) & 0xFF);   // mot haut à l'adresse
+   BupRamMemoryWriteByte(context, memory, addr | 0x3, val & 0xFF);         // mot bas à l'adresse + 2
 }
 
 //////////////////////////////////////////////////////////////////////////////
