@@ -10,7 +10,8 @@
 - Pas d'authentification simulée : la carte est présente ou non (option), comme sur la console.
 - La ROM de la carte (512 Ko) ne sert qu'au lecteur Video CD intégré, que la commande E2H copie
   dans le tampon du bloc CD. Si elle est fournie, c'est le vrai lecteur Sega qui tourne ; sinon,
-  notre propre lecteur (à écrire). Les jeux n'en ont pas besoin.
+  notre propre lecteur (`lecteur-vcd/`, libre : Francois veut pouvoir le distribuer avec Kronos).
+  Les jeux n'en ont pas besoin.
 
 ## Ce qui est fait
 
@@ -27,6 +28,13 @@
 Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sortie d'erreur),
 `KRONOS_MPEG_DUMP=<dossier>` (une image affichée sur `KRONOS_MPEG_DUMP_PAS`, 30 par défaut, en PPM).
 
+## Lecteur Video CD de Kronos (sans ROM de carte)
+
+ROM libre servie par `mpeg_carte.c` quand aucune ROM n'est fournie (`lecteur-vcd/`, voir son
+`LISEZMOI.md`) : en-tête, module appelé par le lecteur CD du BIOS (reconnaît le Video CD, charge le
+lecteur) et lecteur (liste des pistes, lecture, pause, pistes suivante et précédente, arrêt). Le bloc
+de sécurité et les codes de zone sont recopiés du BIOS de l'utilisateur : rien de Sega dans Kronos.
+
 ## PROVISOIRE (non mesuré sur console)
 
 - Intervalle de la carte : un par VSYNC, juste après la fin d'image du VDP2 (VBLANK-IN).
@@ -41,6 +49,9 @@ Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sor
 - Conversion YCbCr vers RVB : BT.601, plage réduite, en entiers (298, 409, 100, 208, 516).
 - Version renvoyée par Get Hardware Info après E0H : 1 (code de la carte version 1, toutes les
   cartes connues sauf MK-80310).
+- Pause (96H) en lecture synchronisée : le son s'arrête avec l'image sans rien consommer.
+- Lecteur de Kronos : interface du lecteur CD du BIOS (appels du module, octet de GBR) relevée sur
+  le BIOS v1.01 seulement.
 - Fondu : octet bas du gain = luminance, octet haut = chrominance (ordre des octets de CR2 non
   vérifié).
 
@@ -48,7 +59,7 @@ Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sor
 
 - A7H-AAH (copies d'images et de secteurs, mode tampon de secteurs), image fixe : rejetées.
 - Interpolation et flou (A4H) ; recherche d'image (« picture search »).
-- Lecteur Video CD maison (quand pas de ROM).
+- Lecteur Video CD de Kronos : contrôle de lecture (PSD), points d'entrée (voir `lecteur-vcd/LISEZMOI.md`).
 
 ## Vérifications
 

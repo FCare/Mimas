@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cs2.h"
+#include "memory.h"
 #include "mpeg_carte.h"
 #include "mpeg_dec.h"
 #include "savestate.h"
@@ -168,6 +169,7 @@ static struct {
 } C;
 
 static u8 *rom;                  /* ROM de la carte (512 Ko), facultative */
+static u8 *rom_kronos(void);     /* ROM du lecteur Video CD de Kronos (sans ROM fournie) */
 static MpegSortie sortie;
 static int journal = -1;
 
@@ -614,6 +616,9 @@ static void son_intervalle(void) {
    u32 par_champ_num = yabsys.IsPal ? 50 : 5994;     /* champs par seconde (x100 en NTSC) */
    if (C.etat[P_SON] == E_TRNS) alimente(P_SON);
    if (!C.son_demarre) return;
+   /* pause (96H) en lecture synchronisée : le son s'arrête avec l'image, sans rien consommer, pour
+      repartir ensemble. PROVISOIRE : le guide ne dit pas ce que fait le son pendant la pause. */
+   if ((C.jeu & J_SYNC) && !(C.mode & MO_NPAUSE) && C.premier) return;
    C.stat_a |= SA_DEC;
    if (yabsys.IsPal) { C.son_frac += freq; n = C.son_frac / 50; C.son_frac %= 50; }
    else { C.son_frac += freq * 100; n = C.son_frac / par_champ_num; C.son_frac %= par_champ_num; }
@@ -1180,6 +1185,7 @@ static void cmd_e2(void) {
    u32 nb = Cs2Area->reg.CR4, page, pages = 0;
    int plein = 0;
    if (!C.version || C.active || f >= MAX_SELECTORS || offset > 0x7FF || offset + nb > 0x800) { rejet(); return; }
+   if (!rom) rom = rom_kronos();
    if (!rom) { LOG("E2 : pas de ROM de carte, rien à lire\n"); rejet(); return; }
    doCDReportExterne();
    Cs2LeveIRQ(HIRQ_CMOK);
@@ -1296,6 +1302,42 @@ const MpegSortie *MpegCarteSortie(void) {
 
 int MpegCartePresente(void) { return C.presente; }
 u8 MpegCarteVersion(void) { return C.version; }
+
+/* ROM du lecteur Video CD de Kronos (lecteur-vcd/, GPL), servie quand aucune ROM de carte n'est
+   fournie. Le bloc de sécurité et les codes de zone que le BIOS exige dans l'en-tête (pages 0 et 1)
+   ne sont pas dans Kronos : ils sont recopiés du BIOS de l'utilisateur, qui les contient tels quels
+   (v1.01 : sécurité en 6200H, codes de zone en 6F00H). Repérés par leurs textes : « PRODUCED BY » à
+   66CH du début du bloc de sécurité (long de D00H), « For JAPAN. » etc. 4 octets après le début de
+   chaque code de zone (32 octets). PROVISOIRE : vérifié sur le BIOS v1.01 seulement. */
+#include "lecteur_vcd_rom.h"
+static int bios_cherche(const char *t, u32 depuis) {
+   u32 n = (u32)strlen(t), a, k;
+   for (a = depuis; a + n <= 0x80000; a++) {
+      for (k = 0; k < n && T2ReadByte(BiosRom, a + k) == (u8)t[k]; k++) {}
+      if (k == n) return (int)a;
+   }
+   return -1;
+}
+static u8 *rom_kronos(void) {
+   static const char *const zones[4] = { "For JAPAN.", "For TAIWAN", "For USA", "For EUROPE." };
+   int sec, z, i;
+   u8 *r;
+   if (!BiosRom) return NULL;
+   sec = bios_cherche("PRODUCED BY", 0);
+   if (sec < 0x66C) { LOG("ROM du lecteur de Kronos : bloc de sécurité introuvable dans le BIOS\n"); return NULL; }
+   sec -= 0x66C;
+   r = (u8 *)calloc(0x80000, 1);
+   if (!r) return NULL;
+   memcpy(r + 0x5000, lecteur_vcd_rom, sizeof(lecteur_vcd_rom));
+   for (i = 0; i < 0xD00; i++) r[0x5100 + i] = T2ReadByte(BiosRom, (u32)sec + i);
+   for (z = 0; z < 4; z++) {
+      int a = bios_cherche(zones[z], (u32)sec);
+      if (a < 4) { LOG("ROM du lecteur de Kronos : code de zone absent du BIOS (%s)\n", zones[z]); free(r); return NULL; }
+      for (i = 0; i < 32; i++) r[0x5E00 + z * 32 + i] = T2ReadByte(BiosRom, (u32)a - 4 + i);
+   }
+   LOG("ROM du lecteur Video CD de Kronos (sécurité du BIOS en %05XH)\n", sec);
+   return r;
+}
 
 void MpegCarteInit(int presente, const char *chemin_rom) {
    memset(&C, 0, sizeof(C));

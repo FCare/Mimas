@@ -883,8 +883,15 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   recherche, comme Mednafen ; section `CS2` version 2). Sans carte : 6 jeux de référence identiques,
   NiGHTS et Virtua Fighter 2 décalés dans le temps (temps des chargements), même niveau ; banc
   matériel sans écart nouveau ; sauvegarde prise pendant une recherche : 600 images identiques.
+- Lecteur Video CD de Kronos (branche `lecteur-vcd`, 7 décembre) : ROM libre servie sans ROM de
+  carte (`lecteur-vcd/`) ; le BIOS la lance sur un Video CD ; lecture, pause, pistes, arrêt, liste.
+  Sécurité et codes de zone recopiés du BIOS de l'utilisateur. PROVISOIRE : BIOS v1.01 seul vérifié ;
+  son arrêté pendant la pause de la carte.
+- Fichiers .cue à un seul fichier pour plusieurs pistes (`cdbase.c`, `cd-libretro.c`) : les temps
+  d'INDEX s'additionnaient d'une piste à l'autre (table des matières fausse après la piste 2) ;
+  corrigé (temps comptés depuis le début du fichier, PREGAP ajoutés).
 - À FAIRE : A7H-AAH (images fixes, tampon de secteurs), interpolation et flou, recherche d'image,
-  lecteur Video CD maison (sans ROM).
+  contrôle de lecture des Video CD (PSD) dans notre lecteur.
 
 ## En cours
 
