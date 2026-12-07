@@ -162,8 +162,8 @@ target_include_directories(kronos_libretro PRIVATE
   ${SRC}/sys/bios/include ${SRC}/sys/vdp1/include ${SRC}/sys/vdp2/include ${SRC}/sys/sh2/include
   ${SRC}/sys/memory/include ${SRC}/sys/state/include ${KRONOS_GIT_INFO_DIR} ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
   ${SRC}/core/sh2/sh2_kronos/include ${SRC}/core/video ${SRC}/core/video/vulkan
-  ${SRC}/core/peripheral/common ${SRC}/core/net ${SRC}/core/net/linux ${SRC}/core/m68k ${SRC}/core/osd/include
-  ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads ${SRC}/ctrl/threads/linux
+  ${SRC}/core/peripheral/common ${SRC}/core/net ${SRC}/core/m68k ${SRC}/core/osd/include
+  ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads
   ${RETRO}/include ${MUSASHI} ${CHDR}/src ${LZMA}/C ${CHDR}/deps/crypto ${FLAC}/include ${FLAC}/src/libFLAC/include ${ZLIB})
 
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
