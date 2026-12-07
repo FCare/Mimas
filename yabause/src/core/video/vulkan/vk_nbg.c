@@ -44,7 +44,6 @@
 extern Ygl* _Ygl;
 extern u8* vk_Vdp2RamSnap;          /* VRAM du fil VDP2 (vk_vdp2_snap.c) */
 extern Vdp2 vk_Vdp2LinesSnap[270];  /* registres par ligne du fil VDP2 */
-extern int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);  /* vidcs.c */
 extern u32 vk_cap_win[2][512], vk_cap_lcraw[512], vk_cap_bkraw[512];  /* vidcs.c : fenêtres et mot de couleur de ligne relevés par rangée */
 
 #define NBG_ROW 192u                 /* mots par ligne : 144 registres, 4 de drapeaux, 32 de rotation, fenêtres, couleur de ligne */
@@ -987,9 +986,27 @@ static void nbg_flags(const Vdp2* r, uint32_t out[4]) {
     if (char_access) f |= 1;
     if (ptn_access) f |= 2;
     if (char_access && ptn_access) {
-      /* NBG0 et NBG1 : pas de contrainte si le nom de motif est lu en T0 */
+      /* Motifs lus hors de la fenêtre que le manuel autorise après le nom de motif : plan décalé de
+         8 points, premier motif perdu (règle de Kronos, confirmée par MiSTer simulé sur Akumajou
+         Dracula X et Sonic R ; oracle : penalite_cycles). NBG0 et NBG1 : pas de contrainte si le nom
+         de motif est lu en T0. Haute résolution d'après le TVMD de la ligne (et non _Ygl->rwidth,
+         en retard d'une image au changement de résolution). */
       const int free_t0 = (n < 2) && (ptn_access & 1);
-      if (!free_t0 && Vdp2CheckCharAccessPenalty(char_access, ptn_access) != 0) f |= 4;
+      int pen = 0;
+      if (!free_t0) {
+        if (r->TVMD & 2) {
+          static const int fen[4] = {0x07, 0x0E, 0x0D, 0x0B};
+          pen = 1;
+          for (int t = 0; t < 4; ++t)
+            if (((ptn_access >> t) & 1) && (char_access & fen[t])) { pen = char_access < ptn_access; break; }
+        } else {
+          static const int fen[8] = {0xF7, 0xEF, 0xCF, 0x8F, 0x0F, 0x0E, 0x0C, 0x08};
+          pen = 1;
+          for (int t = 0; t < 8; ++t)
+            if (((ptn_access >> t) & 1) && (char_access & fen[t])) { pen = 0; break; }
+        }
+      }
+      if (pen) f |= 4;
     }
     out[n] = f;
   }
