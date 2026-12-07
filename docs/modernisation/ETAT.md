@@ -901,6 +901,14 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
 - À FAIRE : A7H-AAH (images fixes, tampon de secteurs), interpolation et flou, recherche d'image,
   son et listes de lecture des Photo CD Portfolio dans notre lecteur.
 
+## Code mort (branche `nettoyage-code-mort`, 7 décembre 2026, non fusionnée)
+
+Analyse reproductible `outils/code-mort/analyse.sh` (compilateur, gc-sections, cppcheck,
+clang-tidy) et neuf lots de retraits, un commit chacun : environ 14 900 lignes de Kronos et
+549 600 lignes de bibliothèques tierces jamais compilées. Images, son, bancs, banc matériel et
+sauvegardes d'état identiques. Détail, ce qui est gardé et pourquoi : `CODE_MORT.md`. À décider par
+Francois : netlink/modem japonais, ancien moteur de voix du SCSP, cdbase.c, misc-include-cleaner.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

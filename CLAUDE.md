@@ -64,6 +64,7 @@ tests/console.sh [copie]                              # toute la console en un a
 tests/materiel/lancer.sh [--pal] [copie]              # banc matériel (5 min, --tout pour NTSC et PAL) : disque de test qui vérifie toute la console vue du SH-2 contre la doc Sega ; à relancer après tout changement du matériel émulé
 ORACLE=1 tests/materiel/lancer.sh                    # idem, chaque image aussi rendue par l'oracle logiciel et comparée au point près à Vulkan (docs/RENDU_ORACLE.md)
 tests/oracle/jeux.sh <sortie> [images] [pas] -- "<jeu>"...  # oracle contre Vulkan sur des jeux ; tests/oracle/lancer.sh : oracle contre MiSTer simulé sur les scènes du banc
+outils/code-mort/analyse.sh <sortie hors dépôt>          # code mort : -Wunused*, gc-sections, sources jamais compilées, cppcheck, clang-tidy (docs/modernisation/CODE_MORT.md)
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
 make -C yabause/src/libretro
