@@ -115,6 +115,15 @@ void principal(void) {
   // sous-en-tête ou au code de fin du système, secteurs effacés une fois pris, VBV et images vidés
   // au départ
   commande(0x9A07, 0x0001, 0x0027, 0x0000);
+  // relecture (9BH, connexion en cours) et du flux (9EH) : mêmes champs que réglés (guide 8.2.2, CDC_MpGetCon
+  // et CDC_MpGetStm rendent ce que CDC_MpSetCon et CDC_MpSetStm ont posé)
+  commande(0x9B00, 0, 0, 0);
+  bm_verifie("CONNEXION RELUE (9B) SON", 0x07, r[0] & 0xFF);
+  bm_verifie("CONNEXION RELUE (9B) PART SON", 0x0001, r[1]);
+  bm_verifie("CONNEXION RELUE (9B) VIDEO", 0x27, r[2] & 0xFF);
+  bm_verifie("CONNEXION RELUE (9B) PART VID", 0x0000, r[3]);
+  commande(0x9E00, 0, 0, 0);
+  bm_verifie("FLUX RELU (9E)", 0, (u32)((r[0] & 0xFF) | r[1] | (r[2] & 0xFF) | r[3]));
   commande(0xA000, 0x0100, 0, 0);                 // affichage allumé
 
   // VDP2 : écran externe à la place de NBG1, sous le texte (NBG0 en priorité 7, NBG1 en 5)
@@ -179,6 +188,21 @@ void principal(void) {
   bm_releve("CODE TEMPOREL FIN", ((u32)r[2] << 16) | r[3]);
   commande(0x9900, 0, 0, 0);
   bm_releve("PTS SON", ((u32)r[2] << 16) | r[3]);
+  // connexion et flux « suivants » (CR3 bit 8 : 1) : réglés puis relus, à la fin (ils serviraient au
+  // changement de flux)
+  commande(0x9A03, 0x0102, 0x0105, 0x0304);
+  commande(0x9B00, 0, 0x0100, 0);
+  bm_verifie("CONNEXION SUIVANTE RELUE", 0x03010205u,
+             ((u32)(r[0] & 0xFF) << 24) | ((u32)r[1] << 8) | (r[2] & 0xFF));
+  bm_verifie("CONNEXION SUIVANTE PART VID", 0x0304, r[3]);
+  // flux : mode 11H (numéro de flux et canal pris), numéro au plus 31 pour le son, 15 pour la vidéo ;
+  // relus : numéro et canal (le mode relu ne garde que ses bits d'état)
+  commande(0x9D11, 0x0506, 0x0111, 0x0304);
+  commande(0x9E00, 0, 0x0100, 0);
+  bm_verifie("FLUX SUIVANT SON RELU", 0x0506, r[1]);
+  bm_verifie("FLUX SUIVANT VIDEO RELU", 0x0304, r[3]);
+  commande(0x9B00, 0, 0, 0);
+  bm_verifie("CONNEXION EN COURS INTACTE", 0x07, r[0] & 0xFF);
   for (i = 0; i < 30; i++) attente_vblank();
   bm_fin();
 }

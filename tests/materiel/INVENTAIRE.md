@@ -12,14 +12,14 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 | Chapitre | État | Reste |
 |---|---|---|
 | 2 CPU, jeu d'instructions | fait (banc à part `tests/sh2`) | |
-| 2.5.2, 14 Veille (SLEEP, mode veille, arrêt de modules SBYCR) | fait (`rom/sh7604.c` : SLEEP réveillé par le FRT, MSTP1, veille profonde réveillée par la NMI) | MSTP du DMAC, du multiplieur et du diviseur (« à poser module arrêté » : sans effet visible) |
+| 2.5.2, 14 Veille (SLEEP, mode veille, arrêt de modules SBYCR) | fait (`rom/sh7604.c` : SLEEP réveillé par le FRT, MSTP1, MSTP4, veille profonde réveillée par la NMI) | MSTP du multiplieur et du diviseur (« à poser module arrêté », effet non défini) |
 | 3.4 Maître et esclave | fait (`rom/esclave.c`) | |
 | 4 Exceptions : remises à zéro, erreurs d'adresse, interruptions, TRAPA, instructions illégales et en créneau | fait (`rom/sh7604.c` : vecteurs 4, 6, 9, 10, TRAPA, PC et SR empilés) | remises à zéro : relanceraient la console |
 | 5 INTC : IPRA, IPRB, VCRA à VCRD, VCRWDT, ICR, NMI | fait (diviseur, FRT, WDT par VCRWDT, fin de DMA par VCRDMA0 et 1, ICR, NMI par le SMPC) | SCI (hors du banc) |
 | 6 UBC (points d'arrêt) | hors du banc (décision de Francois) | |
-| 7 BSC (contrôleur de bus) | fait (BCR1 MASTER, valeurs du BIOS relevées, clé A55AH, compteur de rafraîchissement RTCNT et CMF) | interruption CMIE |
+| 7 BSC (contrôleur de bus) | fait (BCR1 MASTER, valeurs du BIOS relevées, clé A55AH, compteur de rafraîchissement RTCNT, CMF et interruption CMIE) | |
 | 8 Cache | fait (`rom/cache.c`) | coût d'un défaut (sans attendu) |
-| 9 DMAC | fait (toutes les tailles, adresses croissantes, décroissantes et fixes, deux voies en priorité fixe, interruptions de fin, erreur d'adresse) | DREQ externe (aucune source connue dans la Saturn, non joué) ; priorité tournante (relecture de PR seulement) |
+| 9 DMAC | fait (toutes les tailles, adresses croissantes, décroissantes et fixes, deux voies en priorité fixe, interruptions de fin, erreur d'adresse) | DREQ externe (aucune source connue dans la Saturn, non joué) |
 | 10 Diviseur | fait | |
 | 11 FRT | fait (comparaisons A et B, CCLRA, débordement, capture) | |
 | 12 WDT | fait (intervalle, chien de garde : WOVF, interruption par VCRWDT) | remise à zéro par RSTE : relancerait la console |
@@ -56,7 +56,7 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 |---|---|
 | 00-03, 06, 10, 11, 30, 40-48, 50, 51, 61, 63, 65, 66, 70, 73-75 | fait (`rom/cd.c`) |
 | 04 Initialize, 05 Open Tray, 12 Scan, 20 Get Subcode Q/RW, 31 et 32 (connexion, dernière destination), 52 à 56 (taille, informations de secteur, recherche de FAD), 60 Set Sector Length, 62 Delete Sector Data, 64 Put Sector Data, 67 Get Copy Error, 71 Read Directory, 72 Get File System Scope, E0 à E2 (authentification) | manque |
-| 9x carte MPEG | invisible sans la carte |
+| 90H-A6H carte MPEG | fait (`tests/mpeg`, dans `tests/console.sh` : mise en route, connexions et flux relus, lecture d'une vidéo, drapeaux, états, taille, fin) ; A7H-AAH (copies d'images et de secteurs) : non émulées par Kronos, formats à reprendre de la rétro-ingénierie de la carte |
 | Lecture de pistes audio vers le SCSP | fait (piste 3 audio, entrée EXTS) |
 
 ## SCSP (ST-077)
@@ -73,4 +73,4 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 
 Couverts en détail (`COUVERTURE.md`, plusieurs centaines de scènes). Restent : les cas que le manuel interdit
 (VDP1 : tailles nulles, coordonnées hors limites, sans attendu), le moniteur exclusif (laissé de côté par
-Francois), le verrou externe des compteurs (pistolet), une partie des durées de tracé du VDP1.
+Francois), le verrou externe des compteurs (pistolet), les durées de tracé du VDP1 sont couvertes par 24 scènes (`rom/trace.c` : polygones, lignes, polylignes, sprites de tous modes de couleur, calculs de couleur, maillage, HSS, MSB, agrandis, déformés, découpes et pré-découpe) contre le VDP1 de MiSTer simulé, avec l'avancée de COPR.

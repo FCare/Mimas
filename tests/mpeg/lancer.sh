@@ -19,7 +19,15 @@ VERROU=(kronos-verrou); [ -n "${KRONOS_SANS_VERROU:-}" ] && VERROU=()
 KRONOS_RTC=915148800 KRONOS_MPEG_CARTE=1 KRONOS_WAV="$sortie/demo.wav" "${VERROU[@]}" "$depot/build/frontend/kronos-run" \
   --core "$depot/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" --disc "$sortie/mpeg.cue" \
   --frames 3000 --banc "$sortie/res" "${opts[@]}" > "$sortie/run.log" 2>&1 || true
-python3 "$depot/tests/materiel/outils/rapport.py" "$sortie/res.bin"
+python3 "$depot/tests/materiel/outils/rapport.py" "$sortie/res.bin" --tsv "$sortie/res.tsv"
+# référence : tests/mpeg/reference/resultats.tsv (MPEG_ENREGISTRER=1 l'écrit) ; code 1 si différent
+ref="$ici/reference/resultats.tsv"
+code=0
+if [ -n "${MPEG_ENREGISTRER:-}" ]; then
+  mkdir -p "$ici/reference"; python3 "$depot/tests/materiel/outils/reference.py" enregistrer "$sortie/res.tsv" "$ref"
+elif [ -f "$ref" ]; then
+  python3 "$depot/tests/materiel/outils/reference.py" comparer "$sortie/res.tsv" "$ref" || code=1
+fi
 if [ "$video" = "--video" ]; then
   mkdir -p "$sortie/seq"; rm -f "$sortie"/seq/*.ppm
   n=0; for f in $(ls "$sortie"/v.*.ppm | sort -t. -k2 -n); do ln -sf "$f" "$sortie/seq/$(printf %05d $n).ppm"; n=$((n + 1)); done
@@ -27,3 +35,4 @@ if [ "$video" = "--video" ]; then
     -vf "scale=640:448:flags=neighbor" -c:v libx264 -pix_fmt yuv420p -crf 18 -c:a aac -b:a 192k "$sortie/demo.mp4"
   echo "Vidéo : $sortie/demo.mp4"
 fi
+exit $code

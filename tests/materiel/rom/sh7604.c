@@ -229,6 +229,26 @@ static void intc(void) {
   bm_verifie("INTC FIN DMA VOIE 0 D'ABORD", 1, it_dma0);
   bm_verifie("INTC FIN DMA VOIE 1 ENSUITE", 2, it_dma1);
   chcr_zero(0); chcr_zero(1); DMAOR = 0;
+  // priorité : la voie 0 copie s vers d, la voie 1 relit sans cesse d[63] (dernier mot écrit par la voie 0)
+  // vers e. Priorité fixe : la voie 0 finit avant que la voie 1 ne commence, e ne contient que s[63] ;
+  // priorité tournante (PR = 1) : les voies passent tour à tour unité par unité (manuel 9.3.4), d[63] n'est
+  // écrit qu'au dernier tour, e ne contient presque que l'ancienne valeur.
+  {
+    u32 pr, n63;
+    for (pr = 0; pr < 2; pr++) {
+      for (i = 0; i < 64; i++) { d[i] = 0; d[64 + i] = 0; }
+      SAR(0) = (u32)s; DAR(0) = (u32)d; TCRD(0) = 64;
+      SAR(1) = (u32)(d + 63); DAR(1) = (u32)(d + 64); TCRD(1) = 64;
+      CHCR(1) = (1u << 14) | (0u << 12) | (2u << 10) | (1u << 9) | 1u;
+      CHCR(0) = (1u << 14) | (1u << 12) | (2u << 10) | (1u << 9) | 1u;
+      DMAOR = pr ? 0x9 : 0x1;
+      for (i = 0; i < 100000 && !((CHCR(0) & 2) && (CHCR(1) & 2)); i++) {}
+      for (n63 = 0, i = 0; i < 64; i++) n63 += d[64 + i] == 0x5A000000u + 63;
+      if (pr == 0) bm_verifie("DMAC PRIORITE FIXE", 64, n63);
+      else { bm_verifie("DMAC PRIORITE TOURNANTE", 1, (u32)(n63 <= 2)); bm_releve("DMAC TOURNANTE : NOUVELLES", n63); }
+      chcr_zero(0); chcr_zero(1); DMAOR = 0;
+    }
+  }
   // ICR : NMIE (bit 8, front de la NMI) et VECMD (bit 0) en lecture-écriture ; NMIL (bit 15) suit la
   // broche (relevé)
   ICR = (u16)((icr & ~0x0101u) | 0x0100u);
@@ -271,6 +291,18 @@ static void dmac(void) {
   chcr_zero(1);
   // DE à 1 avec TE à 1 : pas de nouveau transfert tant que TE n'est pas effacé (manuel 9.3.1)
   DMAOR = 0;
+  // MSTP4 (SBYCR bit 4) : horloge du DMAC coupée, le transfert attend ; repart en l'effaçant (manuel 14.2.1)
+  for (i = 0; i < 32; i++) d32[i] = 0;
+  SBYCR = 0x10;
+  SAR(1) = (u32)s32; DAR(1) = (u32)d32; TCRD(1) = 32;
+  CHCR(1) = (1u << 14) | (1u << 12) | (2u << 10) | (1u << 9) | 1u;
+  DMAOR = 1;
+  for (i = 0; i < 20000; i++) __asm__ volatile("nop");
+  bm_verifie("MSTP4 : DMAC A L'ARRET", 32, TCRD(1));
+  SBYCR = 0;
+  for (i = 0; i < 100000 && !(CHCR(1) & 2); i++) {}
+  bm_verifie("MSTP4 LEVE : DMAC REPART", 0, TCRD(1));
+  chcr_zero(1); DMAOR = 0;
   // DMAOR : PR (bit 3) en lecture-écriture, DME (bit 0)
   DMAOR = 0x9;
   bm_verifie("DMAC DMAOR PR DME RELUS", 0x9, DMAOR & 0xF);
@@ -278,6 +310,11 @@ static void dmac(void) {
 }
 
 // ---- BSC : clé d'écriture, compteur de rafraîchissement -------------------------------------------------
+static volatile u32 it_cmi;
+static void __attribute__((interrupt_handler)) gest_cmi(void) {
+  it_cmi++;
+  (void)RTCSR; RTCSR = 0xA55A0000u | (RTCSR & 0x7F);            // CMF à 0, CMIE gardé
+}
 static void bsc(void) {
   u32 bcr1 = BCR1, bcr2 = BCR2, wcr = WCR, mcr = MCR, rtcsr = RTCSR, rtcor = RTCOR, a, b, i;
   bm_ref("SH7604 7");
@@ -301,6 +338,24 @@ static void bsc(void) {
   for (i = 0; i < 200000 && !(RTCSR & 0x80); i++) {}
   bm_verifie("BSC RTCSR CMF", 0x80, ((rtcsr >> 3) & 7) ? RTCSR & 0x80 : 0x80);
   RTCSR = 0xA55A0000u | (rtcsr & 0x7F);
+  // CMIE (bit 6 de RTCSR) : interruption de comparaison par le vecteur BCMV de VCRWDT (bits 6-0), au
+  // niveau du WDT (IPRA bits 7-4) (manuel 5.3.6 et 7.2.6)
+  if ((rtcsr >> 3) & 7) {
+    volatile u32 *vbr = (volatile u32 *)lit_vbr();
+    u32 anc = vbr[0x66], ipra = IPRA, vcrwdt = VCRWDT, sr = lit_sr();
+    vbr[0x66] = (u32)gest_cmi;
+    VCRWDT = (u16)((vcrwdt & 0x7F00) | 0x66);
+    IPRA = (u16)((ipra & ~0x00F0u) | (5u << 4));
+    it_cmi = 0;
+    (void)RTCSR; RTCSR = 0xA55A0000u | (rtcsr & 0x38) | 0x40;
+    ecrit_sr((sr & ~0xF0u) | 0x40u);
+    for (i = 0; i < 400000 && !it_cmi; i++) __asm__ volatile("nop");
+    ecrit_sr((sr & ~0xF0u) | 0xF0u);
+    RTCSR = 0xA55A0000u | (rtcsr & 0x7F);
+    bm_verifie("BSC CMIE INTERRUPTION", 1, (u32)(it_cmi != 0));
+    IPRA = (u16)ipra; VCRWDT = (u16)vcrwdt; vbr[0x66] = anc;
+    ecrit_sr(sr);
+  }
 }
 
 // ---- Veille ----------------------------------------------------------------------------------------------

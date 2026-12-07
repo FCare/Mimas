@@ -296,6 +296,15 @@ void tests_trace(void) {
       {"D LIGNES", 0, 60, 0x00C0, 0, 0, 319, 223}, {"D SPRITES NORMAUX", 6, 30, 0x0028, 0, 0, 250, 160},
       {"D AGRANDIS", 4, 10, 0x0028, 0, 0, 319, 223}, {"D DEFORMES", 3, 10, 0x0028, 0, 0, 319, 223},
       {"D DEFORMES 16 COULEURS", 3, 10, 0x0000, 0, 0, 319, 223},
+      // modes de couleur, calculs de couleur (lecture du tampon), maillage, HSS, MSB, découpes
+      {"D SPRITES TABLE 16 COUL", 6, 30, 0x0008, 0, 0, 250, 160}, {"D SPRITES 64 COULEURS", 6, 30, 0x0010, 0, 0, 250, 160},
+      {"D SPRITES 256 COULEURS", 6, 30, 0x0020, 0, 0, 250, 160}, {"D SPRITES MAILLAGE", 6, 30, 0x0128, 0, 0, 250, 160},
+      {"D SPRITES OMBRE", 6, 30, 0x0029, 0, 0, 250, 160}, {"D SPRITES DEMI LUMINANCE", 6, 30, 0x002A, 0, 0, 250, 160},
+      {"D SPRITES DEMI TRANSP", 6, 30, 0x002B, 0, 0, 250, 160}, {"D SPRITES MSB", 6, 30, 0x8028, 0, 0, 250, 160},
+      {"D DEFORMES HSS", 3, 10, 0x1028, 0, 0, 319, 223}, {"D AGRANDIS POINT DE ZOOM", 5, 20, 0x0028, 0, 0, 250, 160},
+      {"D POLYLIGNES", 1, 40, 0x00C0, 0, 0, 319, 223}, {"D DEFORMES DEBORDANTS", 3, 10, 0x0028, -300, -200, 600, 400},
+      {"D DEFORMES SANS PRE-DECOUPE", 3, 10, 0x0828, -300, -200, 600, 400}, {"D DEFORMES HORS ECRAN", 3, 40, 0x0028, 400, 300, 700, 500},
+      {"D SPRITES FENETRE UTIL", 6, 30, 0x0428, 0, 0, 250, 160},
     };
     unsigned k2;
     bm_section("VDP1 DUREES");

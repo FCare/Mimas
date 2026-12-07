@@ -129,7 +129,13 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
     sh->intVector = (sh->onchip.VCRWDT >> 8) & 0x7F;
     sh->intPriority = ((sh->onchip.IPRA >> 4) & 0xF);
   }
-  //BSC not implemented
+  // BSC : comparaison du compteur de rafraîchissement (CMF et CMIE de RTCSR), vecteur BCMV de VCRWDT,
+  // niveau du WDT, après lui (manuel SH7604, table 5.3)
+  else if (((sh->onchip.RTCSR & 0xC0) == 0xC0) && (((sh->onchip.IPRA >> 4) & 0xF) > sh->regs.SR.part.I))
+  {
+    sh->intVector = sh->onchip.VCRWDT & 0x7F;
+    sh->intPriority = ((sh->onchip.IPRA >> 4) & 0xF);
+  }
   //SCI not implemented
   else if (((sh->onchip.TIER & 0x80)!=0) && ((sh->onchip.FTCSR & 0x80)!=0) && (((sh->onchip.IPRB >> 8) & 0xF) > sh->regs.SR.part.I)) //FRT ICI
   {
@@ -741,13 +747,17 @@ void SH2BusWrite(SH2_struct *sh, int kind, int size) {
   }
 }
 
-#define DMAC_ACTIVE(c) (!((c)->onchip.DMAOR & 0x6) && ((((c)->onchip.CHCR0 & 0x3) == 0x01) || (((c)->onchip.CHCR1 & 0x3) == 0x01)))
+#define DMAC_ACTIVE(c) ((((c)->onchip.DMAOR & 0x7) == 0x1) && ((((c)->onchip.CHCR0 & 0x3) == 0x01) || (((c)->onchip.CHCR1 & 0x3) == 0x01)))
 void FASTCALL SH2Exec(SH2_struct *context, u32 cycles)
 {
    int sh2start = context->cycles;
    const int dmacWas = DMAC_ACTIVE(context);
    context->SH2InterruptibleExec(context, cycles);
    if ((context->cycles - context->frtcycles) >= context->frtWake) FRTExec(context);
+   if ((context->onchip.RTCSR & 0xC0) == 0x40) {   // CMIE sans CMF : le compteur de rafraîchissement suit
+      SH2RtcSync(context);
+      if (context->onchip.RTCSR & 0x80) SH2EvaluateInterrupt(context);
+   }
    if (WDTIsStopped(context)) {
       context->wdtStale = 1;
    } else {
@@ -2322,8 +2332,8 @@ void SH2FrtReset(SH2_struct *context)
 
 /* Compteur de rafraîchissement du BSC (manuel SH7604, 7.2.6 à 7.2.8) : RTCNT compte à l'horloge choisie
    par CKS2-0 de RTCSR (arrêt, φ/4, 16, 64, 256, 1024, 2048, 4096) ; quand il atteint RTCOR, CMF (bit 7 de
-   RTCSR) monte et RTCNT repart de 0. Tenu à jour à chaque accès. PROVISOIRE : l'interruption CMIE
-   (vecteur BCMV de VCRWDT) n'est pas émise. */
+   RTCSR) monte et RTCNT repart de 0. Tenu à jour à chaque accès, et à chaque fin de tranche quand CMIE est posé (interruption par le
+   vecteur BCMV de VCRWDT). */
 static void SH2RtcSync(SH2_struct *context)
 {
    static const u8 decal[8] = {0, 2, 4, 6, 8, 10, 11, 12};
@@ -2470,7 +2480,10 @@ void DMAExec(SH2_struct *context) {
 
 int DMAProc(SH2_struct *context, int cycles ){
 
-   if (context->onchip.DMAOR & 0x6)
+   // DME (bit 0 de DMAOR) à 0, ou AE / NMIF : aucune voie ne transfère (manuel SH7604, 9.2.5)
+   if ((context->onchip.DMAOR & 0x7) != 0x1)
+      return 0;
+   if (context->onchip.SBYCR & 0x10)   // MSTP4 : horloge du DMAC coupée, état gardé (manuel 14.2.1)
       return 0;
 
 
@@ -2479,8 +2492,16 @@ int DMAProc(SH2_struct *context, int cycles ){
 
         if ((context->onchip.CHCR0 & 0x08) == 0) { cycles <<= 1; } //Dual Chanel
 
-        DMATransferCycles(context, &context->dma_ch0, cycles);
-        DMATransferCycles(context, &context->dma_ch1, cycles);
+        /* les voies passent tour à tour, unité par unité (manuel 9.3.4) : la tranche est donnée par petits
+           pas de 8 cycles à l'une puis à l'autre */
+        {
+          int reste;
+          for (reste = cycles; reste > 0; reste -= 8) {
+            const int pas = reste < 8 ? reste : 8;
+            DMATransferCycles(context, &context->dma_ch0, pas);
+            DMATransferCycles(context, &context->dma_ch1, pas);
+          }
+        }
 
        }
       else { // channel 0 > channel 1 priority
@@ -2603,6 +2624,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
                  LOG("DMA finished");
                   // Set Transfer End bit
                   *dmac->CHCR |= 0x2;
+                  dmac->copy_clock = 0;   // fin : pas de reste pour le transfert suivant
                   *dmac->CHCRM |= 0x2;
                   SH2EvaluateInterrupt(context);
                   SH2WriteNotify(NULL, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
@@ -2625,6 +2647,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
                   LOG("DMA finished");
                   // Set Transfer End bit
                   *dmac->CHCR |= 0x2;
+                  dmac->copy_clock = 0;   // fin : pas de reste pour le transfert suivant
                   *dmac->CHCRM |= 0x2;
                   SH2EvaluateInterrupt(context);
                   SH2WriteNotify(NULL, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
@@ -2648,6 +2671,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
                if( *dmac->TCR <= 0 ){
                  LOG("DMA finished");
                   *dmac->CHCR |= 0x2;
+                  dmac->copy_clock = 0;   // fin : pas de reste pour le transfert suivant
                   *dmac->CHCRM |= 0x2;
                   SH2EvaluateInterrupt(context);
                   SH2WriteNotify(NULL, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
@@ -2671,6 +2695,7 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
              if (*dmac->TCR <= 0) {
                LOG("DMA finished");
                *dmac->CHCR |= 0x2;
+               dmac->copy_clock = 0;   // fin : pas de reste pour le transfert suivant
                *dmac->CHCRM |= 0x2;
                SH2EvaluateInterrupt(context);
                SH2WriteNotify(NULL, destInc<0 ? *dmac->DAR : *dmac->DAR - i*destInc, i*abs(destInc));
