@@ -661,10 +661,13 @@ int main(int argc, char **argv) {
         // LCCCEN ; jamais pour le fond), et, sous un écran de ligne, la troisième à la quatrième si elle a le sien. En CRAM modes 1 et 2, pas de mélange si la
         // troisième image est en palette.
         // Le bit de calcul de chaque image est celui que l'écran a en ce point (cœur MiSTer, référence
-        // prioritaire : condition des sprites, fonctions spéciales et fenêtre de calcul comprises), pas le
-        // seul bit de CCCTL.
+        // prioritaire : fonctions spéciales et fenêtre de calcul comprises), pas le seul bit de CCCTL ; sauf
+        // pour un sprite (ci-dessous).
         int e2 = pile[1].ecran, fen = transparent_par_fenetre(reg(0xD6) >> 8, x, y, sw);
-        int rt2 = e2 != 5 && pile[1].cc && !fen && !(cram_mode && palette[2]);
+        // sprite en deuxième image : seul SPCCEN compte, pas la condition de calcul des sprites (manuel corrigé,
+        // 12.1 p. 236 ; Mednafen ; ticket 812 relevé sur console ; MiSTer prend la condition : non suivi)
+        int cc2 = e2 == 6 ? (int)((reg(0xEC) >> 6) & 1) : pile[1].cc;
+        int rt2 = e2 != 5 && cc2 && !fen && !(cram_mode && palette[2]);
         int rt3 = e2 == 7 && pile[2].ecran != 5 && pile[2].cc && !fen;
         if (rt2) {
           unsigned r = 0, q, a2 = pile[1].couleur, a3 = pile[2].couleur, a4 = pile[3].couleur;
