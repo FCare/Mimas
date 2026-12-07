@@ -1099,8 +1099,20 @@ void VIDCSSync(void) {}
 /* VIDCSGenFrameBuffer (commongl.c) : après un changement de résolution, les
    tampons VDP1 sont recréés en gardant leur contenu. */
 void VIDCSStateVdp1FB(int frame, u16 *pix, int loading);
+static int vdp1_alloc_inchangee(void);
 int VIDCSGenFrameBuffer(void) {
   if (g_rebuild == 0) return 0;
+  if (vdp1_alloc_inchangee()) {
+    /* tampons du VDP1 de même taille (tracé non agrandi : 1024 x 512 pour tous les modes de TVMR) :
+       rien à recréer ; la sauvegarde ci-dessous ne garde que 128 K points de 16 bits et perdait la
+       moitié basse d'un tampon de 8 bits en haute résolution (banc : scènes H8) */
+    g_rebuild = 0;
+    _Ygl->needWinUpdate = 1;
+    /* les copies de relecture gardées ont la disposition de l'ancien mode (rangées de 512 ou 1024
+       points) : à relire (banc : V1 8 BITS DEFORMES après les scènes de rotation) */
+    _Ygl->vdp1fb_read_buf[0] = _Ygl->vdp1fb_read_buf[1] = NULL;
+    return 0;
+  }
   if (getenv("KRONOS_VK_TRACE")) YuiMsg("[vulkan] tampons VDP1 recréés (%dx%d)\n", _Ygl->vdp1width, _Ygl->vdp1height);
   /* Contenu gardé à travers la recréation, sans toucher à l'état vu par l'émulation
      (drapeaux d'effacement, d'accès direct) : mêmes fonctions que la sauvegarde d'état.
@@ -1774,6 +1786,19 @@ static void vdp1_ensure(void) {
   g_vdp1_w = (unsigned)_Ygl->vdp1width;
   g_vdp1_h = (unsigned)_Ygl->vdp1height;
   _Ygl->vdp1fb_read_buf[0] = _Ygl->vdp1fb_read_buf[1] = NULL;
+}
+
+/* La taille réelle des tampons du VDP1 resterait-elle la même pour la résolution demandée ? */
+static int vdp1_alloc_inchangee(void) {
+  extern void vk1_taille_alloc(int w, int h, int* aw, int* ah);
+  int aw, ah, gw, gh;
+  if (!vk1_ready() || !g_vdp1_w) return 0;
+  vk1_taille_alloc(_Ygl->vdp1width, _Ygl->vdp1height, &aw, &ah);
+  vk1_taille_alloc((int)g_vdp1_w, (int)g_vdp1_h, &gw, &gh);
+  if (aw != gw || ah != gh) return 0;
+  g_vdp1_w = (unsigned)_Ygl->vdp1width;
+  g_vdp1_h = (unsigned)_Ygl->vdp1height;
+  return 1;
 }
 
 GLuint GetCSVDP1fb(int id) { return (GLuint)(id == 0 ? get_vdp1_tex(_Ygl->readframe) : get_vdp1_mesh(_Ygl->readframe)); }
