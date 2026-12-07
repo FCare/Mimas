@@ -1049,3 +1049,13 @@ offert par le cœur libretro (manette, manette 3D, volant, souris, rien, adaptat
 kronos-run `--manette1`, `--manette2`). Tout est conforme. Les axes analogiques sont relevés (80H au centre,
 00H pour les gâchettes : le manuel ne fixe pas la valeur au repos). Le clavier, le pistolet et les manettes
 à deux sticks ne sont pas offerts par le cœur libretro : non testés.
+
+### VDP1 : avancée de COPR (7 décembre)
+
+Les scènes de durée relèvent COPR à chaque tour de sondage et rangent l'instant de chaque changement ;
+`outils/rapport.py` le compare à l'instant où le VDP1 de MiSTer simulé lit la table de la commande (journal de
+vdp1ref), à 10 % de la durée totale près. Kronos corrigé (`vdp1.c`) : COPR passait à la commande suivante dès
+que la précédente était exécutée d'un coup, avant que son temps de tracé soit écoulé (en avance d'environ la
+moitié de la liste) ; il ne passe maintenant que quand le VDP1 peut commencer la commande. Jeux de référence
+identiques. Reste : « D POLYGONES DEMI TRANSP » 17 % trop rapide (durée estimée de la demi-transparence dans
+le tracé exact ; transmis au fil vdp1-exact).

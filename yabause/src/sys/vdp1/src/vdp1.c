@@ -1548,7 +1548,6 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
    while (!(command & 0x8000) && (nbCmdToProcess < CMD_QUEUE_SIZE) && (CmdListInLoop == 0)) {
      int ret;
      vdp1cmd_struct cmd = {0};
-      regs->COPR = (regs->addr & 0x7FFFF) >> 3;
       // First, process the command
       if (!(command & 0x4000)) { // if (!skip)
          int ret;
@@ -1556,6 +1555,11 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
            //No more clock cycle, wait next line
            return;
          }
+         /* la commande ne devient la commande en cours (COPR) que lorsque le VDP1 peut la commencer, la
+            précédente finie (temps du VDP1) ; avant, COPR passait à la suivante dès que la précédente était
+            exécutée d'un coup, en avance sur son temps de tracé (banc matériel, durées du VDP1 : avancée de
+            COPR contre le VDP1 de MiSTer) */
+         regs->COPR = (regs->addr & 0x7FFFF) >> 3;
          oldCmd = cmd;
          Vdp1ReadCommand(&cmd, regs->addr, ram);
          if (v1x_on && (command & 0x000F) <= 0xB) {
@@ -1651,6 +1655,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
              return;
            }
       } else {
+        regs->COPR = (regs->addr & 0x7FFFF) >> 3;
         yabsys.vdp1cycles += 16;
       }
       vdp1_clock -= yabsys.vdp1cycles;

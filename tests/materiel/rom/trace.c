@@ -143,13 +143,23 @@ static void scene_duree(const char *nom) {
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x2000 + i) = REG32(VRAM1 + i);
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x42000 + i) = REG32(TAMPON + i);
   TCR_ = 0;                                               // φ/8
-  avant = frc();
-  PTMR_ = 1;
-  for (i = 0; i < 8000000; i++) {
-    t = frc();
-    total += (u16)(t - avant);
-    avant = t;
-    if (EDSR_ & 2) break;
+  // COPR (adresse / 8 de la commande en cours) relu à chaque tour : chaque changement est rangé avec son
+  // instant (en 20H : nombre, puis paires instant, COPR), pour comparer l'avancée de la liste au VDP1 de
+  // MiSTer (outils/rapport.py)
+  {
+    u32 n = 0;
+    u16 copr, copr_av = 0xFFFF;
+    avant = frc();
+    PTMR_ = 1;
+    for (i = 0; i < 8000000; i++) {
+      t = frc();
+      total += (u16)(t - avant);
+      avant = t;
+      copr = REG16(0x25D00014);
+      if (copr != copr_av && n < 64) { REG32(BM_ETAT + 0x24 + n * 8) = total; REG32(BM_ETAT + 0x28 + n * 8) = copr; n++; copr_av = copr; }
+      if (EDSR_ & 2) break;
+    }
+    REG32(BM_ETAT + 0x20) = n;
   }
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x82000 + i) = REG32(TAMPON + i);
   REG32(BM_ETAT + 0x10) = 0x44555231;                     // "DUR1" : scène de durée
