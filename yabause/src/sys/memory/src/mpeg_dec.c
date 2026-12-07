@@ -31,7 +31,7 @@ static int scan_n;
 static u32 scan_timecode;
 static int scan_gop, scan_seq;
 static int fin_vue, fin_signalee;
-static int evt_gop, evt_seq, evt_fin;
+static int evt_seq, evt_fin;
 
 /* image de référence en attente d'affichage (règle de pl_mpeg) */
 static MpegImageInfo ref_attente;
@@ -111,7 +111,7 @@ void MpegDecVideoRaz(void) {
    scan_timecode = 0;
    scan_gop = scan_seq = 0;
    fin_vue = fin_signalee = 0;
-   evt_gop = evt_seq = evt_fin = 0;
+   evt_seq = evt_fin = 0;
    ref_presente = 0;
 }
 

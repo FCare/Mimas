@@ -24,7 +24,6 @@
 #include "threads.h"
 #include "vdp1.h"
 #include "vdp2.h"
-#include "yabause.h"
 #include "vdp1_exact.h"
 
 /* État vu par le tracé (vk_vdp1_fil.h) */
@@ -60,7 +59,6 @@ typedef struct {
 extern void vk1x_cmd(const V1xCmd* c);
 extern void vk1x_ligne(const V1xLigne* l);
 extern void vk1x_flush_lot(void);
-extern int vk1x_lot_vide(void);
 extern void vk1x_note_coupe_vram(void);
 extern int vk1x_vram_lue(u32 adr, int taille);
 
@@ -283,8 +281,6 @@ void vk_vdp1_resync_ram(void) {
   vk1_ram_end = 0x80000;
   vk1_ram_dirty = 1;
 }
-
-void vk_vdp1_fil_init(void) { ensure(); }
 
 /* Tracé exact : enregistrements du marcheur (fil des SH-2, sys/vdp1/src/vdp1.c), dans l'ordre
    des écritures en VRAM. KRONOS_VDP1=ancien : ancien tracé (par commande, en flottants). */

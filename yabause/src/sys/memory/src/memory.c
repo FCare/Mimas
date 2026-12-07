@@ -27,8 +27,6 @@
 #endif
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/stat.h>
-#include <ctype.h>
 
 #include "memory.h"
 #include "sh2dyn.h"
@@ -45,12 +43,9 @@
 #include "vdp2.h"
 #include "yabause.h"
 #include "yui.h"
-#include "movie.h"
 #include "bios.h"
 #include "peripheral.h"
 #include "savestate.h"
-
-
 
 
 //////////////////////////////////////////////////////////////////////////////
@@ -91,115 +86,6 @@ u8* VoidMem = NULL;
  * e.g. for implementing autosave of backup RAM. */
 u8 BupRamWritten;
 
-#if defined(_WINDOWS)
-
-#include <windows.h>
-HANDLE hFMWrite = INVALID_HANDLE_VALUE;
-HANDLE hFile = INVALID_HANDLE_VALUE;
-void * YabMemMap(char * filename, u32 size ) {
-
-  struct stat sb;
-  off_t len;
-  char *p;
-  int fd;
-
-  hFile = CreateFileA(
-    filename,
-    GENERIC_READ|GENERIC_WRITE,
-    0,
-    0,
-    OPEN_EXISTING,
-    FILE_ATTRIBUTE_NORMAL,
-    0);
-  if (INVALID_HANDLE_VALUE == hFile) {
-    DWORD errorMessageID = GetLastError();
-    LPSTR messageBuffer = NULL;
-    size_t size = FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-      NULL, errorMessageID, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPSTR)&messageBuffer, 0, NULL);
-    LOG(messageBuffer);
-    return NULL;
-  }
-
-  hFMWrite = CreateFileMapping(
-    hFile,
-    NULL,
-    PAGE_READWRITE,
-    0,
-    size,
-    "BACKUP");
-  if (hFMWrite == INVALID_HANDLE_VALUE)
-    return NULL;
-
-  return MapViewOfFile(hFMWrite, FILE_MAP_ALL_ACCESS, 0, 0, size);
-}
-
-void YabFreeMap(void * p) {
-  UnmapViewOfFile(p);
-  CloseHandle(hFMWrite);
-  CloseHandle(hFile);
-  hFMWrite = NULL;
-}
-
-#elif defined(__GNUC__)
-
-#include <stdio.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <sys/mman.h>
-
-static u32 mmapsize = 0;
-
-void * YabMemMap(char * filename, u32 size ) {
-
-  struct stat sb;
-  off_t len;
-  char *p;
-  int fd;
-
-  fd = open(filename, O_RDONLY);
-  if (fd ==-1) {
-    perror("open");
-    return NULL;
-   }
-
-  if (fstat(fd, &sb) ==-1) {
-    perror("fstat");
-    return NULL;
-  }
-
-  if (!S_ISREG(sb.st_mode)) {
-    fprintf(stderr, "%s is not a file\n", filename);
-    return NULL;
-  }
-
-  p = (char*)mmap(0, sb.st_size, PROT_READ| PROT_WRITE, MAP_SHARED, fd, 0);
-  if (p == MAP_FAILED) {
-    perror("mmap");
-    return NULL;
-  }
-
-  if (close(fd) == -1) {
-    perror("close");
-    return NULL;
-  }
-
-  mmapsize = sb.st_size;
-  return p;
-}
-
-void YabFreeMap(void * p) {
-  munmap(p, mmapsize);
-}
-
-
-#else
-void * YabMemMap(char * filename) {
-  return NULL;
-}
-#endif
-
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -237,31 +123,7 @@ void T1MemoryDeInit(u8 * mem)
 
 //////////////////////////////////////////////////////////////////////////////
 
-T3Memory * T3MemoryInit(u32 size)
-{
-   T3Memory * mem;
-
-   if ((mem = (T3Memory *) calloc(1, sizeof(T3Memory))) == NULL)
-      return NULL;
-
-   if ((mem->base_mem = (u8 *) calloc(size, sizeof(u8))) == NULL)
-   {
-      free(mem);
-      return NULL;
-   }
-
-   mem->mem = mem->base_mem + size;
-
-   return mem;
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-void T3MemoryDeInit(T3Memory * mem)
-{
-   free(mem->base_mem);
-   free(mem);
-}
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -496,22 +358,6 @@ static void FASTCALL BiosRomMemoryWriteLong(SH2_struct *context, UNUSED u8* memo
 
 static u8 FASTCALL BupRamMemoryReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
 {
-#if 0
-  // maped memory is better
-  if (BupRam == NULL) {
-    if ((addr&0x0FFFFFFF) >= tweak_backup_file_addr) {
-      addr = (addr & 0x0FFFFFFF) - tweak_backup_file_addr;
-      if (addr >= tweak_backup_file_size) {
-        return 0;
-      }
-    }
-    else {
-      addr = (addr & 0xFFFF);
-    }
-    fseek(pbackup, addr, 0);
-    return fgetc(pbackup);
-  }
-#endif
   addr = addr & ((backup_file_size<<1) - 1);
   if (addr & 0x1) {
     return T1ReadByte(memory, addr>>1);
@@ -541,23 +387,6 @@ static u32 FASTCALL BupRamMemoryReadLong(SH2_struct *context, UNUSED u8* memory,
 //////////////////////////////////////////////////////////////////////////////
 static void FASTCALL BupRamMemoryWriteByte(SH2_struct *context, UNUSED u8* memory, u32 addr, u8 val)
 {
-#if 0
-  // maped memory is better
-  if (BupRam == NULL) {
-    if ((addr & 0x0FFFFFFF) >= tweak_backup_file_addr) {
-      addr = ((addr & 0x0FFFFFFF) - tweak_backup_file_addr)|0x01;
-    }else {
-      addr = (addr & 0xFFFF) | 0x1;
-    }
-    fseek(pbackup, addr, 0);
-    fputc(val, pbackup);
-    fflush(pbackup);
-  }
-  else {
-    T1WriteByte(BupRam, (addr & 0xFFFF) | 0x1, val);
-    BupRamWritten = 1;
-  }
-#endif
   addr = addr & ((backup_file_size<<1) - 1);
   if (addr & 0x1) {
     T1WriteByte(memory, addr>>1, val);
@@ -1356,79 +1185,7 @@ LOG("Unhandled Long W %x\n", addr);
 
 //////////////////////////////////////////////////////////////////////////////
 
-int MappedMemoryLoad(SH2_struct *sh, const char *filename, u32 addr)
-{
-   FILE *fp;
-   long filesize;
-   u8 *buffer;
-   u32 i;
-   size_t num_read = 0;
-
-   if (!filename)
-      return -1;
-
-   if ((fp = fopen(filename, "rb")) == NULL)
-      return -1;
-
-   // Calculate file size
-   fseek(fp, 0, SEEK_END);
-   filesize = ftell(fp);
-
-   if (filesize <= 0)
-   {
-      YabSetError(YAB_ERR_FILEREAD, filename);
-      fclose(fp);
-      return -1;//error
-   }
-
-   fseek(fp, 0, SEEK_SET);
-
-   if ((buffer = (u8 *)malloc(filesize)) == NULL)
-   {
-      fclose(fp);
-      return -2;
-   }
-
-   num_read = fread((void *)buffer, 1, filesize, fp);
-   fclose(fp);
-
-   for (i = 0; i < filesize; i++)
-      SH2MappedMemoryWriteByte(sh, addr+i, buffer[i]);
-
-   free(buffer);
-
-   return 0;
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-int MappedMemorySave(SH2_struct *sh, const char *filename, u32 addr, u32 size)
-{
-   FILE *fp;
-   u8 *buffer;
-   u32 i;
-
-   if (!filename)
-      return -1;
-
-   if ((fp = fopen(filename, "wb")) == NULL)
-      return -1;
-
-   if ((buffer = (u8 *)malloc(size)) == NULL)
-   {
-      fclose(fp);
-      return -2;
-   }
-
-   for (i = 0; i < size; i++)
-      buffer[i] = SH2MappedMemoryReadByte(sh, addr+i);
-
-   fwrite((void *)buffer, 1, size, fp);
-   fclose(fp);
-   free(buffer);
-
-   return 0;
-}
 
 int BackupHandled(SH2_struct * sh, u32 addr) {
    if ((addr & 0xFFFFF) == 0x7d600) {
@@ -1441,10 +1198,6 @@ int BackupHandled(SH2_struct * sh, u32 addr) {
      return BiosHandleFunc(sh); //replace by NOP
    }
    return 0;
-}
-
-int isBackupHandled(u32 addr) {
-   return( ((addr & 0xFFFFF) == 0x7d600) || (((addr & 0xFFFFF) >= 0x0384 && (addr & 0xFFFFF) <= 0x03A8) || ((addr & 0xFFFFF) == 0x358) ));
 }
 
 int BackupInit(const char* path, int extended) {
@@ -1492,9 +1245,6 @@ void BackupFlush() {
   }
 }
 
-void BackupExtended() {
-}
-
 void BackupDeinit() {
    if (BupRam)
    {
@@ -1531,58 +1281,7 @@ static u8 header[16] = {
   'r', 'm', 'a', 't'
 };
 
-int CheckBackupFile(FILE *fp) {
-  int i, i2;
-  u32 i3;
-
-  // Fill in header
-  for (i2 = 0; i2 < 4; i2++) {
-    for (i = 0; i < 16; i++) {
-      u8 val = fgetc(fp);
-      if ( val != header[i]) {
-        return -1;
-      }
-    }
-  }
-  return 0;
-}
-
-int ExtendBackupFile(FILE *fp, u32 size ) {
-  u32 acsize;
-  fseek(fp, 0, SEEK_END);
-  acsize = ftell(fp);
-  if (acsize < size) {
-    // Clear the rest
-    for ( u32 i = (acsize&0xFFFFFFFE) ; i < size; i++)
-    {
-      fputc(0x00, fp);
-    }
-    fflush(fp);
-  }
-  fseek(fp, 0, SEEK_SET);
-
-  return 0;
-}
-
-
 //////////////////////////////////////////////////////////////////////////////
-void FormatBackupRamFile(FILE *fp, u32 size) {
-
-  int i, i2;
-  u32 i3;
-
-  // Fill in header
-  for (i2 = 0; i2 < 4; i2++)
-    for (i = 0; i < 16; i++)
-      fputc(header[i],fp);
-
-  // Clear the rest
-  for (i3 = 0x80; i3 < size; i3 ++)
-  {
-    fputc(0x00,fp);
-  }
-  fflush(fp);
-}
 
 void FormatBackupRam(u8 *mem, u32 size)
 {
@@ -1616,37 +1315,6 @@ int YabLoadStateBuffer(const void * buffer, size_t size)
    return YabStateLoad(buffer, size);
 }
 
-int YabSaveState(const char *filename)
-{
-   void *buffer = NULL;
-   size_t size = 0;
-   FILE *fp;
-   int status = YabStateSave(&buffer, &size);
-   if (status != 0) return status;
-   if ((fp = fopen(filename, "wb")) == NULL) { free(buffer); return -1; }
-   if (fwrite(buffer, 1, size, fp) != size) status = -1;
-   fclose(fp);
-   free(buffer);
-   return status;
-}
-
-int YabLoadState(const char *filename)
-{
-   FILE *fp;
-   void *buffer;
-   long size;
-   int status;
-   if ((fp = fopen(filename, "rb")) == NULL) return -1;
-   fseek(fp, 0, SEEK_END);
-   size = ftell(fp);
-   fseek(fp, 0L, SEEK_SET);
-   if (size <= 0 || (buffer = malloc((size_t)size)) == NULL) { fclose(fp); return -1; }
-   status = (fread(buffer, 1, (size_t)size, fp) == (size_t)size) ? YabStateLoad(buffer, (size_t)size) : -1;
-   fclose(fp);
-   free(buffer);
-   return status;
-}
-
 /* Section « MEM » : RAM de travail haute et basse, mémoire de sauvegarde interne.
    Les RAM sont écrites dans la disposition mémoire de Kronos sur hôte petit-boutiste
    (mots de 16 bits de la console rangés dans l'ordre de l'hôte). La mémoire de sauvegarde
@@ -1667,14 +1335,6 @@ void MemoryStateSync(StateIO *io)
 }
 
 //////////////////////////////////////////////////////////////////////////////
-
-static int MappedMemoryAddMatch(u32 addr, u32 val, int searchtype, result_struct *result, u32 *numresults)
-{
-   result[numresults[0]].addr = addr;
-   result[numresults[0]].val = val;
-   numresults[0]++;
-   return 0;
-}
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -1710,259 +1370,4 @@ static INLINE int SearchIncrementAndCheckBounds(result_struct *prevresults,
 
 //////////////////////////////////////////////////////////////////////////////
 
-static int SearchString(u32 startaddr, u32 endaddr, int searchtype,
-                        const char *searchstr, result_struct *results,
-                        u32 *maxresults)
-{
-   u8 *buf=NULL;
-   u32 *buf32=NULL;
-   u32 buflen=0;
-   u32 counter;
-   u32 addr;
-   u32 numresults=0;
-
-   buflen=(u32)strlen(searchstr);
-
-   if ((buf32=(u32 *)malloc(buflen*sizeof(u32))) == NULL)
-      return 0;
-
-   buf = (u8 *)buf32;
-
-   // Copy string to buffer
-   switch (searchtype & 0x70)
-   {
-      case SEARCHSTRING:
-         strcpy((char *)buf, searchstr);
-         break;
-      case SEARCHREL8BIT:
-      case SEARCHREL16BIT:
-      {
-         char *text;
-         char *searchtext=strdup(searchstr);
-
-         // Calculate buffer length and read values into table
-         buflen = 0;
-         for (text=strtok((char *)searchtext, " ,"); text != NULL; text=strtok(NULL, " ,"))
-         {
-            buf32[buflen] = strtoul(text, NULL, 0);
-            buflen++;
-         }
-         free(searchtext);
-
-         break;
-      }
-   }
-
-   addr = startaddr;
-   counter = 0;
-
-   for (;;)
-   {
-      // Fetch byte/word/etc.
-      switch (searchtype & 0x70)
-      {
-         case SEARCHSTRING:
-         {
-            u8 val = DMAMappedMemoryReadByte(addr);
-            addr++;
-
-            if (val == buf[counter])
-            {
-               counter++;
-               if (counter == buflen)
-                  MappedMemoryAddMatch(addr-buflen, val, searchtype, results, &numresults);
-            }
-            else
-               counter = 0;
-            break;
-         }
-         case SEARCHREL8BIT:
-         {
-            int diff;
-            u32 j;
-            u8 val2;
-            u8 val = DMAMappedMemoryReadByte(addr);
-
-            for (j = 1; j < buflen; j++)
-            {
-               // grab the next value
-               val2 = DMAMappedMemoryReadByte(addr+j);
-
-               // figure out the diff
-               diff = (int)val2 - (int)val;
-
-               // see if there's a match
-               if (((int)buf32[j] - (int)buf32[j-1]) != diff)
-                  break;
-
-               if (j == (buflen - 1))
-                  MappedMemoryAddMatch(addr, val, searchtype, results, &numresults);
-
-               val = val2;
-            }
-
-            addr++;
-
-            break;
-         }
-         case SEARCHREL16BIT:
-         {
-            int diff;
-            u32 j;
-            u16 val2;
-            u16 val = DMAMappedMemoryReadWord(addr);
-
-            for (j = 1; j < buflen; j++)
-            {
-               // grab the next value
-               val2 = DMAMappedMemoryReadWord(addr+(j*2));
-
-               // figure out the diff
-               diff = (int)val2 - (int)val;
-
-               // see if there's a match
-               if (((int)buf32[j] - (int)buf32[j-1]) != diff)
-                  break;
-
-               if (j == (buflen - 1))
-                  MappedMemoryAddMatch(addr, val, searchtype, results, &numresults);
-
-               val = val2;
-            }
-
-            addr+=2;
-            break;
-         }
-      }
-
-      if (addr > endaddr || numresults >= maxresults[0])
-         break;
-   }
-
-   free(buf);
-   maxresults[0] = numresults;
-   return 1;
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-result_struct *MappedMemorySearch(u32 startaddr, u32 endaddr, int searchtype,
-                                  const char *searchstr,
-                                  result_struct *prevresults, u32 *maxresults)
-{
-   u32 i=0;
-   result_struct *results;
-   u32 numresults=0;
-   unsigned long searchval = 0;
-   int issigned=0;
-   u32 addr;
-
-   if ((results = (result_struct *)malloc(sizeof(result_struct) * maxresults[0])) == NULL)
-      return NULL;
-
-   switch (searchtype & 0x70)
-   {
-      case SEARCHSTRING:
-      case SEARCHREL8BIT:
-      case SEARCHREL16BIT:
-      {
-         // String/8-bit relative/16-bit relative search(not supported, yet)
-         if (SearchString(startaddr, endaddr,  searchtype, searchstr,
-                          results, maxresults) == 0)
-         {
-            maxresults[0] = 0;
-            free(results);
-            return NULL;
-         }
-
-         return results;
-      }
-      case SEARCHHEX:
-         sscanf(searchstr, "%08lx", &searchval);
-         break;
-      case SEARCHUNSIGNED:
-         searchval = (unsigned long)strtoul(searchstr, NULL, 10);
-         issigned = 0;
-         break;
-      case SEARCHSIGNED:
-         searchval = (unsigned long)strtol(searchstr, NULL, 10);
-         issigned = 1;
-         break;
-   }
-
-   if (prevresults)
-   {
-      addr = prevresults[i].addr;
-      i++;
-   }
-   else
-      addr = startaddr;
-
-   // Regular value search
-   for (;;)
-   {
-       u32 val=0;
-       u32 newaddr;
-
-       // Fetch byte/word/etc.
-       switch (searchtype & 0x3)
-       {
-          case SEARCHBYTE:
-             val = DMAMappedMemoryReadByte(addr);
-             // sign extend if neccessary
-             if (issigned)
-                val = (s8)val;
-
-             if (SearchIncrementAndCheckBounds(prevresults, maxresults, numresults, &i, addr+1, &newaddr, endaddr))
-                return results;
-             break;
-          case SEARCHWORD:
-             val = DMAMappedMemoryReadWord(addr);
-             // sign extend if neccessary
-             if (issigned)
-                val = (s16)val;
-
-             if (SearchIncrementAndCheckBounds(prevresults, maxresults, numresults, &i, addr+2, &newaddr, endaddr))
-                return results;
-             break;
-          case SEARCHLONG:
-             val = DMAMappedMemoryReadLong(addr);
-
-             if (SearchIncrementAndCheckBounds(prevresults, maxresults, numresults, &i, addr+4, &newaddr, endaddr))
-                return results;
-             break;
-          default:
-             maxresults[0] = 0;
-             if (results)
-                free(results);
-             return NULL;
-       }
-
-       // Do a comparison
-       switch (searchtype & 0xC)
-       {
-          case SEARCHEXACT:
-             if (val == searchval)
-                MappedMemoryAddMatch(addr, val, searchtype, results, &numresults);
-             break;
-          case SEARCHLESSTHAN:
-             if ((!issigned && val < searchval) || (issigned && (signed)val < (signed)searchval))
-                MappedMemoryAddMatch(addr, val, searchtype, results, &numresults);
-             break;
-          case SEARCHGREATERTHAN:
-             if ((!issigned && val > searchval) || (issigned && (signed)val > (signed)searchval))
-                MappedMemoryAddMatch(addr, val, searchtype, results, &numresults);
-             break;
-          default:
-             maxresults[0] = 0;
-             if (results)
-                free(results);
-             return NULL;
-       }
-
-       addr = newaddr;
-   }
-
-   maxresults[0] = numresults;
-   return results;
-}

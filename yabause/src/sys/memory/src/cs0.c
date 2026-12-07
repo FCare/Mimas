@@ -27,8 +27,6 @@
 #include "savestate.h"
 #include "cs0.h"
 #include "error.h"
-#include "japmodem.h"
-#include "netlink.h"
 #include "decrypt.h"
 #include "yui.h"
 
@@ -1337,13 +1335,6 @@ int CartInit(const char * filename, int type)
          CartridgeArea->Cs0WriteLong = &DRAM32MBITCs0WriteLong;
          break;
       }
-      case CART_NETLINK:
-      {
-         CartridgeArea->cartid = 0xFF;
-         CartridgeArea->Cs2ReadByte = &NetlinkReadByte;
-         CartridgeArea->Cs2WriteByte = &NetlinkWriteByte;
-         break;
-      }
       case CART_ROM16MBIT: // 16 Mbit Rom Cart
       {
          if ((CartridgeArea->rom = T1MemoryInit(0x200000)) == NULL)
@@ -1383,18 +1374,6 @@ int CartInit(const char * filename, int type)
          CartridgeArea->Cs1WriteByte = &ROMSTVCs1WriteByte;
          CartridgeArea->Cs1WriteWord = &ROMSTVCs1WriteWord;
          CartridgeArea->Cs1WriteLong = &ROMSTVCs1WriteLong;
-         break;
-      }
-      case CART_JAPMODEM: // Sega Saturn Modem(Japanese)
-      {
-         CartridgeArea->cartid = 0xFF;
-
-         CartridgeArea->Cs0ReadByte = &JapModemCs0ReadByte;
-         CartridgeArea->Cs0ReadWord = &JapModemCs0ReadWord;
-         CartridgeArea->Cs0ReadLong = &JapModemCs0ReadLong;
-
-         CartridgeArea->Cs2ReadByte = &JapModemCs2ReadByte;
-         CartridgeArea->Cs2WriteByte = &JapModemCs2WriteByte;
          break;
       }
       case CART_USBDEV: // USB Dev Cartridge
@@ -1586,7 +1565,7 @@ void CartDeInit(void)
 /* Sauvegarde d'état, section « CART » (docs/SAVESTATE.md) : type de cartouche et ses
    mémoires inscriptibles (RAM d'extension, RAM de sauvegarde, flash de l'Action Replay).
    Le type doit être celui de la cartouche branchée : une cartouche ne se change pas en
-   chargeant un état. À FAIRE : ST-V (stv.c : ports, EEPROM, protection), modem. */
+   chargeant un état. À FAIRE : ST-V (stv.c : ports, EEPROM, protection). */
 void CartStateSync(StateIO *io)
 {
    u32 type = (u32)CartridgeArea->carttype;

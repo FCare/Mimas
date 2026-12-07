@@ -3,12 +3,10 @@
 #include <cstdlib>
 #include "libretro_host.h"
 
-#include <libretro_vulkan.h>
 
 #include <dlfcn.h>
 
 #include <cstdarg>
-#include <cstdio>
 #include <cstring>
 
 namespace kronos {

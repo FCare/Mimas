@@ -25,37 +25,27 @@
 
 #include "vk_snap_names.h"
 #include <math.h>
-#define EPSILON (1e-10 )
 
 
 #include "vidcs.h"
 #include "vidshared.h"
-#include "debug.h"
 #include "vdp2.h"
 #include "yabause.h"
 #include "ygl.h"
-#include "yui.h"
 #include "vdp1_compute.h"
-#include "vk_nbg.h"
 extern void vk_vdp1_sync(void);  /* vk_vdp1_fil.c */
 
 
 #define Y_MAX(a, b) ((a) > (b) ? (a) : (b))
-#define Y_MIN(a, b) ((a) < (b) ? (a) : (b))
 
 #define LOG_AREA
 
 #define LOG_CMD
 
 static int renderer_started = 0;
-static Vdp2 baseVdp2Regs;
 
 static int isEnabled(int id, Vdp2* varVdp2Regs);
 static void Vdp2SetResolution(u16 TVMD);
-
-extern GLuint GetCSVDP1fb(int id);
-
-static Vdp2 baseVdp2Regs;
 
 
 int GlWidth = 320;
@@ -66,7 +56,6 @@ int vdp1cog = 0;
 int vdp1cob = 0;
 
 static int vdp2busy = 0;
-static int screenDirty = 0;
 
 vdp2rotationparameter_struct  Vdp1ParaA;
 
@@ -77,7 +66,6 @@ static INLINE void ReadVdp2ColorOffset(Vdp2 * regs, vdp2draw_struct *info, int m
 
 
 static u32 Vdp2ColorRamGetLineColorOffset(u32 colorindex, int alpha, int offset);
-int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access);
 
 static void Vdp2DrawBackScreen(Vdp2 *varVdp2Regs);
 static void Vdp2DrawLineColorScreen(Vdp2 *varVdp2Regs);
@@ -87,8 +75,6 @@ static void Vdp1SetTextureRatio(int vdp2widthratio, int vdp2heightratio);
 static pixel_t *VIDCSGetVdp2ScreenExtract(u32 screen, int * w, int * h);
 
 
-#define WA_INSIDE (0)
-#define WA_OUTSIDE (1)
 
 extern void YglGenReset();
 
@@ -189,14 +175,6 @@ VIDCSEndVdp1Render
 #define LOG_ASYN
 
 
-#define NB_MSG 256
-
-YabMutex * Vdp2CtrlLock = NULL;
-
-
-
-
-
 
 static void VIDCSSetupVdp1Scale(int scale) {
   vk_vdp1_sync();
@@ -238,8 +216,6 @@ static void VIDCSStartVdp1RenderUpscale(void) { vk_vdp1_post_start(1); }
 static void VIDCSEndVdp1Render(void) { vk_vdp1_post_end(0); }
 static void VIDCSEndVdp1RenderUpscale(void) { vk_vdp1_post_end(1); }
 
-#define CELL_SINGLE 0x1
-#define CELL_QUAD   0x2
 
 
 
@@ -360,9 +336,6 @@ void addCSCommands(vdp1cmd_struct* cmd, int type)
 #include "vk_live_begin.h"
 void VIDCSVdp1Draw()
 {
-  int i;
-  int line = 0;
-  Vdp2 *varVdp2Regs = &Vdp2Lines[yabsys.LineCount];
   _Ygl->vpd1_running = 1;
 
   _Ygl->msb_shadow_count_[_Ygl->drawframe] = 0;
@@ -638,7 +611,6 @@ void VIDCSVdp1DrawFB(void) {
 
 
 
-#define ceilf(a) ((a)+0.99999f)
 
 
 //////////////////////////////////////////////////////////////////////////////
@@ -906,14 +878,12 @@ void VIDCSVdp2Draw(void)
   }
   vk_vdp2_frame_end(display, redo);
   if (display) {
-    screenDirty = 1;
     vdp2busy = 1;
   } else {
     /* Écran éteint : on rend quand même chaque image (effacement au noir, ou à la couleur de l'écran de
        fond si BDCLMD). On ne rendait que la première, avec les registres du début de cette image où
        l'écran était encore allumé : l'image restait figée (banc matériel, E ECRAN ETEINT). */
     vdp2busy = 1;
-    screenDirty = 0;
   }
 }
 
@@ -1229,10 +1199,7 @@ static u32 Vdp2WindowLine(Vdp2 *regs, int v, int HShift, u32 lwta_u, u32 lwta_l,
 void Vdp2GenerateWindowInfo(Vdp2 *varVdp2Regs)
 {
   int HShift;
-  int v = 0;
   int p = 0;
-  u32 LineWinAddr;
-  int upWindow = 0;
   u32 val = 0;
 
   int Win0[enBGMAX+1];
@@ -1472,10 +1439,8 @@ static void Vdp2DrawBackScreen(Vdp2 *varVdp2Regs)
 {
   u32 scrAddr;
   int dot;
-  u32 * linebuf;
   vdp2draw_struct info = {0};
 
-  static int line[512 * 4];
 
   if (varVdp2Regs->VRSIZE & 0x8000)
     scrAddr = (((varVdp2Regs->BKTAU & 0x7) << 16) | varVdp2Regs->BKTAL) * 2;
@@ -1528,7 +1493,6 @@ static void Vdp2DrawBackScreen(Vdp2 *varVdp2Regs)
 static void Vdp2DrawLineColorScreen(Vdp2 *varVdp2Regs)
 {
 
-  u32 cacheaddr = 0xFFFFFFFF;
   int inc = 0;
   int line_cnt = _Ygl->rheight;
   int i;
@@ -1710,114 +1674,6 @@ static void vk_line_capture_apply(void) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-
-int Vdp2CheckCharAccessPenalty(int char_access, int ptn_access) {
-  if (_Ygl->rwidth >= 640) {
-    //if (char_access < ptn_access) {
-    //  return -1;
-    //}
-    if (ptn_access & 0x01) { // T0
-      // T0-T2
-      if ((char_access & 0x07) != 0) {
-        if (char_access < ptn_access) {
-          return -1;
-        }
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x02) { // T1
-      // T1-T3
-      if ((char_access & 0x0E) != 0) {
-        if (char_access < ptn_access) {
-          return -1;
-        }
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x04) { // T2
-      // T0,T2,T3
-      if ((char_access & 0x0D) != 0) {
-        if (char_access < ptn_access) {
-          return -1;
-        }
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x08) { // T3
-      // T0,T1,T3
-      if ((char_access & 0xB) != 0) {
-        if (char_access < ptn_access) {
-          return -1;
-        }
-        return 0;
-      }
-    }
-    return -1;
-  }
-  else {
-
-    if (ptn_access & 0x01) { // T0
-      // T0-T2, T4-T7
-      if ((char_access & 0xF7) != 0) {
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x02) { // T1
-      // T0-T3, T5-T7
-      if ((char_access & 0xEF) != 0) {
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x04) { // T2
-      // T0-T3, T6-T7
-      if ((char_access & 0xCF) != 0) {
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x08) { // T3
-      // T0-T3, T7
-      if ((char_access & 0x8F) != 0) {
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x10) { // T4
-      // T0-T3
-      if ((char_access & 0x0F) != 0) {
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x20) { // T5
-      // T1-T3
-      if ((char_access & 0x0E) != 0) {
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x40) { // T6
-      // T2,T3
-      if ((char_access & 0x0C) != 0) {
-        return 0;
-      }
-    }
-
-    if (ptn_access & 0x80) { // T7
-      // T3
-      if ((char_access & 0x08) != 0) {
-        return 0;
-      }
-    }
-    return -1;
-  }
-  return 0;
-}
 
 //////////////////////////////////////////////////////////////////////////////
 

@@ -50,8 +50,6 @@ typedef struct
    const char *stvgamepath;
    const char *supportdir;
    const char *eepromdir;
-   const char *modemip;
-   const char *modemport;
    int vsyncon; //This shall be renamed as out of sync
    int clocksync;  // 1 = sync internal clock to emulation, 0 = realtime clock
    u32 basetime;   // Initial time in clocksync mode (0 = start w/ system time)
@@ -86,12 +84,9 @@ void print_usage(const char *program_name);
 
 void YabauseChangeTiming(int freqtype);
 int YabauseInit(yabauseinit_struct *init);
-int YabauseSh2Init(yabauseinit_struct *init);
 void YabFlushBackups(void);
 void YabauseDeInit(void);
 void YabauseResetNoLoad(void);
-void YabauseReset(void);
-void YabauseResetButton(void);
 int YabauseExec(void);
 void YabauseStartSlave(void);
 void YabauseStopSlave(void);
@@ -103,7 +98,6 @@ int YabauseQuickLoadGame(void);
 
 void EnableAutoFrameSkip(void);
 int isAutoFrameSkip(void);
-void DisableAutoFrameSkip(void);
 
 #define YABSYS_TIMING_BITS  20
 #define YABSYS_TIMING_MASK  ((1 << YABSYS_TIMING_BITS) - 1)
@@ -143,10 +137,8 @@ int YabauseEmulate(void);
 extern void resetSyncVideo(void);
 
 extern void dropFrameDisplay();
-extern void resetFrameSkip();
 
 extern u32 saved_scsp_cycles;
-u32 YabauseGetCpuTime();
 
 #ifdef __cplusplus
 }

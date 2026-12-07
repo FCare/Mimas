@@ -3,16 +3,9 @@
     couleur par plan, recopie de la CRAM par ligne. Repris de l'ancien commongl.c
     (rendu OpenGL, retiré) sans changement de logique.
 */
-#include <stdlib.h>
 #include <string.h>
-#include <math.h>
 #include "ygl.h"
-#include "yui.h"
-#include "vidshared.h"
-#include "debug.h"
-#include "error.h"
 #include "yabause.h"
-#include "vdp1_compute.h"
 
 #define YGLDEBUG
 

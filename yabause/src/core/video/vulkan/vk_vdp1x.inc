@@ -178,7 +178,6 @@ static void vk1x_disp(VkCommandBuffer cmd, int id, int frame, const Vk1xPush* pc
   vkCmdDispatch(cmd, groupes, 1, 1);
 }
 
-int vk1x_lot_vide(void) { return X.n_lines == 0; }
 /* vdp1_backend_init : images recréées, descripteurs à refaire */
 static void vk1x_images_changees(void) { X.vue[0] = X.vue[1] = VK_NULL_HANDLE; }
 

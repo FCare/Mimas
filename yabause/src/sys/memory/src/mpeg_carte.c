@@ -1161,19 +1161,33 @@ static void cmd_ae_af(u8 cmd) {
       case 0x14: v = C.mode | 0xFF00; break;
       case 0x1A: v = C.mot86a; break;
       case 0x06:
-         /* registre 06H du décodeur vidéo : bits 0 à 5, référence temporelle de l'image montrée ;
-            bits 6 et 7, son banc (RE, video-and-audio.md et 98H). Bit 14 : décodeur au repos ;
-            PROVISOIRE (non documenté : Lunar MPEG-ban, après START pendant une vidéo, coupe les
-            connexions puis attend ce bit par AF avant de continuer ; sans lui, le jeu gèle) */
+         /* registre 06H du décodeur vidéo : bit 14, tampon VBV vide (bibliothèque MPEG de Sega, SBL 6.01,
+            MPG_SYS.C, MPSYS_IsVbvEmpty : lu par AF, registre 6) ; bits 0 à 5, référence temporelle de
+            l'image montrée, bits 6 et 7 son banc (RE, video-and-audio.md et 98H). Lunar MPEG-ban, après
+            START pendant une vidéo, remet le VBV à zéro puis attend ce bit. */
          if (C.affiche >= 0) {
             MpegImage *im = MpegDecBanc(C.affiche);
             v = (u16)((im->info.tref & 0x3F) | ((C.affiche & 3) << 6));
          }
-         if (C.etat[P_VID] != E_TRNS && C.etat[P_VID] != E_CHNG && C.etat[P_VID] != E_RCV) v |= 0x4000;
+         if (MpegDecVideoEnAttente() == 0) v |= 0x4000;
          break;
       default: v = 0; break;
    }
-   if (cmd == 0xAF && !(Cs2Area->reg.CR1 & 1)) { LOG("AF : écriture %04x au registre %02x ignorée\n", Cs2Area->reg.CR4, off); rapport_ok(); return; }
+   if (cmd == 0xAF && !(Cs2Area->reg.CR1 & 1)) {
+      /* écriture : registre 1AH du décodeur vidéo, bit 12 à 0 remet le tampon VBV à zéro, bit 13 à 0
+         remet à zéro le décodage (VLD) (SBL 6.01, MPG_MVE2.C resetVbv et MPG_SYS.C resetVld : lecture
+         par AE, écriture du mot sans ces bits par AF). Les autres registres ne sont pas émulés. */
+      u16 w = Cs2Area->reg.CR4;
+      if (off == 0x1A && !(Cs2Area->reg.CR1 & 2)) {
+         if (!(w & 0x1000) || !(w & 0x2000)) {
+            MpegDecVideoRaz();
+            C.nfile = 0; C.pret_vu = 0; C.premier = 0;
+         }
+         C.mot86a = w;
+      } else LOG("AF : écriture %04x au registre %02x ignorée\n", w, off);
+      rapport_ok();
+      return;
+   }
    Cs2Area->reg.CR1 = (u16)((Cs2Area->status << 8) | ((v & 0x8000) ? 0xFF : 0));
    Cs2Area->reg.CR2 = (v & 0x8000) ? 0xFFFF : 0;
    Cs2Area->reg.CR3 = (v & 0x8000) ? 0xFFFF : 0;

@@ -26,16 +26,13 @@
 
 #include "savestate.h"
 #include "sh2core.h"
-#include "cs0.h"
 #include "debug.h"
 #include "error.h"
 #include "memory.h"
-#include "bios.h"
 #include "yabause.h"
 #include "sh2int_kronos.h"
 #include "sh2dyn.h"
 
-#include "cs2.h"
 
 #include <yui.h>
 
@@ -79,7 +76,6 @@ void SH2ExecCb(SH2_struct *context) {
 
 static void showCPUState(SH2_struct *context)
 {
-  int i;
 
   YuiMsg("=================== %s ===================\n", (context == MSH2)?"MSH2":"SSH2");
   YuiMsg("PC = 0x%x\n", context->regs.PC);
@@ -103,8 +99,6 @@ void SH2HandleInterrupts(SH2_struct *context)
   LOCK(context);
   if (context->intPriority != 0x0)
   {
-    u32 oldpc = context->regs.PC;
-    u32 persr = context->regs.SR.part.I;
     context->regs.R[15] -= 4;
     SH2MappedMemoryWriteLong(context, context->regs.R[15], context->regs.SR.all);
     context->regs.R[15] -= 4;
@@ -140,22 +134,7 @@ static u16 FASTCALL FetchBios(SH2_struct *context, u32 addr)
 
 //////////////////////////////////////////////////////////////////////////////
 
-static u16 FASTCALL FetchLWram(SH2_struct *context, u32 addr)
-{
-	return SH2MappedMemoryFetchWord(context,addr);
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-static u16 FASTCALL FetchHWram(SH2_struct *context, u32 addr)
-{
-	return SH2MappedMemoryFetchWord(context,addr);
-}
-
-static u16 FASTCALL FetchVram(SH2_struct *context, u32 addr)
-{
-  return SH2MappedMemoryFetchWord(context, addr);
-}
 
 const int cacheMask[9] = {
   0x3FFFF, //Bios
@@ -689,8 +668,6 @@ void SH2KronosInterpreterExecSaveRest(SH2_struct *context)
   execSaveLoop(context, &restRegs);
   context->target_cycles = target;
 }
-
-static int enableTrace = 0;
 
 FASTCALL void SH2KronosDebugInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs) {
   context->target_cycles = context->cycles + cycles;

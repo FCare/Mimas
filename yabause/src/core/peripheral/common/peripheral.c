@@ -177,18 +177,6 @@ int IOPortAdd(int key, ioPort port, u8 index) {
   return 0;
 }
 
-static void IOPortPressed(int key) {
-  if (IOkeys[(key & 0xFF)] != NULL){
-    (*IOkeys[(key & 0xFF)]->port) &= ~IOkeys[(key & 0xFF)]->mask;
-  }
-}
-static void IOPortReleased(int key) {
-  if (IOkeys[(key & 0xFF)] != NULL){
-    (*IOkeys[(key & 0xFF)]->port) |= IOkeys[(key & 0xFF)]->mask;
-  }
-}
-
-
 u8 FASTCALL IOPortReadByte(SH2_struct *context, UNUSED u8* memory,  u32 addr)
 {
 /*

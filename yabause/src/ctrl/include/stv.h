@@ -6,8 +6,6 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-int STVGetRomList(const char *dir, int force);
-char* getSTVGameName(int id);
 int STVGetSingle(const char *pathfile, const char *biospath, char** romset);
 int STVSingleInit(const char *gamepath, const char *biospath, const char *eepromdir, int stv_favorite_region);
 int STVInit(const char* romset, const char *path, const char *eepromdir, int stv_favorite_region);
@@ -98,7 +96,5 @@ typedef struct BiosLink_s{
   char path[MAX_LENGTH_FILEPATH];
 } BiosLink;
 
-extern char* getSTVGameName(int id);
-extern char* getSTVRomset(int id);
 
 #endif

@@ -10,15 +10,12 @@
 #define snprintf _snprintf
 #endif
 
-#include <sys/stat.h>
 
 #include <libretro.h>
 
 #include <file/file_path.h>
-#include <streams/file_stream.h>
 
 #include "vdp1.h"
-#include "vdp2.h"
 #include "peripheral.h"
 #include "cdbase.h"
 #include "stv.h"
@@ -55,7 +52,6 @@ static char game_basename[128];
 
 static int game_width  = 320;
 static int game_height = 224;
-static int game_interlace;
 
 static int window_width;
 static int window_height;
@@ -363,7 +359,7 @@ static int input_state_cb_wrapper(unsigned port, unsigned device, unsigned index
 
 static int update_inputs(void)
 {
-   unsigned i, j;
+   unsigned i;
 
    input_poll_cb();
 
@@ -399,8 +395,6 @@ static int update_inputs(void)
          libretro_input_bitmask[i] = -1;
          int analog_left_x = 0;
          int analog_left_y = 0;
-         int analog_right_x = 0;
-         int analog_right_y = 0;
          uint16_t l_trigger, r_trigger;
 
          switch(pad_type[i])
@@ -706,7 +700,7 @@ void YuiMsg(const char *format, ...)
   char buf[512];
   va_list arglist;
   va_start( arglist, format );
-  int rc = vsnprintf(buf, 512, format, arglist);
+  vsnprintf(buf, 512, format, arglist);
   va_end( arglist );
   log_cb(RETRO_LOG_INFO, buf);
 }
@@ -855,8 +849,6 @@ static bool init_hw_context()
 /************************************
  * libretro implementation
  ************************************/
-
-static struct retro_system_av_info g_av_info;
 
 void retro_get_system_info(struct retro_system_info *info)
 {
@@ -1516,7 +1508,6 @@ static void init_disk_control_interface(void)
 static bool read_m3u(const char *file)
 {
    char line[PATH_MAX];
-   char name[PATH_MAX];
    FILE *f = fopen(file, "r");
 
    disk_total = 0;
@@ -1870,7 +1861,6 @@ void retro_reset(void)
 
 void retro_run(void)
 {
-   unsigned i;
    bool updated  = false;
    if (!all_devices_ready)
    {

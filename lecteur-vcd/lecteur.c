@@ -153,6 +153,7 @@ static u32 image_sig, image_fixe;   // image affichée (98H) et images depuis so
 static int en_pause;
 static u32 decalage;            // secondes du début de la piste au départ de la lecture
 static u32 t0, t0_vu;          // premier code temporel vu : le temps affiché part de là
+static u32 t0_attente;
 
 static void arret_disque(void) {
   commande(0x11FF, 0xFFFF, 0, 0);               // Seek : pause de la tête
@@ -174,6 +175,7 @@ static void joue(u32 d, u32 n) {
   image_fixe = 0;
   temps = 0;
   t0_vu = 0;
+  t0_attente = 0;
   decalage = 0;
   en_pause = 0;
 }
@@ -195,7 +197,9 @@ static int suit_lecture(void) {
   // le temps affiché compte depuis le premier vu, plus la place du départ dans la piste
   {
     u32 brut = ((rep[2] >> 8) & 31) * 3600 + (rep[2] & 63) * 60 + ((rep[3] >> 8) & 63);
-    if (!t0_vu && vu_transfert) { t0 = brut; t0_vu = 1; }
+    // premier code temporel : celui de la première image montrée (type d'image non nul dans CR2 ; la
+    // carte rend des zéros avant)
+    if (!t0_vu && vu_transfert && ((rep[1] >> 8) != 0 || ++t0_attente > 180)) { t0 = brut; t0_vu = 1; }
     temps = decalage + ((t0_vu && brut >= t0) ? brut - t0 : 0);
   }
   // fin sans retour à l'arrêt de la carte (flux sans bit EOR ni code de fin dans les secteurs vidéo,

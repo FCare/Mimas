@@ -206,7 +206,6 @@ void FASTCALL Vdp1FrameBuffer8bWriteLong(SH2_struct *context, u8*, u32, u32);
 extern void Vdp1SetRaster(int is352);
 
 void Vdp1DrawCommands(u8 * ram, Vdp1 * regs);
-void Vdp1FakeDrawCommands(u8 * ram, Vdp1 * regs);
 
 extern Vdp1 * Vdp1Regs;
 
@@ -235,15 +234,6 @@ void FASTCALL	Vdp1WriteByte(SH2_struct *context, u8*, u32, u8);
 void FASTCALL	Vdp1WriteWord(SH2_struct *context, u8*, u32, u16);
 void FASTCALL	Vdp1WriteLong(SH2_struct *context, u8*, u32, u32);
 
-
-u32 Vdp1DebugGetCommandAddr(u32 number);
-char *Vdp1DebugGetCommandNumberName(u32 addr);
-char *Vdp1DebugGetCommandRaw(u32 addr);
-Vdp1CommandType Vdp1DebugGetCommandType(u32 number);
-void Vdp1DebugCommand(u32 number, char *outstring);
-u32 *Vdp1DebugTexture(u32 number, int *w, int *h);
-u8 *Vdp1DebugRawTexture(u32 number, int *w, int *h, int *numBytes);
-void ToggleVDP1(void);
 
 void Vdp1HBlankIN(void);
 /* Changement de tampon du VDP1, appelé à la ligne 0 de Kronos, déciligne VDP1_FRAME_CHANGE_STEP (yabause.c) */

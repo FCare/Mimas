@@ -23,7 +23,6 @@
 #include "vdp1.h"
 #include "vdp2.h"
 #include "threads.h"
-#include "vidcs.h"
 #include "vdp1_compute.h"
 #include "vk_vdp1.h"
 #include "vk_nbg.h"
@@ -1800,8 +1799,6 @@ static int vdp1_alloc_inchangee(void) {
   g_vdp1_h = (unsigned)_Ygl->vdp1height;
   return 1;
 }
-
-GLuint GetCSVDP1fb(int id) { return (GLuint)(id == 0 ? get_vdp1_tex(_Ygl->readframe) : get_vdp1_mesh(_Ygl->readframe)); }
 
 /* Même logique que yglcs.c. */
 extern void vk_oracle_v1_effacer(int id);

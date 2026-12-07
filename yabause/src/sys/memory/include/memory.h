@@ -139,8 +139,6 @@ extern "C" {
     u8 * mem;
   } T3Memory;
 
-  T3Memory * T3MemoryInit(u32);
-  void T3MemoryDeInit(T3Memory *);
 
   static INLINE u8 T3ReadByte(T3Memory * mem, u32 addr)
   {
@@ -416,19 +414,11 @@ extern "C" {
 #define SEARCHREL8BIT           (6 << 4)
 #define SEARCHREL16BIT          (7 << 4)
 
-  result_struct *MappedMemorySearch(u32 startaddr, u32 endaddr, int searchtype,
-    const char *searchstr,
-    result_struct *prevresults, u32 *maxresults);
-
-  int MappedMemoryLoad(SH2_struct *context,const char *filename, u32 addr);
-  int MappedMemorySave(SH2_struct *context,const char *filename, u32 addr, u32 size);
 
   int LoadBios(const char *filename);
   int LoadBackupRam(const char *filename);
   void FormatBackupRam(u8 *mem, u32 size);
 
-  int YabSaveState(const char *filename);
-  int YabLoadState(const char *filename);
   int YabSaveStateBuffer(void **buffer, size_t *size);
   int YabLoadStateBuffer(const void *buffer, size_t size);
 

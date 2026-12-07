@@ -51,16 +51,25 @@ de sécurité et les codes de zone sont recopiés du BIOS de l'utilisateur : rie
 - Version renvoyée par Get Hardware Info après E0H : 1 (code de la carte version 1, toutes les
   cartes connues sauf MK-80310).
 - Pause (96H) en lecture synchronisée : le son s'arrête avec l'image sans rien consommer.
-- Registre 06H du décodeur vidéo (lu par AFH) : bit 14 mis quand la partie vidéo ne transfère pas.
-  Lunar MPEG-ban l'attend après START pendant une vidéo (sans lui, le jeu gelait). Bits 0 à 7 :
-  référence temporelle et banc de l'image montrée (RE).
 - Fin de flux sur le bit EOF du sous-mode comme sur EOR ; transfert démarré dès qu'un secteur de fin
   est dans la partition (images fixes de vcdimager : quelques secteurs, le dernier marqué EOF) ;
   une seule image décodée suffit quand le flux est fini.
 - Lecteur de Kronos : interface du lecteur CD du BIOS (appels du module, octet de GBR) relevée sur
-  le BIOS v1.01 seulement.
+  le BIOS v1.01 ; le lecteur démarre aussi avec les BIOS États-Unis v1.00, Europe, Japon v1.00 et v1.01.
 - Fondu : octet bas du gain = luminance, octet haut = chrominance (ordre des octets de CR2 non
   vérifié).
+
+## Registres du décodeur (AEH, AFH)
+
+Sens tirés des sources de la bibliothèque MPEG de Sega (SBL 6.01, `SEGALIB/MPG/MPG_SYS.C` et
+`MPG_MVE2.C`, archive `SBL601.zip` d'antime.kapsi.fi ; fonctions non publiques `CDC_MpGetLsi` et
+`CDC_MpSetLsi` de `SEGA_CDC.H`) :
+- registre 06H, bit 14 : tampon VBV (vidéo) vide (`MPSYS_IsVbvEmpty`) ;
+- registre 1AH, bit 12 à 0 : remise à zéro du VBV, bit 13 à 0 : remise à zéro du décodage (VLD)
+  (`resetVbv` écrit le mot lu & CFFFH à l'arrêt d'une vidéo, `resetVld` & DFFFH sur une fin de
+  séquence avant la première image).
+Lunar MPEG-ban fait `resetVbv` puis attend le bit 14 quand on appuie sur START pendant une vidéo.
+Les autres registres ne sont pas émulés (lecture : 0, écriture : ignorée).
 
 ## À FAIRE
 

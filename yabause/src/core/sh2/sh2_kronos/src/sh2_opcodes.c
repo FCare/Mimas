@@ -24,14 +24,11 @@
 */
 
 #include "sh2core.h"
-#include "cs0.h"
-#include "debug.h"
 #include "error.h"
 #include "memory.h"
 #include "bios.h"
 #include "yabause.h"
 #include "sh2int_kronos.h"
-#include "opcode_functions_define.h"
 
 extern void SH2HandleInterrupts(SH2_struct *context);
 extern void SH2ExecCb(SH2_struct *context);
@@ -115,18 +112,6 @@ static void SH2delay(SH2_struct * sh, u32 addr)
 // Same, the instruction fetch already counted by the caller (dynarec with the emulated cache).
 void SH2KronosDelaySlotExecNoFetch(SH2_struct * sh, u32 addr, u32 op)
 {
-   sh->isDelayed = addr;
-   sh->instruction = (u16)op;
-   if (SH2isPCRewrite(sh->instruction))
-      SH2illegalException(sh, 6, sh->regs.PC + 2);
-   else
-      opcodeTable[sh->instruction](sh);
-   sh->isDelayed = 0;
-}
-
-void SH2KronosDelaySlotExec(SH2_struct * sh, u32 addr, u32 op)
-{
-   SH2InstrFetch(sh, addr);
    sh->isDelayed = addr;
    sh->instruction = (u16)op;
    if (SH2isPCRewrite(sh->instruction))
@@ -703,9 +688,6 @@ static void SH2div1(SH2_struct * sh, u32 n, u32 m)
 
 static void SH2dmuls(SH2_struct * sh, u32 n, u32 m)
 {
-   u32 RnL,RnH,RmL,RmH,Res0,Res1,Res2;
-   u32 temp0,temp1,temp2,temp3;
-   s32 tempm,tempn,fnLmL;
 
    const u64 result = (s64)(s32)sh->regs.R[n] * (s32)sh->regs.R[m];
 

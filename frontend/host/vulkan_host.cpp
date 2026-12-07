@@ -20,7 +20,6 @@
 namespace kronos {
 
 namespace {
-LibretroHost* g_vk_host = nullptr;
 std::mutex g_queue_mutex;
 retro_hw_render_interface_vulkan g_iface{};
 }  // namespace
@@ -28,7 +27,6 @@ retro_hw_render_interface_vulkan g_iface{};
 std::mutex& LibretroHost::vulkan_queue_mutex() { return g_queue_mutex; }
 
 bool LibretroHost::create_vulkan_device(std::string* error) {
-  g_vk_host = this;
   auto fail = [error](const char* msg) {
     if (error) *error = msg;
     return false;

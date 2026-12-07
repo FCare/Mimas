@@ -19,13 +19,10 @@
 #include "cs2.h"
 #include "memory.h"
 #include "scsp.h"
-#include "scu.h"
 #include "sh2core.h"
 #include "sh2int_kronos.h"
 #include "sh2dyn.h"
 #include "smpc.h"
-#include "vdp1.h"
-#include "vdp2.h"
 #include "yabause.h"
 #include "yui.h"
 
@@ -33,8 +30,6 @@
 
 uint64_t g_master_cycles = 0;
 static int kss_level = 6;
-
-void YabStateSetCompression(int level) { kss_level = level < 0 ? 0 : (level > 9 ? 9 : level); }
 
 /* ------------------------------------------------------------------------------------ */
 /* Table des unités. L'ordre est celui de l'écriture et du chargement.                   */

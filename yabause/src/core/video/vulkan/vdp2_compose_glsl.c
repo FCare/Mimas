@@ -1,5 +1,4 @@
 #include "common_glshader.h"
-#include "yui.h"
 
 #define LOG_SHADER
 
@@ -1826,9 +1825,6 @@ int getVDP2ProgIndex(Vdp2* varVdp2Regs, int nb_screen) {
   int fb_mode = 0;
   int mode = getSpriteRenderMode(varVdp2Regs) - NONE; // 4x
   const int SPCCN = ((varVdp2Regs->CCCTL >> 6) & 0x01); // hard/vdp2/hon/p12_14.htm#NxCCEN_
-  const int CCRTMD = ((varVdp2Regs->CCCTL >> 9) & 0x01); // hard/vdp2/hon/p12_14.htm#CCRTMD_
-  const int CCMD = ((varVdp2Regs->CCCTL >> 8) & 0x01);  // hard/vdp2/hon/p12_14.htm#CCMD_
-  const int SPLCEN = (varVdp2Regs->LNCLEN & 0x20); // hard/vdp2/hon/p11_30.htm#NxLCEN_
 
   //Consider x5
   if ( SPCCN ) {

@@ -37,9 +37,6 @@ enum {
    YAB_THREAD_VDP,
    YAB_THREAD_GDBSTUBCLIENT,
    YAB_THREAD_GDBSTUBLISTENER,
-   YAB_THREAD_NETLINKLISTENER,
-   YAB_THREAD_NETLINKCONNECT,
-   YAB_THREAD_NETLINKCLIENT,
    YAB_THREAD_OPENAL,
    YAB_THREAD_VIDSOFT_LAYER_NBG3,
    YAB_THREAD_VIDSOFT_LAYER_NBG2,
@@ -95,47 +92,24 @@ void YabThreadYield(void);
 // YabThreadWake:  Wake up the given thread if it is asleep.
 void YabThreadWake(unsigned int id);
 
-// Event Queue
-typedef void * YabEventQueue;
-
-// YabThreadCreateQueue:
-YabEventQueue * YabThreadCreateQueue( int qsize );
-
-// YabThreadDestoryQueue:
-void YabThreadDestoryQueue( YabEventQueue * queue_t );
-
-// YabAddEventQueue: send event
-void YabAddEventQueue( YabEventQueue * queue_t, void* evcode );
-
-// YabWaitEventQueue: recive event
-void* YabWaitEventQueue( YabEventQueue * queue_t );
-
-int YaGetQueueSize(YabEventQueue * queue_t);
-
-void YabWaitEmptyQueue( YabEventQueue * queue_t );
-
-
 typedef void * YabSem;
 
 void YabSemPost( YabSem * mtx );
 void YabSemWait( YabSem * mtx );
 int YabSemTryWait( YabSem * mtx );
 YabSem * YabThreadCreateSem(int val);
-void YabThreadFreeMutex( YabSem * mtx);
 
 typedef void * YabMutex;
 
 void YabThreadLock( YabMutex * mtx );
 void YabThreadUnLock( YabMutex * mtx );
 YabMutex * YabThreadCreateMutex();
-void YabThreadFreeMutex( YabMutex * mtx );
 
 typedef void * YabCond;
 
 void YabThreadCondWait(YabCond *cond, YabMutex * mtx);
 void YabThreadCondSignal(YabCond *cond);
 YabCond * YabThreadCreateCond();
-void YabThreadFreeCond( YabCond * mtx );
 
 u32 YabThreadUSleep( unsigned int stime );
 

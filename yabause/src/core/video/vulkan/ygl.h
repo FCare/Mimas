@@ -69,7 +69,6 @@ typedef struct {
   int idScreen;
 } YglSprite;
 
-void setupMaxSize();
 
 void YglCheckFBSwitch(int sync);
 
@@ -83,7 +82,6 @@ enum
    PG_VDP2_MOSAIC_CRAM=4,
 
 
-
    PG_VDP2_DRAWFRAMEBUFF_NONE=8,
    PG_VDP2_DRAWFRAMEBUFF_LESS_NONE=(PG_VDP2_DRAWFRAMEBUFF_NONE+1),
    PG_VDP2_DRAWFRAMEBUFF_EUQAL_NONE=(PG_VDP2_DRAWFRAMEBUFF_NONE+2),
@@ -92,8 +90,6 @@ enum
 
    PG_MAX = (PG_VDP2_DRAWFRAMEBUFF_NONE+BLIT_TEXTURE_NB_PROG)
 };
-
-
 
 
 // std140
@@ -306,7 +302,6 @@ typedef struct {
    YglMatrix rbgModelView;
 
 
-
    // Thread
    YabMutex * mutex;
 
@@ -393,47 +388,22 @@ typedef struct {
 extern Ygl * _Ygl;
 
 
-
 int YglInit(int, int, unsigned int);
 void YglDeInit(void);
-void YglShowTexture(void);
 void YglChangeResolution(int, int);
 void YglSetBackColor(float r, float g, float b);
-void YglStartWindow( vdp2draw_struct * info, int win0, int logwin0, int win1, int logwin1, int mode );
-void YglEndWindow( vdp2draw_struct * info );
-
-
-int YglInitShader(int id, const GLchar * vertex[], int vcount, const GLchar * frag[], int fcount);
 
 
 u32 * YglGetPerlineBuf(void);
 void YglSetPerlineBuf(u32 * pbuf);
 
-extern int YglBlitSimple(int texture, int blend);
-extern int YglBlitTexture(int* prioscreens, int* modescreens, int* isRGB, int * isBlur, int* isPerline, int* isShadow, int* lncl, GetFBFunc vdp1fb, int win_s, int win_s_mode, int Win0, int Win0_mode, int Win1, int Win1_mode, int Win_op, int* use_lncl_off, Vdp2 *varVdp2Regs);
 extern SpriteMode getSpriteRenderMode(Vdp2* varVdp2Regs);
 
-extern u8 * YglGetVDP2RegPointer();
 
-int Ygl_uniformVDP2DrawFramebuffer(float * offsetcol, int nb_screen, Vdp2* varVdp2Regs);
-
-void showMatrix(YglMatrix *mat, const char* name);
 void YglOrtho(YglMatrix *result, float left, float right, float bottom, float top, float nearZ, float farZ);
 void YglLoadIdentity(YglMatrix *result);
 void YglMatrixMultiply(YglMatrix *result, YglMatrix *srcA, YglMatrix *srcB);
 
-int YglInitVertexBuffer( int initsize );
-void YglDeleteVertexBuffer();
-int YglUnMapVertexBuffer();
-int YglMapVertexBuffer();
-int YglUserDirectVertexBuffer();
-int YglUserVertexBuffer();
-int YglGetVertexBuffer( int size, void ** vpos, void **tcpos, void **vapos );
-int YglExpandVertexBuffer( int addsize, void ** vpos, void **tcpos, void **vapos );
-intptr_t YglGetOffset( void* address );
-int YglBlitVDP1(u32 srcTexture, float w, float h, int flip);
-int YglBlitFramebuffer(u32 srcTexture, float w, float h, float dispw, float disph);
-int YglUpscaleFramebuffer(u32 srcTexture, u32 targetFbo, float w, float h, float texw, float texh);
 
 u32 * YglGetLineColorScreenPointer();
 void YglSetLineColorScreen(u32 * pbuf, int size);
@@ -441,22 +411,14 @@ void YglSetLineColorScreen(u32 * pbuf, int size);
 void syncVDP2ColorLine(int line);
 
 //To be removed
-void vdp1_write_gl();
-u32* vdp1_read_gl(int);
 void vdp1_write();
 u32* vdp1_read(int);
 //End of remove
 
-u32 * YglGetLineColorOffsetPointer(int id, int start, int size);
-void YglSetLineColorOffset(u32 * pbuf, int start, int size, int id);
 
 u32* YglGetBackColorPointer();
 void YglSetBackTextureColor(int size);
 
-void YglGetWindowPointer(int id);
-void YglSetWindow(int id);
-
-int YglProgramInit();
 
 void Vdp2GenerateWindowInfo(Vdp2 *varVdp2Regs);
 

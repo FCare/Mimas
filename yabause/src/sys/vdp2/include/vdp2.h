@@ -31,8 +31,6 @@ extern "C" {
 
 extern u8 * Vdp2Ram;
 extern u8 * Vdp2ColorRam;
-extern u8 Vdp2ColorRamUpdated[];
-extern u8 Vdp2ColorRamToSync[];
 extern u8 A0_Updated;
 extern u8 A1_Updated;
 extern u8 B0_Updated;
@@ -405,10 +403,7 @@ void Vdp2VBlankOUT(void);
 void Vdp2VBlankOUT_It(void);
 void Vdp2VBlankEnd(void);   // début de la ligne 0 : fin du drapeau VBLANK (yabause.c)
 void Vdp2SendExternalLatch(int valid, int hcnt, int vcnt);
-void SpeedThrottleEnable(void);
-void SpeedThrottleDisable(void);
 
-u8 Vdp2RamIsUpdated(void);
 
 u8 FASTCALL     Vdp2ReadByte(SH2_struct *context, u8*, u32);
 u16 FASTCALL    Vdp2ReadWord(SH2_struct *context, u8*, u32);
@@ -417,16 +412,6 @@ void FASTCALL   Vdp2WriteByte(SH2_struct *context, u8*, u32, u8);
 void FASTCALL   Vdp2WriteWord(SH2_struct *context, u8*, u32, u16);
 void FASTCALL   Vdp2WriteLong(SH2_struct *context, u8*, u32, u32);
 
-
-void ToggleNBG0(void);
-void ToggleNBG1(void);
-void ToggleNBG2(void);
-void ToggleNBG3(void);
-void ToggleRBG0(void);
-void ToggleRBG1(void);
-void ToggleFullScreen(void);
-
-Vdp2 * Vdp2RestoreRegs(int line, Vdp2* lines);
 
 #include "threads.h"
 

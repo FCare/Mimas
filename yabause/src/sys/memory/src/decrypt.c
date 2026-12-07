@@ -5,7 +5,6 @@
  * // copyright-holders:Andreas Naive, Olivier Galibert, David Haywood
  */
 
-#include <stdlib.h>
 #include "memory.h"
 
 typedef struct sbox_s {

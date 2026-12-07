@@ -24,7 +24,6 @@
 */
 
 
-#include <sys/types.h>
 #ifdef WIN32
 #include <windows.h>
 #endif
@@ -34,7 +33,6 @@
 #include "cheat.h"
 #include "cs0.h"
 #include "cs2.h"
-#include "debug.h"
 #include "error.h"
 #include "memory.h"
 #include "m68kcore.h"
@@ -80,14 +78,6 @@
 #include "psp/common.h"
 #endif
 
-
-#ifdef SYS_PROFILE_H
- #include SYS_PROFILE_H
-#else
- #define DONT_PROFILE
- #include "profile.h"
-#endif
-
 #if HAVE_GDBSTUB
     #include "gdb/stub.h"
 #endif
@@ -106,7 +96,6 @@ PERFETTO_TRACK_EVENT_STATIC_STORAGE();
 
 //////////////////////////////////////////////////////////////////////////////
 yabsys_struct yabsys;
-u64 tickfreq;
 //todo this ought to be in scspdsp.c
 ScspDsp scsp_dsp = { 0 };
 
@@ -217,7 +206,6 @@ static void syncVideoMode(void) {
 
 void resetSyncVideo(void) {
   nextFrameTime = 0;
-  resetFrameSkip();
 }
 
 // PAL
@@ -317,64 +305,6 @@ static void sh2ExecuteSync( SH2_struct* sh, int req ) {
    } else {
      sh->cdiff += req;
    }
-}
-
-int YabauseSh2Init(yabauseinit_struct *init)
-{
-   // Need to set this first, so init routines see it
-   yabsys.usecache = init->usecache;
-   yabsys.vsyncon = init->vsyncon;
-   yabsys.wireframe_mode = init->wireframe_mode;
-   yabsys.isRotated = 0;
-   nextFrameTime = 0;
-
-   // Initialize both cpu's
-   if (SH2Init(init->sh2coretype) != 0)
-   {
-      YabSetError(YAB_ERR_CANNOTINIT, _("SH2"));
-      return -1;
-   }
-
-   if ((BiosRom = T2MemoryInit(0x80000)) == NULL)
-      return -1;
-
-   if ((HighWram = T2MemoryInit(0x100000)) == NULL)
-      return -1;
-
-   if ((LowWram = T2MemoryInit(0x100000)) == NULL)
-      return -1;
-
-   BackupInit(init->buppath, init->extend_backup);
-
-   if (CartInit(init->cartpath, init->carttype) != 0)
-   {
-      YabSetError(YAB_ERR_CANNOTINIT, _("Cartridge"));
-      return -1;
-   }
-   // Only an ST-V game carries these, and a Saturn disc has neither. Running it
-   // regardless fails for every Saturn game and takes the whole init down with
-   // it, since both calls refuse a null path and a null romset.
-   if (init->stvgamepath != NULL || init->stvgame != NULL)
-   {
-     if (STVSingleInit(init->stvgamepath, init->stvbiospath, init->eepromdir, init->stv_favorite_region) != 0) {
-       if (STVInit(init->stvgame, init->cartpath, init->eepromdir, init->stv_favorite_region) != 0)
-       {
-         YabSetError(YAB_ERR_CANNOTINIT, _("STV emulation"));
-         return -1;
-       }
-     }
-   }
-
-   MappedMemoryInit();
-
-   MSH2->cycleFrac = 0;
-   MSH2->cycleLost = 0;
-   MSH2->cdiff = 0;
-
-   SSH2->cycleFrac = 0;
-   SSH2->cycleLost = 0;
-   SSH2->cdiff = 0;
-   return 0;
 }
 
 static u64 fpsticks = 0;
@@ -790,74 +720,18 @@ void YabauseResetNoLoad(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-void YabauseReset(void) {
-
-   YabauseResetNoLoad();
-
-   if (yabsys.usequickload || yabsys.emulatebios)
-   {
-      if (YabauseQuickLoadGame() != 0)
-      {
-         if (yabsys.emulatebios)
-            YabSetError(YAB_ERR_CANNOTINIT, _("Game"));
-         else
-            YabauseResetNoLoad();
-      }
-   }
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-void YabauseResetButton(void) {
-   // This basically emulates the reset button behaviour of the saturn. This
-   // is the better way of reseting the system since some operations (like
-   // backup ram access) shouldn't be interrupted and this allows for that.
-
-   SmpcResetButton();
-}
 
 //////////////////////////////////////////////////////////////////////////////
 
 int YabauseExec(void) {
   TRACE_EMULATOR("YabauseExec");
-#if 0
-	//automatically advance lag frames, this should be optional later
-	if (FrameAdvanceVariable > 0 && LagFrameFlag == 1){
-		FrameAdvanceVariable = NeedAdvance; //advance a frame
-		YabauseEmulate();
-		FrameAdvanceVariable = Paused; //pause next time
-		return(0);
-	}
-
-	if (FrameAdvanceVariable == Paused){
-		ScspMuteAudio(SCSP_MUTE_SYSTEM);
-		return(0);
-	}
-
-	if (FrameAdvanceVariable == NeedAdvance){  //advance a frame
-		FrameAdvanceVariable = Paused; //pause next time
-		ScspUnMuteAudio(SCSP_MUTE_SYSTEM);
-		YabauseEmulate();
-	}
-
-	if (FrameAdvanceVariable == RunNormal ) { //run normally
-		ScspUnMuteAudio(SCSP_MUTE_SYSTEM);
-		YabauseEmulate();
-	}
-#else
   // ScspUnMuteAudio(SCSP_MUTE_SYSTEM);
   YabauseEmulate();
-#endif
 	return 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
-int saved_centicycles;
-
-u32 YabauseGetCpuTime(){
-
-  return MSH2->cycles;
-}
 
 //////////////////////////////////////////////////////////////////////////////
 static void FPSDisplay(void)
@@ -891,13 +765,8 @@ void dropFrameDisplay() {
   if (fpsframecount < -1) fpsframecount = -1;
 }
 
-u32 YabauseGetFrameCount() {
-  return yabsys.frame_count;
-}
-
 //#define YAB_STATICS
 void SyncCPUtoSCSP();
-u64 g_m68K_dec_cycle = 0;
 
 
 /* KRONOS_SH2_TRACE=<fichier> : une ligne par image avec un condensé de l'état des deux SH-2
@@ -1308,9 +1177,7 @@ static void sh2RunSpan(int nb_cycles) {
         tm_slices_ssh2++;
       }
       }
-      PROFILE_START("SCU");
       ScuExec(cycles_to_run);
-      PROFILE_STOP("SCU");
       /* Son (mode exact) : rattrapé jusqu'à la fin de la tranche, pour que ses interruptions
          vers la SCU partent au plus tard ici (les accès des SH-2 le rattrapent eux-mêmes). */
       if (g_scsp_exact) ScspExactSyncTo(sh2Now(MSH2));
@@ -1322,8 +1189,6 @@ int YabauseEmulate(void) {
    int ret = 0;
    yabsys.frame_count++;
 
-   unsigned int m68kcycles;       // Integral M68k cycles per call
-   unsigned int m68kcenticycles;  // 1/100 M68k cycles per call
 
    int frames = 0;
 
@@ -1356,7 +1221,6 @@ int YabauseEmulate(void) {
    ScuFrameStart();
 //   SH2OnFrame(MSH2);
 //   SH2OnFrame(SSH2);
-   u64 cpu_emutime = 0;
 
    if (sched_on < 0) { sched_on = getenv("KRONOS_SCHED_STATS") != NULL; if (sched_on) atexit(sched_report);
      { extern u32 g_watch_addr; if (getenv("KRONOS_WATCH")) g_watch_addr = (u32)strtoul(getenv("KRONOS_WATCH"), NULL, 16) & 0x1FFFFFFC; } }
@@ -1386,7 +1250,6 @@ int YabauseEmulate(void) {
      if (tm_on > 1) { n_ = tm_cpu_now(); tm_cpu_ns[k] += n_ - tm_c; tm_c = n_; } } } while (0)
    while (yabsys.LineCount < yabsys.MaxLineCount)
    {
-      PROFILE_START("Total Emulation");
       VIDCore->setupFrame();
 #ifdef YAB_STATICS
 		 u64 current_cpu_clock = YabauseGetTicks();
@@ -1398,25 +1261,19 @@ int YabauseEmulate(void) {
     if (yabsys.DecilineCount == 0) Vdp2BusLineStart(ScuNow(), yabsys.LineCount);   // attentes de la VRAM du VDP2 (vdp2.c)
     if (yabsys.DecilineCount == HBLANKOUT_STEP)
     {
-      PROFILE_START("hblankout");
       Vdp1StartVisibleLine();
       Vdp2StartVisibleLine();
-      PROFILE_STOP("hblankout");
     }
     if(yabsys.DecilineCount == HBLANKIN_IT_STEP) //Hblankin
     {
       // HBlankIN
-      PROFILE_START("hblankin");
       Vdp2HBlankIN_It();
-      PROFILE_STOP("hblankin");
     }
     if(yabsys.DecilineCount == HBLANKIN_STEP) //Hblankin
     {
       // HBlankIN
-      PROFILE_START("hblankin");
       Vdp1HBlankIN();
       Vdp2HBlankIN();
-      PROFILE_STOP("hblankin");
     }
     /* VBLANK-IN : début de la ligne VBL du VDP2 (224, 240 ou 256), c'est-à-dire déciligne VLINE_STEP de
        la ligne de Kronos VBlankLineCount - 1, juste après la copie des registres de la dernière rangée
@@ -1425,22 +1282,18 @@ int YabauseEmulate(void) {
     if ((yabsys.DecilineCount == VBLANKIN_IT_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount - 1))
     {
 
-      PROFILE_START("vblankin");
       // VBlankIN
       SmpcINTBACKEnd();
       Vdp2VBlankIN_It();
       Vdp1VBlankIN_It();
-      PROFILE_STOP("vblankin");
     }
     if ((yabsys.DecilineCount == VBLANKIN_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount - 1))
     {
-      PROFILE_START("vblankin_out");
       Vdp2VBlankIN();
       Vdp1VBlankIN();
       /* intervalle de la carte MPEG, un par VSYNC (PROVISOIRE : moment non mesuré) ; après la fin
          d'image du VDP2 : l'image choisie ici sera celle de l'image suivante */
       MpegCarteIntervalle();
-      PROFILE_STOP("vblankin_out");
       CheatDoPatches(MSH2);
     }
 
@@ -1455,17 +1308,13 @@ int YabauseEmulate(void) {
     if ((yabsys.DecilineCount == VDP1_FRAME_CHANGE_STEP) && (yabsys.LineCount == 0)) Vdp1FrameChange();
     if ((yabsys.DecilineCount == VBLANKOUT_IT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-1))) {
       // VBlankOUT
-      PROFILE_START("VDP2");
       Vdp2VBlankOUT_It();
-      PROFILE_STOP("VDP2");
     }
 
     if ((yabsys.DecilineCount == VBLANKOUT_STEP) && (yabsys.LineCount == (yabsys.MaxLineCount-1))) {
       // VBlankOUT
-      PROFILE_START("VDP2");
       Vdp2VBlankOUT();
       Vdp1VBlankOUT();
-      PROFILE_STOP("VDP2");
     }
 
     TM_MARK(0);
@@ -1494,12 +1343,8 @@ int YabauseEmulate(void) {
     }
 
     TM_MARK(2);
-    PROFILE_START("SMPC");
     SmpcExec(cycles[yabsys.DecilineCount][1][clockCol()]);
-    PROFILE_STOP("SMPC");
-    PROFILE_START("CDB");
     Cs2Exec(cycles[yabsys.DecilineCount][1][clockCol()]);
-    PROFILE_STOP("CDB");
     // }
       // printf("Deciline %d line %d\n", yabsys.DecilineCount, yabsys.LineCount);
       TM_MARK(3);
@@ -1507,7 +1352,6 @@ int YabauseEmulate(void) {
       if (yabsys.DecilineCount == 0) {
         yabsys.LineCount++;
       }
-      PROFILE_STOP("Total Emulation");
    }
 
    if (g_scsp_exact) ScspExactFrameEnd();
@@ -2037,14 +1881,5 @@ int isAutoFrameSkip(void)
    return autoframeskipenab;
 }
 
-
-//////////////////////////////////////////////////////////////////////////////
-
-void DisableAutoFrameSkip(void)
-{
-   autoframeskipenab = 0;
-   nextFrameTime = 0;
-   YabauseSetVideoFormat((yabsys.IsPal==1)?VIDEOFORMATTYPE_PAL:VIDEOFORMATTYPE_NTSC);
-}
 
 //////////////////////////////////////////////////////////////////////////////

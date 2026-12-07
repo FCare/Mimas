@@ -129,8 +129,6 @@ void StateSyncArray32(StateIO *io, void *p, size_t n);   /* n éléments de 32 b
 int YabStateSave(void **buffer, size_t *size);
 /* Chargement. Le fichier est vérifié en entier avant de toucher à la machine. */
 int YabStateLoad(const void *buffer, size_t size);
-/* Niveau de compression zlib (0 : sans, 1 à 9). */
-void YabStateSetCompression(int level);
 /* Empreinte de l'état complet, sans compresser : une ligne « ETIQ=crc ... total=crc ». */
 int YabStateFingerprint(char *out, size_t out_size);
 /* À appeler à la fin de chaque intervalle d'émulation. */

@@ -6,10 +6,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
-#include <math.h>
 #include <string.h>
-#include "vdp1.h"
-#include "yui.h"
 
 //#define VDP1CDEBUG
 #ifdef VDP1CDEBUG
@@ -33,7 +30,6 @@ typedef struct {
 } cmd_poly;
 #define MIX(A, B, C) (((float)(1.0-C) * (float)(A)+(float)(C) * (float)(B)))
 
-#define NB_COARSE_RAST (NB_COARSE_RAST_X * NB_COARSE_RAST_Y)
 
 extern vdp2rotationparameter_struct  Vdp1ParaA;
 
@@ -43,31 +39,13 @@ static int local_size_y = 8;
 #define WORKSIZE_L 8
 #define WORKSIZE_P 8
 
-static int tex_width;
-static int tex_height;
 static int tex_ratio;
-static int struct_size;
-static int struct_line_size;
 static void drawPolygonLine(cmd_poly* cmd_pol, int nbMaxLines, int nbLines, u32 type, int overlap, point A, point B);
 static int getProgramLine(cmd_poly* cmd_pol, int type);
 
-static int work_groups_x;
-static int work_groups_y;
 
 static int oldProg = -1;
 
-static int generateComputeBuffer(int w, int h);
-
-static GLuint compute_tex[2] = {0};
-static GLuint mesh_tex[2] = {0};
-static GLuint ssbo_cmd_list_ = 0;
-static GLuint ssbo_vdp1ram_ = 0;
-static GLuint ssbo_vdp1access_ = 0;
-static GLuint prg_vdp1[NB_PRG] = {0};
-
-static GLuint ssbo_cmd_line_list_ = 0;
-
-static u32 write_fb[2][512*256];
 
 static const GLchar * a_prg_vdp1[NB_PRG][6] = {
   //VDP1_MESH_STANDARD - BANDING
@@ -488,7 +466,6 @@ static int computeBresenhamLinePoints(int x1, int y1, int x2, int y2, point **da
 	//Need to handle upscale smoothing
 	int dx =  abs (x2 - x1), sx = x1 < x2 ? 1 : -1;
   int dy = -abs (y2 - y1), sy = y1 < y2 ? 1 : -1;
-	int val = 0;
   int err = dx + dy, e2; /* error value e_xy */
 	int nbMaxPoint = MAX(abs(dx), abs(dy))+ 1;
 	*data = (point*)malloc(nbMaxPoint*sizeof(point));
@@ -657,11 +634,6 @@ void drawLine(vdp1cmd_struct* cmd, point A, point B) {
 }
 
 int vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd) {
-	int minx = 1024;
-	int miny = 1024;
-	int maxx = 0;
-	int maxy = 0;
-	point A,B;
 
 	if ((Vdp1Regs->TVMR & 0x1)!=0) {
 		// Color calculation is working only on framebuffer 16 bits
@@ -763,10 +735,6 @@ int vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd) {
 	}
 
   return 0;
-}
-
-void vdp1_update_performance() {
-	vdp1_compute_reset();
 }
 
 void vdp1_update_banding(void) {
@@ -1453,28 +1421,12 @@ void vdp1_compute_init(int width, int height, float ratio)
 	length = sizeof(vdp1_start_end_base) + 64;
 	snprintf(vdp1_start_end,length,vdp1_start_end_base,WORKSIZE_L,WORKSIZE_P);
 
-  int am = sizeof(vdp1cmd_struct) % 16;
-  tex_width = width;
-  tex_height = height;
 	tex_ratio = (int)ratio;
-  struct_size = sizeof(vdp1cmd_struct);
-  if (am != 0) {
-    struct_size += 16 - am;
-  }
-
-	struct_line_size = sizeof(cmd_poly);
-	if (am != 0) {
-		struct_line_size += 16 - am;
-	}
-
-  work_groups_x = _Ygl->vdp1width / local_size_x;
-  work_groups_y = _Ygl->vdp1height / local_size_y;
   vdp1_backend_init(_Ygl->vdp1width, _Ygl->vdp1height);
 	return;
 }
 
 void vdp1_compute(vdp1cmd_struct* cmd, point tl, point br) {
-  GLuint error;
 	int progId = getProgramId();
 
 	vdp1_prepare_program(progId);
