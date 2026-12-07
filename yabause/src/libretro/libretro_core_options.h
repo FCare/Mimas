@@ -51,6 +51,17 @@ struct retro_core_option_definition option_defs_us[] = {
       "auto"
    },
    {
+      "kronos_mpeg_card",
+      "Video CD card (MPEG)",
+      "Plug the Video CD / MPEG card into the Saturn (games with MPEG movies, Video CD). The card ROM (mpeg_card.bin in the system directory) is only needed for the built-in Video CD player. Requires a restart.",
+      {
+         { "disabled", NULL },
+         { "enabled", NULL },
+         { NULL, NULL},
+      },
+      "disabled"
+   },
+   {
       "kronos_skipframe",
       "Frameskip",
       "Skip rendering of X frames out of X+1",

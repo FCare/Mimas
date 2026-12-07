@@ -1325,7 +1325,22 @@ void MpegCarteReset(void) {
    C.version = 0;
 }
 
+/* Section « MPEG » des sauvegardes d'état (version 1) : la carte (structure entière, sans
+   pointeur) puis les décodeurs. Carte absente : un octet. */
 void MpegCarteStateSync(struct StateIO *io) {
-   /* À FAIRE (étape 6) : état complet de la carte et des décodeurs */
-   (void)io;
+   u8 presente = C.presente;
+   ST8(io, presente);
+   if (!presente) {
+      if (io->loading && C.presente) MpegCarteReset();
+      return;
+   }
+   if (io->loading && !C.presente) {
+      /* la carte n'est pas branchée ici : lire et jeter */
+      static u8 jete[sizeof(C)];
+      STBYTES(io, jete, sizeof(jete));
+      io->error = 1;
+      return;
+   }
+   STBYTES(io, &C, sizeof(C));
+   MpegDecStateSync(io);
 }

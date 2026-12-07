@@ -273,3 +273,111 @@ void MpegDecDeInit(void) {
       bancs[i].y = bancs[i].cb = bancs[i].cr = NULL;
    }
 }
+
+/* ------------------------------------------------------------------------ */
+/* Sauvegarde d'état : décodeurs entiers (images de référence, position dans le flux, tampons)   */
+/* ------------------------------------------------------------------------ */
+#include "savestate.h"
+
+static void tampon_sync(StateIO *io, plm_buffer_t **pb, size_t cap) {
+   plm_buffer_t *b;
+   u32 len, bit, total, fin;
+   if (io->loading) {
+      /* le décodeur qui le possède est recréé par l'appelant */
+      b = *pb;
+      ST32(io, len); ST32(io, bit); ST32(io, total); ST32(io, fin);
+      if (b->capacity < len) { b->bytes = (uint8_t *)PLM_REALLOC(b->bytes, len); b->capacity = len; }
+      STBYTES(io, b->bytes, len);
+      b->length = len; b->bit_index = bit; b->total_size = total; b->has_ended = (int)fin;
+   } else {
+      b = *pb;
+      len = (u32)b->length; bit = (u32)b->bit_index; total = (u32)b->total_size; fin = (u32)b->has_ended;
+      ST32(io, len); ST32(io, bit); ST32(io, total); ST32(io, fin);
+      STBYTES(io, b->bytes, len);
+   }
+   (void)cap;
+}
+
+static void image_sync(StateIO *io, MpegImage *im) {
+   u32 n;
+   STS32(io, im->largeur); STS32(io, im->hauteur);
+   ST8(io, im->info.type); ST16(io, im->info.tref); ST32(io, im->info.timecode); ST8(io, im->info.gop); ST8(io, im->info.sequence);
+   n = (u32)(im->largeur * im->hauteur);
+   if (n > MPEGDEC_LARGEUR_MAX * MPEGDEC_HAUTEUR_MAX) { io->error = 1; return; }
+   STBYTES(io, im->y, n);
+   STBYTES(io, im->cb, n / 4);
+   STBYTES(io, im->cr, n / 4);
+}
+
+void MpegDecStateSync(StateIO *io) {
+   int i;
+   u32 taille_images;
+   /* --- vidéo --- */
+   if (io->loading) MpegDecVideoRaz();
+   {
+      plm_video_t sauve = *vdec;
+      plm_buffer_t *buf = vdec->buffer;
+      uint8_t *fd = vdec->frames_data;
+      u32 off[3] = {0, 0, 0};
+      if (!io->loading && fd) {
+         off[0] = (u32)(vdec->frame_current.y.data - fd);
+         off[1] = (u32)(vdec->frame_forward.y.data - fd);
+         off[2] = (u32)(vdec->frame_backward.y.data - fd);
+      }
+      /* pointeurs hors de l'image écrite : elle doit être la même d'un processus à l'autre */
+      sauve.buffer = NULL; sauve.frames_data = NULL;
+      sauve.frame_current.y.data = sauve.frame_current.cr.data = sauve.frame_current.cb.data = NULL;
+      sauve.frame_forward.y.data = sauve.frame_forward.cr.data = sauve.frame_forward.cb.data = NULL;
+      sauve.frame_backward.y.data = sauve.frame_backward.cr.data = sauve.frame_backward.cb.data = NULL;
+      STBYTES(io, &sauve, sizeof(sauve));
+      STA32(io, off, 3);
+      if (io->loading) {
+         *vdec = sauve;
+         vdec->buffer = buf;
+         vdec->frames_data = NULL;
+         if (vdec->has_sequence_header) {
+            size_t taille = (size_t)vdec->luma_width * vdec->luma_height + 2 * (size_t)vdec->chroma_width * vdec->chroma_height;
+            vdec->frames_data = (uint8_t *)PLM_MALLOC(taille * 3);
+            plm_video_init_frame(vdec, &vdec->frame_current, vdec->frames_data + off[0]);
+            plm_video_init_frame(vdec, &vdec->frame_forward, vdec->frames_data + off[1]);
+            plm_video_init_frame(vdec, &vdec->frame_backward, vdec->frames_data + off[2]);
+         }
+      }
+      taille_images = vdec->frames_data ? (u32)(((size_t)vdec->luma_width * vdec->luma_height + 2 * (size_t)vdec->chroma_width * vdec->chroma_height) * 3) : 0;
+      ST32(io, taille_images);
+      if (taille_images) STBYTES(io, vdec->frames_data, taille_images);
+      tampon_sync(io, &vdec->buffer, 0);
+   }
+   ST32(io, vdec_vus);
+   STBYTES(io, infos, sizeof(infos));
+   STS32(io, infos_tete); STS32(io, infos_nb);
+   ST32(io, scan_mot); STS32(io, scan_attente); STBYTES(io, scan_octets, sizeof(scan_octets)); STS32(io, scan_n);
+   ST32(io, scan_timecode); STS32(io, scan_gop); STS32(io, scan_seq);
+   STS32(io, fin_vue); STS32(io, fin_signalee);
+   STBYTES(io, &ref_attente, sizeof(ref_attente)); STS32(io, ref_presente);
+   for (i = 0; i < 4; i++) image_sync(io, &bancs[i]);
+
+   /* --- son --- */
+   if (io->loading) MpegDecSonRaz();
+   {
+      plm_audio_t sauve = *adec;
+      plm_buffer_t *buf = adec->buffer;
+      u32 alloc[2][32];
+      int c, k;
+      for (c = 0; c < 2; c++) for (k = 0; k < 32; k++)
+         alloc[c][k] = adec->allocation[c][k] ? (u32)(adec->allocation[c][k] - PLM_AUDIO_QUANT_TAB) : 0xFFFFFFFFu;
+      sauve.buffer = NULL;
+      memset(sauve.allocation, 0, sizeof(sauve.allocation));
+      STBYTES(io, &sauve, sizeof(sauve));
+      STA32(io, alloc, 64);
+      if (io->loading) {
+         *adec = sauve;
+         adec->buffer = buf;
+         for (c = 0; c < 2; c++) for (k = 0; k < 32; k++)
+            adec->allocation[c][k] = alloc[c][k] == 0xFFFFFFFFu ? NULL : PLM_AUDIO_QUANT_TAB + alloc[c][k];
+      }
+      tampon_sync(io, &adec->buffer, 0);
+   }
+   STA16(io, pcm, sizeof(pcm) / 2);
+   ST32(io, pcm_pos); ST32(io, pcm_nb);
+}

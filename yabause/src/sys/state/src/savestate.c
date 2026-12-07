@@ -48,6 +48,7 @@ void Vdp1StateSync(StateIO *io);             /* vdp1.c */
 void Vdp2StateSync(StateIO *io);             /* vdp2.c */
 void CartStateSync(StateIO *io);             /* cs0.c */
 void Cs2StateSync(StateIO *io);              /* cs2.c */
+void MpegCarteStateSync(StateIO *io);        /* mpeg_carte.c : carte MPEG (Video CD) */
 void SoundStateSync(StateIO *io);            /* scsp.c */
 void DisplayStateSync(StateIO *io);          /* vdp2.c : image affichée (pas la machine) */
 int YabauseStateQuantum(int *signal_on);
@@ -67,6 +68,7 @@ static const Unit units[] = {
   {"MEM ", 1, MemoryStateSync, 1},
   {"CART", 1, CartStateSync, 1},
   {"CS2 ", 1, Cs2StateSync, 1},
+  {"MPEG", 1, MpegCarteStateSync, 1},
   {"MSH2", 2, msh2_sync, 1},
   {"SSH2", 2, ssh2_sync, 1},
   {"SCSP", 2, SoundStateSync, 1},   /* 2 : SCSP au cycle (son-68k) */

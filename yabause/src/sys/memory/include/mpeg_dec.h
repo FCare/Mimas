@@ -72,6 +72,9 @@ int  MpegDecSonFrequence(void);
 /* Images de travail : quatre bancs comme la carte */
 MpegImage *MpegDecBanc(int i);
 
+struct StateIO;
+void MpegDecStateSync(struct StateIO *io);
+
 #ifdef __cplusplus
 }
 #endif
