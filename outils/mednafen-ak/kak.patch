@@ -1,0 +1,85 @@
+diff --git a/src/ss/ss.cpp b/src/ss/ss.cpp
+index 3a33c42..13a783b 100644
+--- a/src/ss/ss.cpp
++++ b/src/ss/ss.cpp
+@@ -810,8 +810,10 @@ static bool AllowMidSync;
+ static int32 cur_clock_div;
+ 
+ static int64 UpdateInputLastBigTS;
++static void kak_input(void);
+ static INLINE void UpdateSMPCInput(const sscpu_timestamp_t timestamp)
+ {
++ kak_input();
+  int32 elapsed_time = (((int64)timestamp * cur_clock_div * 1000 * 1000) - UpdateInputLastBigTS) / (MDFNGameInfo->MasterClock / MDFN_MASTERCLOCK_FIXED(1));
+ 
+  UpdateInputLastBigTS += (int64)elapsed_time * (MDFNGameInfo->MasterClock / MDFN_MASTERCLOCK_FIXED(1));
+@@ -854,11 +856,53 @@ static sscpu_timestamp_t MidSync(const sscpu_timestamp_t timestamp)
+  return SS_EVENT_DISABLED_TS;
+ }
+ 
++static uint8* kak_p0 = NULL;   /* Kronos : appuis programmés (KAK_TAPS) et captures (KAK_SNAP) */
++static unsigned kak_frame = 0;
++static void kak_input(void)
++{
++ const char* e = getenv("KAK_TAPS");
++ if(!kak_p0 || !e) return;
++ unsigned bits = 0;
++ char buf[256]; strncpy(buf, e, 255); buf[255] = 0;
++ for(char* t = strtok(buf, ","); t; t = strtok(NULL, ","))
++ {
++  char nom[16]; unsigned deb, per, fin = ~0u;
++  if(sscanf(t, "%15[^:]:%u:%u:%u", nom, &deb, &per, &fin) < 3) continue;
++  if(kak_frame > fin) continue;
++  unsigned b = !strcmp(nom, "start") ? 11 : !strcmp(nom, "a") ? 10 : !strcmp(nom, "b") ? 8 : !strcmp(nom, "c") ? 9 : 99;
++  if(b < 16 && kak_frame >= deb && ((kak_frame - deb) % per) < 4) bits |= 1u << b;
++ }
++ kak_p0[0] = bits & 0xFF; kak_p0[1] = bits >> 8;
++}
++
++static void kak_snap(EmulateSpecStruct* es)
++{
++ const char* e = getenv("KAK_SNAP");   /* préfixe:début:pas:fin */
++ if(!e) return;
++ char pre[200]; unsigned deb, pas, fin;
++ if(sscanf(e, "%199[^:]:%u:%u:%u", pre, &deb, &pas, &fin) != 4) return;
++ if(kak_frame > fin) { fflush(NULL); exit(0); }
++ if(kak_frame < deb || ((kak_frame - deb) % pas)) return;
++ const MDFN_Rect& r = es->DisplayRect;
++ char nf[260]; snprintf(nf, sizeof(nf), "%s.%u.ppm", pre, kak_frame);
++ FILE* f = fopen(nf, "wb"); if(!f) return;
++ int w = es->LineWidths[r.y] > 0 ? es->LineWidths[r.y] : r.w;
++ fprintf(f, "P6\n%d %d\n255\n", w, r.h);
++ for(int y = r.y; y < r.y + r.h; y++)
++ {
++  const uint32* l = es->surface->pixels + y * es->surface->pitchinpix + r.x;
++  for(int x = 0; x < w; x++) { int cr, cg, cb; es->surface->format.DecodeColor(l[x], cr, cg, cb); fputc(cr, f); fputc(cg, f); fputc(cb, f); }
++ }
++ fclose(f);
++}
++
+ static void Emulate(EmulateSpecStruct* espec_arg)
+ {
+  int32 end_ts;
+ 
+  espec = espec_arg;
++ kak_frame++;
++ kak_input();
+  AllowMidSync = true;
+  MDFNGameInfo->mouse_sensitivity = MDFN_GetSettingF("ss.input.mouse_sensitivity");
+ 
+@@ -968,6 +1012,7 @@ static void Emulate(EmulateSpecStruct* espec_arg)
+    }
+   }
+  }
++ kak_snap(espec);
+ }
+ 
+ static void OutputMIDI(uint8 v)
+@@ -2219,6 +2264,7 @@ static void TransformInput(void)
+ 
+ static MDFN_COLD void SetInput(unsigned port, const char* type, uint8* ptr)
+ {
++ if(port == 0) kak_p0 = ptr;
+  if(ActiveCartType == CART_STV)
+  {
+   STVIO_SetInput(port, type, ptr);
