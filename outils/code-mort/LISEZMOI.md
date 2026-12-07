@@ -18,6 +18,8 @@ l'entrée du générateur Musashi. Chercher chaque symbole dans tout le dépôt 
 
 `outils/code-mort/locales.py <journal de compilation> [--liste]` retire les variables locales que GCC signale inutilisées, seulement quand leur initialiseur n'appelle rien.
 
+`outils/code-mort/includes.sh <build CMake> [fichier...]` retire les includes que clang-tidy (misc-include-cleaner, sans ajout) juge inutilisés dans les .c/.cpp de Kronos. Vérification faite au lot 12 : includes remplacés par des lignes vides, objets compilés identiques octet pour octet (hors identité git).
+
 `outils/code-mort/retirer.py <fichier.c> <nom>... --entetes <fichier.h>...` retire les
 définitions de premier niveau et leurs prototypes (outil d'édition mécanique : relire le diff,
 recompiler ; il refuse une définition dont il ne trouve pas la fin). Les sections retirées
