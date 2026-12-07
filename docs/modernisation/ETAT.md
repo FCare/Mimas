@@ -888,6 +888,8 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   ou un Photo CD (photos une à une, diaporama ; Kodak Photo Sampler et un Portfolio vérifiés) ;
   menus des Video CD 2.0 (PSD : listes de lecture, de choix, de fin, segments, points d'entrée),
   chapitres. Vérifié aussi sur Flashdance et Crocodile Dundee II.
+- Carte : Lunar MPEG-ban ne gèle plus quand on appuie sur START pendant une vidéo (registre 06H du
+  décodeur, bit 14 « au repos », lu par AFH ; PROVISOIRE).
 - Carte : flux d'une seule image (images fixes des menus) affiché ; transfert lancé dès qu'un
   secteur de fin est arrivé ; fin de flux aussi sur le bit EOF (PROVISOIRE).
   Sécurité et codes de zone recopiés du BIOS de l'utilisateur. PROVISOIRE : BIOS v1.01 seul vérifié ;
