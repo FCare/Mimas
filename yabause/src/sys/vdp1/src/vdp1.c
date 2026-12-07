@@ -3119,11 +3119,9 @@ static int getVdp1ErasePixelLine() {
   }
 }
 
-/* Budget de l'effacement pendant le retour vertical (VBE) : (points par ligne - 200) x (lignes de l'image -
-   lignes affichées), 1708 points par ligne en 320 de large, 1820 en 352 (manuel VDP1, 4.3, tables 4.4 et
-   4.5) ; l'effacement va ligne après ligne depuis le coin haut gauche et s'arrête au bout du budget.
-   0 : sans limite (effacement pendant l'affichage, manuel ou une image sur deux). Lu par le rendu
-   (vk_backend.c, VIDCSEraseWriteVdp1) au moment où il efface. */
+/* Budget de points d'un effacement (0 : sans limite), lu par le rendu (vk_backend.c, VIDCSEraseWriteVdp1).
+   Toujours 0 aujourd'hui : le budget de la table 4.5 du manuel (effacement pendant le retour vertical)
+   contredit la console (Guardian Heroes, écran titre). */
 int g_vdp1_erase_budget[2] = {0, 0};
 static void Vdp1EraseWrite(int id, int budget){
   lastHash = -1;
@@ -3203,13 +3201,11 @@ void Vdp1HBlankIN(void)
     if (Vdp1External.useVBlankErase != 0) {
       //Vblank time - VBE on, erase read frame
       FRAMELOG("##### VBlank on %d (%d %d)\n", eraseId, yabsys.LineCount, yabsys.DecilineCount);
-      {
-        /* lignes affichées : VRESO du VDP2 (224, 240, 256) */
-        static const int aff[4] = {224, 240, 256, 256};
-        const int affichees = Vdp2Regs ? aff[(Vdp2Regs->TVMD >> 4) & 3] : 224;
-        Vdp1EraseWrite(eraseId, ((yabsys.CurSH2FreqType == CLKTYPE_28MHZ ? 1820 : 1708) - 200)
-                                * (yabsys.MaxLineCount - affichees));
-      }
+      /* effacement complet : la console efface tout l'écran de Guardian Heroes (320 x 224, VBE posé dans
+         l'interruption de début de retour vertical), plus que le budget de la table 4.5 du manuel (58 812
+         points) ; MiSTer, qui ne lit VBE qu'au début du retour vertical, n'efface pas (capture de la console
+         par Francois, 7 décembre) */
+      Vdp1EraseWrite(eraseId, 0);
       changeDelay = getVdp1ErasePixelLine();
       if ((yabsys.VBlankLineCount + changeDelay) > (yabsys.MaxLineCount - 1)) {
         changeDelay = yabsys.MaxLineCount - 1 - yabsys.VBlankLineCount;

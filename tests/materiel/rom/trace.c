@@ -179,14 +179,15 @@ static void scene_duree(const char *nom) {
   REG32(BM_ETAT + 0x10) = 0;
 }
 
-// Effacement pendant le retour vertical (VBE, « erase & change », manuel VDP1 4.3 et tables 4.4, 4.5) : le
-// VDP1 n'efface que (points par ligne - 200) x (lignes de l'image - lignes affichées) points, en partant du
-// coin haut gauche de la zone, ligne après ligne ; points par ligne : 1708 en 320 de large, 1820 en 352 ;
-// 263 lignes en NTSC, 313 en PAL. Zone de 512 x 256 (plus que le budget), couleur 1234H ; les deux tampons
-// sont d'abord remplis de 0AAAAH par le processeur, puis le nombre de points effacés est compté dans le
-// tampon rendu au tracé après le changement.
+// Effacement pendant le retour vertical (VBE, « erase & change », manuel VDP1 4.3) : le manuel annonce un
+// budget de (points par ligne - 200) x (lignes de l'image - lignes affichées) points (tables 4.4 et 4.5,
+// 58 812 en NTSC 320 x 224), mais la console efface tout l'écran de Guardian Heroes, 320 x 224 en NTSC,
+// avec VBE posé dans l'interruption de début de retour vertical (capture de Francois, 7 décembre 2026 ;
+// MiSTer, qui n'efface pas dans ce cas, est en erreur). Attendu : la zone 320 x 224 effacée en entier ;
+// zone de 512 x 256 : relevé. Les deux tampons sont d'abord remplis de 0AAAAH par le processeur, puis les
+// points effacés sont comptés dans le tampon rendu au tracé après le changement.
 static void effacement_vblank(void) {
-  u32 i, n, zone, budget, lignes = bm_tics_nominaux() > 62000 ? 313 : 263;
+  u32 i, k, n, zone, budget, lignes = bm_tics_nominaux() > 62000 ? 313 : 263;
   u32 large = (REG16(0x25F80000) & 1) ? 352 : 320, affiche = 224;   // TVMD HRESO0 : 352 points
   budget = ((large == 352 ? 1820u : 1708u) - 200) * (lignes - affiche);
   bm_section("VDP1 EFFACEMENT");
@@ -203,20 +204,25 @@ static void effacement_vblank(void) {
   for (zone = 0, i = 0; i < 512 * 256; i++) zone += REG16(TAMPON + i * 2) == 0x1234;
   bm_releve("EFFACEMENT MANUEL POINTS", zone);
   bm_verifie("EFFACEMENT MANUEL ENTIER", 1, (u32)(zone >= 320 * 224));
-  // les deux tampons à 0AAAAH
-  for (n = 0; n < 2; n++) {
-    attente_vblank(); FBCR_ = 3; attente_vblank();
-    for (i = 0; i < 0x40000; i += 4) REG32(TAMPON + i) = 0xAAAAAAAAu;
+  for (k = 0; k < 2; k++) {
+    // les deux tampons à 0AAAAH
+    for (n = 0; n < 2; n++) {
+      attente_vblank(); FBCR_ = 3; attente_vblank();
+      for (i = 0; i < 0x40000; i += 4) REG32(TAMPON + i) = 0xAAAAAAAAu;
+    }
+    REG16(0x25D0000A) = k ? (u16)((40u << 9) | 223u) : (u16)((63u << 9) | 255u);   // 320 x 224 puis 512 x 256
+    attente_vblank();
+    TVMR_ = 0x0008;                                    // VBE
+    FBCR_ = 3;                                         // effacement puis changement (juste après VBLANK-IN)
+    while (REG16(0x25F80004) & 8) {}                   // changement fait à la fin de ce retour vertical
+    TVMR_ = 0;                                         // VBE remis à 0 après VBLANK-OUT
+    while ((REG16(0x25F8000A) & 0x3FF) < 16) { (void)REG16(0x25F80002); }   // quelques lignes après le changement
+    // premier mot relu par le processeur après le changement : déjà effacé (Kronos rendait parfois l'ancien)
+    { u16 m0 = REG16(TAMPON); if (k) bm_verifie("EFFACEMENT VBE PREMIER MOT LU", 0x1234, m0); }
+    for (n = 0, i = 0; i < 512 * 256; i++) n += REG16(TAMPON + i * 2) == 0x1234;
+    if (!k) { bm_releve("EFFACEMENT VBE 512 X 256", n); bm_releve("EFFACEMENT VBE BUDGET MANUEL", budget < zone ? budget : zone); }
+    else bm_verifie("EFFACEMENT VBE 320 X 224 ENTIER", 320 * 224, n);
   }
-  attente_vblank();
-  TVMR_ = 0x0008;                                      // VBE
-  FBCR_ = 3;                                           // effacement puis changement (juste après VBLANK-IN)
-  while (REG16(0x25F80004) & 8) {}                     // changement fait à la fin de ce retour vertical
-  TVMR_ = 0;                                           // VBE remis à 0 après VBLANK-OUT
-  for (n = 0, i = 0; i < 512 * 256; i++) n += REG16(TAMPON + i * 2) == 0x1234;
-  if (budget > zone) budget = zone;                    // zone plus petite que le budget : effacée en entier
-  bm_releve("EFFACEMENT VBE POINTS", n);
-  bm_verifie("EFFACEMENT VBE BUDGET", budget, (n + 64 >= budget && n <= budget + 64) ? budget : n);
 }
 
 // Lecture du tampon par le processeur pendant un tracé : 40 polygones plein écran puis un petit polygone
