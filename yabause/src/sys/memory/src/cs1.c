@@ -22,7 +22,6 @@
     \brief A-Bus CS1 emulation functions.
 */
 
-#include <stdlib.h>
 #include "cs1.h"
 #include "cs0.h"
 

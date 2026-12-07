@@ -3,7 +3,6 @@
 // Petit frontal libretro : une fenêtre SDL3 en Vulkan, Dear ImGui
 // pour les menus, le cœur kronos_libretro.so pour l'émulation. Le son passe par un
 // flux audio SDL, les manettes par l'API gamepad de SDL et le clavier.
-#include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
 

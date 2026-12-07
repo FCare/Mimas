@@ -5,7 +5,6 @@
     de l'autre ; les largeurs de registres sont rendues par des masques (m12, m13, m14 …). Une
     affectation non bloquante de Verilog lit les anciennes valeurs : chaque état calcule d'abord
     tout ce qu'il lit, puis écrit. */
-#include <stdlib.h>
 #include <string.h>
 #include "vdp1_exact.h"
 

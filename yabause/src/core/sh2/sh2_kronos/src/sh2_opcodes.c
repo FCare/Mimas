@@ -24,14 +24,11 @@
 */
 
 #include "sh2core.h"
-#include "cs0.h"
-#include "debug.h"
 #include "error.h"
 #include "memory.h"
 #include "bios.h"
 #include "yabause.h"
 #include "sh2int_kronos.h"
-#include "opcode_functions_define.h"
 
 extern void SH2HandleInterrupts(SH2_struct *context);
 extern void SH2ExecCb(SH2_struct *context);

@@ -2,7 +2,6 @@
 // manettes virtuelles qu'on branche, débranche et actionne par programme.
 //   manettes-build/test-manettes     (code de retour 0 si tout est conforme)
 // Les vraies manettes branchées sur la machine sont écartées pour la durée du test.
-#include <SDL3/SDL.h>
 #include <libretro.h>
 
 #include <cstdio>

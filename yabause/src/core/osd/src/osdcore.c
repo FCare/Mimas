@@ -22,7 +22,6 @@
 */
 
 #include "osdcore.h"
-#include "vdp1.h"
 #include "font.h"
 
 #include <stdlib.h>

@@ -24,7 +24,6 @@
 #include "threads.h"
 #include "vdp1.h"
 #include "vdp2.h"
-#include "yabause.h"
 #include "vdp1_exact.h"
 
 /* État vu par le tracé (vk_vdp1_fil.h) */

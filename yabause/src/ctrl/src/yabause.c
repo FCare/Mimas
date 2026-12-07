@@ -24,7 +24,6 @@
 */
 
 
-#include <sys/types.h>
 #ifdef WIN32
 #include <windows.h>
 #endif
@@ -34,7 +33,6 @@
 #include "cheat.h"
 #include "cs0.h"
 #include "cs2.h"
-#include "debug.h"
 #include "error.h"
 #include "memory.h"
 #include "m68kcore.h"

@@ -26,7 +26,6 @@
 
 
 #include <stdlib.h>
-#include <math.h>
 #include "yabause.h"
 #include "renderer.h"
 #include "savestate.h"
@@ -35,10 +34,8 @@
 #include "debug.h"
 #include "scu.h"
 #include "vdp2.h"
-#include "threads.h"
 #include "sh2core.h"
 #include "ygl.h"
-#include "yui.h"
 
 // #define DEBUG_CMD_LIST
 // #define FRAMELOG printf

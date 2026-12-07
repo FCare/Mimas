@@ -1,5 +1,4 @@
 #include "common_glshader.h"
-#include "yui.h"
 
 #define LOG_SHADER
 

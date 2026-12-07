@@ -19,13 +19,10 @@
 #include "cs2.h"
 #include "memory.h"
 #include "scsp.h"
-#include "scu.h"
 #include "sh2core.h"
 #include "sh2int_kronos.h"
 #include "sh2dyn.h"
 #include "smpc.h"
-#include "vdp1.h"
-#include "vdp2.h"
 #include "yabause.h"
 #include "yui.h"
 

@@ -23,7 +23,6 @@
 #include "vdp1.h"
 #include "vdp2.h"
 #include "threads.h"
-#include "vidcs.h"
 #include "vdp1_compute.h"
 #include "vk_vdp1.h"
 #include "vk_nbg.h"

@@ -17,7 +17,6 @@
     Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
 */
 
-#include "scsp.h"
 #include "scspdsp.h"
 
 s32 float_to_int(u16 f_val);

@@ -29,7 +29,6 @@
 #include <stdlib.h>
 
 
-#include <sys/types.h>
 
 #include <semaphore.h>
 
@@ -201,7 +200,6 @@ YabCond * YabThreadCreateCond(){
     return (YabCond *)mtx;
 }
 
-#include <sched.h>
 
 #if !(defined ARCH_IS_LINUX) || (defined ANDROID)
 

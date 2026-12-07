@@ -6,9 +6,7 @@
 
 #include <stdlib.h>
 #include <stdio.h>
-#include <math.h>
 #include <string.h>
-#include "yui.h"
 
 //#define VDP1CDEBUG
 #ifdef VDP1CDEBUG

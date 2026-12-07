@@ -27,8 +27,6 @@
 #endif
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/stat.h>
-#include <ctype.h>
 
 #include "memory.h"
 #include "sh2dyn.h"
@@ -45,7 +43,6 @@
 #include "vdp2.h"
 #include "yabause.h"
 #include "yui.h"
-#include "movie.h"
 #include "bios.h"
 #include "peripheral.h"
 #include "savestate.h"

@@ -19,7 +19,6 @@
 #include <string.h>
 #include "scu.h"
 #include "memory.h"
-#include "debug.h"
 
 extern scudspregs_struct *ScuDsp;
 

@@ -36,9 +36,6 @@
 #include "smpc.h"
 #include "vdp1.h"
 #include "yabause.h"
-#include "movie.h"
-#include "osdcore.h"
-#include "threads.h"
 #include "yui.h"
 #include "ygl.h"
 

@@ -26,16 +26,13 @@
 
 #include "savestate.h"
 #include "sh2core.h"
-#include "cs0.h"
 #include "debug.h"
 #include "error.h"
 #include "memory.h"
-#include "bios.h"
 #include "yabause.h"
 #include "sh2int_kronos.h"
 #include "sh2dyn.h"
 
-#include "cs2.h"
 
 #include <yui.h>
 

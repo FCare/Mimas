@@ -21,7 +21,6 @@
 #include "threads.h"
 #include "vdp1.h"
 #include "vdp2.h"
-#include "yui.h"
 #include "yabause.h"
 #include "vk_nbg.h"
 

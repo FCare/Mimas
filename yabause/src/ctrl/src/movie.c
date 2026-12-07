@@ -21,12 +21,7 @@
 */
 
 #include "peripheral.h"
-#include "scsp.h"
 #include "movie.h"
-#include "cs2.h"
-#include "vdp2.h"  // for DisplayMessage() prototype
-#include "yabause.h"
-#include "error.h"
 
 int RecordingFileOpened;
 int PlaybackFileOpened;

@@ -10,15 +10,12 @@
 #define snprintf _snprintf
 #endif
 
-#include <sys/stat.h>
 
 #include <libretro.h>
 
 #include <file/file_path.h>
-#include <streams/file_stream.h>
 
 #include "vdp1.h"
-#include "vdp2.h"
 #include "peripheral.h"
 #include "cdbase.h"
 #include "stv.h"

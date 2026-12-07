@@ -29,13 +29,10 @@
 
 #include "vidcs.h"
 #include "vidshared.h"
-#include "debug.h"
 #include "vdp2.h"
 #include "yabause.h"
 #include "ygl.h"
-#include "yui.h"
 #include "vdp1_compute.h"
-#include "vk_nbg.h"
 extern void vk_vdp1_sync(void);  /* vk_vdp1_fil.c */
 
 
