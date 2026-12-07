@@ -69,8 +69,8 @@ static const Unit units[] = {
   {"CART", 1, CartStateSync, 1},
   {"CS2 ", 2, Cs2StateSync, 1},   /* 2 : recherche en cours (rapport périodique pendant la recherche) */
   {"MPEG", 1, MpegCarteStateSync, 1},
-  {"MSH2", 2, msh2_sync, 1},
-  {"SSH2", 2, ssh2_sync, 1},
+  {"MSH2", 3, msh2_sync, 1},   /* 3 : erreur d'adresse en attente */
+  {"SSH2", 3, ssh2_sync, 1},
   {"SCSP", 2, SoundStateSync, 1},   /* 2 : SCSP au cycle (son-68k) */
   {"SCU ", 2, ScuStateSync, 1},   /* 2 : moteur de DMA daté (bus-cycle-exact) */
   {"SMPC", 1, SmpcStateSync, 1},

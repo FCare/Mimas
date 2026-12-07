@@ -594,6 +594,7 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
       units++;
     }
     context->doNotInterrupt = 0;
+    if (UNLIKELY(context->aeVec != 0)) SH2AddressErrorTake(context);   // erreur d'adresse de l'instruction précédente (ou du DMAC)
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
     // if (context == SSH2) YuiMsg("%x\n", context->regs.PC);
@@ -625,9 +626,11 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
     }
     const u8 dni0 = context->doNotInterrupt;   // avance privée défaite : la chaîne non interruptible reste à finir
     context->doNotInterrupt = 0;
+    if (UNLIKELY(context->aeVec != 0)) SH2AddressErrorTake(context);   // voir SH2KronosInterpreterExec
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
     memcpy(oldRegs, &context->regs, sizeof(sh2regs_struct));
+    const u8 ae0 = context->aeVec;   // une instruction défaite (rejouée) n'a pas encore fait son erreur d'adresse
     const u8 busQ0 = context->busQ;
     const u32 busUntil0 = context->busUntil, scuUntil0 = context->scuUntil;
     const u32 fetchNext0 = context->fetchNext;   // une instruction rejouée relit comme la première fois (SH2CacheFetch)
@@ -642,6 +645,7 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
     context->inReplayable = 0;
     if(context->isBlocked != 0) {
       memcpy(&context->regs, oldRegs, sizeof(sh2regs_struct));
+      context->aeVec = ae0;
       if (g_ahead_stop) {
         /* avance privée (yabause.c) : l'instruction voulait sortir ; elle est défaite et attendra que
            l'autre processeur ait rattrapé son instant */
@@ -696,6 +700,7 @@ FASTCALL void SH2KronosDebugInterpreterExecSave(SH2_struct *context, u32 cycles,
    while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0))
    {
      context->doNotInterrupt = 0;
+     if (UNLIKELY(context->aeVec != 0)) SH2AddressErrorTake(context);
      //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
      //Not sure it has a functionnal effect anyway
 #ifdef SH2_UBC

@@ -59,6 +59,25 @@ static void SH2illegalException(SH2_struct * sh, int vectnum, u32 stackedPC)
    sh->cycles++;
 }
 
+// Address error exception (SH7604 Hardware Manual, 4.3.2, 4.6 and 4.8.3), vector 9 (CPU) or
+// 10 (DMAC), taken once the instruction that caused it has finished, its delay slot included
+// (no exception between a delayed branch and its slot): SR then PC are pushed, the stacked PC
+// being the address of the next instruction to execute (regs.PC here), I3-I0 unchanged.
+// Address errors raised by this stacking itself are not accepted (4.8.3). A DMAC address
+// error also ends the sleep mode (14.3.2, Canceling Sleep Mode).
+void SH2AddressErrorTake(SH2_struct * sh)
+{
+   const u32 vec = sh->aeVec;
+   sh->regs.R[15] -= 4;
+   SH2MappedMemoryWriteLong(sh, sh->regs.R[15], sh->regs.SR.all);
+   sh->regs.R[15] -= 4;
+   SH2MappedMemoryWriteLong(sh, sh->regs.R[15], sh->regs.PC);
+   sh->regs.PC = SH2MappedMemoryReadLong(sh, sh->regs.VBR + (vec << 2));
+   sh->aeVec = 0;
+   sh->isSleeping = 0;
+   sh->cycles++;
+}
+
 // Instructions that rewrite the PC become illegal slot instructions when placed in a delay
 // slot (SH-1/SH-2 Programming Manual, 6.1; SH7604 Hardware Manual, table 4.9):
 // BF, BT, BF/S, BT/S, BRA, BSR, BRAF, BSRF, JMP, JSR, RTS, RTE, TRAPA.

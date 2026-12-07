@@ -204,6 +204,14 @@ static void be_ram_check(patch_t p[3]) {
   a64_mem(A_LDRB, 0, A_S0, A_CTX, OFF_CACHEON);
   EI(0x35000000u | A_S0); p[2] = E - 4;                            /* cbnz w9 */
 }
+/* Same for a read; an unaligned word or longword also leaves (address error, by the memory function). */
+static int be_ram_rcheck(int size, patch_t p[4]) {
+  be_ram_check(p);
+  if (size == 1) return 3;
+  a64_movi(A_S1, (u32)size - 1); a64_rrr(A_AND, A_S0, 1, A_S1);
+  EI(0x35000000u | A_S0); p[3] = E - 4;                            /* cbnz w9 */
+  return 4;
+}
 static void be_ram_load(int size) {
   /* coût d'un succès de cache (SH2BusHit) */
   a64_mem(A_LDRB, 0, A_S0, A_CTX, OFF_BUSQ);
