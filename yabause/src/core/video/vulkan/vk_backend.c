@@ -1816,6 +1816,24 @@ int VIDCSEraseWriteVdp1(int id) {
   Vdp1EraseLimits(limits);  /* manuel VDP1 corrigé 4.4 : zone, ou un point si X1 >= X3 ou Y1 > Y3 */
   col[0] = (color & 0xFF) / 255.0f;
   col[1] = ((color >> 8) & 0xFF) / 255.0f;
+  {
+    /* effacement pendant le retour vertical : borné par son budget de points (vdp1.c,
+       g_vdp1_erase_budget), lignes entières puis le début de la suivante */
+    extern int g_vdp1_erase_budget[2];
+    const int budget = g_vdp1_erase_budget[id & 1] << (Vdp1Regs->TVMR & 0x1);
+    const int large = limits[2] - limits[0] + 1, haut = limits[3] - limits[1] + 1;
+    if (budget > 0 && large > 0 && budget < large * haut) {
+      const int lignes = budget / large, reste = budget % large;
+      int part[4] = {limits[0], limits[1], limits[2], limits[1] + lignes - 1};
+      if (lignes > 0) vdp1_clear(id, col, part);
+      if (reste > 0) {
+        part[1] = part[3] = limits[1] + lignes;
+        part[2] = limits[0] + reste - 1;
+        vdp1_clear(id, col, part);
+      }
+      return budget;
+    }
+  }
   vdp1_clear(id, col, limits);
   return ((limits[2] - limits[0]) * (limits[3] - limits[1])) >> (Vdp1Regs->TVMR & 0x1);
 }

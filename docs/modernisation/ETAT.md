@@ -1092,6 +1092,15 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
   dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
   BDCLMD 0 et 1 conformes ; jeux de référence identiques.
+- Banc matériel (7 décembre, soir, Francois : « ajoute la carte MPEG et les durées de tracé du VDP1, et les
+  petits restes du 7604 » puis « tout côté durées sur le VDP1 ») : 35 scènes de durée du VDP1 contre MiSTer
+  simulé (tous modes de couleur, calculs de couleur, maillage, HSS, MSB, découpes et pré-découpe, 8 bits,
+  rotation, HDTV, double entrelacement, commandes sautées, sauts, appels), comparées à la référence ;
+  effacement pendant le retour vertical borné par le budget du manuel (VDP1 4.3, tables 4.4 et 4.5) ;
+  carte MPEG (`tests/mpeg`) dans `tests/console.sh` avec sa référence ; DMAC en priorité fixe et
+  tournante, CMIE du BSC, MSTP4. Kronos corrigé : commande sautée du VDP1 à 50 cycles (16 avant),
+  effacement VBE limité à son budget (`vdp1.c`, `vk_backend.c`), DMAC arrêté quand DME = 0 (il
+  transférait), priorité tournante unité par unité, interruption CMIE, MSTP4.
 - Banc matériel (7 décembre, fin d'après-midi, Francois : « couvre le 7604 et le SCU ») : `rom/sh7604.c`
   (exceptions 4, 6, 9, 10 et TRAPA avec PC et SR empilés, INTC par VCRWDT et VCRDMA, ICR, DMAC en toutes
   tailles et deux voies, BSC, SLEEP, MSTP1, veille profonde réveillée par la NMI) et attentes du bus A en

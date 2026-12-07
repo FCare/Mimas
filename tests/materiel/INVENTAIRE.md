@@ -73,4 +73,4 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 
 Couverts en détail (`COUVERTURE.md`, plusieurs centaines de scènes). Restent : les cas que le manuel interdit
 (VDP1 : tailles nulles, coordonnées hors limites, sans attendu), le moniteur exclusif (laissé de côté par
-Francois), le verrou externe des compteurs (pistolet), les durées de tracé du VDP1 sont couvertes par 24 scènes (`rom/trace.c` : polygones, lignes, polylignes, sprites de tous modes de couleur, calculs de couleur, maillage, HSS, MSB, agrandis, déformés, découpes et pré-découpe) contre le VDP1 de MiSTer simulé, avec l'avancée de COPR.
+Francois), le verrou externe des compteurs (pistolet). Les durées de tracé du VDP1 sont couvertes par 24 scènes (`rom/trace.c` : polygones, lignes, polylignes, sprites de tous modes de couleur, calculs de couleur, maillage, HSS, MSB, agrandis, déformés, découpes et pré-découpe) contre le VDP1 de MiSTer simulé, avec l'avancée de COPR.

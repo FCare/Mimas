@@ -1656,7 +1656,9 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
            }
       } else {
         regs->COPR = (regs->addr & 0x7FFFF) >> 3;
-        yabsys.vdp1cycles += 16;
+        /* commande sautée (JP bit 2) : lue mais pas exécutée, 50 cycles du VDP1 chez MiSTer simulé, comme
+           les commandes sans tracé (vdp1_exact.c : 51 demi-cycles) ; banc matériel, D COMMANDES SAUTEES */
+        yabsys.vdp1cycles += 26;
       }
       vdp1_clock -= yabsys.vdp1cycles;
       yabsys.vdp1cycles = 0;
@@ -3081,9 +3083,16 @@ static int getVdp1ErasePixelLine() {
   }
 }
 
-static void Vdp1EraseWrite(int id){
+/* Budget de l'effacement pendant le retour vertical (VBE) : (points par ligne - 200) x (lignes de l'image -
+   lignes affichées), 1708 points par ligne en 320 de large, 1820 en 352 (manuel VDP1, 4.3, tables 4.4 et
+   4.5) ; l'effacement va ligne après ligne depuis le coin haut gauche et s'arrête au bout du budget.
+   0 : sans limite (effacement pendant l'affichage, manuel ou une image sur deux). Lu par le rendu
+   (vk_backend.c, VIDCSEraseWriteVdp1) au moment où il efface. */
+int g_vdp1_erase_budget[2] = {0, 0};
+static void Vdp1EraseWrite(int id, int budget){
   lastHash = -1;
   _Ygl->shallVdp1Erase[id] = 1;
+  g_vdp1_erase_budget[id & 1] = budget;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -3121,7 +3130,7 @@ void Vdp1FrameChange(void)
     if ((Vdp1External.manualerase == 1) || (Vdp1External.onecycleerase == 1))
     {
       FRAMELOG("########frame %d was erased in this field\n", eraseId);
-      Vdp1EraseWrite(eraseId);
+      Vdp1EraseWrite(eraseId, 0);
     }
     Vdp1External.manualerase = 0;
     Vdp1TryDraw();   // tracé demandé par le changement de tampon (PTMR = 2) : il part tout de suite
@@ -3140,7 +3149,13 @@ void Vdp1HBlankIN(void)
     if (Vdp1External.useVBlankErase != 0) {
       //Vblank time - VBE on, erase read frame
       FRAMELOG("##### VBlank on %d (%d %d)\n", eraseId, yabsys.LineCount, yabsys.DecilineCount);
-      Vdp1EraseWrite(eraseId);
+      {
+        /* lignes affichées : VRESO du VDP2 (224, 240, 256) */
+        static const int aff[4] = {224, 240, 256, 256};
+        const int affichees = Vdp2Regs ? aff[(Vdp2Regs->TVMD >> 4) & 3] : 224;
+        Vdp1EraseWrite(eraseId, ((yabsys.CurSH2FreqType == CLKTYPE_28MHZ ? 1820 : 1708) - 200)
+                                * (yabsys.MaxLineCount - affichees));
+      }
       changeDelay = getVdp1ErasePixelLine();
       if ((yabsys.VBlankLineCount + changeDelay) > (yabsys.MaxLineCount - 1)) {
         changeDelay = yabsys.MaxLineCount - 1 - yabsys.VBlankLineCount;

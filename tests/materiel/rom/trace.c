@@ -138,8 +138,10 @@ static void scene_duree(const char *nom) {
   u16 avant, t;
   commande(0x8000);
   REG32(BM_ETAT) = 0;
-  REG16(BM_ETAT + 4) = 0;
-  REG16(BM_ETAT + 6) = 3;
+  REG16(BM_ETAT + 4) = tvmr_mode;
+  REG16(BM_ETAT + 6) = (u16)(3 | fbcr_entrelace);
+  if (fbcr_entrelace) { attente_vblank(); FBCR_ = (u16)(3 | fbcr_entrelace); attente_vblank(); attente_vblank(); }
+  TVMR_ = tvmr_mode;
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x2000 + i) = REG32(VRAM1 + i);
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x42000 + i) = REG32(TAMPON + i);
   TCR_ = 0;                                               // φ/8
@@ -162,6 +164,8 @@ static void scene_duree(const char *nom) {
     REG32(BM_ETAT + 0x20) = n;
   }
   for (i = 0; i < 0x40000; i += 4) REG32(BM_ETAT + 0x82000 + i) = REG32(TAMPON + i);
+  if (fbcr_entrelace) { attente_vblank(); FBCR_ = 3; attente_vblank(); attente_vblank(); }
+  if (tvmr_mode) TVMR_ = 0;
   REG32(BM_ETAT + 0x10) = 0x44555231;                     // "DUR1" : scène de durée
   REG32(BM_ETAT + 0x14) = total;
   REG32(BM_ETAT + 0x18) = tics_image;
@@ -173,6 +177,45 @@ static void scene_duree(const char *nom) {
   sc_modele_vdp1(nom, "VDP1 DUREE");
   REG32(BM_ETAT) = 0;
   REG32(BM_ETAT + 0x10) = 0;
+}
+
+// Effacement pendant le retour vertical (VBE, « erase & change », manuel VDP1 4.3 et tables 4.4, 4.5) : le
+// VDP1 n'efface que (points par ligne - 200) x (lignes de l'image - lignes affichées) points, en partant du
+// coin haut gauche de la zone, ligne après ligne ; points par ligne : 1708 en 320 de large, 1820 en 352 ;
+// 263 lignes en NTSC, 313 en PAL. Zone de 512 x 256 (plus que le budget), couleur 1234H ; les deux tampons
+// sont d'abord remplis de 0AAAAH par le processeur, puis le nombre de points effacés est compté dans le
+// tampon rendu au tracé après le changement.
+static void effacement_vblank(void) {
+  u32 i, n, budget, lignes = bm_tics_nominaux() > 62000 ? 313 : 263;
+  u32 large = (REG16(0x25F80000) & 1) ? 352 : 320, affiche = 224;   // TVMD HRESO0 : 352 points
+  budget = ((large == 352 ? 1820u : 1708u) - 200) * (lignes - affiche);
+  bm_section("VDP1 EFFACEMENT");
+  bm_ref("VDP1 4.3");
+  // les deux tampons à 0AAAAH (changement manuel entre les deux)
+  for (n = 0; n < 2; n++) {
+    attente_vblank(); FBCR_ = 3; attente_vblank();
+    for (i = 0; i < 0x40000; i += 4) REG32(TAMPON + i) = 0xAAAAAAAAu;
+  }
+  REG16(0x25D00006) = 0x1234;                          // EWDR
+  REG16(0x25D00008) = 0;                               // EWLR : (0, 0)
+  REG16(0x25D0000A) = (u16)((63u << 9) | 255u);        // EWRR : X3 = 63 (x 8), Y3 = 255
+  attente_vblank();
+  TVMR_ = 0x0008;                                      // VBE
+  FBCR_ = 3;                                           // effacement puis changement (juste après VBLANK-IN)
+  while (REG16(0x25F80004) & 8) {}                     // changement fait à la fin de ce retour vertical
+  TVMR_ = 0;                                           // VBE remis à 0 après VBLANK-OUT
+  for (n = 0, i = 0; i < 512 * 256; i++) n += REG16(TAMPON + i * 2) == 0x1234;
+  bm_releve("EFFACEMENT VBE POINTS", n);
+  bm_verifie("EFFACEMENT VBE BUDGET", budget, (n + 64 >= budget && n <= budget + 64) ? budget : n);
+  // manuel seul (VBE = 0, FCM = 1, FCT = 0) : effacement pendant l'affichage de l'image suivante, toute la
+  // zone ; puis changement manuel pour relire le tampon effacé
+  for (i = 0; i < 0x40000; i += 4) REG32(TAMPON + i) = 0xAAAAAAAAu;
+  attente_vblank(); FBCR_ = 2;                         // effacement à l'image suivante
+  attente_vblank(); attente_vblank();
+  FBCR_ = 3; attente_vblank(); attente_vblank();       // changement : le tampon effacé devient celui du tracé
+  for (n = 0, i = 0; i < 512 * 256; i++) n += REG16(TAMPON + i * 2) == 0x1234;
+  bm_releve("EFFACEMENT MANUEL POINTS", n);
+  bm_verifie("EFFACEMENT MANUEL ENTIER", 1, (u32)(n >= 320 * 224));
 }
 
 // Lecture du tampon par le processeur pendant un tracé : 40 polygones plein écran puis un petit polygone
@@ -290,7 +333,10 @@ void tests_trace(void) {
 
   // durées de tracé (V1-5)
   {
-    static const struct { const char *nom; u8 genre, n; u16 pmod; s16 x0, y0, x1, y1; } d[] = {
+    // genre : comme figure(), 9 polygone plein écran ; 10 commandes sautées (JP = 100 : lues, pas tracées) ;
+    // 11 sauts (JP = 101, saut à l'adresse de CMDLINK) ; 12 appels (JP = 110) d'un sous-programme qui
+    // trace un petit polygone et revient (JP = 011)
+    static const struct { const char *nom; u8 genre; u16 n; u16 pmod; s16 x0, y0, x1, y1; u16 tvmr, fbcr; } d[] = {
       {"D POLYGONES PLEIN ECRAN", 9, 4, 0x00C0, 0, 0, 0, 0}, {"D PETITS POLYGONES", 2, 60, 0x00C0, 100, 60, 140, 90},
       {"D POLYGONES DEMI TRANSP", 9, 4, 0x00C3, 0, 0, 0, 0}, {"D POLYGONES GOURAUD", 9, 4, 0x00C4, 0, 0, 0, 0},
       {"D LIGNES", 0, 60, 0x00C0, 0, 0, 319, 223}, {"D SPRITES NORMAUX", 6, 30, 0x0028, 0, 0, 250, 160},
@@ -305,6 +351,14 @@ void tests_trace(void) {
       {"D POLYLIGNES", 1, 40, 0x00C0, 0, 0, 319, 223}, {"D DEFORMES DEBORDANTS", 3, 10, 0x0028, -300, -200, 600, 400},
       {"D DEFORMES SANS PRE-DECOUPE", 3, 10, 0x0828, -300, -200, 600, 400}, {"D DEFORMES HORS ECRAN", 3, 40, 0x0028, 400, 300, 700, 500},
       {"D SPRITES FENETRE UTIL", 6, 30, 0x0428, 0, 0, 250, 160},
+      // parcours de la liste
+      {"D COMMANDES SAUTEES", 10, 400, 0x00C0, 0, 0, 0, 0}, {"D SAUTS", 11, 400, 0x00C0, 0, 0, 0, 0},
+      {"D APPELS ET RETOURS", 12, 200, 0x00C0, 0, 0, 0, 0},
+      // modes du tampon : 8 bits, rotation (8 et 16 bits), HDTV, double entrelacement
+      {"D 8 BITS POLYGONES", 9, 4, 0x00C0, 0, 0, 0, 0, 1, 0}, {"D 8 BITS SPRITES 256C", 6, 30, 0x0020, 0, 0, 450, 200, 1, 0},
+      {"D ROTATION POLYGONES", 9, 4, 0x00C0, 0, 0, 0, 0, 3, 0}, {"D ROTATION DEFORMES 256C", 3, 10, 0x0020, 0, 0, 500, 500, 3, 0},
+      {"D ROTATION16 DEFORMES", 3, 10, 0x0028, 0, 0, 500, 250, 2, 0}, {"D HDTV DEFORMES", 3, 10, 0x0028, 0, 0, 500, 250, 4, 0},
+      {"D ENTRELACE POLYGONES", 9, 4, 0x00C0, 0, 0, 0, 0, 0, 0x08}, {"D ENTRELACE DEFORMES", 3, 10, 0x0028, 0, 0, 319, 223, 0, 0x0C},
     };
     unsigned k2;
     bm_section("VDP1 DUREES");
@@ -329,16 +383,36 @@ void tests_trace(void) {
       tics_image = tot / 2;
     }
     for (k2 = 0; k2 < sizeof d / sizeof d[0]; k2++) {
-      debut_liste(0, 0, 319, 223, 0, 0);
+      const int lx = d[k2].tvmr ? 511 : 319, ly = d[k2].tvmr == 3 ? 511 : d[k2].tvmr ? 255 : 223;
+      tvmr_mode = d[k2].tvmr;
+      fbcr_entrelace = d[k2].fbcr;
+      debut_liste(0, 0, lx, ly, 0, 0);
+      if (d[k2].genre == 12) {                            // sous-programme en 0F000H : petit polygone, retour
+        volatile u16 *c = (volatile u16 *)(VRAM1 + 0xF000);
+        for (i = 0; i < 16; i++) c[i] = 0;
+        c[0] = 0x3004; c[2] = 0x00C0; c[3] = 0x8421;
+        c[6] = 10; c[7] = 10; c[8] = 20; c[9] = 10; c[10] = 20; c[11] = 20; c[12] = 10; c[13] = 20;
+      }
       for (i = 0; i < d[k2].n; i++) {
+        volatile u16 *c;
         if (d[k2].genre == 9) {                           // polygone plein écran
-          volatile u16 *c = commande(4);
+          c = commande(4);
           c[2] = d[k2].pmod; c[3] = (u16)(hasard() | 0x8000);
-          c[6] = 0; c[7] = 0; c[8] = 319; c[9] = 0; c[10] = 319; c[11] = 223; c[12] = 0; c[13] = 223;
+          c[6] = 0; c[7] = 0; c[8] = (u16)lx; c[9] = 0; c[10] = (u16)lx; c[11] = (u16)ly; c[12] = 0; c[13] = (u16)ly;
           c[14] = (u16)((TABLES + (hasard() & 0xFF) * 8) / 8);
+        } else if (d[k2].genre >= 10) {
+          // 10 : polygone plein écran sauté ; 11 : sauté avec saut vers la commande suivante ; 12 : appel
+          static const u16 ctrl[3] = {0x4004, 0x5004, 0x6004};
+          c = commande(ctrl[d[k2].genre - 10]);
+          c[2] = d[k2].pmod; c[3] = 0x801F;
+          c[6] = 0; c[7] = 0; c[8] = 319; c[9] = 0; c[10] = 319; c[11] = 223; c[12] = 0; c[13] = 223;
+          c[1] = (u16)(d[k2].genre == 12 ? 0xF000 / 8 : (n_cmd * 32) / 8);   // CMDLINK : adresse / 8
         } else figure(d[k2].genre, d[k2].pmod, d[k2].x0, d[k2].y0, d[k2].x1, d[k2].y1);
       }
       scene_duree(d[k2].nom);
+      tvmr_mode = 0;
+      fbcr_entrelace = 0;
     }
+    effacement_vblank();
   }
 }
