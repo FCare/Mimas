@@ -33,7 +33,7 @@ void Vdp2BusLineStart(u32 t, int line) { vdp2LineStart = t; vdp2Line = line; }
 /* Point de la rangée affichée où tombe une écriture faite maintenant par ctx (CRAM changée en cours de
    ligne, rendu par ligne : vk_vdp2_snap.c) : 0 à largeur - 1 pendant l'affichage, largeur si la rangée
    est déjà tracée (points 320 à 339, avant le relevé de la ligne au HBLANK-IN), -1 pendant le retour de
-   ligne (la rangée suivante prend tout). Même repère que Vdp2VramReadWait (point 32 au début de la
+   ligne, après le relevé de la ligne (déciligne 11, HBLANK-IN) : la rangée suivante prend tout. Même repère que Vdp2VramReadWait (point 32 au début de la
    ligne de Kronos, HBLANK au point 323). PROVISOIRE : 352 et 704 points (période de 427 points comme en
    320). */
 int Vdp2WritePoint(SH2_struct *ctx) {
@@ -46,8 +46,9 @@ int Vdp2WritePoint(SH2_struct *ctx) {
   if ((s32)dt < 0) return -1;
   d = (int)(dt >> 2) + 32;
   if (d >= 427) { d -= 427; if (d >= 32) return -1; }
-  if (d < w) return d;
-  return d < 340 ? w : -1;
+  if (d < 32) return d;                          // fin de la ligne de Kronos : la rangée suivante commence
+  if (yabsys.DecilineCount >= 11) return -1;     // après le relevé de la ligne (HBLANK-IN) : retour de ligne
+  return d < w ? d : w;
 }
 static int vdp2SlotBusy(int bank, int d, int line) {
   const Vdp2 *r = Vdp2Regs;
