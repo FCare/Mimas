@@ -662,9 +662,9 @@ void MpegCarteIntervalle(void) {
    static u32 n_iv;
    if (!C.presente || !C.active) return;
    if (journal > 0 && (n_iv++ % 60) == 0)
-      LOG("image %u : états v%d a%d, décodage %d, file %d, affiché %d, attente v %u a %u, partitions %d/%d, son %d, drapeaux %06x, mode %02x contrôle %04x\n",
+      LOG("image %u : états v%d a%d, décodage %d, file %d, affiché %d, attente v %u a %u, partitions %d/%d, son %d, drapeaux %06x, mode %02x contrôle %04x, CD %02x FAD %u\n",
           yabsys.frame_count, C.etat[P_VID], C.etat[P_SON], !C.decode_arret, C.nfile, C.affiche, MpegDecVideoEnAttente(), MpegDecSonEnAttente(),
-          nb_secteurs(P_VID, 0), nb_secteurs(P_SON, 0), C.son_demarre, C.drapeaux, C.mode, C.controle);
+          nb_secteurs(P_VID, 0), nb_secteurs(P_SON, 0), C.son_demarre, C.drapeaux, C.mode, C.controle, Cs2Area->status, Cs2Area->FAD);
    Cs2LeveIRQ(HIRQ_MPCM);
    if ((C.mode & (MO_VSYNC | MO_FILM)) == (MO_VSYNC | MO_FILM)) C.vcnt++;
    C.champ ^= 1;
