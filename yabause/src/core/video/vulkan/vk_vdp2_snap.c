@@ -30,7 +30,6 @@ extern u8 Vdp2Ram_Updated;
 u8* vk_Vdp2RamSnap = NULL;
 u8* vk_Vdp2ColorRamSnap = NULL;
 static Vdp2 snap_regs;
-Vdp2* vk_Vdp2RegsSnap = &snap_regs;
 Vdp2 vk_Vdp2LinesSnap[270];
 struct CellScrollData vk_cell_scroll_dataSnap[270];
 u16 vk_snap_vdp1_tvmr = 0;
@@ -350,16 +349,6 @@ void vk_vdp2_prep_join(void) {
   unsigned long long t0 = ns_now();
   wait_stops();
   g_tm_prep_wait_ns += ns_now() - t0;
-}
-
-void vk_vdp2_prep_stop(void) {
-  vk_vdp2_prep_join();
-  if (!prep_started) return;
-  prep_quit = 1;
-  YabSemPost(prep_go);
-  YabSemPost(prep_resume);
-  YabThreadWait(YAB_THREAD_VDP2_BACK);
-  prep_started = 0;
 }
 
 void vk_vdp2_init(void) { ensure_started(); }

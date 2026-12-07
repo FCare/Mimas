@@ -765,10 +765,6 @@ int vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd) {
   return 0;
 }
 
-void vdp1_update_performance() {
-	vdp1_compute_reset();
-}
-
 void vdp1_update_banding(void) {
 	//Change char * reference et incvalide les progIds
 	a_prg_vdp1[DRAW_POLY_GOURAUD_NO_MESH][3] = (_Ygl->bandingmode==ORIGINAL_BANDING)?vdp1_get_pixel_gouraud_f:vdp1_get_pixel_gouraud_extended_f;

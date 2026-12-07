@@ -127,86 +127,10 @@ void OSDPushMessage(int msgtype, int ttl, const char * format, ...)
    osdmessages[msgtype].timeleft = ttl;
 }
 
-int OSDDisplayMessages(pixel_t * buffer, int w, int h)
-{
-   int i = 0;
-   int somethingnew = 0;
-
-   if (OSD == NULL) return somethingnew;
-
-   for(i = 0;i < OSDMSG_COUNT;i++)
-      if (osdmessages[i].timeleft > 0)
-      {
-         if (osdmessages[i].hidden == 0)
-         {
-            somethingnew = 1;
-            OSD->DisplayMessage(osdmessages + i, buffer, w, h);
-         }
-         osdmessages[i].timeleft--;
-         if (osdmessages[i].timeleft == 0) {
-           free(osdmessages[i].message);
-           osdmessages[i].message = NULL;
-         }
-      }
-
-   return somethingnew;
-}
-
 void  OSDAddLogString( char * log ){
    if (OSD && OSD->AddLogString){
       OSD->AddLogString(log);
    }
-}
-
-void OSDToggle(int what)
-{
-   if ((what < 0) || (what >= OSDMSG_COUNT)) return;
-
-   osdmessages[what].hidden = 1 - osdmessages[what].hidden;
-}
-
-int OSDIsVisible(int what)
-{
-   if ((what < 0) || (what >= OSDMSG_COUNT)) return -1;
-
-   return 1 - osdmessages[what].hidden;
-}
-
-void OSDSetVisible(int what, int visible)
-{
-   if ((what < 0) || (what >= OSDMSG_COUNT)) return;
-
-   visible = visible == 0 ? 0 : 1;
-   osdmessages[what].hidden = 1 - visible;
-}
-
-int OSDUseBuffer(void)
-{
-   if (OSD == NULL) return 0;
-
-   return OSD->UseBuffer();
-}
-
-void ToggleFPS()
-{
-   OSDToggle(OSDMSG_FPS);
-   OSDToggle(OSDMSG_VDP1_FPS);
-}
-
-int GetOSDToggle(void)
-{
-   return OSDIsVisible(OSDMSG_FPS);
-}
-
-void SetOSDToggle(int toggle)
-{
-   OSDSetVisible(OSDMSG_FPS, toggle);
-   OSDSetVisible(OSDMSG_VDP1_FPS, toggle);
-}
-
-void DisplayMessage(const char* str)
-{
-   OSDPushMessage(OSDMSG_STATUS, 120, str);
 }
 
 static int OSDDummyInit(void);

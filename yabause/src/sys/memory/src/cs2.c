@@ -1144,18 +1144,6 @@ void Cs2Exec(u32 timing) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-/* Returns the number of (emulated) microseconds before the next sector
- * will have been completely read in */
-int Cs2GetTimeToNextSector(void) {
-   if ((Cs2Area->status & 0xF) != CDB_STAT_PLAY) {
-      return 0;
-   } else {
-      // Round up, since the caller wants to know when it'll be safe to check
-      int time = (Cs2Area->_periodictiming - Cs2Area->_periodiccycles + 2) / 3;
-      return time<0 ? 0 : time;
-   }
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
 void Cs2SetTiming(int playing) {

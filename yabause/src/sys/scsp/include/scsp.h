@@ -114,18 +114,9 @@ void ScspExactFrameBegin(u64 sh2_frame_cycles);
 void ScspExactSyncTo(u32 sh2_cycles);
 u32 ScspExactNextEvent(u32 sh2_now);
 void ScspExactFrameEnd(void);
-void ScspConvert32uto16s(s32 *srcL, s32 *srcR, s16 *dst, u32 len);
 void ScspReceiveCDDA(const u8 *sector);
 void ScspReceiveMpeg(const s16 *pcm, u32 n);
-void ScspSlotDebugStats(u8 slotnum, char *outstring);
-void ScspCommonControlRegisterDebugStats(char *outstring);
-int ScspSlotDebugSaveRegisters(u8 slotnum, const char *filename);
-u32 ScspSlotDebugAudio (u32 *workbuf, s16 *buf, u32 len);
-void ScspSlotResetDebug(u8 slotnum);
-int ScspSlotDebugAudioSaveWav(u8 slotnum, const char *filename);
-void ScspMuteAudio(int flags);
 void ScspUnMuteAudio(int flags);
-void ScspSetVolume(int volume);
 void ScspAsynMain(void * p);
 void ScspExecAsync();
 void FASTCALL scsp_w_b(SH2_struct *context, u8*, u32, u8);
@@ -139,7 +130,6 @@ void scsp_init(u8 *scsp_ram, void (*sint_hand)(u32), void (*mint_hand)(void));
 void scsp_shutdown(void);
 void scsp_reset(void);
 
-void scsp_midi_in_send(u8 data);
 void scsp_midi_out_send(u8 data);
 u8 scsp_midi_in_read(void);
 u8 scsp_midi_out_read(void);
@@ -149,24 +139,9 @@ void scsp_update_timer(u32 len);
 
 u32 FASTCALL c68k_word_read(const u32 adr);
 
-void M68KWriteNotify(u32 address, u32 size);
-void M68KGetRegisters(m68kregs_struct *regs);
-void M68KSetRegisters(m68kregs_struct *regs);
-void M68KSetBreakpointCallBack(void (*func)(u32));
-int M68KAddCodeBreakpoint(u32 addr);
-void M68KSortCodeBreakpoints(void);
-int M68KDelCodeBreakpoint(u32 addr);
-m68kcodebreakpoint_struct *M68KGetBreakpointList(void);
-void M68KClearCodeBreakpoints(void);
 
-void scsp_debug_instrument_get_data(int i, u32 * sa, int * is_muted);
-void scsp_debug_instrument_set_mute(u32 sa, int mute);
-void scsp_debug_instrument_clear();
-void scsp_debug_get_envelope(int chan, int * env, int * state);
-void scsp_debug_set_mode(int mode);
 void new_scsp_exec(s32 cycles);
 
-void M68KStep(void);
 
 extern void ScspLockThread();
 extern void ScspUnLockThread();

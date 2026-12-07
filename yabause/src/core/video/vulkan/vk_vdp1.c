@@ -666,7 +666,6 @@ void vk1_upload_access(int frame, const u32* data) {
 }
 
 int get_vdp1_tex(int id) { return id + 1; }
-int get_vdp1_mesh(int id) { return id + 3; }
 
 /* Programmes à recompiler (changement de maillage ou de bandes). */
 void vdp1_backend_reset(void) {
@@ -681,13 +680,6 @@ void vdp1_backend_reset(void) {
   memset(V.failed, 0, sizeof(V.failed));
   V.prog = -1;
 }
-
-/* --- Partage avec le générateur RBG --- */
-VkCommandBuffer vk1_cmd(void) { return begin()->cmd; }
-VkDeviceSize vk1_ring_alloc(VkDeviceSize size, void** ptr) { return ring_alloc(size, ptr); }
-VkBuffer vk1_ring_buffer(void) { return V.ring.buffer; }
-VkDeviceSize vk1_ring_size(void) { return V.ring.size; }
-void vk1_barrier(VkCommandBuffer cmd) { barrier(cmd); }
 
 /* ------------------------------------------------------------------------- */
 /* Sauvegarde d'état : contenu brut des textures du VDP1 (docs/SAVESTATE.md)   */

@@ -63,19 +63,8 @@ int OSDInit(int coreid);
 int OSDChangeCore(int coreid);
 
 void OSDPushMessage(int msgtype, int ttl, const char * message, ...);
-int  OSDDisplayMessages(pixel_t * buffer, int w, int h);
-void OSDToggle(int what);
-int  OSDIsVisible(int what);
-void OSDSetVisible(int what, int visible);
-int  OSDUseBuffer(void);
 
 extern OSD_struct OSDDummy;
-
-/* defined for backward compatibility (used to be in vdp2.h) */
-void ToggleFPS(void);
-int  GetOSDToggle(void);
-void SetOSDToggle(int toggle);
-void DisplayMessage(const char* str);
 
 void  OSDAddLogString( char * log );
 

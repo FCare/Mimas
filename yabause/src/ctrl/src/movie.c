@@ -34,7 +34,6 @@ int PlaybackFileOpened;
 struct MovieStruct Movie;
 
 char MovieStatus[40];
-int movieLoaded = 0;	//Boolean value, 1 if a movie is playing or recording
 
 //Counting
 int framecounter;
@@ -58,25 +57,6 @@ static void ReadHeader(FILE* fp) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-
-static void WriteHeader(FILE* fp) {
-
-	fseek(fp, 0, SEEK_SET);
-
-	fwrite("YMV", sizeof("YMV"), 1, fp);
-	fwrite(VERSION, sizeof(VERSION), 1, fp);
-	fwrite(cdip->cdinfo, sizeof(cdip->cdinfo), 1, fp);
-	fwrite(cdip->itemnum, sizeof(cdip->itemnum), 1, fp);
-	fwrite(cdip->version, sizeof(cdip->version), 1, fp);
-	fwrite(cdip->date, sizeof(cdip->date), 1, fp);
-	fwrite(cdip->gamename, sizeof(cdip->gamename), 1, fp);
-	fwrite(cdip->region, sizeof(cdip->region), 1, fp);
-	fwrite(&Movie.Rerecords, sizeof(Movie.Rerecords), 1, fp);
-	fwrite(&yabsys.emulatebios, sizeof(yabsys.emulatebios), 1, fp);
-	fwrite(&yabsys.IsPal, sizeof(yabsys.IsPal), 1, fp);
-
-	fseek(fp, headersize, SEEK_SET);
-}
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -209,50 +189,7 @@ void DoMovie(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-void MovieLoadState(void) {
-
-
-	if (Movie.ReadOnly == 1 && Movie.Status == Playback)  {
-		//Movie.Status = Playback;
-		fseek (Movie.fp,headersize+(framecounter * framelength),SEEK_SET);
-	}
-
-	if(Movie.Status == Recording) {
-		fseek (Movie.fp,headersize+(framecounter * framelength),SEEK_SET);
-		Movie.Rerecords++;
-	}
-
-	if(Movie.Status == Playback && Movie.ReadOnly == 0) {
-		Movie.Status = Recording;
-		RecordingFileOpened=1;
-		strcpy(MovieStatus, "Recording Resumed");
-		TruncateMovie(Movie);
-		fseek (Movie.fp,headersize+(framecounter * framelength),SEEK_SET);
-		Movie.Rerecords++;
-	}
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-void TruncateMovie(struct MovieStruct Movie) {
-
-	//when we resume recording, shorten the movie so that there isn't
-	//potential garbage data at the end
-
-/*//TODO
-	struct MovieBufferStruct tempbuffer;
-	fseek(Movie.fp,0,SEEK_SET);
-	tempbuffer=ReadMovieIntoABuffer(Movie.fp);
-	fclose(Movie.fp);
-
-	//clear the file and write it again
-	Movie.fp=fopen(Movie.filename,"wb");
-	fwrite(tempbuffer.data,framelength,framecounter,Movie.fp);
-	fclose(Movie.fp);
-
-	Movie.fp=fopen(Movie.filename,"r+b");
-*/
-}
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -279,98 +216,11 @@ static int MovieGetSize(FILE* fp) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-void MovieToggleReadOnly(void) {
-
-	if(Movie.Status == Playback) {
-
-		if(Movie.ReadOnly == 1)
-		{
-			Movie.ReadOnly=0;
-			DisplayMessage("Movie is now read+write.");
-		}
-		else
-		{
-			Movie.ReadOnly=1;
-			DisplayMessage("Movie is now read only.");
-		}
-	}
-}
+//////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
 
-void StopMovie(void) {
-
-	if(Movie.Status == Recording && RecordingFileOpened) {
-		WriteHeader(Movie.fp);
-		fclose(Movie.fp);
-		RecordingFileOpened=0;
-		Movie.Status = Stopped;
-		ClearInput();
-		strcpy(MovieStatus, "Recording Stopped");
-	} else if(Movie.Status == Playback && PlaybackFileOpened && Movie.ReadOnly != 0) {
-		fclose(Movie.fp);
-		PlaybackFileOpened=0;
-		Movie.Status = Stopped;
-		ClearInput();
-		strcpy(MovieStatus, "Playback Stopped");
-	}
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-int SaveMovie(const char *filename) {
-
-	char* str=(char*)malloc(1024);
-
-	if(Movie.Status == Playback)
-		StopMovie();
-
-	if ((Movie.fp = fopen(filename, "w+b")) == NULL)
-	{
-		free(str);
-		return -1;
-	}
-
-	strcpy(str, filename);
-	Movie.filename=str;
-	RecordingFileOpened=1;
-	framecounter=0;
-	Movie.Status=Recording;
-	strcpy(MovieStatus, "Recording Started");
-	Movie.Rerecords=0;
-	WriteHeader(Movie.fp);
-	YabauseReset();
-	return 0;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-int PlayMovie(const char *filename) {
-
-	char* str=(char*)malloc(1024);
-
-	if(Movie.Status == Recording)
-		StopMovie();
-
-
-	if ((Movie.fp = fopen(filename, "r+b")) == NULL)
-	{
-		free(str);
-		return -1;
-	}
-
-	strcpy(str, filename);
-	Movie.filename=str;
-	PlaybackFileOpened=1;
-	framecounter=0;
-	Movie.ReadOnly = 1;
-	Movie.Status=Playback;
-	Movie.Size = MovieGetSize(Movie.fp);
-	strcpy(MovieStatus, "Playback Started");
-	ReadHeader(Movie.fp);
-	YabauseReset();
-	return 0;
-}
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -378,89 +228,12 @@ int PlayMovie(const char *filename) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-struct MovieBufferStruct* ReadMovieIntoABuffer(FILE* fp) {
-
-	int fpos;
-   struct MovieBufferStruct* tempbuffer = (struct MovieBufferStruct*)malloc(sizeof(struct MovieBufferStruct));
-   size_t num_read = 0;
-
-	fpos = ftell(fp);//save current pos
-
-   if (fpos < 0)
-   {
-      YabSetError(YAB_ERR_OTHER, "ReadMovieIntoABuffer fpos is negative");
-      return tempbuffer;
-   }
-
-	fseek (fp,0,SEEK_END);
-	tempbuffer->size=ftell(fp);  //get size
-	rewind(fp);
-
-	tempbuffer->data = (char*) malloc (sizeof(char)*tempbuffer->size);
-  num_read = fread(tempbuffer->data, 1, tempbuffer->size, fp);
-
-	fseek(fp, fpos, SEEK_SET); //reset back to correct pos
-	return(tempbuffer);
-}
+//////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
 
-const char *MakeMovieStateName(const char *filename) {
-
-	static char *retbuf = NULL;  // Save the pointer to avoid memory leaks
-	if(Movie.Status == Recording || Movie.Status == Playback) {
-		const size_t newsize = strlen(filename) + 5 + 1;
-		free(retbuf);
-		retbuf = (char*)malloc(newsize);
-		if (!retbuf) {
-			return NULL;  // out of memory
-		}
-		sprintf(retbuf, "%smovie", filename);
-		return retbuf;
-	} else {
-		return filename;  // unchanged
-	}
-
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
-//debugging only
-void TestWrite(struct MovieBufferStruct tempbuffer) {
-
-	FILE* tempbuffertest;
-
-	tempbuffertest=fopen("rmiab.txt", "wb");
-
-   if (!tempbuffertest)
-      return;
-
-	fwrite (&(tempbuffer.data), 1, tempbuffer.size, tempbuffertest);
-	fclose(tempbuffertest);
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-void PauseOrUnpause(void) {
-
-	if(FrameAdvanceVariable == RunNormal) {
-		FrameAdvanceVariable=Paused;
-		ScspMuteAudio(SCSP_MUTE_SYSTEM);
-	}
-	else {
-		FrameAdvanceVariable=RunNormal;
-		ScspUnMuteAudio(SCSP_MUTE_SYSTEM);
-	}
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-int IsMovieLoaded(void)
-{
-	if (RecordingFileOpened || PlaybackFileOpened)
-		return 1;
-	else
-		return 0;
-}
 
 //////////////////////////////////////////////////////////////////////////////

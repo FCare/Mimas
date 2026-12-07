@@ -380,34 +380,20 @@ typedef struct
   u32 BPAddress;
 } breakpoint_userdata;
 
-void SH2SetBreakpointCallBack(SH2_struct *context, void (*func)(void *, u32, void *), void *userdata);
-int SH2AddCodeBreakpoint(SH2_struct *context, u32 addr);
-int SH2DelCodeBreakpoint(SH2_struct *context, u32 addr);
-codebreakpoint_struct *SH2GetBreakpointList(SH2_struct *context);
 void SH2ClearCodeBreakpoints(SH2_struct *context);
 
-u32 *SH2GetBacktraceList(SH2_struct *context, int *size);
 void SH2HandleBackTrace(SH2_struct *context);
 
 void SH2HandleStepOverOut(SH2_struct *context);
 
-int SH2AddMemoryBreakpoint(SH2_struct *context, u32 addr, u32 flags);
-int SH2DelMemoryBreakpoint(SH2_struct *context, u32 addr);
-memorybreakpoint_struct *SH2GetMemoryBreakpointList(SH2_struct *context);
 void SH2ClearMemoryBreakpoints(SH2_struct *context);
 void SH2HandleTrackInfLoop(SH2_struct *context);
 void SH2HandleBackTrace(SH2_struct *context);
 
-void SH2Step(SH2_struct *context);
-int SH2StepOver(SH2_struct *context, void (*func)(void *, u32, void *));
-void SH2StepOut(SH2_struct *context, void (*func)(void *, u32, void *));
 
 int SH2TrackInfLoopInit(SH2_struct *context);
 void SH2TrackInfLoopDeInit(SH2_struct *context);
 void SH2AddressErrorTake(SH2_struct *context);   // sh2_opcodes.c : exception d'erreur d'adresse en attente (aeVec)
-void SH2TrackInfLoopStart(SH2_struct *context);
-void SH2TrackInfLoopStop(SH2_struct *context);
-void SH2TrackInfLoopClear(SH2_struct *context);
 
 typedef struct
 {
@@ -681,7 +667,6 @@ int SH2CacheLineWord(SH2_struct *context, u32 addr, u16 *op);
 void SH2CacheFetch(SH2_struct *context, u32 pc);                          // genre de mémoire par tranche de 64 Ko (memory.c)
 
 void SH2TimersFrameEnd(SH2_struct *context);
-void FASTCALL SH2TestExec(SH2_struct *context, u32 cycles);
 void SH2NMI(SH2_struct *context);
 
 void SH2SetExecSet(int debug);
@@ -690,15 +675,9 @@ void SH2GetRegisters(SH2_struct *context, sh2regs_struct * r);
 void SH2SetRegisters(SH2_struct *context, sh2regs_struct * r);
 void SH2WriteNotify(SH2_struct *context, u32 start, u32 length);
 
-void SH2Step(SH2_struct *context);
-int SH2StepOver(SH2_struct *context, void (*func)(void *, u32, void *));
-void SH2StepOut(SH2_struct *context, void (*func)(void *, u32, void *));
 
 int SH2TrackInfLoopInit(SH2_struct *context);
 void SH2TrackInfLoopDeInit(SH2_struct *context);
-void SH2TrackInfLoopStart(SH2_struct *context);
-void SH2TrackInfLoopStop(SH2_struct *context);
-void SH2TrackInfLoopClear(SH2_struct *context);
 
 void SH2Disasm(u32 v_addr, u16 op, int mode, sh2regs_struct *r, char *string);
 void SH2DumpHistory(SH2_struct *context);
@@ -718,7 +697,6 @@ void SH2SetCPUConcurrency(SH2_struct *context, u8 mask);
 void SH2ClearCPUConcurrency(SH2_struct *context, u8 mask);
 
 int BackupHandled(SH2_struct * sh, u32 addr);
-int isBackupHandled(u32 addr);
 
 #ifdef USE_CACHE
 u8 CacheReadByte(SH2_struct *context, u8* mem, u32 addr);

@@ -284,7 +284,6 @@ void FASTCALL 	Cs2WriteWord(SH2_struct *context, u8*, u32, u16);
 void FASTCALL 	Cs2WriteLong(SH2_struct *context, u8*, u32, u32);
 
 void Cs2Exec(u32);
-int Cs2GetTimeToNextSector(void);
 void Cs2Execute(void);
 void Cs2Reset(void);
 void Cs2SetTiming(int);

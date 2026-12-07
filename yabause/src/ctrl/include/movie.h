@@ -54,28 +54,9 @@ struct MovieBufferStruct
 	char* data;
 };
 
-struct MovieBufferStruct* ReadMovieIntoABuffer(FILE* fp);
-
-void MovieLoadState(void);
-
-
-void TestWrite(struct MovieBufferStruct tempbuffer);
-
-void MovieToggleReadOnly(void);
-
-void TruncateMovie(struct MovieStruct Movie);
 
 void DoFrameAdvance(void);
 
-int SaveMovie(const char *filename);
-int PlayMovie(const char *filename);
-void StopMovie(void);
-
-
-
-void PauseOrUnpause(void);
-
-int IsMovieLoaded(void);
 
 extern int framecounter;
 extern int LagFrameFlag;

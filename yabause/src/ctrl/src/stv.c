@@ -36,7 +36,6 @@ extern "C" {
 
 GameLink availableGames[NB_STV_GAMES];
 BiosLink biosLink;
-int loadGames(char* path);
 int copyFile(JZFile *zip, void* data);
 int copyBios(JZFile *zip, void* id);
 
@@ -2879,52 +2878,6 @@ int loadGame(const char *romset){
 }
 
 #ifndef WIN32
-int STVGetRomList(const char* path, int force){
-//List number of files in directory
-  DIR *d;
-  FILE *fp;
-  int i, nbGames = 0;
-  char savefile[MAX_LENGTH_FILEPATH];
-  memset(availableGames, 0x0, sizeof(GameLink)*NB_STV_GAMES);
-  snprintf(savefile, MAX_LENGTH_FILEPATH, "%s/gamelistv2.save", path);
-  if (force == 0) {
-    nbGames = loadGames(savefile);
-    if (nbGames != 0) return nbGames;
-  }
-  struct dirent *dir;
-  d = opendir(path);
-  if (d) {
-    //Force a detection of the bios first
-    unsigned int len = strlen(path)+strlen("/")+strlen("stvbios.zip")+1;
-    unsigned char *file = (unsigned char *)malloc(len);
-    snprintf((char*)file, len, "%s/stvbios.zip",path);
-    updateGameList((const char *)file, &nbGames);
-    free(file);
-    while ((dir = readdir(d)) != NULL) {
-      if (dir->d_type == DT_REG)
-      {
-        char *dot = strrchr(dir->d_name, '.');
-        if (dot && !strcmp(dot, ".zip")) {
-          len = strlen(path)+strlen("/")+strlen(dir->d_name)+1;
-          file = (unsigned char *)malloc(len);
-          snprintf((char *)file, len, "%s/%s",path, dir->d_name);
-          updateGameList((const char *)file, &nbGames);
-          free(file);
-        }
-      }
-    }
-    closedir(d);
-    fp = fopen(savefile, "w");
-    if (biosLink.entry != NULL) {
-      fprintf(fp, "%s$%s\n", biosLink.entry->name, biosLink.path);
-    }
-    for (i=0; i<nbGames; i++) {
-      fprintf(fp, "%s$%s\n", availableGames[i].entry->name, availableGames[i].path);
-    }
-    fclose(fp);
-  }
-  return nbGames;
-}
 #else
 int STVGetRomList(const char* path, int force){
 //List number of files in directory
@@ -2969,65 +2922,6 @@ int STVGetRomList(const char* path, int force){
   return nbGames;
 }
 #endif
-
-char* getSTVGameName(int id) {
-  if ((id>=0) && (id<NB_STV_GAMES)) return availableGames[id].entry->name;
-  return NULL;
-}
-char* getSTVRomset(int id) {
-  if ((id>=0) && (id<NB_STV_GAMES)) return availableGames[id].entry->romset;
-  return NULL;
-}
-
-int loadGames(char* path) {
-  int i, nbGames = 0;
-  int character;
-  char* field;
-  char gameName[1024];
-  char gamePath[MAX_LENGTH_FILEPATH];
-  FILE *fp;
-  if (path != NULL) LOGSTV("Load Games from %s\n", path);
-  fp = fopen(path, "r");
-  if (fp == NULL) return 0;
-  for(;;) {
-    i=0;
-    field = &gameName[0];
-    while((character = fgetc(fp)) != EOF) {
-      field[i] = character;
-      if (field[i] == '\n') {
-        field[i] = '\0';
-        break;
-      }
-      else {
-        if (field[i] == '$') {
-          field[i] = '\0';
-          field = &gamePath[0];
-          i = 0;
-        } else {
-          i++;
-        }
-      }
-    }
-    if (character == EOF) break;
-    LOGSTV("Scan new game %s %s!!!\n", gameName, gamePath);
-    if (strncmp(gameName,BiosList.name,1024)==0) {
-      biosLink.entry = &BiosList;
-      strncpy(biosLink.path, gamePath, MAX_LENGTH_FILEPATH);
-    } else {
-      for (i=0; i<NB_STV_GAMES; i++) {
-        if (strncmp(gameName,GameList[i].name,1024)==0) {
-          availableGames[nbGames].entry = &GameList[i];
-          strncpy(availableGames[nbGames].path, gamePath, MAX_LENGTH_FILEPATH);
-          LOGSTV("Rebuild %s from %s\n", gameName, gamePath);
-          nbGames++;
-          break;
-        }
-      }
-    }
-  }
-  fclose(fp);
-  return nbGames;
-}
 
 int STVGetSingle(const char *pathfile, const char *biospath, char **romset){
   int i, nbGames = 0;

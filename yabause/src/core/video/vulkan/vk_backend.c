@@ -1801,8 +1801,6 @@ static int vdp1_alloc_inchangee(void) {
   return 1;
 }
 
-GLuint GetCSVDP1fb(int id) { return (GLuint)(id == 0 ? get_vdp1_tex(_Ygl->readframe) : get_vdp1_mesh(_Ygl->readframe)); }
-
 /* Même logique que yglcs.c. */
 extern void vk_oracle_v1_effacer(int id);
 int VIDCSEraseWriteVdp1(int id) {

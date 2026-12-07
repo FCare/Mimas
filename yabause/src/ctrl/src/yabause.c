@@ -98,7 +98,6 @@ PERFETTO_TRACK_EVENT_STATIC_STORAGE();
 
 //////////////////////////////////////////////////////////////////////////////
 yabsys_struct yabsys;
-u64 tickfreq;
 //todo this ought to be in scspdsp.c
 ScspDsp scsp_dsp = { 0 };
 
@@ -309,64 +308,6 @@ static void sh2ExecuteSync( SH2_struct* sh, int req ) {
    } else {
      sh->cdiff += req;
    }
-}
-
-int YabauseSh2Init(yabauseinit_struct *init)
-{
-   // Need to set this first, so init routines see it
-   yabsys.usecache = init->usecache;
-   yabsys.vsyncon = init->vsyncon;
-   yabsys.wireframe_mode = init->wireframe_mode;
-   yabsys.isRotated = 0;
-   nextFrameTime = 0;
-
-   // Initialize both cpu's
-   if (SH2Init(init->sh2coretype) != 0)
-   {
-      YabSetError(YAB_ERR_CANNOTINIT, _("SH2"));
-      return -1;
-   }
-
-   if ((BiosRom = T2MemoryInit(0x80000)) == NULL)
-      return -1;
-
-   if ((HighWram = T2MemoryInit(0x100000)) == NULL)
-      return -1;
-
-   if ((LowWram = T2MemoryInit(0x100000)) == NULL)
-      return -1;
-
-   BackupInit(init->buppath, init->extend_backup);
-
-   if (CartInit(init->cartpath, init->carttype) != 0)
-   {
-      YabSetError(YAB_ERR_CANNOTINIT, _("Cartridge"));
-      return -1;
-   }
-   // Only an ST-V game carries these, and a Saturn disc has neither. Running it
-   // regardless fails for every Saturn game and takes the whole init down with
-   // it, since both calls refuse a null path and a null romset.
-   if (init->stvgamepath != NULL || init->stvgame != NULL)
-   {
-     if (STVSingleInit(init->stvgamepath, init->stvbiospath, init->eepromdir, init->stv_favorite_region) != 0) {
-       if (STVInit(init->stvgame, init->cartpath, init->eepromdir, init->stv_favorite_region) != 0)
-       {
-         YabSetError(YAB_ERR_CANNOTINIT, _("STV emulation"));
-         return -1;
-       }
-     }
-   }
-
-   MappedMemoryInit();
-
-   MSH2->cycleFrac = 0;
-   MSH2->cycleLost = 0;
-   MSH2->cdiff = 0;
-
-   SSH2->cycleFrac = 0;
-   SSH2->cycleLost = 0;
-   SSH2->cdiff = 0;
-   return 0;
 }
 
 static u64 fpsticks = 0;
@@ -782,31 +723,7 @@ void YabauseResetNoLoad(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-void YabauseReset(void) {
-
-   YabauseResetNoLoad();
-
-   if (yabsys.usequickload || yabsys.emulatebios)
-   {
-      if (YabauseQuickLoadGame() != 0)
-      {
-         if (yabsys.emulatebios)
-            YabSetError(YAB_ERR_CANNOTINIT, _("Game"));
-         else
-            YabauseResetNoLoad();
-      }
-   }
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-void YabauseResetButton(void) {
-   // This basically emulates the reset button behaviour of the saturn. This
-   // is the better way of reseting the system since some operations (like
-   // backup ram access) shouldn't be interrupted and this allows for that.
-
-   SmpcResetButton();
-}
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -844,12 +761,6 @@ int YabauseExec(void) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-int saved_centicycles;
-
-u32 YabauseGetCpuTime(){
-
-  return MSH2->cycles;
-}
 
 //////////////////////////////////////////////////////////////////////////////
 static void FPSDisplay(void)
@@ -883,13 +794,8 @@ void dropFrameDisplay() {
   if (fpsframecount < -1) fpsframecount = -1;
 }
 
-u32 YabauseGetFrameCount() {
-  return yabsys.frame_count;
-}
-
 //#define YAB_STATICS
 void SyncCPUtoSCSP();
-u64 g_m68K_dec_cycle = 0;
 
 
 /* KRONOS_SH2_TRACE=<fichier> : une ligne par image avec un condensé de l'état des deux SH-2
@@ -2007,14 +1913,5 @@ int isAutoFrameSkip(void)
    return autoframeskipenab;
 }
 
-
-//////////////////////////////////////////////////////////////////////////////
-
-void DisableAutoFrameSkip(void)
-{
-   autoframeskipenab = 0;
-   nextFrameTime = 0;
-   YabauseSetVideoFormat((yabsys.IsPal==1)?VIDEOFORMATTYPE_PAL:VIDEOFORMATTYPE_NTSC);
-}
 
 //////////////////////////////////////////////////////////////////////////////

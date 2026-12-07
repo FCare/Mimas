@@ -284,8 +284,6 @@ void vk_vdp1_resync_ram(void) {
   vk1_ram_dirty = 1;
 }
 
-void vk_vdp1_fil_init(void) { ensure(); }
-
 /* Tracé exact : enregistrements du marcheur (fil des SH-2, sys/vdp1/src/vdp1.c), dans l'ordre
    des écritures en VRAM. KRONOS_VDP1=ancien : ancien tracé (par commande, en flottants). */
 static void post_x(int type, const V1xCmd* c, const V1xLigne* l) {

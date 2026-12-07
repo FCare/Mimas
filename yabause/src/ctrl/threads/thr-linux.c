@@ -126,81 +126,6 @@ typedef struct YabEventQueue_pthread
 } YabEventQueue_pthread;
 
 
-YabEventQueue * YabThreadCreateQueue( int qsize ){
-    YabEventQueue_pthread * p = (YabEventQueue_pthread*)malloc(sizeof(YabEventQueue_pthread));
-    p->buffer = (void**)malloc( sizeof(void*)* qsize);
-    p->capacity = qsize;
-    p->size = 0;
-    p->in = 0;
-    p->out = 0;
-    pthread_mutex_init(&p->mutex,NULL);
-    pthread_cond_init(&p->cond_full,NULL);
-    pthread_cond_init(&p->cond_empty,NULL);
-
-    return (YabEventQueue *)p;
-}
-
-void YabThreadDestoryQueue( YabEventQueue * queue_t ){
-
-    pthread_mutex_t mutex;
-    YabEventQueue_pthread * queue = (YabEventQueue_pthread*)queue_t;
-    mutex = queue->mutex;
-    pthread_mutex_lock(&mutex);
-    while (queue->size == queue->capacity)
-            pthread_cond_wait(&(queue->cond_full), &(queue->mutex));
-    free(queue->buffer);
-    free(queue);
-    pthread_mutex_unlock(&mutex);
-}
-
-
-
-void YabAddEventQueue( YabEventQueue * queue_t, void* evcode ){
-    YabEventQueue_pthread * queue = (YabEventQueue_pthread*)queue_t;
-    pthread_mutex_lock(&(queue->mutex));
-    while (queue->size == queue->capacity)
-            pthread_cond_wait(&(queue->cond_full), &(queue->mutex));
-     queue->buffer[queue->in] = evcode;
-    ++ queue->size;
-    ++ queue->in;
-    queue->in %= queue->capacity;
-    pthread_mutex_unlock(&(queue->mutex));
-    pthread_cond_broadcast(&(queue->cond_empty));
-}
-
-void YabWaitEmptyQueue( YabEventQueue * queue_t ){
-    YabEventQueue_pthread * queue = (YabEventQueue_pthread*)queue_t;
-    pthread_mutex_lock(&(queue->mutex));
-    while (queue->size != 0)
-            pthread_cond_wait(&(queue->cond_full), &(queue->mutex));
-    pthread_mutex_unlock(&(queue->mutex));
-}
-
-
-void* YabWaitEventQueue( YabEventQueue * queue_t ){
-    void* value;
-    YabEventQueue_pthread * queue = (YabEventQueue_pthread*)queue_t;
-    pthread_mutex_lock(&(queue->mutex));
-    while (queue->size == 0)
-            pthread_cond_wait(&(queue->cond_empty), &(queue->mutex));
-    value = queue->buffer[queue->out];
-    -- queue->size;
-    ++ queue->out;
-    queue->out %= queue->capacity;
-    pthread_mutex_unlock(&(queue->mutex));
-    pthread_cond_broadcast(&(queue->cond_full));
-    return value;
-}
-
-int YaGetQueueSize(YabEventQueue * queue_t){
-  int size = 0;
-  YabEventQueue_pthread * queue = (YabEventQueue_pthread*)queue_t;
-  pthread_mutex_lock(&(queue->mutex));
-  size = queue->size;
-  pthread_mutex_unlock(&(queue->mutex));
-  return size;
-}
-
 typedef struct YabSem_pthread
 {
   sem_t sem;
@@ -230,15 +155,6 @@ YabSem * YabThreadCreateSem(int val){
     return (YabMutex *)mtx;
 }
 
-void YabThreadFreeSem( YabSem * mtx ){
-    if( mtx != NULL ){
-        YabSem_pthread * pmtx;
-        pmtx = (YabSem_pthread *)mtx;
-        sem_destroy(&pmtx->sem);
-        free(pmtx);
-    }
-}
-
 typedef struct YabMutex_pthread
 {
   pthread_mutex_t mutex;
@@ -260,15 +176,6 @@ YabMutex * YabThreadCreateMutex(){
     YabMutex_pthread * mtx = (YabMutex_pthread *)malloc(sizeof(YabMutex_pthread));
     pthread_mutex_init( &mtx->mutex,NULL);
     return (YabMutex *)mtx;
-}
-
-void YabThreadFreeMutex( YabMutex * mtx ){
-    if( mtx != NULL ){
-        YabMutex_pthread * pmtx;
-        pmtx = (YabMutex_pthread *)mtx;
-        pthread_mutex_destroy(&pmtx->mutex);
-        free(pmtx);
-    }
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -300,15 +207,6 @@ YabCond * YabThreadCreateCond(){
     YabCond_pthread * mtx = (YabCond_pthread *)malloc(sizeof(YabCond_pthread));
     pthread_cond_init( &mtx->cond,NULL);
     return (YabCond *)mtx;
-}
-
-void YabThreadFreeCond( YabCond *mtx ) {
-    if( mtx != NULL ){
-        YabCond_pthread * pmtx;
-        pmtx = (YabCond_pthread *)mtx;
-        pthread_cond_destroy(&pmtx->cond);
-        free(pmtx);
-    }
 }
 
 #include <sched.h>

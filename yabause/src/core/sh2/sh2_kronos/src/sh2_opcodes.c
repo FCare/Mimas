@@ -124,18 +124,6 @@ void SH2KronosDelaySlotExecNoFetch(SH2_struct * sh, u32 addr, u32 op)
    sh->isDelayed = 0;
 }
 
-void SH2KronosDelaySlotExec(SH2_struct * sh, u32 addr, u32 op)
-{
-   SH2InstrFetch(sh, addr);
-   sh->isDelayed = addr;
-   sh->instruction = (u16)op;
-   if (SH2isPCRewrite(sh->instruction))
-      SH2illegalException(sh, 6, sh->regs.PC + 2);
-   else
-      opcodeTable[sh->instruction](sh);
-   sh->isDelayed = 0;
-}
-
 static void SH2next(SH2_struct * sh)
 {
    sh->doNotInterrupt = 1;

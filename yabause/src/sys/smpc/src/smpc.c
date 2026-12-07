@@ -149,11 +149,6 @@ static void SmpcSetLanguage(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-int SmpcGetLanguage(void) {
-   // TODO : use this in standalone to store currently set language into config
-   return SmpcInternalVars->languageid;
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
 void SmpcReset(void) {
@@ -586,14 +581,6 @@ static void SmpcNMIREQ(void) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-
-void SmpcResetButton(void) {
-   // If RESD isn't set, send an NMI request to the MSH2.
-   if (SmpcInternalVars->resd)
-      return;
-
-   SH2IntcSetNmi(MSH2);
-}
 
 //////////////////////////////////////////////////////////////////////////////
 

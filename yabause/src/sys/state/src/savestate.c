@@ -34,8 +34,6 @@
 uint64_t g_master_cycles = 0;
 static int kss_level = 6;
 
-void YabStateSetCompression(int level) { kss_level = level < 0 ? 0 : (level > 9 ? 9 : level); }
-
 /* ------------------------------------------------------------------------------------ */
 /* Table des unités. L'ordre est celui de l'écriture et du chargement.                   */
 

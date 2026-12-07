@@ -62,8 +62,6 @@ unsigned long long g_tm_vdp2_ns = 0, g_tm_compose_ns = 0;  /* mesure (KRONOS_TIM
 
 int isSkipped = 0;
 
-u8 Vdp2ColorRamUpdated[512] = {0};
-u8 Vdp2ColorRamToSync[512] = {0};
 u8 Vdp2Ram_Updated = 0;
 
 struct CellScrollData cell_scroll_data[270];
@@ -78,11 +76,6 @@ int g_frame_count = 0;
 static void updateCyclePattern();
 
 //////////////////////////////////////////////////////////////////////////////
-
-u8 Vdp2RamIsUpdated(void)
-{
-  return Vdp2Ram_Updated;
-}
 
 static int updateBlockedBank(int bank){
   int hasWaitState = 0;
@@ -726,10 +719,6 @@ void Vdp2StartVisibleLine(void) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
-
-Vdp2 * Vdp2RestoreRegs(int line, Vdp2* lines) {
-   return line > 270 ? NULL : lines + line;
-}
 
 /* Lignes affichées selon VRESO (TVMD bits 5-4). Manuel (VDP2, 2, TVMD) : 00 224, 01 240, 10 256 (PAL
    seulement), 11 interdit. MiSTer (VDP2.sv : VRES = VRESO & {PAL,1}, VBL_START) et Mednafen (vdp2.cpp,
@@ -1470,56 +1459,14 @@ void DisplayStateSync(StateIO *io)
 
 //////////////////////////////////////////////////////////////////////////////
 
-void ToggleNBG0(void)
-{
-   Vdp2External.disptoggle ^= 0x1;
-}
+//////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
 
-void ToggleNBG1(void)
-{
-   Vdp2External.disptoggle ^= 0x2;
-}
+//////////////////////////////////////////////////////////////////////////////
 
 //////////////////////////////////////////////////////////////////////////////
 
-void ToggleNBG2(void)
-{
-   Vdp2External.disptoggle ^= 0x4;
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
-void ToggleNBG3(void)
-{
-   Vdp2External.disptoggle ^= 0x8;
-}
-
 //////////////////////////////////////////////////////////////////////////////
-
-void ToggleRBG0(void)
-{
-   Vdp2External.disptoggle ^= 0x10;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-void ToggleRBG1(void)
-{
-   Vdp2External.disptoggle ^= 0x20;
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-void ToggleFullScreen(void)
-{
-   if (VIDCore->IsFullscreen())
-   {
-      VIDCore->Resize(0,0,320, 224, 0);
-   }
-   else
-   {
-      VIDCore->Resize(0,0,320, 224, 1);
-   }
-}

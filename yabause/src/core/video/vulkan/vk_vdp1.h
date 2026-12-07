@@ -26,16 +26,6 @@ VkImageView vk1_mesh_view(int frame);
 /* Données écrites par le processeur dans le tampon d'image (512 x 256). */
 void vk1_upload_access(int frame, const u32* data);
 
-/* Lot de commandes courant, partagé avec le générateur RBG (vk_rbg.c) : même
-   file, même ordre que le tracé VDP1. */
-VkCommandBuffer vk1_cmd(void);
-/* Place `size` octets dans l'anneau de transfert du lot courant (alignés pour
-   un tampon de stockage ou d'uniformes) ; renvoie le décalage absolu. */
-VkDeviceSize vk1_ring_alloc(VkDeviceSize size, void** ptr);
-VkBuffer vk1_ring_buffer(void);
-VkDeviceSize vk1_ring_size(void);
-/* Barrière mémoire calcul/transfert -> calcul/transfert (glMemoryBarrier). */
-void vk1_barrier(VkCommandBuffer cmd);
 
 #ifdef __cplusplus
 }
