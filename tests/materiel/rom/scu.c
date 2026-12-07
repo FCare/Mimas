@@ -130,10 +130,39 @@ static void dma_scu(void) {
   IMS = ims;
 }
 
+// Attentes du bus A (ST-097 3.7, ASR0 : moitié basse pour CS1, bits 4-7 A1NW, nombre d'attentes par accès
+// normal, de 0 à 15 cycles). Lecture de mot dans CS1 (identifiant de la cartouche, 24FFFFFEH) : le bus A
+// a 16 bits et une lecture du processeur y sort toujours deux mots (Mednafen, scu.inc ABusRW_DB, et MiSTer,
+// 51,6 cycles pour un mot comme pour un mot long), donc 15 attentes allongent chaque lecture de 30 cycles.
+// Mesure au FRT (φ/8) sur 64 lectures, A1NW = 0 puis 15 ; ASR0 remis à la valeur du BIOS (1FF01FF0H,
+// MiSTer et Mednafen : registre en écriture seule).
+static u32 lectures_cs1(u32 asr0) {
+  volatile u16 *p = (volatile u16 *)0x24FFFFFE;
+  u32 i, t0, t1;
+  REG32(0x25FE00B0) = asr0;
+  (void)*p;
+  t0 = (u32)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+  for (i = 0; i < 64; i++) (void)*p;
+  t1 = (u32)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+  return bm_tics_vers_reels((t1 - t0) & 0xFFFF);
+}
+static void attentes_bus_a(void) {
+  u32 a, b, d;
+  bm_ref("SCU ST-097 3.7");
+  REG8(0xFFFFFE16) = 0;                            // FRT à φ/8
+  a = lectures_cs1(0x1FF01F00);
+  b = lectures_cs1(0x1FF01FF0);
+  REG32(0x25FE00B0) = 0x1FF01FF0;
+  d = b > a ? ((b - a) * 8 + 32) / 64 : 0;         // cycles de plus par lecture
+  bm_releve("BUS A CS1 LECTURE 0 ATTENTE", (a * 8 + 32) / 64);
+  bm_verifie("BUS A CS1 15 ATTENTES : +30", 30, (d + 4 >= 30 && d <= 34) ? 30 : d);
+}
+
 void tests_scu(void) {
   u32 ims = IMS, v, k;
   static const u16 cibles[3] = {40, 100, 200};
   bm_section("SCU DANS LA MACHINE");
+  attentes_bus_a();
   bm_ref("SCU ST-097 TIMER");
   IMS = ims | 0x18;                               // minuteries masquées : seuls les drapeaux montent
   T1MD = 1;                                       // TENB : minuteries en service, T1 à chaque ligne

@@ -103,6 +103,7 @@ void BiosBUPSetDate(SH2_struct *c) { (void)c; }
 void SH2ClearCodeBreakpoints(SH2_struct *c) { (void)c; }
 void SH2ClearMemoryBreakpoints(SH2_struct *c) { (void)c; }
 void SH2EvaluateInterrupt(SH2_struct *c) { (void)c; }
+void SH2FrtReset(SH2_struct *c) { (void)c; }   // sh2int.c : sortie de veille profonde (sh2core.c)
 void SH2HandleBackTrace(SH2_struct *c) { (void)c; }
 void SH2HandleStepOverOut(SH2_struct *c) { (void)c; }
 void SH2HandleTrackInfLoop(SH2_struct *c) { (void)c; }

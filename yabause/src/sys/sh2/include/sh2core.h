@@ -430,6 +430,7 @@ typedef struct
 void SH2IntcSetIrl(SH2_struct *sh, u8 irl, u8 d);
 void SH2IntcSetNmi(SH2_struct *sh);
 void SH2EvaluateInterrupt(SH2_struct *sh);
+void SH2FrtReset(SH2_struct *context);   // FRT à son état de départ (MSTP1, veille profonde)
 
 typedef struct SH2_struct_s
 {
@@ -494,6 +495,7 @@ typedef struct SH2_struct_s
    u32 itTriggerCycles;
     u32 frtcycles;
     u32 wdtcycles;
+    u32 rtccycles, rtcleft;   // compteur de rafraîchissement du BSC (SH2RtcSync, hors sauvegarde d'état)
     // Compteurs FRT et WDT avancés seulement quand un événement est dû (voir SH2Exec)
     u32 timersEnd;  // cycles à la fin de la dernière tranche
     u32 frtWake;    // cycles depuis frtcycles à partir desquels FRTExec doit vraiment tourner (0 : toujours)

@@ -86,6 +86,7 @@ void SH2IntcSetNmi(SH2_struct *sh)
   SH2EvaluateInterrupt(sh);
 }
 
+static void SH2RtcSync(SH2_struct *context);
 void SH2EvaluateInterrupt(SH2_struct *sh) {
   if (sh->intPriority != 0) return;
   sh->intVector = 0xFF;
@@ -522,6 +523,7 @@ void SH2TimersFrameEnd(SH2_struct *context)
       différence cycles - wdtcycles de la première tranche de l'image était négative (énorme en
       non signé) et WTCNT débordait à chaque début d'image (banc matériel, WDT OVF CKS 5 à 7). */
    context->wdtcycles -= context->cycles;
+   context->rtccycles -= context->cycles;
    // le compteur de cycles repart de zéro : l'occupation du bus aussi
    context->busUntil = ((s32)(context->busUntil - context->cycles) > 0) ? context->busUntil - context->cycles : 0;
    context->scuUntil = ((s32)(context->scuUntil - context->cycles) > 0) ? context->scuUntil - context->cycles : 0;
@@ -1078,6 +1080,8 @@ void OnchipReset(SH2_struct *context) {
 u8 FASTCALL OnchipReadByte(SH2_struct *context, u32 addr) {
   SH2TimersCatchUp(context);
   switch(addr) {
+    case 0x091:
+      return context->onchip.SBYCR;
     case 0x10:
     case 0x11:
     case 0x12:
@@ -1259,8 +1263,10 @@ u16 FASTCALL OnchipReadWord(SH2_struct *context, u32 addr) {
       case 0x1EE:
          return context->onchip.MCR;
       case 0x1F2:
+         SH2RtcSync(context);
          return context->onchip.RTCSR;
       case 0x1F6:
+         SH2RtcSync(context);
          return context->onchip.RTCNT;
       case 0x1FA:
          return context->onchip.RTCOR;
@@ -1358,8 +1364,10 @@ u32 FASTCALL OnchipReadLong(SH2_struct *context, u32 addr) {
       case 0x1EC:
          return context->onchip.MCR;
       case 0x1F0:
+         SH2RtcSync(context);
          return context->onchip.RTCSR;
       case 0x1F4:
+         SH2RtcSync(context);
          return context->onchip.RTCNT;
       case 0x1F8:
          return context->onchip.RTCOR;
@@ -1516,7 +1524,10 @@ void FASTCALL OnchipWriteByte(SH2_struct *context, u32 addr, u8 val) {
          context->onchip.DRCR1 = val & 0x3;
          return;
       case 0x091:
+         // MSTP1 (bit 1) : FRT remis à zéro et arrêté tant que le bit reste à 1 (manuel 14.2.1)
+         if ((val & 0x02) && !(context->onchip.SBYCR & 0x02)) SH2FrtReset(context);
          context->onchip.SBYCR = val & 0xDF;
+         if (!(val & 0x02)) context->frtcycles = context->cycles;
          return;
       case 0x092:
          context->onchip.CCR = val & 0xCF;
@@ -1916,6 +1927,20 @@ void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
             DMAExec(context);
          return;
       case 0x1E0:
+      case 0x1E4:
+      case 0x1E8:
+      case 0x1EC:
+      case 0x1F0:
+      case 0x1F4:
+      case 0x1F8:
+         // registres du BSC : écriture en mot long avec A55AH dans les 16 bits hauts, sinon sans effet
+         // (manuel SH7604, 7.2)
+         if ((val >> 16) != 0xA55A) return;
+         SH2RtcSync(context);
+         break;
+   }
+   switch (addr) {
+      case 0x1E0:
          context->onchip.BCR1 &= 0x8000;
          context->onchip.BCR1 |= val & 0x1FF7;
          return;
@@ -1929,7 +1954,11 @@ void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
          context->onchip.MCR = val & 0xFEFC;
          return;
       case 0x1F0:
-         context->onchip.RTCSR = val & 0xF8;
+         // CMF s'efface en écrivant 0 (après l'avoir lu à 1) ; CMIE et CKS2-0 en lecture-écriture
+         context->onchip.RTCSR = (context->onchip.RTCSR & val & 0x80) | (val & 0x78);
+         return;
+      case 0x1F4:
+         context->onchip.RTCNT = val & 0xFF;
          return;
       case 0x1F8:
          context->onchip.RTCOR = val & 0xFF;
@@ -2272,6 +2301,51 @@ void FASTCALL DataArrayWriteLong(SH2_struct *context, u32 addr, u32 val) { dataA
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* FRT remis à son état de départ : arrêt de module (SBYCR MSTP1) et sortie de la veille profonde
+   (manuel SH7604, 14.2.1 et table 14.3 ; le vecteur dans l'INTC est gardé) */
+void SH2FrtReset(SH2_struct *context)
+{
+   context->onchip.TIER = 0x01;
+   context->onchip.FTCSR = 0x00;
+   context->onchip.FTCSRM = 0x00;
+   context->onchip.FRC.all = 0x0000;
+   context->onchip.OCRA = 0xFFFF;
+   context->onchip.OCRB = 0xFFFF;
+   context->onchip.TCR = 0x00;
+   context->onchip.TOCR = 0xE0;
+   context->onchip.FICR = 0x0000;
+   context->frc.shift = 3;
+   context->frc.leftover = 0;
+   context->frtcycles = context->cycles;
+   context->frtWake = 0;
+}
+
+/* Compteur de rafraîchissement du BSC (manuel SH7604, 7.2.6 à 7.2.8) : RTCNT compte à l'horloge choisie
+   par CKS2-0 de RTCSR (arrêt, φ/4, 16, 64, 256, 1024, 2048, 4096) ; quand il atteint RTCOR, CMF (bit 7 de
+   RTCSR) monte et RTCNT repart de 0. Tenu à jour à chaque accès. PROVISOIRE : l'interruption CMIE
+   (vecteur BCMV de VCRWDT) n'est pas émise. */
+static void SH2RtcSync(SH2_struct *context)
+{
+   static const u8 decal[8] = {0, 2, 4, 6, 8, 10, 11, 12};
+   const u32 cks = (context->onchip.RTCSR >> 3) & 7;
+   u32 n, el;
+   if (cks == 0) { context->rtccycles = context->cycles; return; }
+   el = (context->cycles - context->rtccycles) + context->rtcleft;
+   n = el >> decal[cks];
+   context->rtcleft = el & ((1u << decal[cks]) - 1);
+   context->rtccycles = context->cycles;
+   if (n == 0) return;
+   {
+      u32 cnt = context->onchip.RTCNT & 0xFF, cor = context->onchip.RTCOR & 0xFF;
+      if (cnt <= cor && cnt + n >= cor) {
+         context->onchip.RTCSR |= 0x80;
+         n -= cor - cnt;
+         cnt = cor ? n % cor : 0;
+      } else cnt = (cnt + n) & 0xFF;
+      context->onchip.RTCNT = (u16)cnt;
+   }
+}
+
 void FRTExec(SH2_struct *context)
 {
    u32 frcold;
@@ -2281,6 +2355,7 @@ void FRTExec(SH2_struct *context)
    u32 cycles = context->cycles - context->frtcycles;
 
    context->frtcycles = context->cycles;
+   if (context->onchip.SBYCR & 0x02) { context->frc.leftover = 0; return; }   // MSTP1 : horloge coupée
 
    frcold = frctemp = (u32)context->onchip.FRC.all;
    mask = (1 << context->frc.shift) - 1;
@@ -2486,6 +2561,16 @@ void DMATransferCycles(SH2_struct *context, Dmac * dmac, int cycles ){
 
       int type = ((*dmac->CHCR & 0x0C00) >> 10);
       const int eat = (int)dmacUnitQ(*dmac->SAR, *dmac->DAR, type);   // quarts de cycle
+      /* adresse non alignée sur la taille (mots longs pour 16 octets) : erreur d'adresse du DMAC, AE (bit 2
+         de DMAOR) à 1 et toutes les voies arrêtées (manuel SH7604, 9.3.7). PROVISOIRE : l'exception du
+         processeur (vecteur 10) n'est pas émise. */
+      {
+         const u32 al = type == 0 ? 0 : type == 1 ? 1 : 3;
+         if ((*dmac->SAR | *dmac->DAR) & al) {
+            context->onchip.DMAOR |= 0x4;
+            return;
+         }
+      }
 
       dmac->copy_clock += cycles * 4;
       if (dmac->copy_clock < (type == 3 ? (eat >> 2) : eat)) return;

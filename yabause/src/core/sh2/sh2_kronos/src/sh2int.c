@@ -1055,6 +1055,13 @@ static void SH2KronosNotifyInterrupt(SH2_struct *context) {
   if (SH2MappedMemoryFetchWord(context, context->regs.PC) == 0x1B) {
     //SH2 on a sleep command, wake it up
     context->regs.PC+=2;
+    /* veille profonde (SBY de SBYCR) : la NMI la quitte avec le FRT remis à zéro et les registres de
+       commande du DMAC aussi (manuel SH7604, table 14.3). PROVISOIRE : les autres interruptions la
+       quittent aussi ici (sur la console, seules la NMI et les remises à zéro). */
+    if ((context->onchip.SBYCR & 0x80) && context->intVector == 0xB) {
+      SH2FrtReset(context);
+      context->onchip.CHCR0 = 0; context->onchip.CHCR1 = 0; context->onchip.DMAOR = 0;
+    }
   }
 
   if (context->interruptReturnAddress == 0) {

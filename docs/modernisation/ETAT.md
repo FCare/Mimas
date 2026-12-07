@@ -1061,6 +1061,15 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
   dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
   BDCLMD 0 et 1 conformes ; jeux de référence identiques.
+- Banc matériel (7 décembre, fin d'après-midi, Francois : « couvre le 7604 et le SCU ») : `rom/sh7604.c`
+  (exceptions 4, 6, 9, 10 et TRAPA avec PC et SR empilés, INTC par VCRWDT et VCRDMA, ICR, DMAC en toutes
+  tailles et deux voies, BSC, SLEEP, MSTP1, veille profonde réveillée par la NMI) et attentes du bus A en
+  CS1 (`rom/scu.c`). Kronos corrigé (`sh2core.c`, `sh2int.c`) : écriture des registres du BSC sans la clé
+  A55AH ignorée, compteur de rafraîchissement RTCNT et CMF, SBYCR relu, MSTP1 (FRT remis à zéro et
+  arrêté), sortie de veille profonde par la NMI (FRT et DMAC remis à zéro), AE du DMAC sur adresse non
+  alignée. À FAIRE : exceptions d'erreur d'adresse du processeur (vecteur 9) et du DMAC (vecteur 10),
+  contrôle à chaque accès dans l'interpréteur et le recompilateur ; interruption CMIE du BSC. PROVISOIRE :
+  la veille profonde se quitte aussi par une autre interruption. Jeux de référence identiques.
 - Banc matériel (7 décembre, après-midi, demande de Francois : INTBACK en plusieurs paquets, bruit et
   vitesses d'enveloppe du SCSP) : INTBACK des périphériques lu paquet par paquet (deux adaptateurs de six
   manettes 3D : 86 octets en 3 paquets, SR PDL et NPE, suite par bit 7 d'IREG0 inversé, arrêt) ; le SMPC

@@ -12,17 +12,17 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 | Chapitre | État | Reste |
 |---|---|---|
 | 2 CPU, jeu d'instructions | fait (banc à part `tests/sh2`) | |
-| 2.5.2, 14 Veille (SLEEP, mode veille, arrêt de modules SBYCR) | manque | SLEEP réveillé par interruption ; MSTP des modules |
+| 2.5.2, 14 Veille (SLEEP, mode veille, arrêt de modules SBYCR) | fait (`rom/sh7604.c` : SLEEP réveillé par le FRT, MSTP1, veille profonde réveillée par la NMI) | MSTP du DMAC, du multiplieur et du diviseur (« à poser module arrêté » : sans effet visible) |
 | 3.4 Maître et esclave | fait (`rom/esclave.c`) | |
-| 4 Exceptions : remises à zéro, erreurs d'adresse, interruptions, TRAPA, instructions illégales et en créneau | partiel (interruptions ; le reste dans `tests/sh2` pour les instructions) | erreurs d'adresse et instructions illégales vues de la machine entière |
-| 5 INTC : IPRA, IPRB, VCRA à VCRD, VCRWDT, ICR, NMI | partiel (diviseur, FRT, NMI par le SMPC) | VCRWDT, ICR (front de NMI, mode vecteur), DMAC et SCI comme sources |
+| 4 Exceptions : remises à zéro, erreurs d'adresse, interruptions, TRAPA, instructions illégales et en créneau | fait (`rom/sh7604.c` : vecteurs 4, 6, 9, 10, TRAPA, PC et SR empilés) | remises à zéro : relanceraient la console |
+| 5 INTC : IPRA, IPRB, VCRA à VCRD, VCRWDT, ICR, NMI | fait (diviseur, FRT, WDT par VCRWDT, fin de DMA par VCRDMA0 et 1, ICR, NMI par le SMPC) | SCI (hors du banc) |
 | 6 UBC (points d'arrêt) | hors du banc (décision de Francois) | |
-| 7 BSC (contrôleur de bus) | partiel (BCR1 MASTER) | relecture de BCR1/BCR2/WCR/MCR/RTCSR (valeurs du BIOS), rafraîchissement |
+| 7 BSC (contrôleur de bus) | fait (BCR1 MASTER, valeurs du BIOS relevées, clé A55AH, compteur de rafraîchissement RTCNT et CMF) | interruption CMIE |
 | 8 Cache | fait (`rom/cache.c`) | coût d'un défaut (sans attendu) |
-| 9 DMAC | partiel (mémoire à mémoire, SCI) | modes d'adressage, tailles, DREQ externe, deux canaux en priorité, interruptions de fin |
+| 9 DMAC | fait (toutes les tailles, adresses croissantes, décroissantes et fixes, deux voies en priorité fixe, interruptions de fin, erreur d'adresse) | DREQ externe (aucune source connue dans la Saturn, non joué) ; priorité tournante (relecture de PR seulement) |
 | 10 Diviseur | fait | |
 | 11 FRT | fait (comparaisons A et B, CCLRA, débordement, capture) | |
-| 12 WDT | fait (intervalle, chien de garde : WOVF) | remise à zéro par RSTE |
+| 12 WDT | fait (intervalle, chien de garde : WOVF, interruption par VCRWDT) | remise à zéro par RSTE : relancerait la console |
 | 13 SCI | hors du banc (décision de Francois) | |
 
 ## SMPC (ST-169)
@@ -38,10 +38,10 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 | Chapitre | État | Reste |
 |---|---|---|
 | 2.1, 3.2 DMA | fait (banc à part `tests/scu` et `rom/scu.c`) | |
-| 2.2, 3.5 Interruptions | fait (`tests/scu`, `rom/scu.c`) | interruptions externes du bus A (cartouche) |
+| 2.2, 3.5 Interruptions | fait (`tests/scu`, `rom/scu.c`) | interruptions externes du bus A : aucune cartouche offerte par le cœur n'en émet (invisible) |
 | 2.3, 4 DSP | fait (banc à part `tests/scu-dsp`) | |
 | 3.4 Minuteries | fait | |
-| 3.6, 3.7 Bus A, RSEL, version | fait (relecture) | effet des attentes du bus A (CS2 du CD) |
+| 3.6, 3.7 Bus A, RSEL, version | fait (relecture ; attentes de CS1 : 15 attentes allongent une lecture de 30 cycles) | attentes de CS2 (le CD en dépend, laissées au BIOS) |
 
 ## Bus A : cartouches et mémoire sauvegardée
 

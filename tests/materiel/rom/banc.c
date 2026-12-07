@@ -249,7 +249,7 @@ void principal(void) {
   if (BM_TRANCHES & 64) tests_smpc();
   if (BM_TRANCHES & 128) tests_cd();
   if (BM_TRANCHES & 256) tests_scsp();
-  if (BM_TRANCHES & 512) tests_sh2();
+  if (BM_TRANCHES & 512) { tests_sh2(); tests_sh7604(); }
   if (BM_TRANCHES & 2048) tests_scu();
   if (BM_TRANCHES & 64) tests_smpc_fin();
   bm_fin();
