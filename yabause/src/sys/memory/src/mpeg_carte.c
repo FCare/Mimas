@@ -233,6 +233,17 @@ static u8 sous_mode(block_struct *b) {
    return b->sm;
 }
 
+/* Un secteur de fin (sous-mode : EOR bit 0, ou EOF bit 7) est déjà dans la partition de la partie :
+   le flux est complet même s'il ne remplit pas le tampon (image fixe d'un Video CD : quelques
+   secteurs, le dernier marqué EOF par vcdimager). */
+static int fin_dans_partition(int partie) {
+   partition_struct *pt = partition(C.con[0][partie].part);
+   int i;
+   if (!pt) return 0;
+   for (i = C.pos[partie]; i < pt->numblocks; i++) if (pt->block[i] && (sous_mode(pt->block[i]) & 0x81)) return 1;
+   return 0;
+}
+
 static int nb_secteurs(int partie, int suivant) {
    partition_struct *pt = partition(C.con[suivant][partie].part);
    u16 pos = suivant ? C.pos_suiv[partie] : C.pos[partie];
@@ -453,7 +464,9 @@ static void alimente(int partie) {
       if (sm & 0x01) drapeau(partie == P_VID ? I_VEOR : I_AEOR);
       passe_secteur(partie, 0);
       envoyes++;
-      if (((c->mode & CM_EOR) && (sm & 0x01)) || ((c->mode & CM_SEC) && a.fin)) {
+      /* fin : bit EOR, ou EOF (fin de fichier : PROVISOIRE, le guide ne parle que d'EOR ; les images
+         fixes de vcdimager n'ont qu'EOF), ou code de fin du système */
+      if (((c->mode & CM_EOR) && (sm & 0x81)) || ((c->mode & CM_SEC) && a.fin)) {
          LOG("%s : fin du flux\n", partie ? "vidéo" : "son");
          C.fin_flux[partie] = 1;
          if (C.suivant[partie] && (C.prepare[partie] & 2)) {
@@ -566,7 +579,8 @@ static void video_intervalle(void) {
       decode();
       if (C.nfile) C.stat_v |= SV_DEC;
    }
-   if (!C.pret_vu && C.nfile >= 2) {
+   /* prêt : deux images d'avance, ou la dernière d'un flux fini (image fixe seule, menus des Video CD) */
+   if (!C.pret_vu && (C.nfile >= 2 || (C.nfile >= 1 && (C.fin_flux[P_VID] || C.etat[P_VID] == E_STOP)))) {
       C.pret_vu = 1;
       C.stat_v |= SV_RDY;
       if (!C.vordy_fait) { C.vordy_fait = 1; drapeau(I_VORDY); }
@@ -694,7 +708,7 @@ void MpegCarteIntervalle(void) {
       case E_PREP2: {
          /* départ du transfert (RE « Starting a transfer », entrée 74) */
          int ok = 1;
-         if (C.jeu & J_AUTOV) ok = nb_secteurs(P_VID, 0) >= (int)(C.tampon_std + 8);
+         if (C.jeu & J_AUTOV) ok = nb_secteurs(P_VID, 0) >= (int)(C.tampon_std + 8) || fin_dans_partition(P_VID);
          if ((C.jeu & J_SYNC) && C.etat[P_SON] < E_PREP2) ok = 0;
          if (ok) {
             if (C.vbv_vide) { MpegDecVideoRaz(); C.nfile = 0; C.pret_vu = 0; C.premier = 0; C.vordy_fait = 0; }
@@ -729,7 +743,7 @@ void MpegCarteIntervalle(void) {
    /* son */
    switch (C.etat[P_SON]) {
       case E_PREP2: {
-         int ok = (C.jeu & J_AUTOA) ? nb_secteurs(P_SON, 0) >= 2 : 1;
+         int ok = (C.jeu & J_AUTOA) ? (nb_secteurs(P_SON, 0) >= 2 || fin_dans_partition(P_SON)) : 1;
          if (ok) {
             if ((C.jeu & J_SYNC) && (C.jeu & J_AUTOA) && !C.premier) {
                if (!C.son_attend_image) { C.son_attend_image = 1; drapeau(I_ASRDY); MpegDecSonRaz(); C.son_frac = 0; }

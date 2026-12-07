@@ -885,14 +885,18 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   matériel sans écart nouveau ; sauvegarde prise pendant une recherche : 600 images identiques.
 - Lecteur Video CD de Kronos (branche `lecteur-vcd`, 7 décembre) : ROM libre servie sans ROM de
   carte (`lecteur-vcd/`) ; le BIOS la lance sur un Video CD (lecture, pause, pistes, arrêt, liste)
-  ou un Photo CD (photos une à une, diaporama ; Kodak Photo Sampler et un Portfolio vérifiés).
+  ou un Photo CD (photos une à une, diaporama ; Kodak Photo Sampler et un Portfolio vérifiés) ;
+  menus des Video CD 2.0 (PSD : listes de lecture, de choix, de fin, segments, points d'entrée),
+  chapitres. Vérifié aussi sur Flashdance et Crocodile Dundee II.
+- Carte : flux d'une seule image (images fixes des menus) affiché ; transfert lancé dès qu'un
+  secteur de fin est arrivé ; fin de flux aussi sur le bit EOF (PROVISOIRE).
   Sécurité et codes de zone recopiés du BIOS de l'utilisateur. PROVISOIRE : BIOS v1.01 seul vérifié ;
   son arrêté pendant la pause de la carte.
 - Fichiers .cue à un seul fichier pour plusieurs pistes (`cdbase.c`, `cd-libretro.c`) : les temps
   d'INDEX s'additionnaient d'une piste à l'autre (table des matières fausse après la piste 2) ;
   corrigé (temps comptés depuis le début du fichier, PREGAP ajoutés).
 - À FAIRE : A7H-AAH (images fixes, tampon de secteurs), interpolation et flou, recherche d'image,
-  contrôle de lecture des Video CD (PSD) dans notre lecteur.
+  son et listes de lecture des Photo CD Portfolio dans notre lecteur.
 
 ## En cours
 

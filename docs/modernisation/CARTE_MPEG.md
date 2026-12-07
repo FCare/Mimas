@@ -51,6 +51,9 @@ de sécurité et les codes de zone sont recopiés du BIOS de l'utilisateur : rie
 - Version renvoyée par Get Hardware Info après E0H : 1 (code de la carte version 1, toutes les
   cartes connues sauf MK-80310).
 - Pause (96H) en lecture synchronisée : le son s'arrête avec l'image sans rien consommer.
+- Fin de flux sur le bit EOF du sous-mode comme sur EOR ; transfert démarré dès qu'un secteur de fin
+  est dans la partition (images fixes de vcdimager : quelques secteurs, le dernier marqué EOF) ;
+  une seule image décodée suffit quand le flux est fini.
 - Lecteur de Kronos : interface du lecteur CD du BIOS (appels du module, octet de GBR) relevée sur
   le BIOS v1.01 seulement.
 - Fondu : octet bas du gain = luminance, octet haut = chrominance (ordre des octets de CR2 non
@@ -60,7 +63,7 @@ de sécurité et les codes de zone sont recopiés du BIOS de l'utilisateur : rie
 
 - A7H-AAH (copies d'images et de secteurs, mode tampon de secteurs), image fixe : rejetées.
 - Interpolation et flou (A4H) ; recherche d'image (« picture search »).
-- Lecteur Video CD de Kronos : contrôle de lecture (PSD), points d'entrée (voir `lecteur-vcd/LISEZMOI.md`).
+- Lecteur de Kronos : son des Photo CD Portfolio ; limites dans `lecteur-vcd/LISEZMOI.md`.
 
 ## Vérifications
 

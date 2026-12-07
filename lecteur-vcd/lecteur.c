@@ -143,6 +143,9 @@ static void num(char *d, u32 v, int n) {
 #define B_C      0x0200
 #define B_B      0x0100
 #define B_R      0x0080
+#define B_X      0x0040
+#define B_Y      0x0020
+#define B_Z      0x0010
 #define B_L      0x0008
 
 // INTBACK des périphériques (SMPC, manuel ST-169 chapitre 3), premier paquet seulement ; rend les
@@ -186,6 +189,8 @@ static int lit_toc(void) {
   derniere = (toc[100] >> 16) & 0xFF;
   return premiere >= 1 && derniere >= premiere && derniere <= 99;
 }
+
+static int lit_secteurs(u32 fad, u32 n, u32 *dst);
 
 static int lit_secteur(u32 fad) {
   u32 i;
@@ -233,14 +238,16 @@ static void filtres(void) {
   commande(0x4603, 0x01FF, 0x0100, 0);
 }
 
-// ---------------------------------------------------------------- lecteur
-enum { ARRET, LECTURE, PAUSE };
-static int etat = ARRET;
-static u32 piste, choix;
-static u32 vu_transfert;       // la vidéo de la piste a démarré (état de transfert atteint)
-static u32 osd;                // images restantes d'affichage des informations (0 : caché)
-static u32 temps;              // secondes écoulées dans la piste (code temporel du GOP)
+// ---------------------------------------------------------------- lecture d'un élément
+// Élément joué : piste entière, point d'entrée jusqu'à la fin de sa piste, ou élément de segment
+// (images fixes, menus). Une seule lecture à la fois : le disque, les filtres et la carte sont remis
+// en place à chaque élément.
+static u32 vu_transfert;       // la vidéo de l'élément a démarré (état de transfert atteint)
+static u32 temps;              // secondes écoulées dans l'élément (code temporel du GOP)
 static u32 image_sig, image_fixe;   // image affichée (98H) et images depuis son dernier changement
+static int en_pause;
+static u32 decalage;            // secondes du début de la piste au départ de la lecture
+static u32 t0, t0_vu;          // premier code temporel vu : le temps affiché part de là
 
 static void arret_disque(void) {
   commande(0x11FF, 0xFFFF, 0, 0);               // Seek : pause de la tête
@@ -249,8 +256,7 @@ static void arret_disque(void) {
   commande(0x48FC, 0, 0, 0);
 }
 
-static void lit_piste(u32 t) {
-  u32 d = piste_fad(t), n = piste_fin(t) - d;
+static void joue(u32 d, u32 n) {
   arret_disque();
   carte_prete();
   filtres();
@@ -259,13 +265,136 @@ static void lit_piste(u32 t) {
   commande(0x9A07, 0x0001, 0x0027, 0x0000);
   commande(0xA000, 0x0100, 0, 0);               // affichage de la carte allumé
   commande((u16)(0x1080 | ((d >> 16) & 0x7F)), (u16)d, (u16)(0x0080 | ((n >> 16) & 0x7F)), (u16)n);
-  piste = t;
-  etat = LECTURE;
   vu_transfert = 0;
   image_fixe = 0;
   temps = 0;
-  osd = 240;
+  t0_vu = 0;
+  decalage = 0;
+  en_pause = 0;
 }
+
+static void pause(int p) {
+  commande(0x9680, p ? 0x0000 : 0x0001, 0, 0xFFFF);   // pause tenue (0) ou levée (1)
+  en_pause = p;
+}
+
+// À chaque image pendant une lecture : rend 1 quand l'élément est fini.
+static int suit_lecture(void) {
+  // état de la vidéo (90H, octet bas de CR1, bits 0 à 2) : 4 transfert, retour à l'arrêt (1) à la fin
+  commande(0x9000, 0, 0, 0);
+  if ((rep[0] & 7) >= 4) vu_transfert = 1;
+  if (vu_transfert && (rep[0] & 7) == 1) return 1;
+  // code temporel du dernier GOP (98H) : CR3 heures (bits 8-12) et minutes, CR4 secondes (bits 8-13)
+  commande(0x9800, 0, 0, 0);
+  // les codes temporels ne repartent pas toujours de zéro à chaque piste ni à chaque point d'entrée :
+  // le temps affiché compte depuis le premier vu, plus la place du départ dans la piste
+  {
+    u32 brut = ((rep[2] >> 8) & 31) * 3600 + (rep[2] & 63) * 60 + ((rep[3] >> 8) & 63);
+    if (!t0_vu && vu_transfert) { t0 = brut; t0_vu = 1; }
+    temps = decalage + ((t0_vu && brut >= t0) ? brut - t0 : 0);
+  }
+  // fin sans retour à l'arrêt de la carte (flux sans bit EOR ni code de fin dans les secteurs vidéo,
+  // vcdimager par exemple, ou image fixe seule) : le disque a fini l'élément (PAUSE) et l'image ne
+  // change plus depuis 2 s
+  {
+    u32 sig = ((u32)rep[0] << 16 ^ (u32)rep[1] << 8 ^ rep[3]) & 0xFFFFFF;
+    if (sig != image_sig) { image_sig = sig; image_fixe = 0; }
+    else if (!en_pause) image_fixe++;
+  }
+  if (image_fixe >= 120) {
+    commande(0x0000, 0, 0, 0);
+    if (((rep[0] >> 8) & 0x0F) == 1) return 1;
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------- Video CD : fichiers de la norme
+// INFO.VCD (FAD 300) : identifiant, album, taille de PSD.VCD (octet 44), adresse du premier segment
+// (48, MSF en BCD), nombre d'éléments de segment (54), contenu de chacun (56 : bit 5 = suite du
+// précédent). ENTRIES.VCD (FAD 301) : nombre de points d'entrée (10), puis piste et MSF en BCD (12).
+// PSD.VCD (FAD 334, LBA 184) : listes de lecture, de choix et de fin ; renvois en multiples de 8 octets.
+#define PSD_MAX 32768
+static u8 info[2048], entrees[2048];
+static u32 psd_mots[PSD_MAX / 4];
+#define psd ((u8 *)psd_mots)
+static u32 psd_taille, n_entrees, n_segments, seg0;
+
+static u32 bcd(u8 v) { return (v >> 4) * 10 + (v & 15); }
+static u32 msf(const u8 *p) { return bcd(p[0]) * 4500 + bcd(p[1]) * 75 + bcd(p[2]); }
+static u32 g16(const u8 *p) { return ((u32)p[0] << 8) | p[1]; }
+static u32 g32(const u8 *p) { return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | p[3]; }
+
+static int lit_fichiers_vcd(void) {
+  u32 i;
+  if (!lit_secteur(300)) return 0;
+  memcpy(info, secteur, 2048);
+  for (i = 0; i < 16; i++) {
+    char c = (char)info[10 + i];
+    album[i] = (c >= 0x20 && c < 0x7F) ? c : ' ';
+  }
+  album[16] = 0;
+  if (lit_secteur(301)) {
+    memcpy(entrees, secteur, 2048);
+    n_entrees = g16(entrees + 10);
+    if (n_entrees > 509) n_entrees = 509;
+  }
+  psd_taille = g32(info + 44);
+  seg0 = msf(info + 48);
+  n_segments = g16(info + 54);
+  if (n_segments > 1980) n_segments = 1980;
+  if (psd_taille > PSD_MAX) psd_taille = PSD_MAX;
+  if (psd_taille && !lit_secteurs(150 + 184, (psd_taille + 2047) / 2048, psd_mots)) psd_taille = 0;
+  return 1;
+}
+
+// Position d'un élément (numéros de la norme) : 2-99 piste, 100-599 point d'entrée jusqu'à la fin de sa
+// piste, 1000-2979 élément de segment (150 secteurs, et les suivants marqués « suite »).
+static int element(u32 id, u32 *d, u32 *n) {
+  if (id >= 2 && id <= 99) {
+    if (id < premiere + 1 || id > derniere) return 0;
+    *d = piste_fad(id); *n = piste_fin(id) - *d;
+    return 1;
+  }
+  if (id >= 100 && id <= 599) {
+    u32 e = id - 100, t;
+    if (e >= n_entrees) return 0;
+    t = bcd(entrees[12 + 4 * e]);
+    if (t < premiere + 1 || t > derniere) return 0;
+    *d = msf(entrees + 13 + 4 * e); *n = piste_fin(t) - *d;
+    return 1;
+  }
+  if (id >= 1000 && id <= 2979) {
+    u32 sg = id - 1000, c = 1;
+    if (sg >= n_segments || !seg0) return 0;
+    while (sg + c < n_segments && (info[56 + sg + c] & 0x20)) c++;
+    *d = seg0 + sg * 150; *n = 150 * c;
+    return 1;
+  }
+  return 0;
+}
+
+// temps d'attente de la norme (wtime, atime, totime) en images ; 0xFFFFFFFF : sans fin
+static u32 attente_images(u32 w) {
+  if (w == 255) return 0xFFFFFFFF;
+  return (w <= 60 ? w : (w - 60) * 10 + 60) * 60;
+}
+
+// ---------------------------------------------------------------- lecteur
+// Deux façons de lire : avec le contrôle de lecture du disque (PBC, menus du PSD) quand il y en a un,
+// ou piste par piste (liste des pistes, X pour y passer, Y pour revenir aux menus).
+enum { ARRET, PISTES, PBC };
+static int mode = ARRET;
+static u32 piste, choix;
+static u32 osd;                // images restantes d'affichage des informations (0 : caché)
+
+// état du PBC
+enum { P_JOUE, P_ATTENTE };
+static u32 liste;              // début de la liste courante dans psd[]
+static int phase;
+static u32 p_item;             // liste de lecture : élément suivant
+static u32 p_boucle;           // liste de choix : lectures restantes de l'élément (0 : sans fin)
+static u32 p_compte;           // attente : images restantes
+static u32 p_choix;            // liste de choix : numéro choisi
 
 static void ecran_arret(void) {
   u32 t, l = 4;
@@ -286,36 +415,220 @@ static void ecran_arret(void) {
     if (t == choix) ecrit(2, (int)l, JAUNE, ">");
   }
   ecrit(2, 26, GRIS, "HAUT/BAS CHOIX   START LECTURE");
-}
-
-static void ecran_lecture(void) {
-  char l[COLONNES + 1];
-  memset(l, ' ', sizeof(l));
-  memcpy(l, "PISTE ", 6);
-  num(l + 6, piste - premiere, 2);
-  l[8] = '/';
-  num(l + 9, derniere - premiere, 2);
-  num(l + 13, temps / 60, 2);
-  l[15] = ':';
-  num(l + 16, temps % 60, 2);
-  memcpy(l + 21, etat == PAUSE ? "PAUSE  " : "LECTURE", 7);
-  l[28] = 0;
-  efface_ligne(1);
-  efface_ligne(26);
-  efface_ligne(27);
-  if (!osd && etat != PAUSE) return;
-  ecrit(2, 26, BLANC, l);
-  ecrit(2, 27, GRIS, "START PAUSE  B ARRET  L/R PISTE");
+  if (psd_taille) ecrit(2, 27, GRIS, "Y MENUS DU DISQUE");
 }
 
 static void arreter(void) {
   arret_disque();
   commande(0xA000, 0x0000, 0, 0);               // affichage de la carte éteint
-  etat = ARRET;
+  mode = ARRET;
   if (choix < premiere + 1 || choix > derniere) choix = premiere + 1;
   ecran_arret();
 }
 
+static u32 debut;               // FAD de départ de la lecture en cours (piste ou chapitre)
+
+static void lit_depuis(u32 t, u32 d) {
+  joue(d, piste_fin(t) - d);
+  decalage = (d - piste_fad(t)) / 75;
+  piste = t;
+  debut = d;
+  mode = PISTES;
+  osd = 240;
+  efface_tout();
+}
+
+static void lit_piste(u32 t) { lit_depuis(t, piste_fad(t)); }
+
+// Chapitres : points d'entrée (ENTRIES.VCD) de la piste en cours ; le premier est le début de la piste.
+static u32 entree_fad(u32 e) { return msf(entrees + 13 + 4 * e); }
+static u32 entree_piste(u32 e) { return bcd(entrees[12 + 4 * e]); }
+// position approchée dans la piste : code temporel du GOP (75 secteurs par seconde sur un Video CD)
+static u32 position(void) {
+  u32 p = piste_fad(piste) + temps * 75;
+  return p < debut ? debut : p;
+}
+static u32 chapitre(u32 *n) {   // numéro (1...) du chapitre en cours, et nombre de chapitres de la piste
+  u32 e, c = 0, k = 0, pos = position();
+  for (e = 0; e < n_entrees; e++) {
+    if (entree_piste(e) != piste) continue;
+    k++;
+    if (entree_fad(e) <= pos + 37) c = k;
+  }
+  if (n) *n = k;
+  return c ? c : 1;
+}
+// chapitre suivant (sens 1) ou précédent (sens -1) ; rend 0 s'il n'y en a pas dans la piste
+static int saute(int sens) {
+  u32 e, pos = position(), cible = 0, trouve = 0;
+  for (e = 0; e < n_entrees; e++) {
+    u32 f = entree_fad(e);
+    if (entree_piste(e) != piste) continue;
+    if (sens > 0 && f > pos + 75 && (!trouve || f < cible)) { cible = f; trouve = 1; }
+    // précédent : début du chapitre en cours après 3 s, sinon le chapitre d'avant
+    if (sens < 0 && f + 225 <= pos && (!trouve || f > cible)) { cible = f; trouve = 1; }
+  }
+  if (!trouve) return 0;
+  lit_depuis(piste, cible);
+  return 1;
+}
+
+static void ligne_temps(char *l, const char *quoi) {
+  memset(l, ' ', COLONNES);
+  memcpy(l, quoi, 8);
+  num(l + 13, temps / 60, 2);
+  l[15] = ':';
+  num(l + 16, temps % 60, 2);
+  memcpy(l + 21, en_pause ? "PAUSE  " : "LECTURE", 7);
+  l[28] = 0;
+}
+
+static void ecran_pistes(void) {
+  char l[COLONNES + 1], q[9] = "PISTE   ";
+  u32 nc, c = chapitre(&nc);
+  num(q + 6, piste - premiere, 2);
+  ligne_temps(l, q);
+  num(l + 9, derniere - premiere, 2);
+  l[8] = '/';
+  if (nc > 1) {   // chapitres : « CHAP 03/09 » après l'état
+    l[28] = ' ';
+    memcpy(l + 29, "CHAP   /  ", 10);
+    num(l + 34, c, 2);
+    num(l + 37, nc, 2);
+    l[39] = 0;
+  }
+  efface_ligne(26);
+  efface_ligne(27);
+  if (!osd && !en_pause) return;
+  ecrit(2, 26, BLANC, l);
+  ecrit(2, 27, GRIS, nc > 1 ? "START PAUSE  B ARRET  L/R CHAPITRE" : "START PAUSE  B ARRET  L/R PISTE");
+}
+
+// --- PBC
+static u32 ofs(u32 o) { return g16(psd + liste + o); }   // renvoi d'une liste (multiple de 8 octets)
+static int est_choix(void);
+// renvois : liste de lecture (10H) précédente 4, suivante 6, retour 8 ; liste de choix (18H, 1AH)
+// précédente 6, suivante 8, retour 10, défaut 12, délai 14
+static u32 o_prec(void) { return ofs(est_choix() ? 6 : 4); }
+static u32 o_suiv(void) { return ofs(est_choix() ? 8 : 6); }
+static u32 o_retour(void) { return ofs(est_choix() ? 10 : 8); }
+
+static void pbc_fin(void) {
+  choix = premiere + 1;
+  arreter();
+}
+
+static void pbc_element(u32 id) {
+  u32 d, n;
+  if (element(id, &d, &n)) { joue(d, n); phase = P_JOUE; }
+  else { arret_disque(); phase = P_ATTENTE; p_compte = 0; }
+}
+
+static void pbc_liste_suivante(void);
+
+// Entre dans la liste à l'offset o (unités de 8 octets) ; 0xFFFF : renvoi absent
+static void pbc_va(u32 o) {
+  u32 t;
+  if (o == 0xFFFF) return;
+  if (o * 8 + 8 > psd_taille) { pbc_fin(); return; }
+  liste = o * 8;
+  t = psd[liste];
+  mode = PBC;
+  osd = 240;
+  efface_tout();
+  if (t == 0x10) { p_item = 0; pbc_liste_suivante(); }            // liste de lecture
+  else if (t == 0x18 || t == 0x1A) {                               // liste de choix
+    p_boucle = psd[liste + 17] & 0x7F;
+    p_choix = psd[liste + 3];
+    pbc_element(g16(psd + liste + 18));
+    if (phase == P_ATTENTE) p_compte = attente_images(psd[liste + 16]);
+  } else pbc_fin();                                                // fin (1FH), commandes (20H)
+}
+
+// liste de lecture : élément suivant, ou attente puis liste suivante
+static void pbc_liste_suivante(void) {
+  u32 noi = psd[liste + 1];
+  while (p_item < noi) {
+    u32 d, n, id = g16(psd + liste + 14 + 2 * p_item++);
+    if (element(id, &d, &n)) { joue(d, n); phase = P_JOUE; return; }
+  }
+  phase = P_ATTENTE;
+  p_compte = attente_images(psd[liste + 12]);
+}
+
+static int est_choix(void) { return psd[liste] == 0x18 || psd[liste] == 0x1A; }
+
+// fin de l'élément joué ou de l'attente
+static void pbc_avance(void) {
+  if (!est_choix()) {
+    if (phase == P_JOUE) { pbc_liste_suivante(); return; }
+    if (o_suiv() != 0xFFFF) pbc_va(o_suiv()); else pbc_fin();      // suivante
+    return;
+  }
+  if (phase == P_JOUE) {
+    if (p_boucle != 1) {                                           // encore une lecture (0 : sans fin)
+      if (p_boucle) p_boucle--;
+      pbc_element(g16(psd + liste + 18));
+      return;
+    }
+    phase = P_ATTENTE;
+    p_compte = attente_images(psd[liste + 16]);
+    return;
+  }
+  if (ofs(14) != 0xFFFF) pbc_va(ofs(14));                          // délai écoulé
+  else p_compte = 0xFFFFFFFF;
+}
+
+static void ecran_pbc(int cache) {
+  char l[COLONNES + 1];
+  efface_ligne(25);
+  efface_ligne(26);
+  efface_ligne(27);
+  efface_ligne(28);
+  if (cache) return;
+  if (est_choix()) {
+    u32 bsn = psd[liste + 3], nos = psd[liste + 2];
+    memset(l, ' ', sizeof(l));
+    memcpy(l, "MENU   CHOIX <  >", 17);
+    num(l + 14, p_choix, 2);
+    if (nos) { l[19] = '('; num(l + 20, bsn, 2); l[22] = '-'; num(l + 23, bsn + nos - 1, 2); l[25] = ')'; }
+    l[26] = 0;
+    ecrit(2, 25, JAUNE, l);
+    ecrit(2, 26, GRIS, "HAUT/BAS CHOIX  A VALIDER  START DEFAUT");
+    ecrit(2, 27, GRIS, "B RETOUR  L/R PRECEDENT/SUIVANT");
+    ecrit(2, 28, GRIS, "X LISTE DES PISTES");
+    return;
+  }
+  if (!osd && !en_pause) return;
+  ligne_temps(l, "LECTURE ");
+  memcpy(l, "        ", 8);
+  ecrit(2, 26, BLANC, l);
+  ecrit(2, 27, GRIS, "START PAUSE  B RETOUR  L/R PRECEDENT/SUIVANT");
+  ecrit(2, 28, GRIS, "X LISTE DES PISTES");
+}
+
+static void pbc_touches(u16 nouveau) {
+  if (est_choix()) {
+    u32 bsn = psd[liste + 3], nos = psd[liste + 2];
+    if ((nouveau & B_HAUT) && p_choix + 1 < bsn + nos) p_choix++;
+    if ((nouveau & B_BAS) && p_choix > bsn) p_choix--;
+    if ((nouveau & B_A) && nos && p_choix >= bsn && p_choix < bsn + nos) { pbc_va(g16(psd + liste + 20 + 2 * (p_choix - bsn))); return; }
+    if (nouveau & B_START) {                                       // choix par défaut
+      u32 o = ofs(12);
+      if (o >= 0xFFFD && nos && p_choix >= bsn) o = g16(psd + liste + 20 + 2 * (p_choix - bsn));
+      pbc_va(o);
+      return;
+    }
+    if (nouveau & B_B) { pbc_va(o_retour()); return; }
+    if (nouveau & B_L) { pbc_va(o_prec()); return; }
+    if (nouveau & B_R) { pbc_va(o_suiv()); return; }
+    return;
+  }
+  if ((nouveau & (B_START | B_A)) && phase == P_JOUE) pause(!en_pause);
+  if (nouveau & B_B) { pbc_va(o_retour()); return; }
+  if (nouveau & (B_L | B_GAUCHE)) { pbc_va(o_prec()); return; }
+  if (nouveau & (B_R | B_DROITE)) { pbc_va(o_suiv()); return; }
+}
 
 // ---------------------------------------------------------------- Photo CD
 // Disque Photo CD : signature « PPPPHHHHOOOOTTTTOOOO____CCCCDDDD » à l'octet 64 du secteur 0 (FAD 150),
@@ -514,79 +827,55 @@ void principal(void) {
     for (i = 0; i < 32 && d[i] == (u8)sig[i]; i++) {}
     if (i == 32) photocd();
   }
-  if (!lit_secteur(300)) {
+  if (!lit_fichiers_vcd()) {
     ecrit(2, 4, BLANC, "DISQUE ILLISIBLE");
     for (;;) attente_vblank();
   }
-  for (i = 0; i < 16; i++) {
-    char c = (char)((const u8 *)secteur)[10 + i];
-    album[i] = (c >= 0x20 && c < 0x7F) ? c : ' ';
-  }
-  album[16] = 0;
   choix = premiere + 1;
   if (choix > derniere) {
     ecrit(2, 4, BLANC, "PAS DE PISTE VIDEO");
     for (;;) attente_vblank();
   }
-  // première piste lancée d'elle-même, comme un lecteur de salon
-  lit_piste(choix);
+  // départ d'elle-même, comme un lecteur de salon : menus du disque (liste 1, au début de PSD.VCD) s'il
+  // y en a, sinon première piste
+  if (psd_taille) pbc_va(0); else lit_piste(choix);
   for (;;) {
     attente_vblank();
     b = manette();
     nouveau = (u16)(b & ~avant);
     avant = b;
-    if (etat == ARRET) {
+    if (nouveau) osd = 240;
+    if (nouveau & B_C) osd = osd ? 0 : 0x7FFFFFFF;
+    if (mode == ARRET) {
       if (nouveau & (B_HAUT | B_GAUCHE | B_L)) { if (choix > premiere + 1) choix--; ecran_arret(); }
       if (nouveau & (B_BAS | B_DROITE | B_R)) { if (choix < derniere) choix++; ecran_arret(); }
-      if (nouveau & (B_START | B_A)) { efface_tout(); lit_piste(choix); }
+      if (nouveau & (B_START | B_A)) lit_piste(choix);
+      else if ((nouveau & B_Y) && psd_taille) pbc_va(0);
       continue;
     }
-    if (nouveau) osd = 240;
-    if (nouveau & (B_START | B_A)) {
-      if (etat == LECTURE) { commande(0x9680, 0x0000, 0, 0xFFFF); etat = PAUSE; }   // pause tenue
-      else { commande(0x9680, 0x0001, 0, 0xFFFF); etat = LECTURE; }                  // pause levée
+    if (mode == PBC) {
+      if (nouveau & B_X) { pbc_fin(); continue; }
+      pbc_touches(nouveau);
+      if (mode != PBC) continue;
+      if (phase == P_JOUE && suit_lecture()) pbc_avance();
+      else if (phase == P_ATTENTE && p_compte != 0xFFFFFFFF && (p_compte == 0 || --p_compte == 0)) pbc_avance();
+      if (mode == PBC) ecran_pbc(osd == 0 && !est_choix());
+      if (osd && osd != 0x7FFFFFFF) osd--;
+      continue;
     }
+    // piste par piste
+    if (nouveau & (B_START | B_A)) pause(!en_pause);
     if (nouveau & B_B) { choix = piste; arreter(); continue; }
-    if (nouveau & (B_R | B_DROITE)) {
-      if (piste < derniere) lit_piste(piste + 1);
-    }
+    // L/R : chapitre précédent ou suivant dans la piste, sinon piste précédente ou suivante
+    if (nouveau & (B_R | B_DROITE)) { if (!saute(1) && piste < derniere) lit_piste(piste + 1); }
     if (nouveau & (B_L | B_GAUCHE)) {
-      lit_piste((temps < 3 && piste > premiere + 1) ? piste - 1 : piste);
+      if (!saute(-1)) lit_piste((position() < debut + 225 && piste > premiere + 1) ? piste - 1 : piste);
     }
-    if (nouveau & B_C) osd = osd ? 0 : 0x7FFFFFFF;
-    // état de la vidéo (90H, octet bas de CR1 : bits 0 à 2) : 4 transfert ; retour à l'arrêt (1) après
-    // le dernier secteur de la piste
-    commande(0x9000, 0, 0, 0);
-    {
-      u32 a = rep[0] & 7;
-      if (a >= 4) vu_transfert = 1;
-      if (vu_transfert && a == 1 && etat == LECTURE) {
-        if (piste < derniere) lit_piste(piste + 1);
-        else { choix = premiere + 1; arreter(); continue; }
-      }
-    }
-    // code temporel du dernier GOP (98H) : heures, minutes, secondes
-    commande(0x9800, 0, 0, 0);
-    // fin sans retour à l'arrêt de la carte (flux sans bit EOR ni code de fin dans les secteurs vidéo,
-    // vcdimager par exemple) : le disque a fini la piste (PAUSE) et l'image ne change plus depuis 2 s
-    {
-      u32 sig = ((u32)rep[0] << 16 ^ (u32)rep[1] << 8 ^ rep[3]) & 0xFFFFFF;
-      if (sig != image_sig) { image_sig = sig; image_fixe = 0; }
-      else if (etat == LECTURE && vu_transfert) image_fixe++;
-    }
-    if (image_fixe >= 120) {
-      commande(0x0000, 0, 0, 0);
-      if (((rep[0] >> 8) & 0x0F) == 1) {
-        if (piste < derniere) lit_piste(piste + 1);
-        else { choix = premiere + 1; arreter(); continue; }
-        commande(0x9800, 0, 0, 0);
-      }
-    }
-    {
-      // CR3 : heures (bits 8-12) et minutes ; CR4 : secondes (bits 8-13) et images
-      temps = ((rep[2] >> 8) & 31) * 3600 + (rep[2] & 63) * 60 + ((rep[3] >> 8) & 63);
+    if (suit_lecture()) {
+      if (piste < derniere) lit_piste(piste + 1);
+      else { choix = premiere + 1; arreter(); continue; }
     }
     if (osd && osd != 0x7FFFFFFF) osd--;
-    ecran_lecture();
+    ecran_pistes();
   }
 }

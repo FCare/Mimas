@@ -7,15 +7,31 @@ Kronos (GPL v2 ou plus, comme le reste du dépôt), sans code ni données de Seg
 ## Utilisation
 
 Carte cochée (option `kronos_mpeg_card`, ou « Carte Video CD (MPEG) » dans les réglages de
-l'interface autonome), aucune ROM de carte choisie, Video CD dans le lecteur : le BIOS reconnaît le
-disque et lance le lecteur, qui joue la première piste tout seul.
+l'interface autonome), aucune ROM de carte choisie, Video CD ou Photo CD dans le lecteur : le BIOS
+reconnaît le disque et lance le lecteur. Un Video CD avec contrôle de lecture (PSD, Video CD 2.0)
+démarre sur ses menus ; sinon la première piste se joue toute seule.
+
+Menus du disque (PSD) :
+
+| Touche | Menu (liste de choix) | Lecture (liste de lecture) |
+|---|---|---|
+| haut, bas | numéro choisi | |
+| A | valide le numéro | pause, reprise |
+| START | choix par défaut | pause, reprise |
+| B | retour | retour |
+| L, R | liste précédente, suivante | liste précédente, suivante |
+| X | liste des pistes (sans les menus) | liste des pistes |
+| C | | affiche ou cache les informations |
+
+Le délai d'un menu, les attentes après une liste, les boucles d'un élément et l'enchaînement des
+listes suivent le disque. Piste par piste (disque sans menus, ou après X ; Y pour revenir aux menus) :
 
 | Touche | Lecture | Arrêt (liste des pistes) |
 |---|---|---|
 | START ou A | pause, reprise | lit la piste choisie |
 | B | arrêt, retour à la liste | |
-| R ou droite | piste suivante | piste suivante dans la liste |
-| L ou gauche | début de la piste, ou piste précédente dans les 3 premières secondes | piste précédente dans la liste |
+| R ou droite | chapitre suivant (points d'entrée), sinon piste suivante | piste suivante dans la liste |
+| L ou gauche | début du chapitre, ou chapitre précédent dans les 3 premières secondes, sinon piste | piste précédente dans la liste |
 | haut, bas | | choix dans la liste |
 | C | affiche ou cache les informations | |
 
@@ -65,12 +81,16 @@ textes). Le reste de la ROM n'est que notre code.
 
 ## Limites
 
-- Pas de contrôle de lecture (PSD : menus des Video CD 2.0), pas de saut par point d'entrée
-  (`ENTRIES.VCD`) : lecture piste par piste. À FAIRE.
+- Contrôle de lecture : pas de listes de commandes (20H, rares), pas de zones de choix des listes
+  étendues (choix par numéro seulement), pas de durée de lecture limitée (ptime) ni de pause
+  automatique (atime, bit de déclenchement des secteurs), pas de changement de disque (liste de fin).
 - Video CD et Photo CD : la carte ne décode que le MPEG-1 (pas de Super Video CD) ; pas de CD-i.
 - Photo CD : ni le son ni les listes de lecture des Portfolio, ni les résolutions au-delà de Base/4,
   ni les disques à plusieurs sessions (images ajoutées après la première). À FAIRE.
 - PROVISOIRE : vérifié sur le BIOS v1.01 seulement (adresses de la zone du lecteur du BIOS, place
   des blocs de sécurité dans les autres versions).
+- Vérifié sur Flashdance (France, Video CD 1.1, 9 chapitres), Crocodile Dundee II (UK, 10
+  chapitres), des disques faits par vcdimager (pistes, menus avec image fixe), le Kodak Photo
+  Sampler et un Photo CD Portfolio.
 - Fin d'une piste : retour de la carte à l'arrêt, ou disque en pause en fin de piste et image fixe
   depuis 2 s (flux sans bit EOR ni code de fin dans les secteurs vidéo, comme ceux de vcdimager).
