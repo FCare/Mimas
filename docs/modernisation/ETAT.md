@@ -986,6 +986,12 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
   dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
   BDCLMD 0 et 1 conformes ; jeux de référence identiques.
+- Banc matériel (7 décembre, matin) : minuteries du SCSP attendues en fenêtre (chargement de TIM au premier
+  coup d'horloge, Mednafen et MiSTer) ; durées au FRT rapportées à la norme et à l'horloge (DOTSEL) ; minuterie
+  0 et V-Blank OUT selon MiSTer et Mednafen ; K CRAM contre l'oracle (décision de Francois) ; SCSP : LFORE
+  appliqué et LFO de toutes les tranches. NTSC 1566 conformes sur 1597, PAL 1577 sur 1606. Restent surtout le
+  tampon 8 bits du VDP1 en haute résolution, la durée de ligne selon l'horloge en NTSC (branche horloge-ligne),
+  RBG0 2x2 256 couleurs hors zone, la gradation aux colonnes 0 et 1 et T812.
 - Écarts corrigés ensuite (6 décembre au soir) : HCNT compté au point près (HCT de MiSTer ; drapeau
   HBLANK pendant le retour vertical : À FAIRE avec le cadencement des lignes, fil du bus au cycle) ;
   CKCHG du SMPC en 101,6 ms avec OREG31 et MSHNMI (NiGHTS, Virtua Fighter 2 et Sega Rally démarrent plus
