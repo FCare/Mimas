@@ -758,6 +758,18 @@ multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Prop
     36 jeux de `JEUX_DE_TEST.md` (4000 images) ; banc matériel identique (1323 conformes sur
     1384) ; déterminisme stable.
 
+## Durée de la ligne selon l'horloge (branche `horloge-ligne`, 7 décembre 2026)
+
+La table des décilignes (`yabause.c`, `cycles`) est choisie par l'horloge posée par le SMPC
+(CKCHG320 / CKCHG352, `yabsys.CurSH2FreqType`) et non plus par la norme : 1708 cycles par ligne en
+320 points (427 points de 4 cycles), 1820 en 352 (455 points), en NTSC comme en PAL (VDP2.sv de
+MiSTer et Mednafen concordent). Avant : 1817 en NTSC et 1702 en PAL quelle que soit l'horloge ; le
+FRT comptait 6,4 % de trop par image en NTSC 320 (banc : 56147 tics pour 56150 maintenant). Mode exact
+identique à la référence à un cycle sur huit jeux (traces réenregistrées) ; mode par défaut : NiGHTS,
+Virtua Fighter 2, Sega Rally et 3D Baseball décalés dans le temps (planche vue), empreintes
+réenregistrées. La vérification « FRT TICS PAR IMAGE » du banc ne connaît que l'attendu NTSC : la
+mesure PAL (66822 pour 313 × 1708 / 8 = 66826) est juste mais reste notée en écart.
+
 ## Cadencement des lignes du VDP2 (branche `vdp2-lignes`, 6 décembre 2026)
 
 Sources : manuel du VDP2 (chapitre 2) et de la SCU (2.2), VDP2.sv de MiSTer, vdp2.cpp, vdp1.cpp et
