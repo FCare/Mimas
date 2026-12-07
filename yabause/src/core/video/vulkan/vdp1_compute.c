@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <math.h>
 #include <string.h>
-#include "vdp1.h"
 #include "yui.h"
 
 //#define VDP1CDEBUG

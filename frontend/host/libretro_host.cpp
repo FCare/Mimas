@@ -8,7 +8,6 @@
 #include <dlfcn.h>
 
 #include <cstdarg>
-#include <cstdio>
 #include <cstring>
 
 namespace kronos {
