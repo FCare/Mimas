@@ -14,6 +14,8 @@ eux-mêmes des sources du cœur (sh2int.c, scu.c, scsp.c, vdp1_exact.c, savestat
 `kronos-run` lie `savestate_info.c`, `sh2dyn_a64.h` ne sert que sur ARM64, `m68k_in.c` est
 l'entrée du générateur Musashi. Chercher chaque symbole dans tout le dépôt avant de le retirer.
 
+`outils/code-mort/si0.py [--liste] <fichier>...` retire les blocs `#if 0` (garde la partie `#else`).
+
 `outils/code-mort/retirer.py <fichier.c> <nom>... --entetes <fichier.h>...` retire les
 définitions de premier niveau et leurs prototypes (outil d'édition mécanique : relire le diff,
 recompiler ; il refuse une définition dont il ne trouve pas la fin). Les sections retirées
