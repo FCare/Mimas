@@ -1098,9 +1098,11 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   petits restes du 7604 » puis « tout côté durées sur le VDP1 ») : 35 scènes de durée du VDP1 contre MiSTer
   simulé (tous modes de couleur, calculs de couleur, maillage, HSS, MSB, découpes et pré-découpe, 8 bits,
   rotation, HDTV, double entrelacement, commandes sautées, sauts, appels), comparées à la référence ;
-  effacement pendant le retour vertical : la console efface tout l'écran de Guardian Heroes (capture de
-  Francois), plus que le budget de la table 4.5 du manuel ; MiSTer, qui ne lit VBE qu'au début du retour
-  vertical, n'efface pas (paysage resté, rejeu tests/materiel/modele/vdp1_mister/vdp1rejeu.cpp) ;
+  effacement pendant le retour vertical borné par la formule du manuel (VDP1 4.3) avec deux lignes de plus :
+  la table 4.5 laisse une ligne noire sur l'écran titre de Guardian Heroes, que la console efface (capture
+  de Francois) ; deux lignes sont le moins qui l'efface (décision de Francois, PROVISOIRE) ; MiSTer, qui ne
+  lit VBE qu'au début du retour vertical, n'efface pas du tout (paysage resté, rejeu
+  tests/materiel/modele/vdp1_mister/vdp1rejeu.cpp) ;
   carte MPEG (`tests/mpeg`) dans `tests/console.sh` avec sa référence ; DMAC en priorité fixe et
   tournante, CMIE du BSC, MSTP4. Kronos corrigé : commande sautée du VDP1 à 50 cycles (16 avant),
   DMAC arrêté quand DME = 0 (il

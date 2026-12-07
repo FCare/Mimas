@@ -3119,9 +3119,9 @@ static int getVdp1ErasePixelLine() {
   }
 }
 
-/* Budget de points d'un effacement (0 : sans limite), lu par le rendu (vk_backend.c, VIDCSEraseWriteVdp1).
-   Toujours 0 aujourd'hui : le budget de la table 4.5 du manuel (effacement pendant le retour vertical)
-   contredit la console (Guardian Heroes, écran titre). */
+/* Budget de points d'un effacement (0 : sans limite, effacement pendant l'affichage), lu par le rendu
+   (vk_backend.c, VIDCSEraseWriteVdp1) : lignes entières depuis le coin haut gauche, puis le début de la
+   suivante. */
 int g_vdp1_erase_budget[2] = {0, 0};
 static void Vdp1EraseWrite(int id, int budget){
   lastHash = -1;
@@ -3201,11 +3201,17 @@ void Vdp1HBlankIN(void)
     if (Vdp1External.useVBlankErase != 0) {
       //Vblank time - VBE on, erase read frame
       FRAMELOG("##### VBlank on %d (%d %d)\n", eraseId, yabsys.LineCount, yabsys.DecilineCount);
-      /* effacement complet : la console efface tout l'écran de Guardian Heroes (320 x 224, VBE posé dans
-         l'interruption de début de retour vertical), plus que le budget de la table 4.5 du manuel (58 812
-         points) ; MiSTer, qui ne lit VBE qu'au début du retour vertical, n'efface pas (capture de la console
-         par Francois, 7 décembre) */
-      Vdp1EraseWrite(eraseId, 0);
+      {
+        /* budget de l'effacement pendant le retour vertical : formule du manuel (VDP1 4.3, tables 4.4 et 4.5),
+           (points par ligne - 200) x (lignes de l'image - lignes affichées), avec deux lignes de plus : la
+           table (58 812 points en NTSC 320) laisse une ligne noire sur l'écran titre de Guardian Heroes, que la
+           console efface (capture de Francois, 7 décembre) ; deux lignes de plus sont le moins qui l'efface
+           (lignes 0 à 190 : 61 120 points). PROVISOIRE : calé sur ce seul cas, à mesurer sur console. */
+        static const int aff[4] = {224, 240, 256, 256};
+        const int affichees = Vdp2Regs ? aff[(Vdp2Regs->TVMD >> 4) & 3] : 224;
+        Vdp1EraseWrite(eraseId, ((yabsys.CurSH2FreqType == CLKTYPE_28MHZ ? 1820 : 1708) - 200)
+                                * (yabsys.MaxLineCount - affichees + 2));
+      }
       changeDelay = getVdp1ErasePixelLine();
       if ((yabsys.VBlankLineCount + changeDelay) > (yabsys.MaxLineCount - 1)) {
         changeDelay = yabsys.MaxLineCount - 1 - yabsys.VBlankLineCount;

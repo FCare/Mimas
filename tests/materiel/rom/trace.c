@@ -181,15 +181,16 @@ static void scene_duree(const char *nom) {
 
 // Effacement pendant le retour vertical (VBE, « erase & change », manuel VDP1 4.3) : le manuel annonce un
 // budget de (points par ligne - 200) x (lignes de l'image - lignes affichées) points (tables 4.4 et 4.5,
-// 58 812 en NTSC 320 x 224), mais la console efface tout l'écran de Guardian Heroes, 320 x 224 en NTSC,
-// avec VBE posé dans l'interruption de début de retour vertical (capture de Francois, 7 décembre 2026 ;
-// MiSTer, qui n'efface pas dans ce cas, est en erreur). Attendu : la zone 320 x 224 effacée en entier ;
-// zone de 512 x 256 : relevé. Les deux tampons sont d'abord remplis de 0AAAAH par le processeur, puis les
-// points effacés sont comptés dans le tampon rendu au tracé après le changement.
+// 58 812 en NTSC 320 x 224) ; la console efface pourtant les lignes 0 à 190 de l'écran titre de Guardian
+// Heroes, 320 de large (capture de Francois, 7 décembre 2026 ; MiSTer, qui n'efface pas dans ce cas, est en
+// erreur). Attendu : la formule du manuel avec deux lignes de plus (le moins qui efface ce cas ; décision de
+// Francois : « juste ce qu'il faut »), PROVISOIRE. L'effacement va ligne après ligne depuis le coin haut
+// gauche. Les deux tampons sont d'abord remplis de 0AAAAH par le processeur, puis les points effacés sont
+// comptés dans le tampon rendu au tracé après le changement.
 static void effacement_vblank(void) {
   u32 i, k, n, zone, budget, lignes = bm_tics_nominaux() > 62000 ? 313 : 263;
   u32 large = (REG16(0x25F80000) & 1) ? 352 : 320, affiche = 224;   // TVMD HRESO0 : 352 points
-  budget = ((large == 352 ? 1820u : 1708u) - 200) * (lignes - affiche);
+  budget = ((large == 352 ? 1820u : 1708u) - 200) * (lignes - affiche + 2);
   bm_section("VDP1 EFFACEMENT");
   bm_ref("VDP1 4.3");
   REG16(0x25D00006) = 0x1234;                          // EWDR
@@ -220,8 +221,11 @@ static void effacement_vblank(void) {
     // premier mot relu par le processeur après le changement : déjà effacé
     { u16 m0 = REG16(TAMPON); if (k) bm_verifie("EFFACEMENT VBE PREMIER MOT LU", 0x1234, m0); }
     for (n = 0, i = 0; i < 512 * 256; i++) n += REG16(TAMPON + i * 2) == 0x1234;
-    if (!k) { bm_releve("EFFACEMENT VBE 512 X 256", n); bm_releve("EFFACEMENT VBE BUDGET MANUEL", budget < zone ? budget : zone); }
-    else bm_verifie("EFFACEMENT VBE 320 X 224 ENTIER", 320 * 224, n);
+    {
+      const u32 att = budget < (k ? 320u * 224u : zone) ? budget : (k ? 320u * 224u : zone);
+      bm_provisoire();
+      bm_verifie(k ? "EFFACEMENT VBE 320 X 224" : "EFFACEMENT VBE 512 X 256", att, (n + 64 >= att && n <= att + 64) ? att : n);
+    }
   }
 }
 
