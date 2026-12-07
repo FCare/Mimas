@@ -25,7 +25,6 @@
 
 #include "vk_snap_names.h"
 #include <math.h>
-#define EPSILON (1e-10 )
 
 
 #include "vidcs.h"
@@ -41,7 +40,6 @@ extern void vk_vdp1_sync(void);  /* vk_vdp1_fil.c */
 
 
 #define Y_MAX(a, b) ((a) > (b) ? (a) : (b))
-#define Y_MIN(a, b) ((a) < (b) ? (a) : (b))
 
 #define LOG_AREA
 
@@ -80,8 +78,6 @@ static void Vdp1SetTextureRatio(int vdp2widthratio, int vdp2heightratio);
 static pixel_t *VIDCSGetVdp2ScreenExtract(u32 screen, int * w, int * h);
 
 
-#define WA_INSIDE (0)
-#define WA_OUTSIDE (1)
 
 extern void YglGenReset();
 
@@ -182,7 +178,6 @@ VIDCSEndVdp1Render
 #define LOG_ASYN
 
 
-#define NB_MSG 256
 
 static void VIDCSSetupVdp1Scale(int scale) {
   vk_vdp1_sync();
@@ -224,8 +219,6 @@ static void VIDCSStartVdp1RenderUpscale(void) { vk_vdp1_post_start(1); }
 static void VIDCSEndVdp1Render(void) { vk_vdp1_post_end(0); }
 static void VIDCSEndVdp1RenderUpscale(void) { vk_vdp1_post_end(1); }
 
-#define CELL_SINGLE 0x1
-#define CELL_QUAD   0x2
 
 
 
@@ -621,7 +614,6 @@ void VIDCSVdp1DrawFB(void) {
 
 
 
-#define ceilf(a) ((a)+0.99999f)
 
 
 //////////////////////////////////////////////////////////////////////////////

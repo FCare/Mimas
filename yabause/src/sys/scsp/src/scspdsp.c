@@ -37,7 +37,6 @@ static INLINE s32 saturate_24(s32 value)
 
 
 #define sign_x_to_s32(_bits, _value) (((int)((u32)(_value) << (32 - _bits))) >> (32 - _bits))
-#define min(a,b) (a<b)?a:b
 
 static INLINE unsigned clz(u32 v)
 {

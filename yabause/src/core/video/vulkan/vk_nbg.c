@@ -48,7 +48,6 @@ extern u32 vk_cap_win[2][512], vk_cap_lcraw[512], vk_cap_bkraw[512];  /* vidcs.c
 
 #define NBG_ROW 192u                 /* mots par ligne : 144 registres, 4 de drapeaux, 32 de rotation, fenêtres, couleur de ligne */
 #define NBG_LINES 270u
-#define NBG_REG_BYTES (NBG_LINES * NBG_ROW * 4u)
 #define NBG_REG_AREA 0x40000u        /* zone des registres dans le tampon d'une image */
 #define NBG_DATA_CAP 0x200000u       /* blocs de VRAM copiés par image, au plus */
 #define NBG_VRAM_SIZE 0x100000u

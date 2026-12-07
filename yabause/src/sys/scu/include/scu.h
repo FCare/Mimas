@@ -320,7 +320,6 @@ u32 ScuDmaBusWait(u32 t, int kind);
 void ScuFrameStart(void);
 u32 ScuNow(void);
 u32 ScuNextEvent(void);   // mode exact de l'ordonnanceur
-extern u8 ScuCPUBAccess();
 
 u8 FASTCALL	ScuReadByte(SH2_struct *sh,u8*, u32);
 u16 FASTCALL	ScuReadWord(SH2_struct *sh,u8*, u32);

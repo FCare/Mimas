@@ -415,7 +415,7 @@ extern "C" {
 #define SEARCHREL16BIT          (7 << 4)
 
 
-int LoadBios(const char *filename);
+  int LoadBios(const char *filename);
   int LoadBackupRam(const char *filename);
   void FormatBackupRam(u8 *mem, u32 size);
 

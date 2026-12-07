@@ -55,9 +55,6 @@ struct MovieBufferStruct
 };
 
 
-void DoFrameAdvance(void);
-
-
 extern int framecounter;
 extern int LagFrameFlag;
 extern int lagframecounter;

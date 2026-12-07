@@ -217,30 +217,6 @@ void PerPadRTriggerReleased(PerPad_struct * pad);
 void PerPadLTriggerPressed(PerPad_struct * pad);
 void PerPadLTriggerReleased(PerPad_struct * pad);
 
-void PerCabAP2Pressed(PerPad_struct * pad);
-void PerCabAP2Released(PerPad_struct * pad);
-
-void PerCabBP2Pressed(PerPad_struct * pad);
-void PerCabBP2Released(PerPad_struct * pad);
-
-void PerCabCP2Pressed(PerPad_struct * pad);
-void PerCabCP2Released(PerPad_struct * pad);
-
-void PerCabXP2Pressed(PerPad_struct * pad);
-void PerCabXP2Released(PerPad_struct * pad);
-
-void PerCabUPP2Pressed(PerPad_struct * pad);
-void PerCabUPP2Released(PerPad_struct * pad);
-
-void PerCabRIGHTP2Pressed(PerPad_struct * pad);
-void PerCabRIGHTP2Released(PerPad_struct * pad);
-
-void PerCabDOWNP2Pressed(PerPad_struct * pad);
-void PerCabDOWNP2Released(PerPad_struct * pad);
-
-void PerCabLEFTP2Pressed(PerPad_struct * pad);
-void PerCabLEFTP2Released(PerPad_struct * pad);
-
 
 /** @} */
 

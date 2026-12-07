@@ -33,7 +33,6 @@ typedef struct {
 } cmd_poly;
 #define MIX(A, B, C) (((float)(1.0-C) * (float)(A)+(float)(C) * (float)(B)))
 
-#define NB_COARSE_RAST (NB_COARSE_RAST_X * NB_COARSE_RAST_Y)
 
 extern vdp2rotationparameter_struct  Vdp1ParaA;
 

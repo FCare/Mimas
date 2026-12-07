@@ -288,7 +288,6 @@ YabMutex * g_scsp_set_cyc_mtx = NULL;
 YabMutex * g_scsp_set_cond_mtx = NULL;
 YabCond * g_scsp_set_cyc_cond = NULL;
 
-#define CLOCK_SYNC_SHIFT (4)
 
 enum EnvelopeStates
 {
@@ -1447,7 +1446,6 @@ void new_scsp_reset(struct Scsp* s)
 ////////////////////////////////////////////////////////////////
 
 #ifndef PI
-#define PI 3.14159265358979323846
 #endif
 
 #define SCSP_FREQ         44100                                     // SCSP frequency

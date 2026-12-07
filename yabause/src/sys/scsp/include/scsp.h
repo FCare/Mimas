@@ -117,7 +117,6 @@ void ScspExactFrameEnd(void);
 void ScspReceiveCDDA(const u8 *sector);
 void ScspReceiveMpeg(const s16 *pcm, u32 n);
 void ScspUnMuteAudio(int flags);
-void ScspAsynMain(void * p);
 void ScspExecAsync();
 void FASTCALL scsp_w_b(SH2_struct *context, u8*, u32, u8);
 void FASTCALL scsp_w_w(SH2_struct *context, u8*, u32, u16);

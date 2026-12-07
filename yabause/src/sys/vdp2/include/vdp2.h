@@ -403,8 +403,6 @@ void Vdp2VBlankOUT(void);
 void Vdp2VBlankOUT_It(void);
 void Vdp2VBlankEnd(void);   // début de la ligne 0 : fin du drapeau VBLANK (yabause.c)
 void Vdp2SendExternalLatch(int valid, int hcnt, int vcnt);
-void SpeedThrottleEnable(void);
-void SpeedThrottleDisable(void);
 
 
 u8 FASTCALL     Vdp2ReadByte(SH2_struct *context, u8*, u32);
