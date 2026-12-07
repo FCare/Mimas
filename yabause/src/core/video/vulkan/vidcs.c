@@ -867,6 +867,8 @@ static void vk_apply_resolution(int tvmd)
   vk_applied_tvmd = tvmd;
 }
 
+static int vk_applied_tvm = -1;   /* mode de TVMR de la résolution en place (densités du VDP1) */
+
 /* Sauvegarde d'état (vdp2.c, Vdp2StateSync) : après un chargement, le rendu doit être
    dans l'état où l'exécution continue l'aurait laissé à la fin de l'image : préparation par
    lignes en route (sinon la première image est tracée d'après l'état de fin d'image) et
@@ -896,8 +898,10 @@ void VIDCSVdp2Draw(void)
   const int tvmd = Vdp2Lines[0].TVMD;
   const int display = (Vdp2Regs->TVMD & 0x8000) != 0;
 #include "vk_live_end.h"
-  if (tvmd != vk_applied_tvmd) {
+  const int tvm = Vdp1Regs->TVMR & 7;
+  if (tvmd != vk_applied_tvmd || tvm != vk_applied_tvm) {
     vk_apply_resolution(tvmd);
+    vk_applied_tvm = tvm;
     redo = 1;
   }
   vk_vdp2_frame_end(display, redo);
@@ -1122,9 +1126,7 @@ static void Vdp1SetTextureRatio(int vdp2widthratio, int vdp2heightratio)
     vdp1w = 1;
     break;
   case 3:
-    /* 8 bits en rotation : tampon de 512 lignes de 512 octets (VDP1 1.2) */
     vdp1w = 1;
-    vdp1h = 2;
     break;
   case 1:
     vdp1w = 2;

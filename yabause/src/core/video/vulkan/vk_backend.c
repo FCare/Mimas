@@ -1146,7 +1146,7 @@ void YglChangeResolution(int w, int h) {
   if (scale == 0) scale = 1;
   /* double entrelacement du VDP1 : tampon de double hauteur au seul tracé agrandi (vidcs.c,
      Vdp1SetTextureRatio) */
-  _Ygl->vdp1hdensity = ((_Ygl->vdp1die && scale > 1) || (Vdp1Regs && (Vdp1Regs->TVMR & 3) == 3)) ? 2 : 1;   /* 8 bits en rotation : 512 lignes */
+  _Ygl->vdp1hdensity = (_Ygl->vdp1die && scale > 1) ? 2 : 1;
   _Ygl->rwidth = w;
   _Ygl->rheight = h;
   _Ygl->height = uh * scale;
@@ -1718,7 +1718,12 @@ static unsigned g_vdp1_w, g_vdp1_h;
 static void vdp1_ensure(void) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (!R.ready) return;
-  if (vk1_ready() && g_vdp1_w == (unsigned)_Ygl->vdp1width && g_vdp1_h == (unsigned)_Ygl->vdp1height) return;
+  extern void vk1_taille_alloc(int w, int h, int* aw, int* ah);
+  int aw, ah, gw, gh;
+  vk1_taille_alloc(_Ygl->vdp1width, _Ygl->vdp1height, &aw, &ah);
+  vk1_taille_alloc((int)g_vdp1_w, (int)g_vdp1_h, &gw, &gh);
+  /* tampons recréés seulement si leur taille réelle change (pas au changement de mode de TVMR) */
+  if (vk1_ready() && g_vdp1_w && aw == gw && ah == gh) { g_vdp1_w = (unsigned)_Ygl->vdp1width; g_vdp1_h = (unsigned)_Ygl->vdp1height; return; }
   vdp1_compute_init(_Ygl->vdp1width, _Ygl->vdp1height, _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f);
   g_vdp1_w = (unsigned)_Ygl->vdp1width;
   g_vdp1_h = (unsigned)_Ygl->vdp1height;

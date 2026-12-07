@@ -65,6 +65,7 @@ typedef struct {
 } Vk1DrawPush;
 typedef struct {
   float upscale[2];
+  s32 rangee;   /* points par rangée du tampon matériel : 1024 en 8 bits haute résolution, 512 sinon */
 } Vk1RWPush;
 typedef struct {
   float col[4];
@@ -418,11 +419,22 @@ static int vk1_init_once(void) {
    non agrandi. L'index d'un point est son adresse (en mots en 16 bits, en octets en 8 bits). */
 static unsigned vk1_acces_l(int w) { const float r = _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f; unsigned v = (unsigned)((float)w / r); return v ? v : 512; }
 static unsigned vk1_acces_h(int h) { const float r = _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f; unsigned v = (unsigned)((float)h / r); return v ? v : 256; }
+/* Tracé non agrandi : un seul tampon de 1024 x 512 pour tous les modes de TVMR (16 bits : 512 x 256
+   mots ; 8 bits haute résolution : 1024 x 256 octets ; 8 bits rotation : 512 x 512 octets), pour
+   qu'un changement de mode ne recrée rien (les points au-delà de x = 511 en 8 bits étaient perdus
+   quand le tracé tombait avant le changement de forme, appliqué à la fin d'image). */
+void vk1_taille_alloc(int w, int h, int* aw, int* ah) {
+  const float r = _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f;
+  *aw = w; *ah = h;
+  if (r <= 1.0f) { if (*aw < 1024) *aw = 1024; if (*ah < 512) *ah = 512; }
+}
+static s32 vk1_rangee(void) { return (Vdp1Regs->TVMR & 3) == 1 ? 1024 : 512; }
 
 /* generateComputeBuffer : tampons d'image et maillages à la taille du VDP1,
    effacés ; toute la mémoire VDP1 sera retransférée. */
 int vdp1_backend_init(int w, int h) {
   if (!vk1_init_once()) return -1;
+  vk1_taille_alloc(w, h, &w, &h);
   vk1_flush(1);
   vkDeviceWaitIdle(g_vk.device);
   destroy_images();
@@ -601,10 +613,11 @@ void vdp1_write(void) {
   if (!V.ready || !pipeline(WRITE)) return;
   Vk1RWPush pc;
   pc.upscale[0] = pc.upscale[1] = 1.0f / _Ygl->vdp1ratio;
+  pc.rangee = vk1_rangee();
   Vk1Batch* b = begin();
   barrier(b->cmd);
   bind_and_push(b->cmd, WRITE, L_WRITE, V.set[L_WRITE][_Ygl->drawframe & 1], 0, NULL, &pc, sizeof(pc));
-  vkCmdDispatch(b->cmd, (uint32_t)(_Ygl->vdp1width / VK1_LOCAL), (uint32_t)(_Ygl->vdp1height / VK1_LOCAL), 1);
+  vkCmdDispatch(b->cmd, (uint32_t)(V.w / VK1_LOCAL), (uint32_t)(V.h / VK1_LOCAL), 1);
 }
 
 /* Relecture par le processeur : le tracé en attente part et on l'attend. */
@@ -614,10 +627,11 @@ u32* vdp1_read(int frame) {
   if (!V.ready || !pipeline(READ)) return &V.read_buf[frame][0];
   Vk1RWPush pc;
   pc.upscale[0] = pc.upscale[1] = 1.0f / _Ygl->vdp1ratio;
+  pc.rangee = vk1_rangee();
   Vk1Batch* b = begin();
   barrier(b->cmd);
   bind_and_push(b->cmd, READ, L_READ, V.set[L_READ][frame], 0, NULL, &pc, sizeof(pc));
-  vkCmdDispatch(b->cmd, (uint32_t)(_Ygl->vdp1width / VK1_LOCAL), (uint32_t)(_Ygl->vdp1height / VK1_LOCAL), 1);
+  vkCmdDispatch(b->cmd, (uint32_t)(V.w / VK1_LOCAL), (uint32_t)(V.h / VK1_LOCAL), 1);
   VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
   mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
   mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -630,7 +644,11 @@ u32* vdp1_read(int frame) {
 void vk1_upload_access(int frame, const u32* data) {
   if (!V.ready) return;
   void* p;
-  const unsigned aw = V.access[frame & 1].width, ah = V.access[frame & 1].height;
+  /* tableau du processeur : index = adresse du point ; rangées de 512 ou 1024 points (vk1_rangee),
+     posées en 2D dans la texture d'accès (non agrandi) ; agrandi : 512 x 256 tel quel */
+  const int agrandi = _Ygl->vdp1ratio > 1.0f;
+  const unsigned aw = agrandi ? V.access[frame & 1].width : (unsigned)vk1_rangee();
+  const unsigned ah = agrandi ? V.access[frame & 1].height : 0x40000u / aw;
   VkDeviceSize off = ring_alloc((VkDeviceSize)aw * ah * 4, &p);
   memcpy(p, data, (size_t)aw * ah * 4);
   Vk1Batch* b = begin();
