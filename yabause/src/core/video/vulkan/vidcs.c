@@ -838,6 +838,7 @@ extern void vk_vdp2_set_band_callbacks(void (*prologue)(void), void (*start)(voi
 extern void vk_vdp2_set_line_callback(void (*line)(int));
 static void vk_line_capture(int L);
 static void vk_line_capture_apply(void);
+static void vk_cram_apply(int captured, int mode);
 extern int vk_back_captured;
 extern u16 vk_snap_vdp1_tvmr;
 static void vk_band_prologue(void);
@@ -928,6 +929,7 @@ static void vk_band_start(void) {
 /* Fil VDP2, VBlankIN : fin de l'image. redo : la résolution a changé depuis la ligne 0 (ou
    l'image n'a pas été relevée depuis la ligne 0) : état de fin d'image. */
 static void vk_band_end(int display, int redo) {
+  vk_cram_apply(!redo && vk_band_started, (Vdp2Lines[VDP2_DRAW_LINE_VK].RAMCTL >> 12) & 3);
   if (display) {
     _Ygl->useLineColorOffset[0] = 0;
     _Ygl->useLineColorOffset[1] = 0;
@@ -1564,8 +1566,51 @@ u32 vk_cap_bkraw[512];                      /* mot du fond de chaque rangée (vk
 static int vk_cap_rows = 0;  /* rangées d'image relevées depuis la ligne 0 */
 int vk_back_captured = 0;    /* vk_backend.c : le fond de chaque rangée est dans backcolor_buf */
 
+/* CRAM par ligne, relevée au même moment que les registres de la ligne (HBLANK-IN, fil VDP2) :
+   la ligne L de l'émulation (rangée L - 1) prend la CRAM de la copie à cet instant. Une rangée de
+   la table de couleurs n'est convertie que si la CRAM ou son mode ont changé depuis la ligne
+   précédente. Avant, la table était tenue par le fil principal au début de chaque ligne
+   (Vdp2StartVisibleLine) : la CRAM d'une rangée était celle d'une ligne plus tôt que ses registres,
+   écart apparu quand le changement de ligne du VDP2 a été placé après HBLANK-IN (banc matériel,
+   T CRAM LIGNE 112). */
+extern int vk_cram_dirty;                         /* vk_vdp2_snap.c : la copie de la CRAM a changé */
+extern void vk_cram_convert(const u8* cram, int mode, u32* buf);  /* ygl_state.c */
+static u32* vk_cram_buf = NULL;                   /* rangées converties de l'image en cours */
+static int vk_cram_map[512];                      /* ligne de l'émulation -> rangée de vk_cram_buf */
+static int vk_cram_n = 0, vk_cram_lines = 0, vk_cram_mode = -1;
+
+static void vk_cram_line(int L, int mode) {
+  if (!vk_cram_buf) vk_cram_buf = (u32*)calloc(2048 * 512, 4);
+  if (L == 0) { vk_cram_n = 0; vk_cram_lines = 0; }
+  if (vk_cram_n == 0 || ((vk_cram_dirty || mode != vk_cram_mode) && vk_cram_n < 512)) {
+    vk_cram_convert(Vdp2ColorRam, mode, vk_cram_buf + 2048 * vk_cram_n);
+    vk_cram_n++;
+    vk_cram_dirty = 0;
+    vk_cram_mode = mode;
+  }
+  if (L < 512) { vk_cram_map[L] = vk_cram_n - 1; vk_cram_lines = L + 1; }
+}
+
+/* Fin d'image : la table de couleurs relevée devient celle du rendu ; sans relevé depuis la
+   ligne 0, une seule rangée, d'après la CRAM de fin d'image. */
+static void vk_cram_apply(int captured, int mode) {
+  if (!captured || vk_cram_lines == 0) { vk_cram_n = 0; vk_cram_dirty = 1; vk_cram_line(0, mode); }
+  YabThreadLock(_Ygl->crammutex);
+  u32* t = _Ygl->cram_tex_buf;
+  _Ygl->cram_tex_buf = vk_cram_buf;
+  vk_cram_buf = t;
+  for (int i = 0; i < 512; ++i) _Ygl->colorRamIndexFull[i] = vk_cram_map[i < vk_cram_lines ? i : vk_cram_lines - 1];
+  _Ygl->colorRamIndex = vk_cram_n - 1;
+  _Ygl->ColorRamNeedSync = 1;
+  YabThreadUnLock(_Ygl->crammutex);
+  /* l'ancienne table sera récrite depuis sa première rangée : la prochaine rangée est neuve */
+  vk_cram_dirty = 1;
+  vk_cram_n = 0; vk_cram_lines = 0;
+}
+
 static void vk_line_capture(int L) {
   if (vk_applied_tvmd < 0 || L < 0 || L >= 270) return;
+  vk_cram_line(L, (Vdp2Lines[L].RAMCTL >> 12) & 3);
   Vdp2* r = &Vdp2Lines[L];
   const int sh = (_Ygl->rheight > 256) ? 1 : 0;
   /* coordonnées horizontales des fenêtres en points de haute résolution si la ligne est en 640 ou
