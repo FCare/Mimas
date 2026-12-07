@@ -1100,7 +1100,9 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   arrêté), sortie de veille profonde par la NMI (FRT et DMAC remis à zéro), AE du DMAC sur adresse non
   alignée. À FAIRE : exceptions d'erreur d'adresse du processeur (vecteur 9) et du DMAC (vecteur 10),
   contrôle à chaque accès dans l'interpréteur et le recompilateur ; interruption CMIE du BSC. PROVISOIRE :
-  la veille profonde se quitte aussi par une autre interruption. Jeux de référence identiques.
+  la veille profonde se quitte aussi par une autre interruption. Jeux de référence identiques sauf
+  Virtua Fighter 2 : il passe par la veille profonde au changement d'horloge, la remise à zéro du FRT au
+  réveil décale sa démo de quelques images (même déroulé, empreinte réenregistrée).
 - Banc matériel (7 décembre, après-midi, demande de Francois : INTBACK en plusieurs paquets, bruit et
   vitesses d'enveloppe du SCSP) : INTBACK des périphériques lu paquet par paquet (deux adaptateurs de six
   manettes 3D : 86 octets en 3 paquets, SR PDL et NPE, suite par bit 7 d'IREG0 inversé, arrêt) ; le SMPC
