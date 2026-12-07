@@ -52,6 +52,7 @@
 #include "osdcore.h"
 #include "stv.h"
 #include "db.h"
+#include "mpeg_carte.h"
 
 #ifdef HAVE_LIBSDL
 #if defined(__APPLE__) || defined(GEKKO)
@@ -1429,6 +1430,7 @@ int YabauseEmulate(void) {
       SmpcINTBACKEnd();
       Vdp2VBlankIN_It();
       Vdp1VBlankIN_It();
+      MpegCarteIntervalle();   /* intervalle de la carte MPEG : un par VSYNC (PROVISOIRE) */
       PROFILE_STOP("vblankin");
     }
     if ((yabsys.DecilineCount == VBLANKIN_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount - 1))

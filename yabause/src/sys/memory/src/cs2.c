@@ -34,6 +34,7 @@
 #include "scu.h"
 #include "smpc.h"
 #include "yui.h"
+#include "mpeg_carte.h"
 
 #define CDB_HIRQ_CMOK      0x0001
 #define CDB_HIRQ_DRDY      0x0002
@@ -130,6 +131,10 @@ static INLINE void Cs2SetIRQ(u32 irq){
   }
 }
 
+// Pour la carte MPEG (mpeg_carte.c)
+void Cs2LeveIRQ(u16 irq) { Cs2SetIRQ(irq); }
+void doCDReportExterne(void) { doCDReport(Cs2Area->status); }
+
 //////////////////////////////////////////////////////////////////////////////
 
 u8 FASTCALL Cs2ReadByte(SH2_struct *context, UNUSED u8* memory, u32 addr)
@@ -186,7 +191,8 @@ u16 FASTCALL Cs2ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr) {
     case 0x26: Cs2Area->_command = 0;
                   return Cs2Area->reg.CR4;
     case 0x28:
-    case 0x2A: return Cs2Area->reg.MPEGRGB;
+    case 0x2A: if (MpegCartePresente()) return MpegCarteLitRGB();
+               return Cs2Area->reg.MPEGRGB;
     case 0x00:
                   // transfer info
                   switch (Cs2Area->infotranstype) {
@@ -446,7 +452,8 @@ u32 FASTCALL Cs2ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr) {
     case 0x20: return ((Cs2Area->reg.CR3 << 16) | Cs2Area->reg.CR3);
     case 0x24: Cs2Area->_command = 0;
                   return ((Cs2Area->reg.CR4 << 16) | Cs2Area->reg.CR4);
-    case 0x28: return ((Cs2Area->reg.MPEGRGB << 16) | Cs2Area->reg.MPEGRGB);
+    case 0x28: if (MpegCartePresente()) { u32 h = MpegCarteLitRGB(); return (h << 16) | MpegCarteLitRGB(); }
+               return ((Cs2Area->reg.MPEGRGB << 16) | Cs2Area->reg.MPEGRGB);
     case 0x00:
                   // Table des matières et informations de fichier lues en 32 bits : la même file que
                   // la lecture en 16 bits, deux mots de suite (Mednafen sert une seule file pour les
@@ -590,6 +597,15 @@ int Cs2Init(int coreid, const char *cdpath, const char *mpegpath) {
    Cs2Area->mpegpath = mpegpath;
    Cs2Area->cdi=NULL;
 
+   // Carte MPEG : branchée par l'option du cœur (yabsys.mpeg_carte) ou KRONOS_MPEG_CARTE=1 ;
+   // ROM facultative (lecteur Video CD), par mpegpath ou KRONOS_MPEG_ROM.
+   {
+      const char *e = getenv("KRONOS_MPEG_CARTE");
+      const char *r = getenv("KRONOS_MPEG_ROM");
+      int presente = yabsys.mpeg_carte || (e && *e && *e != '0');
+      MpegCarteInit(presente, (r && *r) ? r : mpegpath);
+   }
+
    if ((ret = Cs2ChangeCDCore(coreid, cdpath)) != 0)
       return ret;
 
@@ -677,6 +693,7 @@ int Cs2ChangeCDCore(int coreid, const char *cdpath)
 //////////////////////////////////////////////////////////////////////////////
 
 void Cs2DeInit(void) {
+   MpegCarteDeInit();
    if(Cs2Area != NULL) {
       if (Cs2Area->cdi != NULL) {
          Cs2Area->cdi->DeInit();
@@ -826,6 +843,7 @@ void Cs2Reset(void) {
   Cs2Area->_commandtiming = 0;
   Cs2Area->nextStatus = 0xFF;
   Cs2SetTiming(0);
+  MpegCarteReset();
 
   // MPEG specific stuff
   Cs2Area->mpegcon[0].audcon = Cs2Area->mpegcon[0].vidcon = 0x00;
@@ -1104,6 +1122,7 @@ void Cs2Exec(u32 timing) {
     }
   }
   Cs2Exec_unit(cycles);
+  MpegCarteExec();
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1158,6 +1177,9 @@ void Cs2Execute(void) {
                      instruction, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4, Cs2Area->reg.HIRQ);
 
   //Cs2Area->reg.HIRQ &= ~CDB_HIRQ_CMOK;
+
+  // Commandes MPEG (90H-AFH), et E0H-E2H pour la carte : mpeg_carte.c
+  if (MpegCarteCommande((u8)instruction)) return;
 
   switch (instruction) {
     case 0x00:
@@ -1465,16 +1487,11 @@ void Cs2GetHardwareInfo(void) {
      Cs2Area->isdiskchanged = 0;
 
   Cs2Area->reg.CR1 = Cs2Area->status << 8;
-  // hardware flags/CD Version
-  //Cs2Area->reg.CR2 = 0x0201; // mpeg card exists
-  // Version du bloc CD : 02H (Mednafen, cdb.cpp, COMMAND_GET_HWINFO ; Kronos rendait 01H)
-  Cs2Area->reg.CR2 = 0x0002; // No mpeg card exists
-  // mpeg version, it actually is required(at least by the bios)
-
-  if (Cs2Area->mpgauth)
-     Cs2Area->reg.CR3 = 0x1;
-  else
-     Cs2Area->reg.CR3 = 0;
+  // Indicateur matériel (bit 1 : carte MPEG) et version du bloc CD : 02H (Mednafen, cdb.cpp,
+  // COMMAND_GET_HWINFO ; Kronos rendait 01H)
+  Cs2Area->reg.CR2 = (MpegCartePresente() ? 0x0200 : 0) | 0x0002;
+  // Version MPEG : octet +0 du code de la carte chargé par E0H, 0 avant (RE host-commands.md, 01)
+  Cs2Area->reg.CR3 = MpegCarteVersion();
 
   // drive info/revision
   // 0600H : valeur de Mednafen (cdb.cpp, COMMAND_GET_HWINFO). Le manuel (ST-038, CDC_GetHwInfo)

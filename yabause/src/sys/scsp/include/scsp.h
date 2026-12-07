@@ -116,6 +116,7 @@ u32 ScspExactNextEvent(u32 sh2_now);
 void ScspExactFrameEnd(void);
 void ScspConvert32uto16s(s32 *srcL, s32 *srcR, s16 *dst, u32 len);
 void ScspReceiveCDDA(const u8 *sector);
+void ScspReceiveMpeg(const s16 *pcm, u32 n);
 void ScspSlotDebugStats(u8 slotnum, char *outstring);
 void ScspCommonControlRegisterDebugStats(char *outstring);
 int ScspSlotDebugSaveRegisters(u8 slotnum, const char *filename);

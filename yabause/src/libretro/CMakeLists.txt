@@ -32,6 +32,8 @@ set(SOURCES
   ${SRC}/sys/memory/src/cs0.c
   ${SRC}/sys/memory/src/cs1.c
   ${SRC}/sys/memory/src/cs2.c
+  ${SRC}/sys/memory/src/mpeg_carte.c
+  ${SRC}/sys/memory/src/mpeg_dec.c
   ${SRC}/sys/memory/src/decrypt.c
   ${SRC}/sys/memory/src/eeprom.c
   ${SRC}/utils/src/error.c

@@ -5375,6 +5375,7 @@ ScspReceiveCDDA (const u8 *sector)
       Cs2SetTiming(1);
    }
 
+  if (cdda_next_in > sizeof(cddabuf.data) - 2352) cdda_next_in = 0;   /* après du son MPEG */
   memcpy(cddabuf.data+cdda_next_in, sector, 2352);
   if (sizeof(cddabuf.data)-cdda_next_in <= 2352)
      cdda_next_in = 0;
@@ -5390,6 +5391,24 @@ ScspReceiveCDDA (const u8 *sector)
     }
 }
 
+
+/* Son de la carte MPEG : il arrive au SCSP par la même liaison série que le son du CD
+   (guide Sega, MPEG library, annexe A.2). n échantillons stéréo 16 bits, 44,1 kHz. */
+void ScspReceiveMpeg(const s16 *pcm, u32 n)
+{
+  u32 i;
+  if (MSH2 != NULL) ScspExactSync(NULL);
+  if (hz_sh2_side()) ScspHorizonIdle();
+  for (i = 0; i < n; i++) {
+    u8 *d = cddabuf.data + cdda_next_in;
+    d[0] = (u8)pcm[i * 2]; d[1] = (u8)((u16)pcm[i * 2] >> 8);
+    d[2] = (u8)pcm[i * 2 + 1]; d[3] = (u8)((u16)pcm[i * 2 + 1] >> 8);
+    cdda_next_in += 4;
+    if (cdda_next_in >= sizeof(cddabuf.data)) cdda_next_in = 0;
+  }
+  cdda_out_left += n * 4;
+  if (cdda_out_left > sizeof(cddabuf.data)) cdda_out_left = sizeof(cddabuf.data);
+}
 
 void new_scsp_update_samples(s32 *bufL, s32 *bufR, int scspsoundlen)
 {
