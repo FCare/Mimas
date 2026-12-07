@@ -51,6 +51,8 @@ typedef struct {
   int ligne;              /* ligne du VDP2 (0 = première ligne affichée) */
   int y;                  /* rangée de l'image (= ligne, ou 2 x ligne + trame en double densité) */
   int trame;              /* 0 ou 1 (entrelacé) */
+  const uint32_t* exbg;   /* écran externe (carte MPEG) : 32 mots d'en-tête puis plans Y, Cb, Cr
+                             (format de vk_nbg.c, vknbg_exbg_capture), ou NULL */
 } Vdp2oEntree;
 
 typedef struct {

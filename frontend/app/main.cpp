@@ -87,6 +87,11 @@ struct App {
     fs::create_directories(fs::path(system_dir) / "kronos", ec);
     const fs::path link = fs::path(system_dir) / "kronos" / "saturn_bios.bin";
     fs::remove(link, ec);
+    // ROM de la carte MPEG : le cœur la cherche dans <système>/mpeg_card.bin (lien aussi)
+    const fs::path rom = fs::path(system_dir) / "mpeg_card.bin";
+    fs::remove(rom, ec);
+    if (!settings.mpeg_rom_path.empty() && fs::exists(settings.mpeg_rom_path)) fs::create_symlink(settings.mpeg_rom_path, rom, ec);
+    ec.clear();
     if (settings.bios_path.empty() || !fs::exists(settings.bios_path)) return false;
     fs::create_symlink(settings.bios_path, link, ec);
     return !ec;
@@ -109,6 +114,7 @@ struct App {
     host->set_vulkan(vk->setup());
     host->set_directories(system_dir, kronos::Settings::config_dir());
     apply_video_options();
+    host->set_option("kronos_mpeg_card", settings.mpeg_card ? "enabled" : "disabled");
     apply_peripherals();
     host->set_input_poll([this] { late_poll(); });
     host->set_audio_sink([this](const int16_t* data, size_t frames) {
@@ -228,6 +234,7 @@ struct App {
     const char* start = settings.last_dir.empty() ? nullptr : settings.last_dir.c_str();
     if (kind == 1) SDL_ShowOpenFileDialog(dialog_cb, this, window, disc_filters, 2, start, false);
     else if (kind == 2) SDL_ShowOpenFileDialog(dialog_cb, this, window, bios_filters, 2, start, false);
+    else if (kind == 4) SDL_ShowOpenFileDialog(dialog_cb, this, window, bios_filters, 2, start, false);
     else SDL_ShowOpenFileDialog(dialog_cb, this, window, core_filters, 1, nullptr, false);
   }
 
@@ -240,6 +247,7 @@ struct App {
     if (dialog_kind == 1) start_game(r);
     else if (dialog_kind == 2) settings.bios_path = r, settings.save();
     else if (dialog_kind == 3) settings.core_path = r, settings.save();
+    else if (dialog_kind == 4) settings.mpeg_rom_path = r, settings.save();
   }
 
   // Périphériques Saturn des deux ports, d'après les réglages (peut changer en cours de jeu).
@@ -473,6 +481,16 @@ struct App {
         const std::string core = find_core(settings);
         ImGui::TextWrapped("Cœur : %s", core.empty() ? "(introuvable)" : core.c_str());
         if (ImGui::Button("Choisir le cœur...")) open_dialog(3);
+        ImGui::Separator();
+        if (ImGui::Checkbox("Carte Video CD (MPEG)", &settings.mpeg_card)) settings.save();
+        ImGui::TextDisabled("Pris en compte au prochain lancement d'un disque.");
+        ImGui::TextWrapped("ROM de la carte (lecteur Video CD intégré, facultative) : %s",
+                           settings.mpeg_rom_path.empty() ? "(aucune)" : settings.mpeg_rom_path.c_str());
+        if (ImGui::Button("Choisir la ROM de la carte...")) open_dialog(4);
+        if (!settings.mpeg_rom_path.empty()) {
+          ImGui::SameLine();
+          if (ImGui::Button("Retirer la ROM")) settings.mpeg_rom_path.clear(), settings.save();
+        }
         ImGui::Separator();
         ImGui::TextDisabled("Fichier de réglages : %s/kronos.ini", kronos::Settings::config_dir().c_str());
       }
