@@ -681,9 +681,9 @@ static void updateFBCRVBE() {
 
 static int edsrShifted = 0;
 static void Vdp1TryDraw(void) {
-  /* les deux lignes avant l'échange des tampons (Vdp1HBlankIN, HBLANK-IN de la ligne 0 de Kronos,
-     déciligne 11) */
-  if ((yabsys.LineCount == yabsys.MaxLineCount-1) || (yabsys.LineCount == 0 && yabsys.DecilineCount < 11)) {
+  /* les deux lignes avant l'échange des tampons (Vdp1FrameChange, ligne 0 de Kronos,
+     déciligne VDP1_FRAME_CHANGE_STEP) */
+  if ((yabsys.LineCount == yabsys.MaxLineCount-1) || (yabsys.LineCount == 0 && yabsys.DecilineCount < VDP1_FRAME_CHANGE_STEP)) {
     // Le tracé ne partira qu'après ces deux lignes, mais CEF tombe dès la demande (cœur MiSTer,
     // VDP1.sv, START_DRAW_PEND : EDSR.CEF <= 0). Sinon un programme qui écrit PTMR = 1 ici puis
     // attend CEF = 1 lit le CEF du tracé précédent et relit le tampon avant le tracé (banc
@@ -3088,32 +3088,17 @@ static void Vdp1EraseWrite(int id){
 
 //////////////////////////////////////////////////////////////////////////////
 
-void Vdp1HBlankIN(void)
+/* Changement de tampon : au début de la ligne 0 du VDP2, juste après la fin de VBLANK (VDP2.sv de
+   MiSTer : VTIM retombe au point HTIM_START, 3DFH, de la ligne VCT = 0, et VDP1.sv fait FRAME_CHANGE
+   11 points plus tard), soit 59 points (236 cycles) après le changement de ligne du VDP2 : déciligne
+   VDP1_FRAME_CHANGE_STEP de la ligne 0 de Kronos (yabause.c). Le manuel (VDP1 corrigé, 4.2) ne date
+   l'échange qu'à une ligne près (FBCR interdit du premier HBLANK-IN après VBLANK-OUT jusqu'au
+   HBLANK-IN suivant). Avant : HBLANK-IN de la ligne 0 de Kronos, fin de la ligne 262 du VDP2
+   (Mednafen), 236 cycles plus tôt. Alone in the Dark 2 lit EDSR et COPR dans ce créneau, depuis son
+   traitement de VBLANK-OUT : lu après l'échange, il croyait le tracé inachevé et effaçait son menu. */
+void Vdp1FrameChange(void)
 {
-  int changeDelay = 0;
-  /* premier HBLANK-IN après VBLANK-IN, qui tombe maintenant à la déciligne VLINE_STEP de la ligne
-     VBlankLineCount - 1 (yabause.c) : celui de la ligne VBlankLineCount */
-  if (yabsys.LineCount == yabsys.VBlankLineCount) {
-    //First HBlankIn after VBlankIn // Evaluate erase
-    updateFBCRVBE();
-    int eraseId = 0;
-    if (_Ygl != NULL) eraseId = _Ygl->readframe;
-    if (Vdp1External.useVBlankErase != 0) {
-      //Vblank time - VBE on, erase read frame
-      FRAMELOG("##### VBlank on %d (%d %d)\n", eraseId, yabsys.LineCount, yabsys.DecilineCount);
-      Vdp1EraseWrite(eraseId);
-      changeDelay = getVdp1ErasePixelLine();
-      if ((yabsys.VBlankLineCount + changeDelay) > (yabsys.MaxLineCount - 1)) {
-        changeDelay = yabsys.MaxLineCount - 1 - yabsys.VBlankLineCount;
-      }
-      updateFBCRChange();
-    }
-  }
-  /* Échange des tampons : premier HBLANK-IN après VBLANK-OUT (Mednafen, vdp1.cpp SetHBVB : à la
-     montée de HB qui suit la fin de VB). VBLANK-OUT tombe au début de la dernière ligne (yabause.c) ;
-     ce HBLANK-IN est celui de la ligne 0 de Kronos (fin de la ligne 262 du VDP2). Avant : ligne
-     MaxLineCount - 1, une ligne après l'ancien VBLANK-OUT. */
-  if (yabsys.LineCount == 0) {
+
 
     FRAMELOG("### Update FBCR for next field %d %d\n", yabsys.LineCount, yabsys.DecilineCount);
     updateFBCRErase();
@@ -3139,6 +3124,29 @@ void Vdp1HBlankIN(void)
       Vdp1EraseWrite(eraseId);
     }
     Vdp1External.manualerase = 0;
+    Vdp1TryDraw();   // tracé demandé par le changement de tampon (PTMR = 2) : il part tout de suite
+}
+
+void Vdp1HBlankIN(void)
+{
+  int changeDelay = 0;
+  /* premier HBLANK-IN après VBLANK-IN, qui tombe maintenant à la déciligne VLINE_STEP de la ligne
+     VBlankLineCount - 1 (yabause.c) : celui de la ligne VBlankLineCount */
+  if (yabsys.LineCount == yabsys.VBlankLineCount) {
+    //First HBlankIn after VBlankIn // Evaluate erase
+    updateFBCRVBE();
+    int eraseId = 0;
+    if (_Ygl != NULL) eraseId = _Ygl->readframe;
+    if (Vdp1External.useVBlankErase != 0) {
+      //Vblank time - VBE on, erase read frame
+      FRAMELOG("##### VBlank on %d (%d %d)\n", eraseId, yabsys.LineCount, yabsys.DecilineCount);
+      Vdp1EraseWrite(eraseId);
+      changeDelay = getVdp1ErasePixelLine();
+      if ((yabsys.VBlankLineCount + changeDelay) > (yabsys.MaxLineCount - 1)) {
+        changeDelay = yabsys.MaxLineCount - 1 - yabsys.VBlankLineCount;
+      }
+      updateFBCRChange();
+    }
   }
   int needToCompose = 0;
 
@@ -3180,8 +3188,13 @@ void Vdp1SwitchFrame(void)
   FRAMELOG("Change frames now draw %d, read %d (%d)\n", _Ygl->drawframe, _Ygl->readframe, yabsys.LineCount);
   Vdp1External.current_frame = !Vdp1External.current_frame;
   Vdp1Regs->LOPR = Vdp1Regs->COPR;
-  Vdp1Regs->COPR = 0;
-  Vdp1Regs->lCOPR = 0;
+  /* COPR n'est pas remis à zéro par le changement de tampon : il garde l'adresse de la dernière
+     commande lue jusqu'au départ d'un tracé (manuel VDP1 corrigé, 4.8 : « retained as is until
+     drawing is started by a frame change or plot trigger » ; VDP1.sv de MiSTer : FRAME_CHANGE ne
+     touche que LOPR, COPR suit CMD_ADDR, remis à 0 au départ du tracé). Alone in the Dark relit COPR
+     après le changement de tampon pour reprendre une liste inachevée (commande de saut vers COPR) :
+     avec COPR = 0 il bouclait sur sa propre commande de saut et restait figé sur le menu. Le départ
+     d'un tracé (Vdp1DrawCommands, et PTMR = 2 ci-dessous) remet toujours COPR à 0. */
 
   if (Vdp1Regs->PTMR == 0x2) {
     FRAMELOG("[VDP1] PTMR == 0x2 start drawing immidiatly %d %d EDSR %x PTMR %x\n", yabsys.LineCount, yabsys.DecilineCount, Vdp1Regs->EDSR,  Vdp1Regs->PTMR);

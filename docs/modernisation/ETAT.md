@@ -821,6 +821,30 @@ sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-j
   SCU vers la VRAM du VDP2 sans créneaux ; SCSP d'après lecture de `SCSP.sv` (voix et DSP non pris
   en compte) ; durée du DMA du DSP de la SCU (`scudsp.c`).
 
+## Alone in the Dark, interface autonome (branche `manette-affichage`, 7 décembre 2026)
+
+- **Manette « qui ne marche pas » dans Alone in the Dark** : le SMPC transmet bien les boutons,
+  le jeu restait figé par le VDP1.
+  - One-Eyed Jack's Revenge (USA) : le jeu relit EDSR et COPR après le changement de tampon et
+    reprend une liste inachevée par un saut vers COPR. Kronos remettait COPR à 0 au changement de
+    tampon : le saut visait la commande 0, réécrite par le jeu, et le VDP1 bouclait. COPR est
+    maintenant gardé jusqu'au départ d'un tracé (manuel VDP1 corrigé 4.8, VDP1.sv de MiSTer).
+  - Alone in the Dark 2 (Japon) : le menu s'affichait une image puis disparaissait. Le jeu lit
+    EDSR depuis son traitement de VBLANK-OUT, environ une ligne plus tard ; Kronos changeait de
+    tampon au HBLANK-IN de la fin de la ligne 262 du VDP2 (Mednafen), MiSTer 236 cycles plus tard,
+    au début de la ligne 0 (VTIM retombe au point 3DFH de VCT = 0, FRAME_CHANGE 11 points après).
+    Le manuel (4.2) ne date l'échange qu'à une ligne près : MiSTer fait foi. Nouveau point
+    `Vdp1FrameChange` (yabause.c, ligne 0 de Kronos, déciligne `VDP1_FRAME_CHANGE_STEP` = 15).
+  - Les deux jeux passent le menu et la partie démarre. Jeux de référence : seul Alone in the
+    Dark change (il entre dans la partie). Banc matériel NTSC et PAL : verdicts identiques avant et
+    après (1342 conformes sur 1384 et 1393).
+- **Interface autonome** (fusionné dans `modernisation` le 7 décembre) : sauvegardes d'état par
+  emplacement (F5, F7, F6, menu Émulation ; `~/.config/kronos/etats/<jeu>.<n>.kss`) ; hq4x n'écrivait
+  pas l'alpha et sortait noir (l'interface mélange l'image) ; fenêtre bornée à l'écran et chaîne
+  d'images refaite à chaque changement de taille (Wayland ne le signale pas toujours) : le jeu ne
+  sort plus de la fenêtre. Test : `kronos --resize-at N LxH --capture M f.ppm`, avec un
+  `XDG_CONFIG_HOME` à part.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

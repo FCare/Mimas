@@ -246,6 +246,9 @@ u8 *Vdp1DebugRawTexture(u32 number, int *w, int *h, int *numBytes);
 void ToggleVDP1(void);
 
 void Vdp1HBlankIN(void);
+/* Changement de tampon du VDP1, appelé à la ligne 0 de Kronos, déciligne VDP1_FRAME_CHANGE_STEP (yabause.c) */
+#define VDP1_FRAME_CHANGE_STEP (15)
+void Vdp1FrameChange(void);
 void Vdp1StartVisibleLine(void);
 void Vdp1VBlankOUT(void);
 void Vdp1VBlankIN(void);
