@@ -250,6 +250,99 @@ static void enveloppe(void) {
   relache_tout();
 }
 
+// Toutes les vitesses d'enveloppe (1 à 1FH, KRS coupé) pour chaque phase : niveau lu N échantillons
+// après la clé (ou après son relâchement), comparé aux niveaux du modèle entre N - d et N + d. N : moment
+// où le modèle atteint 8 (attaque depuis 280H) ou le milieu de la course (1F0H pour D1R jusqu'à DL = 1FH,
+// 200H pour D2R après un D1 immédiat et pour RR depuis le plein volume), entre 0,5 ms et 0,5 s ;
+// d = 5 % + 9 échantillons + l'écart le plus long entre deux pas du taux (la phase du compteur
+// d'échantillons du SCSP à la clé est inconnue). Le banc ne sépare pas de leurs voisines les attaques
+// de 18H à 1FH (finies en moins de 3 ms), les taux 1 et 2 (trop lents pour 0,5 s), ni 1EH de 1FH en
+// décroissance (identiques dans le modèle : pas borné à 1EH).
+static void eg_init(struct eg *g, u32 phase, u32 r) {
+  g->phase = phase == REL ? REL : ATT;
+  g->niveau = phase == REL ? 0 : 0x280;                // clé : 280H (AR + KRS < 20H)
+  g->taux[ATT] = phase == ATT ? r : 0x1F;
+  g->taux[D1] = phase == D1 ? r : phase == D2 ? 0x1F : 0;
+  g->taux[D2] = phase == D2 ? r : 0;
+  g->taux[REL] = phase == REL ? r : 0x1F;
+  g->dl = phase == D1 ? 0x1F : 0; g->ks = 0; g->lpslnk = 0;
+}
+static void eg_vitesse(const char *nom, u32 phase, u32 r) {
+  volatile u16 *t = tr(0);
+  struct eg g;
+  u32 wbt = (0x18 - (r < 0x18 ? r : 0x18)) >> 1, per = 3u << wbt, n, d, k, ga = 0, gb, gn = 0, v, lo, hi;
+  u32 mi = phase == ATT ? 8 : phase == D1 ? 0x1F0 : 0x200;
+  u16 eg1 = (u16)((phase == ATT ? r : 0x1F) | (phase == D1 ? r << 6 : phase == D2 ? (0x1Fu << 6) | (r << 11) : 0));
+  u16 eg2 = (u16)(0x3C00 | ((phase == D1 ? 0x1Fu : 0u) << 5) | (phase == REL ? r : 0x1F));
+  eg_init(&g, phase, r);
+  for (n = 1; n < 22050; n++) {
+    eg_pas(&g, n);
+    if (phase == ATT ? g.niveau <= mi : (g.phase != ATT && g.niveau >= mi)) break;
+  }
+  if (n < 22) n = 22;
+  d = n / 20 + 9 + per;
+  eg_init(&g, phase, r);
+  if (n <= d) ga = gain(g.niveau);
+  for (k = 1; k <= n + d; k++) {
+    eg_pas(&g, k);
+    if (k + d == n) ga = gain(g.niveau);
+    if (k == n) gn = gain(g.niveau);
+  }
+  gb = gain(g.niveau);
+  prepare(0, ONDE_DC, 0, 4095, eg1, eg2, 0);
+  cle(t, 1);
+  if (phase == REL) { attend_us(3000); cle(t, 0); }
+  attend_us(ech_vers_us(n));
+  v = EFREG0;
+  lo = ga < gb ? ga : gb; hi = ga < gb ? gb : ga;      // EFREG positif ici : ordre des valeurs
+  bm_verifie(nom, gn, (v >= lo && v <= hi) ? gn : v);
+  relache_tout();
+}
+static void enveloppe_vitesses(void) {
+  static const char *ph[4] = {"EG AR ", "EG D1R ", "EG D2R ", "EG RR "};
+  static const char hex[] = "0123456789ABCDEF";
+  char nom[16];
+  u32 p, r, i;
+  bm_ref("SCSP EG");
+  for (p = 0; p < 4; p++)
+    for (r = 1; r < 32; r++) {
+      for (i = 0; ph[p][i]; i++) nom[i] = ph[p][i];
+      nom[i++] = hex[r >> 4]; nom[i++] = hex[r & 15]; nom[i] = 0;
+      eg_vitesse(nom, p, r);
+    }
+}
+
+// Bruit (SSCTL = 1, Mednafen) : échantillon = octet bas d'un registre à décalage de 17 bits mis dans
+// l'octet haut, registre avancé d'un pas par tranche (32 par échantillon). La tranche 1 lit donc le
+// registre décalé d'un pas de plus que la tranche 0 : son octet = celui de la tranche 0 décalé d'un bit.
+static void bruit(void) {
+  static u16 tab[256];
+  u32 b, k, dans = 0, suite = 0, diff = 0;
+  u16 av = 0;
+  bm_ref("SCSP 4.12");
+  for (b = 0; b < 256; b++) tab[b] = vers_efreg(volume((s16)(b << 8), 0));
+  prepare(0, ONDE_DC, 0, 4095, 0x001F, 0x3C1F, 0);
+  prepare(1, ONDE_DC, 0, 4095, 0x001F, 0x3C1F, 1);
+  tr(0)[0] = (u16)(tr(0)[0] | (1u << 7));
+  tr(1)[0] = (u16)(tr(1)[0] | (1u << 7) | 0x0800);
+  cle(tr(0), 1);
+  attend_us(5000);
+  for (k = 0; k < 64; k++) {
+    u16 e0 = EFREG0, e1 = EFREG1;
+    u32 b0 = 256, b1 = 256;
+    for (b = 0; b < 256; b++) { if (tab[b] == e0) b0 = b; if (tab[b] == e1) b1 = b; }
+    if (b0 < 256 && b1 < 256) dans++;
+    if (b0 < 256 && b1 < 256 && (b1 & 0x7F) == (b0 >> 1)) suite++;
+    if (e0 != av) diff++;
+    av = e0;
+    attend_us(200);
+  }
+  bm_verifie("BRUIT OCTET HAUT SEUL", 64, dans);
+  bm_verifie("BRUIT VARIE", 1, diff >= 48);
+  bm_verifie("BRUIT TRANCHE 1 DECALEE", 1, suite >= 56);
+  relache_tout();
+}
+
 // hauteur : avance de la rampe en 20 ms (882 échantillons à OCT = 0, FNS = 0)
 static void hauteur(void) {
   static const u16 pitch[4] = {0x0000, 0x0800, 0x7800, 0x0200};
@@ -396,6 +489,8 @@ void tests_scsp_tranches(void) {
   dsp_vers_efreg();
   tl_et_sources();
   enveloppe();
+  enveloppe_vitesses();
+  bruit();
   hauteur();
   boucles();
   lfo();

@@ -31,7 +31,7 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 |---|---|---|
 | 2 Commandes système (MSHON, SSHON/OFF, SNDON/OFF, CDON/OFF, SYSRES, CKCHG, NMIREQ, RESENAB/DISA) | fait (attendus du SMPC de MiSTer avec son programme) | MSHON, SYSRES (sans intérêt d'après Francois) |
 | 2.5 Horloge, SETTIME, SETSMEM | fait | |
-| 3 Périphériques, mode SMPC et mode direct | fait pour tout ce que le cœur offre (`rom/manettes.c`, `manettes.sh` : manette, 3D, volant, souris, rien, adaptateur 6 joueurs) | clavier, pistolet : non offerts par le cœur libretro ; retour en plusieurs paquets |
+| 3 Périphériques, mode SMPC et mode direct | fait pour tout ce que le cœur offre (`rom/manettes.c`, `manettes.sh` : manette, 3D, volant, souris, rien, adaptateur 6 joueurs) | clavier, pistolet : non offerts par le cœur libretro. Retour en plusieurs paquets fait (deux adaptateurs de six manettes 3D : 86 octets, 3 paquets, suite et arrêt) |
 
 ## SCU (ST-097)
 
@@ -64,7 +64,7 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 | Fonction | État | Reste |
 |---|---|---|
 | Mémoire du son, minuteries, interruptions, DMA, MIDI sans appareil | fait | |
-| Tranches : enveloppe, TL, LFO, FM, boucles, sources | fait (`rom/scsp_tranche.c`) | toutes les vitesses d'enveloppe (seulement quelques-unes), bruit (SSCTL 1) |
+| Tranches : enveloppe, TL, LFO, FM, boucles, sources | fait (`rom/scsp_tranche.c`) | fait aussi : les 124 vitesses d'enveloppe (AR, D1R, D2R, RR de 1 à 1FH) et le bruit (SSCTL 1) |
 | DSP | fait (banc à part `tests/scsp-dsp`) | |
 | Sorties DISDL, DIPAN, EFSDL, EFPAN, MVOL, DAC 18 bits, entrées EXTS | invisible depuis le SH-2 (sauf EXTS par le DSP : manque) |
 | 68000 | fait (banc à part `tests/m68k`, interruption dans la machine) | |

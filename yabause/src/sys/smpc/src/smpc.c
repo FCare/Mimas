@@ -730,7 +730,11 @@ void SmpcINTBACKEnd(void) {
       SMPCLOG("Intback Abort %d\n", SmpcInternalVars->timing);
       SmpcRegs->SF = 0; //End command without interrupt - not enough time
       SmpcInternalVars->timing = -1;
-      SmpcInternalVars->firstPeri = 0;
+      // collecte en cours : arrêtée (manuel, Mednafen). Après l'état seul (firstPeri = 1), une suite tardive
+      // reste acceptée : Sega Rally répond une image plus tard et attend alors l'interruption des données des
+      // périphériques (l'ancien Kronos la lui donnait par accident). PROVISOIRE : sur la console, la réponse
+      // arrive sans doute avant le retour vertical.
+      if (SmpcInternalVars->firstPeri == 2) SmpcInternalVars->firstPeri = 0;
   }
 }
 
@@ -942,13 +946,15 @@ void FASTCALL SmpcWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
                // Continue
                SMPCLOG("INTBACK Continue\n");
                SmpcInternalVars->port2.offset ^= 1;
+               SmpcRegs->COMREG = 0x10;   // la suite relance l'INTBACK, même après une autre commande
                SmpcSetTiming();
                SmpcRegs->SF = 1;
             }
          }
          return;
       case 0x1F:
-         SmpcInternalVars->firstPeri = 0;   // nouvelle commande : la collecte précédente est abandonnée
+         if ((val & 0x1F) == 0x10)
+            SmpcInternalVars->firstPeri = 0;   // nouvel INTBACK : la collecte précédente est abandonnée
          SmpcSetTiming();
          return;
       case 0x63:

@@ -1049,6 +1049,18 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Écran éteint (6 décembre, demande de Francois) : le rendu Vulkan rend chaque image écran éteint (il figeait la
   dernière) et efface à la couleur de l'écran de fond si BDCLMD (noir sinon). Banc matériel : E ECRAN ETEINT
   BDCLMD 0 et 1 conformes ; jeux de référence identiques.
+- Banc matériel (7 décembre, après-midi, demande de Francois : INTBACK en plusieurs paquets, bruit et
+  vitesses d'enveloppe du SCSP) : INTBACK des périphériques lu paquet par paquet (deux adaptateurs de six
+  manettes 3D : 86 octets en 3 paquets, SR PDL et NPE, suite par bit 7 d'IREG0 inversé, arrêt) ; le SMPC
+  de Kronos ne signalait jamais de données restantes (NPE), recopiait mal la suite et n'acceptait que le
+  bit 7 à 1 : corrigé d'après le manuel et Mednafen (`smpc.c`, flux des deux ports mis bout à bout).
+  `kronos-run --manettes` pose jusqu'à 12 ports (adaptateurs). SCSP : les 124 vitesses d'enveloppe
+  (AR, D1R, D2R, RR de 1 à 1FH) et le bruit (SSCTL 1) contre le modèle de Mednafen, conformes. NTSC 1792
+  conformes sur 1817, PAL 1801 sur 1826 (mêmes 25 écarts qu'avant). PROVISOIRE : après un INTBACK d'état
+  avec PEN interrompu par le retour vertical, une suite tardive est encore acceptée (Sega Rally répond une
+  image plus tard et attend les données des périphériques ; l'ancien Kronos les lui donnait par accident,
+  sans quoi il reste sur un écran gris). Jeux de référence identiques sauf Guardian Heroes (même scène, une
+  ligne de texte décalée de quelques images), empreinte réenregistrée.
 - Banc matériel (7 décembre, matin) : minuteries du SCSP attendues en fenêtre (chargement de TIM au premier
   coup d'horloge, Mednafen et MiSTer) ; durées au FRT rapportées à la norme et à l'horloge (DOTSEL) ; minuterie
   0 et V-Blank OUT selon MiSTer et Mednafen ; K CRAM contre l'oracle (décision de Francois) ; SCSP : LFORE
