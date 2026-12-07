@@ -5,6 +5,9 @@
 #include <SDL3/SDL.h>
 #include <imgui.h>
 
+#include <string>
+#include <vector>
+
 #include "host/libretro_host.h"
 
 namespace kronos {
@@ -24,12 +27,16 @@ class VkDisplay {
   // (MAILBOX, sinon IMMEDIATE, repli FIFO). La chaîne d'images est recréée à la
   // prochaine image si le mode de présentation retenu change.
   void set_no_vsync(bool on);
+  // Réglage « presentation » (auto, fifo, mailbox, immediate), fréquence de l'écran de la
+  // fenêtre et cadence de l'émulation (voir pick_present_mode dans vk_display.cpp).
+  void set_presentation(const std::string& pref, double display_hz, double emu_fps);
   // Nom du mode de présentation en service (pour l'affichage des images par seconde).
   const char* present_mode_name() const;
   // Capture de la dernière image rendue dans la fenêtre (RVB, de haut en bas).
   bool capture(std::vector<uint8_t>* rgb, int* w, int* h);
 
  private:
+  void update_present_mode();
   struct Impl;
   Impl* impl_ = nullptr;
 };

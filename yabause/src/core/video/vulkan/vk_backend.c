@@ -372,7 +372,7 @@ static VkPipeline make_graphics(const KvkGraphicsDesc* d) {
   gpi.layout = d->layout;
   gpi.renderPass = d->pass;
   VkPipeline p = VK_NULL_HANDLE;
-  vkCreateGraphicsPipelines(g_vk.device, VK_NULL_HANDLE, 1, &gpi, NULL, &p);
+  if (vkCreateGraphicsPipelines(g_vk.device, g_vk.pcache, 1, &gpi, NULL, &p) == VK_SUCCESS) kvk_pipeline_created();
   return p;
 }
 
@@ -1075,6 +1075,14 @@ int YglInit(int width, int height, unsigned int depth) {
     return -1;
   }
   vdp1_ensure();
+  /* Pipelines de chaque image créés dès maintenant plutôt qu'à la première image (Khronos,
+     « Pipeline Management ») ; ceux du VDP1 viennent du cache sur disque à leur premier lot. */
+  {
+    extern void vknbg_prechauffer(unsigned nframes);
+    if (vk_compo_exacte()) cx_init();
+    vknbg_prechauffer(R.nframes);
+    kvk_pipeline_cache_save();
+  }
   YuiMsg("[vulkan] rendu Vulkan prêt\n");
   return 0;
 }
@@ -1182,24 +1190,41 @@ void YglSetPerlineBuf(u32* pbuf) { (void)pbuf; }
 
 /* Transfert d'une zone du tampon de l'image vers une image de données, qui
    repasse ensuite en lecture. Le contenu précédent est jeté (tout est réécrit). */
+/* Copie des rangées 0 à rows - 1 d'une image de données (l'image est en TRANSFER_DST_OPTIMAL). */
 static void upload_image(VkCommandBuffer cmd, VkBuffer buf, VkDeviceSize offset, KvkImage* img, uint32_t rows) {
-  kvk_image_barrier(cmd, img->image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-                    VK_PIPELINE_STAGE_TRANSFER_BIT);
   if (rows > img->height) rows = img->height;
-  if (rows > 0) {
-    VkBufferImageCopy region = {0};
-    region.bufferOffset = offset;
-    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    region.imageSubresource.layerCount = 1;
-    region.imageExtent.width = img->width;
-    region.imageExtent.height = rows;
-    region.imageExtent.depth = 1;
-    vkCmdCopyBufferToImage(cmd, buf, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+  if (rows == 0) return;
+  VkBufferImageCopy region = {0};
+  region.bufferOffset = offset;
+  region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+  region.imageSubresource.layerCount = 1;
+  region.imageExtent.width = img->width;
+  region.imageExtent.height = rows;
+  region.imageExtent.depth = 1;
+  vkCmdCopyBufferToImage(cmd, buf, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+}
+
+/* Changement de disposition de plusieurs images de données en une seule barrière (AMD, « Vulkan
+   barriers explained » : regrouper les barrières). */
+static void data_barriers(VkCommandBuffer cmd, KvkImage* const* imgs, int n, const VkImageLayout* from, VkImageLayout to,
+                          VkAccessFlags src_access, VkAccessFlags dst_access, VkPipelineStageFlags src_stage,
+                          VkPipelineStageFlags dst_stage) {
+  VkImageMemoryBarrier b[8];
+  for (int i = 0; i < n; ++i) {
+    VkImageMemoryBarrier x = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    x.oldLayout = from[i];
+    x.newLayout = to;
+    x.srcAccessMask = from[i] == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : src_access;
+    x.dstAccessMask = dst_access;
+    x.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    x.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    x.image = imgs[i]->image;
+    x.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    x.subresourceRange.levelCount = 1;
+    x.subresourceRange.layerCount = 1;
+    b[i] = x;
   }
-  kvk_image_barrier(cmd, img->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, NULL, 0, NULL, (uint32_t)n, b);
 }
 
 static u32 pack_color(const float* c) {
@@ -1253,6 +1278,14 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs) {
   } else
   for (unsigned y = 0; y < R.out_h && y < 1024; ++y)
     back[y] = (varVdp2Regs->BKTAU & 0x8000) ? _Ygl->backcolor_buf[y < 512 ? y : 511] : last;
+  /* une barrière avant les copies, une après (au lieu de deux par image) ; l'image de fond est
+     neuve après un changement de taille : pas d'état connu */
+  KvkImage* const imgs[8] = {&R.reg, &R.win[0], &R.win[1], &R.cram, &R.cmap, &R.perline, &R.lncl, &R.back};
+  const VkImageLayout ro = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, dst = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  const VkImageLayout from[8] = {ro, ro, ro, ro, ro, ro, ro, VK_IMAGE_LAYOUT_UNDEFINED};
+  const VkImageLayout from_dst[8] = {dst, dst, dst, dst, dst, dst, dst, dst};
+  data_barriers(cmd, imgs, 8, from, dst, VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
   upload_image(cmd, buf, UP_REG, &R.reg, 512);
   upload_image(cmd, buf, UP_WIN0, &R.win[0], 1);
   upload_image(cmd, buf, UP_WIN1, &R.win[1], 1);
@@ -1260,9 +1293,6 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs) {
   upload_image(cmd, buf, UP_CMAP, &R.cmap, 2);
   upload_image(cmd, buf, UP_PERLINE, &R.perline, 8);
   upload_image(cmd, buf, UP_LNCL, &R.lncl, 1);
-  /* l'image de fond est neuve après un changement de taille : pas d'état connu */
-  kvk_image_barrier(cmd, R.back.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                    0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
   VkBufferImageCopy region = {0};
   region.bufferOffset = UP_BACK;
   region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -1271,9 +1301,8 @@ static void upload_frame(VkCommandBuffer cmd, KvkFrame* fr, Vdp2* varVdp2Regs) {
   region.imageExtent.height = R.back.height;
   region.imageExtent.depth = 1;
   vkCmdCopyBufferToImage(cmd, buf, R.back.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-  kvk_image_barrier(cmd, R.back.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+  data_barriers(cmd, imgs, 8, from_dst, ro, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 }
 
 
@@ -1470,6 +1499,9 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   vkBeginCommandBuffer(cmd, &bi);
   static KvkGpuTimer frame_timer[KVK_MAX_FRAMES];
   kvk_timer_begin(&frame_timer[fr - R.frame], cmd, 0);
+  static KvkMarks frame_marks[KVK_MAX_FRAMES];
+  static const char* const frame_passes[] = {"données par ligne", "plans NBG et RBG", "composition", "sortie", NULL, NULL, NULL};
+  kvk_marks_begin(&frame_marks[fr - R.frame], cmd, "image", frame_passes);
   {
     /* écritures du VDP1 (calcul, transferts) visibles de la composition */
     VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
@@ -1504,6 +1536,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   /* composition exacte : aussi affichage coupé (le fond si BDCLMD, MiSTer et Mednafen ; l'ancienne rendait du noir) */
   if ((varVdp2Regs->TVMD & 0x8000) != 0 || vk_compo_exacte()) {
     upload_frame(cmd, fr, varVdp2Regs);
+    kvk_mark(&frame_marks[fr - R.frame], cmd, 1);
     rt3 = rnd_now();
 
     int drawScreen[enBGMAX] = {0};
@@ -1512,6 +1545,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                        R.layer[NBG0].width, R.layer[NBG0].height, R.layer_gen, R.cram.view, R.cmap.view, R.sampler,
                        {R.layer[RBG0].view, R.layer[RBG1].view}, R.layer[RBG0].width, R.layer[RBG0].height};
     const int nbg_mask = vknbg_render(cmd, (unsigned)(fr - R.frame), R.nframes, &nt);
+    kvk_mark(&frame_marks[fr - R.frame], cmd, 2);
     if (nbg_mask >= 0) {
       /* couleur de ligne tirée des coefficients (KTCTL, KLCE) : 1 = RBG0, 2 = RBG1 */
       const Vdp2* r1 = &Vdp2Lines[1];
@@ -1628,6 +1662,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   }
+  kvk_mark(&frame_marks[fr - R.frame], cmd, 3);
   /* Sortie (YglBlitFramebuffer) : agrandissement hq4x / xBRZ éventuel, puis filtre. */
   {
     static int last_aa = -1, last_up = -1;
@@ -1697,6 +1732,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   g_compose_numero++;
   if (vk_oracle_actif() && vk_oracle_veut(g_compose_numero) && R.out.image)
     ox_enregistrer(cmd, (unsigned)(fr - R.frame), g_compose_numero);
+  kvk_mark(&frame_marks[fr - R.frame], cmd, 4);
   kvk_timer_end(&frame_timer[fr - R.frame], cmd);
   vkEndCommandBuffer(cmd);
 
@@ -1721,14 +1757,19 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
 /* VDP1 : tampons d'image (yglcs.c, commongl.c) ; le tracé est dans vk_vdp1.c */
 /* ------------------------------------------------------------------------- */
 
-static u32 g_vdp1_write[2][512 * 256];   /* tampon écrit par le processeur (vdp1AccessTex) */
+static u32 g_vdp1_write[2][0x40000];   /* tampon écrit par le processeur (vdp1AccessTex) : un point par entrée, index = adresse (mots en 16 bits, octets en 8 bits) */
 static unsigned g_vdp1_w, g_vdp1_h;
 
 /* vdp1_compute_init quand la taille du tampon VDP1 change. */
 static void vdp1_ensure(void) {
   vk_vdp1_sync();  /* tracé VDP1 du fil VDP1 terminé */
   if (!R.ready) return;
-  if (vk1_ready() && g_vdp1_w == (unsigned)_Ygl->vdp1width && g_vdp1_h == (unsigned)_Ygl->vdp1height) return;
+  extern void vk1_taille_alloc(int w, int h, int* aw, int* ah);
+  int aw, ah, gw, gh;
+  vk1_taille_alloc(_Ygl->vdp1width, _Ygl->vdp1height, &aw, &ah);
+  vk1_taille_alloc((int)g_vdp1_w, (int)g_vdp1_h, &gw, &gh);
+  /* tampons recréés seulement si leur taille réelle change (pas au changement de mode de TVMR) */
+  if (vk1_ready() && g_vdp1_w && aw == gw && ah == gh) { g_vdp1_w = (unsigned)_Ygl->vdp1width; g_vdp1_h = (unsigned)_Ygl->vdp1height; return; }
   vdp1_compute_init(_Ygl->vdp1width, _Ygl->vdp1height, _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f);
   g_vdp1_w = (unsigned)_Ygl->vdp1width;
   g_vdp1_h = (unsigned)_Ygl->vdp1height;
@@ -1819,7 +1860,7 @@ void clearVDP1Framebuffer(int frame) {
   _Ygl->vdp1fb_read_buf[frame] = NULL;
   if (_Ygl->FBDirty[frame] != 0) {
     u32* buf = getVDP1WriteFramebuffer(frame);
-    memset(buf, 0, 512 * 256 * 4);
+    memset(buf, 0, sizeof(g_vdp1_write[0]));
     updateVdp1DrawingFBMem(frame);
     _Ygl->FBDirty[frame] = 0;
   }

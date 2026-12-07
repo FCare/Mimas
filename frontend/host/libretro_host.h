@@ -93,9 +93,18 @@ class LibretroHost {
   // pour la manette 3D, RETRO_DEVICE_NONE). Peut changer en cours de jeu.
   void set_port_device(unsigned port, unsigned device);
   void set_audio_sink(AudioSink sink) { audio_ = std::move(sink); }
+  // Sondage des manettes demandé par le cœur (début de retro_run, INTBACK du SMPC, lecture
+  // directe des ports) : le frontal peut y relire ses manettes et rappeler set_buttons, pour que
+  // le jeu voie l'état du moment et non celui du début de l'image. Sans rappel, l'état reste
+  // celui donné avant retro_run (kronos-run).
+  void set_input_poll(std::function<void()> poll) { input_poll_ = std::move(poll); }
   // Options du cœur (clé -> valeur), lues par le cœur au chargement et sur changement.
   void set_option(const std::string& key, const std::string& value);
   bool quiet = false;
+  // Mesure de latence (interface autonome, KRONOS_LATENCE) : appelés pendant retro_run quand le
+  // cœur lit l'état d'un port et quand il rend son image. Nuls d'ordinaire.
+  static inline void (*hook_input_read)(uint16_t buttons) = nullptr;  // boutons des deux ports
+  static inline void (*hook_video)() = nullptr;
 
  private:
   static bool environ_cb(unsigned cmd, void* data);
@@ -137,6 +146,7 @@ class LibretroHost {
   // pose pas (~0u)
   unsigned port_device_[12] = {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
   AudioSink audio_;
+  std::function<void()> input_poll_;
   WavWriter wav_;   // KRONOS_WAV=fichier.wav : copie de toute la sortie son
   std::map<std::string, std::string> options_;
 

@@ -28,6 +28,10 @@ Dernière mise à jour : 4 décembre 2026.
   arrêter), Affichage (plein écran, échelle entière, images par seconde), Réglages (BIOS,
   cœur), glisser-déposer d'un disque, clavier et manettes, son par flux SDL. Réglages dans
   `~/.config/kronos/kronos.ini` ; le BIOS est lié (pas copié) dans `~/.config/kronos/system`.
+  Latence d'entrée mesurée le 7 décembre 2026 (`docs/modernisation/LATENCE.md`, outil
+  `KRONOS_LATENCE`) : 1,6 à 2,4 images de plus que la console en MAILBOX, machine calme (estimé).
+  Sondage tardif des manettes (à chaque INTBACK) et réglage `presentation` (auto = FIFO sur écran
+  au moins 1,5 fois plus rapide que l'émulation), branche `latence-manettes`.
   Vérifié sur Sega Rally (capture après 1500 images).
   - **Manettes** (`frontend/app/input.{h,cpp}`, fenêtre `input_ui.cpp`, 5 décembre 2026) :
     manettes reconnues par l'API gamepad de SDL, branchées et débranchées à chaud (message dans
@@ -854,6 +858,14 @@ sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-j
   d'images refaite à chaque changement de taille (Wayland ne le signale pas toujours) : le jeu ne
   sort plus de la fenêtre. Test : `kronos --resize-at N LxH --capture M f.ppm`, avec un
   `XDG_CONFIG_HOME` à part.
+
+## Bonnes pratiques Vulkan (branche `vulkan-pratiques`, 7 décembre 2026, fusionnée)
+
+Cache des programmes sur disque (`<sauvegardes>/kronos/vulkan`, `KRONOS_VK_CACHE_DIR`,
+`KRONOS_VK_CACHE=0`), horodatages GPU par passe (`KRONOS_TIMING`), barrières regroupées des données
+par ligne, plans NBG et RBG tracés en une seule passe par image (VRAM versionnée). Images identiques :
+36 jeux, huit jeux de référence, banc matériel NTSC et PAL. Plans GPU : −60 à −70 %, pics de 72 ms
+ramenés à 1,4 ms (Sega Rally). Détail et pistes écartées : `VULKAN.md`, « Bonnes pratiques Vulkan ».
 
 ## En cours
 

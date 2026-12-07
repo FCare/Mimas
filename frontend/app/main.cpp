@@ -17,6 +17,7 @@
 
 #include "app/input.h"
 #include "app/input_ui.h"
+#include "app/latence.h"
 #include "app/settings.h"
 #include "app/vk_display.h"
 #include "host/libretro_host.h"
@@ -109,6 +110,7 @@ struct App {
     host->set_directories(system_dir, kronos::Settings::config_dir());
     apply_video_options();
     apply_peripherals();
+    host->set_input_poll([this] { late_poll(); });
     host->set_audio_sink([this](const int16_t* data, size_t frames) {
       // Au-delà de 0,15 s en attente, on jette : la latence ne doit pas grandir.
       if (SDL_GetAudioStreamQueued(audio) < static_cast<int>(44100 * 4 * 0.15))
@@ -252,13 +254,31 @@ struct App {
 
   // État des deux ports, lu juste avant chaque image émulée. Le clavier ne joue pas
   // pendant qu'une fenêtre de l'interface a la saisie.
-  void feed_input() {
+  uint16_t feed_input() {
     const bool keyboard = !ImGui::GetIO().WantCaptureKeyboard;
+    uint16_t any = 0;  // boutons des deux ports (mesure de latence)
     for (unsigned p = 0; p < 2; ++p) {
       const kronos::PortState st = input.state(p, keyboard);
       host->set_buttons(p, st.buttons);
       host->set_analog(p, st.x, st.y, st.l, st.r);
+      any |= st.buttons;
     }
+    return any;
+  }
+
+  // Sondage tardif : le cœur demande l'état des manettes au début de retro_run, puis à chaque
+  // INTBACK du SMPC ou lecture directe d'un port. On relit alors SDL (événements gardés pour le
+  // prochain tour de boucle) pour que le jeu voie l'appui du moment et non celui du début de
+  // l'image : jusqu'à ~6 ms de gagnés selon l'endroit de l'INTBACK (docs/modernisation/LATENCE.md).
+  // Lectures directes en rafale : SDL n'est repompé qu'une fois par demi-milliseconde.
+  uint64_t last_poll_ns = 0;
+  void late_poll() {
+    if (!host || !SDL_IsMainThread()) return;
+    const uint64_t now = SDL_GetTicksNS();
+    if (now - last_poll_ns < 500000) return;
+    last_poll_ns = now;
+    SDL_PumpEvents();
+    feed_input();
   }
 
   // Fait avancer l'émulation au rythme du cœur (59,94 ou 50 images par seconde),
@@ -273,8 +293,10 @@ struct App {
     accumulator = no_vsync() ? frame : std::min(accumulator + dt, frame * 4);
     unsigned run = 0;
     while (accumulator >= frame && run < 3) {
-      feed_input();
+      const uint16_t buttons = feed_input();
+      if (kronos::latence::actif()) kronos::latence::debut_image(buttons);
       host->run_frame();
+      if (kronos::latence::actif()) kronos::latence::fin_image();
       accumulator -= frame;
       ++run;
       ++frames_counted;
@@ -410,6 +432,17 @@ struct App {
         accumulator = 0.0;
         last_ticks = SDL_GetTicksNS();
         update_title();
+      }
+      if (ImGui::BeginMenu("Présentation", !no_vsync())) {
+        static const char* const modes[][2] = {{"auto", "Automatique (FIFO sur écran rapide)"},
+                                               {"fifo", "FIFO"},
+                                               {"mailbox", "MAILBOX"},
+                                               {"immediate", "IMMEDIATE"}};
+        for (const auto& m : modes)
+          if (ImGui::MenuItem(m[1], nullptr, settings.presentation == m[0])) settings.presentation = m[0], settings.save();
+        ImGui::Separator();
+        ImGui::TextDisabled("En service : %s", vk->present_mode_name());
+        ImGui::EndMenu();
       }
       ImGui::Separator();
       filter_menu();
@@ -567,6 +600,11 @@ int main(int argc, char** argv) {
     return 1;
   }
   trace("SDL initialisée");
+  kronos::latence::demarrer();
+  if (kronos::latence::actif()) {
+    kronos::LibretroHost::hook_input_read = kronos::latence::lecture_entree;
+    kronos::LibretroHost::hook_video = kronos::latence::image_rendue;
+  }
   app.window = SDL_CreateWindow("Kronos", app.settings.window_w, app.settings.window_h,
                                 SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE |
                                     SDL_WINDOW_HIGH_PIXEL_DENSITY);
@@ -615,6 +653,7 @@ int main(int argc, char** argv) {
   if (std::getenv("KRONOS_TRACE") && loops % 120 == 0) std::fprintf(stderr, "[interface] boucle %u, images %u\n", loops, app.total_frames);
     SDL_Event e;
     while (SDL_PollEvent(&e)) app.handle_event(e);
+    if (kronos::latence::actif()) kronos::latence::debut_boucle(0);
     app.poll_dialog();
 
     if (resize_at && app.total_frames >= resize_at && resize_w > 0 && resize_h > 0) {
@@ -623,6 +662,11 @@ int main(int argc, char** argv) {
       resize_at = 0;
     }
     app.vk->set_no_vsync(app.no_vsync());
+    {
+      const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(app.window));
+      const double emu_fps = app.host && app.host->game_loaded() && app.host->av_info().timing.fps > 1 ? app.host->av_info().timing.fps : 60.0;
+      app.vk->set_presentation(app.settings.presentation, mode ? mode->refresh_rate : 0.0, emu_fps);
+    }
     app.vk->new_frame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -660,6 +704,7 @@ int main(int argc, char** argv) {
   }
 
   app.stop_game();
+  kronos::latence::arreter();
   app.settings.save();
   app.input.shutdown();
   ImGui_ImplSDL3_Shutdown();
