@@ -216,8 +216,8 @@ static void effacement_vblank(void) {
     FBCR_ = 3;                                         // effacement puis changement (juste après VBLANK-IN)
     while (REG16(0x25F80004) & 8) {}                   // changement fait à la fin de ce retour vertical
     TVMR_ = 0;                                         // VBE remis à 0 après VBLANK-OUT
-    while ((REG16(0x25F8000A) & 0x3FF) < 16) { (void)REG16(0x25F80002); }   // quelques lignes après le changement
-    // premier mot relu par le processeur après le changement : déjà effacé (Kronos rendait parfois l'ancien)
+    do { (void)REG16(0x25F80002); } while ((REG16(0x25F8000A) & 0x3FF) < 16);   // EXTEN fige VCNT : quelques lignes après le changement
+    // premier mot relu par le processeur après le changement : déjà effacé
     { u16 m0 = REG16(TAMPON); if (k) bm_verifie("EFFACEMENT VBE PREMIER MOT LU", 0x1234, m0); }
     for (n = 0, i = 0; i < 512 * 256; i++) n += REG16(TAMPON + i * 2) == 0x1234;
     if (!k) { bm_releve("EFFACEMENT VBE 512 X 256", n); bm_releve("EFFACEMENT VBE BUDGET MANUEL", budget < zone ? budget : zone); }
