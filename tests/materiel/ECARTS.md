@@ -1059,3 +1059,13 @@ que la précédente était exécutée d'un coup, avant que son temps de tracé s
 moitié de la liste) ; il ne passe maintenant que quand le VDP1 peut commencer la commande. Jeux de référence
 identiques. Reste : « D POLYGONES DEMI TRANSP » 17 % trop rapide (durée estimée de la demi-transparence dans
 le tracé exact ; transmis au fil vdp1-exact).
+
+### Bloc CD : piste audio, longueur de secteur ; VDP2 : HBLANK (7 décembre)
+
+- Le disque de test a une piste 3 audio (150 secteurs, niveau constant) : pendant sa lecture, l'entrée
+  EXTS du SCSP porte les échantillons du disque (conforme). Table des matières mise à jour.
+- Set Sector Length vaut maintenant au transfert : un secteur rangé dans une autre longueur est relu sur le
+  disque par son FAD et reconverti (`cs2.c`, Cs2ApplyGetSectLen). Tranche CD : 84 conformes sur 84.
+- VDP2 (`rom/registres.c`) : durée de ligne au FRT conforme ; HBLANK trop long dans Kronos (69 tics au lieu de
+  53 ; HCNT à la fin de HBLANK : point 46 au lieu de 2) : Kronos efface HBLANK au début de sa ligne (point 32)
+  au lieu du point 2. Transmis au fil du bus (boucle des lignes).

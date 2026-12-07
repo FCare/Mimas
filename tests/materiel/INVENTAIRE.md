@@ -16,14 +16,14 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 | 3.4 Maître et esclave | fait (`rom/esclave.c`) | |
 | 4 Exceptions : remises à zéro, erreurs d'adresse, interruptions, TRAPA, instructions illégales et en créneau | partiel (interruptions ; le reste dans `tests/sh2` pour les instructions) | erreurs d'adresse et instructions illégales vues de la machine entière |
 | 5 INTC : IPRA, IPRB, VCRA à VCRD, VCRWDT, ICR, NMI | partiel (diviseur, FRT, NMI par le SMPC) | VCRWDT, ICR (front de NMI, mode vecteur), DMAC et SCI comme sources |
-| 6 UBC (points d'arrêt) | manque | BARA/BARB, masques, cycles, interruption de niveau 15 |
+| 6 UBC (points d'arrêt) | hors du banc (décision de Francois) | |
 | 7 BSC (contrôleur de bus) | partiel (BCR1 MASTER) | relecture de BCR1/BCR2/WCR/MCR/RTCSR (valeurs du BIOS), rafraîchissement |
 | 8 Cache | fait (`rom/cache.c`) | coût d'un défaut (sans attendu) |
 | 9 DMAC | partiel (mémoire à mémoire, SCI) | modes d'adressage, tailles, DREQ externe, deux canaux en priorité, interruptions de fin |
 | 10 Diviseur | fait | |
-| 11 FRT | partiel (comparaison A, capture par MINIT et SINIT) | comparaison B, remise à zéro sur comparaison, débordement, sortie FTOA/FTOB |
-| 12 WDT | partiel (minuterie d'intervalle) | mode chien de garde (remise à zéro interne), drapeau WOVF |
-| 13 SCI | partiel (déclenchement du DMAC) | registres, débit, émission et réception internes, drapeaux, interruptions |
+| 11 FRT | fait (comparaisons A et B, CCLRA, débordement, capture) | |
+| 12 WDT | fait (intervalle, chien de garde : WOVF) | remise à zéro par RSTE |
+| 13 SCI | hors du banc (décision de Francois) | |
 
 ## SMPC (ST-169)
 
@@ -31,7 +31,7 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 |---|---|---|
 | 2 Commandes système (MSHON, SSHON/OFF, SNDON/OFF, CDON/OFF, SYSRES, CKCHG, NMIREQ, RESENAB/DISA) | fait (attendus du SMPC de MiSTer avec son programme) | MSHON, SYSRES (sans intérêt d'après Francois) |
 | 2.5 Horloge, SETTIME, SETSMEM | fait | |
-| 3 Périphériques, mode SMPC et mode direct | partiel : manette standard seule | manette analogique, souris, multitap, clavier, pistolet (verrou externe), « pas de périphérique », retour en plusieurs paquets (CONTINUE/BREAK), bit de port 6 broches |
+| 3 Périphériques, mode SMPC et mode direct | fait pour tout ce que le cœur offre (`rom/manettes.c`, `manettes.sh` : manette, 3D, volant, souris, rien, adaptateur 6 joueurs) | clavier, pistolet : non offerts par le cœur libretro ; retour en plusieurs paquets |
 
 ## SCU (ST-097)
 
@@ -47,8 +47,8 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 
 | Fonction | État | Reste |
 |---|---|---|
-| Mémoire sauvegardée interne (32 Ko, octets impairs en 180000H) | manque | lecture et écriture, octets pairs |
-| Cartouches (sauvegarde, extension de RAM 1 ou 4 Mo, identifiant en 24FFFFFFH) | manque | dépend de la cartouche branchée par kronos-run |
+| Mémoire sauvegardée interne (32 Ko, octets impairs en 180000H) | fait (`rom/sauvegarde.c`, accès directs et bibliothèque du BIOS, persistance) | |
+| Cartouches (sauvegarde, extension de RAM 1 ou 4 Mo, identifiant en 24FFFFFFH) | fait (`rom/cartouche.c`, `CARTOUCHE=` pour lancer.sh) | |
 
 ## Bloc CD (ST-038)
 
@@ -57,7 +57,7 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 | 00-03, 06, 10, 11, 30, 40-48, 50, 51, 61, 63, 65, 66, 70, 73-75 | fait (`rom/cd.c`) |
 | 04 Initialize, 05 Open Tray, 12 Scan, 20 Get Subcode Q/RW, 31 et 32 (connexion, dernière destination), 52 à 56 (taille, informations de secteur, recherche de FAD), 60 Set Sector Length, 62 Delete Sector Data, 64 Put Sector Data, 67 Get Copy Error, 71 Read Directory, 72 Get File System Scope, E0 à E2 (authentification) | manque |
 | 9x carte MPEG | invisible sans la carte |
-| Lecture de pistes audio vers le SCSP | manque |
+| Lecture de pistes audio vers le SCSP | fait (piste 3 audio, entrée EXTS) |
 
 ## SCSP (ST-077)
 

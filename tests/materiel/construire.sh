@@ -83,7 +83,13 @@ for i in range(8):
     out += sec
 open(sys.argv[1], "wb").write(out)
 PY
+# Piste 3 : 150 secteurs audio (2 s) d'un niveau constant, gauche 1234H, droite 5678H (16 bits petit-boutiste,
+# comme les pistes audio des images BIN), pour la lecture des pistes audio vers le SCSP (EXTS, rom/cd.c)
+python3 - "$sortie/piste3.bin" <<'PY'
+import sys
+open(sys.argv[1], "wb").write((b"\x34\x12\x78\x56" * 588) * 150)
+PY
 for d in banc banc-pal; do
-  printf 'FILE "%s.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\nFILE "piste2.bin" BINARY\n  TRACK 02 MODE2/2352\n    INDEX 01 00:00:00\n' "$d" > "$sortie/$d.cue"
+  printf 'FILE "%s.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\nFILE "piste2.bin" BINARY\n  TRACK 02 MODE2/2352\n    INDEX 01 00:00:00\nFILE "piste3.bin" BINARY\n  TRACK 03 AUDIO\n    INDEX 01 00:00:00\n' "$d" > "$sortie/$d.cue"
 done
 echo "Disque de test : $sortie/banc.iso ($(stat -c %s "$sortie/cd/0BANC.BIN") octets de programme)"

@@ -20,7 +20,8 @@ static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
 #define CMOK   0x0001
 #define DRDY   0x0002
 #define PISTE2 (150u + 4096u)          // piste 2 : 8 secteurs en mode 2 (construire.sh)
-#define FIN_DISQUE (PISTE2 + 8u)
+#define PISTE3 (PISTE2 + 8u)           // piste 3 : 150 secteurs audio (construire.sh)
+#define FIN_DISQUE (PISTE3 + 150u)
 
 static u16 r[4];
 
@@ -89,13 +90,24 @@ static u32 mednafen_us(int delta) {
 // Commandes restantes (ST-038), formats de réponse de Mednafen (cdb.cpp)
 static void autres_commandes(void) {
   u32 i, k, egaux;
+  // piste audio (03) vers le SCSP : pendant la lecture, l'entrée externe EXTS0/EXTS1 du SCSP (100EE0H, relue
+  // par le SH-2 comme dans Mednafen) porte les échantillons du disque, gauche 1234H, droite 5678H
+  bm_ref("CD AUDIO EXTS");
+  commande((u16)(0x1080 | (PISTE3 >> 16)), (u16)PISTE3, 0x0080, 0x0096);
+  for (i = 0; i < 20; i++) attente_vblank();
+  { u32 g = REG16(0x25B00EE0), d = REG16(0x25B00EE2);
+    bm_verifie("CD AUDIO : EXTS GAUCHE", 0x1234, g);
+    bm_verifie("CD AUDIO : EXTS DROITE", 0x5678, d); }
+  commande(0x0000, 0, 0, 0);
+  bm_verifie("CD AUDIO : ETAT LECTURE", 0x03, (r[0] >> 8) & 0x0F);
+  commande(0x11FF, 0xFFFF, 0xFFFF, 0xFFFF);
   // Get Subcode Q/RW (20H) : 5 mots pour Q, 12 pour RW, transfert ouvert ; Q commence par CTRL/ADR et le
-  // numéro de piste (la tête est sur la piste de données 1 après la dernière recherche : 41H, 01H)
+  // numéro de piste (la tête est restée sur la piste audio 3 après sa lecture : 01H, 03H)
   bm_ref("CD ST-038 20");
   commande(0x2000, 0, 0, 0);
   bm_verifie("CD SOUS-CODE Q : MOTS", 5, r[1]);
   for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
-  { u16 q0 = DONNEE16; for (k = 1; k < 5; k++) (void)DONNEE16; bm_verifie("CD SOUS-CODE Q : CTRL ET PISTE", 0x4101, q0); }
+  { u16 q0 = DONNEE16; for (k = 1; k < 5; k++) (void)DONNEE16; bm_verifie("CD SOUS-CODE Q : CTRL ET PISTE", 0x0103, q0); }
   commande(0x0600, 0, 0, 0);
   commande(0x2001, 0, 0, 0);
   bm_verifie("CD SOUS-CODE RW : MOTS", 12, r[1]);
@@ -173,11 +185,12 @@ void tests_cd(void) {
   commande(0x0600, 0, 0, 0);
   bm_verifie("CD TOC PISTE 1", 0x41000096, toc[0]);
   bm_verifie("CD TOC PISTE 2", 0x41000000 | PISTE2, toc[1]);
-  bm_verifie("CD TOC PISTE 3 ABSENTE", 0xFFFFFFFF, toc[2]);
+  bm_verifie("CD TOC PISTE 3 AUDIO", 0x01000000 | PISTE3, toc[2]);
+  bm_verifie("CD TOC PISTE 4 ABSENTE", 0xFFFFFFFF, toc[3]);
   bm_verifie("CD TOC PISTE 99 ABSENTE", 0xFFFFFFFF, toc[98]);
   bm_verifie("CD TOC A0 PREMIERE PISTE", 0x41010000, toc[99]);
-  bm_verifie("CD TOC A1 DERNIERE PISTE", 0x41020000, toc[100]);
-  bm_verifie("CD TOC A2 FIN DU DISQUE", 0x41000000 | FIN_DISQUE, toc[101]);
+  bm_verifie("CD TOC A1 DERNIERE PISTE", 0x01030000, toc[100]);
+  bm_verifie("CD TOC A2 FIN DU DISQUE", 0x01000000 | FIN_DISQUE, toc[101]);   // contrôle de la dernière piste (audio)
   bm_verifie("CD FIN TRANSFERT MOTS", 0x00CC, ((u32)(r[0] & 0xFF) << 16) | r[1]);
   // la même table lue en 32 bits (25818000H) : Mednafen sert la même file d'attente
   commande(0x0200, 0, 0, 0);
@@ -185,7 +198,7 @@ void tests_cd(void) {
   for (i = 0; i < 102; i++) toc[i] = DONNEE;
   commande(0x0600, 0, 0, 0);
   bm_verifie("CD TOC EN 32 BITS PISTE 1", 0x41000096, toc[0]);
-  bm_verifie("CD TOC EN 32 BITS FIN", 0x41000000 | FIN_DISQUE, toc[101]);
+  bm_verifie("CD TOC EN 32 BITS FIN", 0x01000000 | FIN_DISQUE, toc[101]);
   // lecture de secteurs : zone système (FAD 150, « SEGA SEGASATURN ») et descripteur de volume ISO 9660
   // (FAD 166 : type 1, « CD001 », nom du volume BANC_MATERIEL)
   {
@@ -379,7 +392,7 @@ void tests_cd(void) {
   // temps de recherche, départ du FAD 150
   {
     static const struct { const char *nom; u32 de, vers; } c[] = {
-      {"CD RECHERCHE +10", 150, 160}, {"CD RECHERCHE +4096", 150, FIN_DISQUE - 8}, {"CD RECHERCHE -4096", FIN_DISQUE - 8, 150},
+      {"CD RECHERCHE +10", 150, 160}, {"CD RECHERCHE +4096", 150, PISTE2}, {"CD RECHERCHE -4096", PISTE2, 150},
     };
     u32 k, us, att, marge;
     TCR_ = 0;

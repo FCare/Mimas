@@ -2503,6 +2503,30 @@ static INLINE void CalcSectorOffsetNumber(u32 bufno, u32 *sectoffset, u32 *sectn
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Longueur de secteur appliquée au transfert (Mednafen, cdb.cpp : les secteurs sont gardés bruts et
+   convertis selon GetSecLen à la lecture) : Kronos les convertit au remplissage ; un secteur rangé dans une
+   autre longueur que celle demandée maintenant est relu sur le disque par son FAD et reconverti (banc
+   matériel, CD SECTEUR 2352). Les secteurs écrits par Put Sector Data (FAD < 150) restent tels quels. */
+static void Cs2ApplyGetSectLen(partition_struct *p, u32 offs, u32 num) {
+   u32 i;
+   static u8 brut[2448];   /* ReadSectorFAD écrit le secteur et son sous-code (workblock : 2448) */
+   for (i = offs; i < offs + num && i < p->numblocks; i++) {
+      block_struct *b = p->block[i];
+      s32 taille = Cs2Area->getsectsize;
+      if (b == NULL || b->size == taille || b->FAD < 150) continue;
+      if (!Cs2Area->cdi->ReadSectorFAD(b->FAD, brut)) continue;
+      switch (taille) {
+         case 2048: memcpy(b->data, brut + (brut[0xF] == 0x02 ? 24 : 16), 2048); break;
+         case 2336: memcpy(b->data, brut + 16, 2336); break;
+         case 2340: memcpy(b->data, brut + 12, 2340); break;
+         case 2352: memcpy(b->data, brut, 2352); break;
+         default: continue;
+      }
+      p->size += taille - b->size;
+      b->size = taille;
+   }
+}
+
 void Cs2GetSectorData(void)
 {
    u32 gsdsectoffset;
@@ -2532,6 +2556,7 @@ void Cs2GetSectorData(void)
    }
 
    CalcSectorOffsetNumber(gsdbufno, &gsdsectoffset, &gsdsectnum);
+   Cs2ApplyGetSectLen(Cs2Area->partition + gsdbufno, gsdsectoffset, gsdsectnum);
 
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
@@ -2632,6 +2657,7 @@ void Cs2GetThenDeleteSectorData(void)
    }
 
    CalcSectorOffsetNumber(gtdsdbufno, &gtdsdsectoffset, &gtdsdsectnum);
+   Cs2ApplyGetSectLen(Cs2Area->partition + gtdsdbufno, gtdsdsectoffset, gtdsdsectnum);
 
    // Setup Data Transfer
    Cs2Area->cdwnum = 0;
