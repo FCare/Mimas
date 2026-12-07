@@ -21,6 +21,9 @@ struct Settings {
   // Sans synchro (mesure) : l'émulation n'est plus bornée à 60/50 images par seconde et
   // l'affichage ne suit plus la synchronisation verticale (clé no_vsync).
   bool no_vsync = false;
+  // Mode de présentation avec synchro (clé presentation) : auto (FIFO sur un écran au moins
+  // 1,5 fois plus rapide que l'émulation, sinon MAILBOX), fifo, mailbox, immediate.
+  std::string presentation = "auto";
   // Options du cœur : agrandissement (kronos_upscale_filter : none, hq4x, 4xbrz, 6xbrz) et
   // filtre de sortie (kronos_video_filter_type : 0 aucun, 1 bilinéaire, 2 bicubique, 3 adaptatif, 5 bob,
   // 6 lignes de balayage).
