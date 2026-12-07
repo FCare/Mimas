@@ -502,9 +502,7 @@ void op1(struct Slot * slot)
    int plfo_val = 0;
    int plfo_shifted = 0;
 
-   if (slot->state.attenuation >= 0x3bf)
-      return;
-
+   // le LFO tourne pour toutes les tranches, jouées ou non (Mednafen : RunLFO à chaque échantillon)
    if (slot->state.lfo_counter % lfo_step_table[slot->regs.lfof] == 0)
    {
       slot->state.lfo_counter = 0;
@@ -513,6 +511,12 @@ void op1(struct Slot * slot)
       if (slot->state.lfo_pos > 0xff)
          slot->state.lfo_pos = 0;
    }
+   // LFORE : le LFO reste remis à zéro tant que le bit est à 1 (manuel, LFORE ; Mednafen, RunLFO)
+   if (slot->regs.re)
+      slot->state.lfo_pos = 0;
+
+   if (slot->state.attenuation >= 0x3bf)
+      return;
 
    if (slot->regs.plfows == 0)
       plfo_val = plfo.saw_table[slot->state.lfo_pos];

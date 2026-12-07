@@ -137,6 +137,9 @@ void tests_scu(void) {
   bm_ref("SCU ST-097 TIMER");
   IMS = ims | 0x18;                               // minuteries masquées : seuls les drapeaux montent
   T1MD = 1;                                       // TENB : minuteries en service, T1 à chaque ligne
+  // TENB remet la minuterie 0 à zéro à l'instant de l'écriture : attendre une sortie du retour vertical
+  // (qui la remet à zéro aussi) pour que la première mesure parte d'une image entière
+  attente_vblank(); while (TVSTAT & 8) {}
   for (k = 0; k < 3; k++) {
     T0C = cibles[k];
     attente_vblank();

@@ -1020,3 +1020,7 @@ Virtua Fighter 2 et Sega Rally (jeux en 352 points) démarrent un peu plus tard 
 - NTSC : le FRT compte 59 730 tics par image au lieu de 56 150 alors que le SMPC dit horloge 320 : la table
   `cycles` de `yabause.c` est choisie par la norme (colonne NTSC à 1817 cycles par ligne, horloge 352) et non
   par l'horloge (`CurSH2FreqType`, jamais lu). Signalé au fil du bus au cycle, qui tient la boucle des lignes.
+- SCSP : LFORE n'était pas appliqué et le LFO ne tournait que pour les tranches jouées ; corrigé (le LFO
+  avance pour toutes les tranches, remis à zéro tant que LFORE vaut 1, comme Mednafen). Jeux de référence
+  identiques. `T0 A LA LIGNE 40` attend une sortie du retour vertical après TENB (qui remet la minuterie 0 à
+  zéro à l'instant de l'écriture).
