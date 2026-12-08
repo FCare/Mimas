@@ -86,6 +86,41 @@ static void it_minuterie0(void) {
   bm_verifie("IT MINUTERIE 0 T0C 60 LIGNE 58", 58, (t0_ligne + 1 >= 58 && t0_ligne <= 59) ? 58 : t0_ligne);   // T0C - 2, comme T0 A LA LIGNE n   // à une ligne près, comme T0 A LA LIGNE n
 }
 
+// DMA lancé par un facteur (ST-097 2.4, exemple du niveau 0 à V-Blank-IN) : « After DMA has ended, DMA
+// is activated each time the start factor set in step 5) occurs ». DxEN reste donc à 1 et le DMA repart à
+// chaque V-Blank-IN, sans rien récrire, jusqu'à ce que le programme remette DxEN à 0 (SCU de MiSTer et
+// Mednafen pareil). World Heroes Perfect règle ainsi une seule fois l'envoi de sa liste VDP1.
+// Niveau 0, 16 octets de la RAM haute vers la VRAM du VDP2, adresses non mises à jour (D0MD = 0) ;
+// la source change entre deux V-Blank-IN : la VRAM doit suivre, puis plus rien une fois D0EN à 0.
+static void dma_facteur_repete(volatile u32 *src) {
+  volatile u32 *dst = (volatile u32 *)0x25E72000;
+  u32 i, fins = 0, suit = 0, arret;
+  for (i = 0; i < 4; i++) { src[i] = 0x11110000u + i; dst[i] = 0; }
+  DMA(0, 0x00) = (u32)src; DMA(0, 0x04) = (u32)dst; DMA(0, 0x08) = 16;
+  DMA(0, 0x0C) = 0x101;
+  DMA(0, 0x14) = 0;                           // facteur 0 : V-Blank-IN, ni RUP ni WUP
+  attente_vblank();                           // partir juste après un V-Blank-IN
+  IST = ~0x800u;
+  DMA(0, 0x10) = 0x100;                       // validation seule
+  for (i = 1; i <= 3; i++) {
+    fins += dma_attend(0);                    // fin du DMA de ce V-Blank-IN
+    IST = ~0x800u;
+    suit += dst[0] == 0x11110000u * i;
+    src[0] = 0x11110000u * (i + 1);           // le suivant doit recopier la nouvelle valeur
+    attente_vblank();
+  }
+  DMA(0, 0x10) = 0;
+  attente_vblank(); attente_vblank();
+  arret = dst[0] == 0x11110000u * 4 || dst[0] == 0x11110000u * 3;   // au plus celui en cours, puis rien
+  src[0] = 0x55555555u;
+  attente_vblank(); attente_vblank();
+  arret = arret && dst[0] != 0x55555555u;
+  IST = ~0x800u;
+  bm_verifie("DMA 0 V-BLANK-IN TROIS FINS", 3, fins);
+  bm_verifie("DMA 0 V-BLANK-IN RECOPIE CHAQUE IMAGE", 3, suit);
+  bm_verifie("DMA 0 ARRETE PAR D0EN A 0", 1, arret);
+}
+
 static void dma_scu(void) {
   volatile u32 *src = (volatile u32 *)0x060F0000;
   volatile u32 *tab = (volatile u32 *)0x060F1000;
@@ -126,6 +161,7 @@ static void dma_scu(void) {
   for (i = 0; i < 8; i++) ok += REG32(0x25E71100 + i * 4) == src[32 + i];
   bm_verifie("DMA 2 INDIRECT DEUX BLOCS", 24, ok);
   DMA(2, 0x10) = 0;
+  dma_facteur_repete(src);
   IST = ~0xE00u;
   IMS = ims;
 }
