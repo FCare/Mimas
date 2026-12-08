@@ -601,7 +601,7 @@ struct App {
       ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f),
                               ImGuiCond_Always, ImVec2(0.5f, 0.5f));
       ImGui::Begin("##accueil", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove);
-      ImGui::TextUnformatted("Kronos – émulateur Sega Saturn");
+      ImGui::TextUnformatted("Kronos - émulateur Sega Saturn");
       ImGui::Spacing();
       if (ImGui::Button("Ouvrir un disque...", ImVec2(260, 0))) open_dialog(1);
       const auto labels = settings.recent_labels(5);
