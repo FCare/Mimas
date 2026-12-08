@@ -925,6 +925,14 @@ Vérifié : deux campagnes de suite identiques ; régression provoquée (mémoir
 l'image 2500) trouvée à l'image 2500 dans les 8 parties concernées, la partie KSS restée identique.
 Mémoire : 0,97 Go par kronos-run (KRONOS_MEM=2G), 8 parties en parallèle.
 
+Akumajou Dracula X (8 décembre 2026, branche `akumajou`) : écran noir après le logo SEGA. Le jeu
+envoie Seek 876DH, Seek pause, puis Play 876DH ; l'indicateur de fin de Seek (`cs2_recherche_pause`)
+restait levé et la recherche du Play finissait en PAUSE sans livrer de secteur (le jeu attend
+ensuite indéfiniment par Get Sector Number). Play l'abaisse maintenant. Ce n'était pas la
+cartouche : le jeu n'est pas dans `db.c` et n'en exige pas (Mednafen : mémoire de sauvegarde).
+La partie F9 de Francois partait d'un état déjà bloqué ; la campagne a `akumajou-demarrage`
+(allumage jusqu'à la saisie du nom, 6000 images).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

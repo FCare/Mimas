@@ -1806,6 +1806,10 @@ void Cs2PlayDisc(void) {
 
   Cs2Area->_periodiccycles = 0;
   Cs2Area->_periodictiming = 0;
+  /* Play remplace une commande Seek en cours : la fin de la recherche passe en lecture, pas en pause
+     (Akumajou Dracula X : Seek 876DH, Seek pause, puis Play 876DH ; l'indicateur de la première
+     recherche restait et la lecture finissait en PAUSE sans livrer de secteur). */
+  cs2_recherche_pause = 0;
   if (Cs2Area->_seekToStop == 1) {
     // The seek command as previously generated a stop.
     // Simulate a wait time - need for batman forever texture loading
@@ -1842,7 +1846,6 @@ void Cs2PlayDisc(void) {
     (void)nbFAD; (void)nbplayendFAD;
     /* temps de recherche de la position courante à la position de départ (modèle de Mednafen) */
     cs2_recherche_debut(cs2_duree_recherche_us(current_fad, Cs2Area->FAD));
-    cs2_recherche_pause = 0;
     CDLOG("Wait %d ms\n", Cs2Area->_periodictiming);
   }
   setStatus(CDB_STAT_SEEK);      // need to be seek
