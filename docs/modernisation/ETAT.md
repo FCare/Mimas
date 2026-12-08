@@ -1365,3 +1365,15 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   repliée à la taille de la VRAM), comme l'oracle (`lire_bitmap`) et Mednafen (banque sans accès :
   point à 0). Oracle et Vulkan identiques sur les 860 images de la partie (399 en écart avant).
 - Partie `tests/parties/konami-antiques-menu` ; les dix autres parties restent identiques.
+
+## Vérification en commun et quota de kronos-verrou (8-9 décembre 2026, branche `verif-commune`)
+
+- Quota par projet dans `kronos-verrou` (4 places pour tous les fils de Kronos, 2 par autre projet),
+  installé dans `~/.local/bin` le 8 décembre au soir ; rapport du banc matériel limité à 2 processus
+  dans le verrou (il prenait tous les cœurs).
+- Résultats gardés par empreinte des binaires (campagne et banc matériel), binaires canoniques par
+  état des sources, file de fusion `outils/fusionner.sh` : `docs/modernisation/VERIFICATION.md`.
+- Essais : deux parties, 3 min 30 puis 2 s reprises du cache ; banc NTSC et PAL, 9 min 24 puis
+  0,2 s ; logique de la file (regroupement, dichotomie) sur un dépôt factice. La toute première passe
+  du banc dans une copie diffère de la référence (`BUP PERSISTANCE : PREMIER LANCEMENT`), déjà avant :
+  la file fait une passe d'amorçage.
