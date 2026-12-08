@@ -12,7 +12,7 @@ tests/campagne.sh --sans-compiler      # binaires de build/ tels quels (ou KRONO
 tests/campagne.sh --parallele N        # parties en même temps (défaut : mémoire libre / 4 Go, au plus 8)
 ```
 
-Onze parties (neuf de 6000 images, plus `rayman-start` et `konami-antiques-menu`) : 1 min 25 s sur la machine de Francois quand elles passent,
+Douze parties (neuf de 6000 images, plus `rayman-start`, `akumajou-demarrage` et `konami-antiques-menu`) : 1 min 25 s sur la machine de Francois quand elles passent,
 4 à 5 min avec l'analyse de huit écarts et la reconstruction des binaires de référence.
 
 Résultats hors dépôt : `~/.cache/kronos-campagne/<date>/rapport.html` (lien `dernier`, les 10
