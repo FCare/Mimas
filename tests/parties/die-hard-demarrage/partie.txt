@@ -1,0 +1,16 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+# Die Hard Trilogy restait sur l'écran « SEGA » (8 décembre 2026) : le maître attendait un MINIT
+# de l'esclave qu'il venait de démarrer, alors que l'esclave avait déjà fini et dormait. Course
+# décidée par la durée d'une boucle du chargeur : il manquait l'attente d'une instruction qui lit
+# le registre qu'une lecture mémoire vient de charger (manuel SH-2, 7.5). Part de l'allumage et
+# va jusqu'à l'écran titre. Sans cartouche (Mednafen : le jeu plante avec une extension de RAM).
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Die Hard Trilogy (USA).zip
+depart allumage
+rtc 915148800
+port 0 pad
+port 1 pad
+images 3000
+cle 60
+capture 900 1500 2100 2400 3000
+appuis
+1 0 -
