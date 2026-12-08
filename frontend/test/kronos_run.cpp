@@ -100,6 +100,7 @@ bool make_vulkan(kronos::LibretroHost::VulkanSetup* out, bool quiet) {
 void usage(const char* argv0) {
   std::fprintf(stderr,
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
+               "          [--stv-bios <stvbios.zip>]   ST-V : --disc est le zip du jeu (romset MAME)\n"
                "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--quiet] [--pace] [--reset-at N]\n"
                "          [--fps-from N]       mesure : images par seconde de l'image N à la fin (moyenne, pire et\n"
                "                               meilleure fenêtre d'une seconde), sur la sortie d'erreur\n"
@@ -114,7 +115,7 @@ void usage(const char* argv0) {
                "       %s --state-info <fichier>   affiche l'en-tête d'une sauvegarde (commit, arbre sale, jeu...)\n"
                "          [--state <fichier.kss>] [--state-at N]   charge une sauvegarde d'état à l'image N (120 par défaut)\n"
                "          [--state-out <préfixe>] [--state-every N]   écrit une sauvegarde d'état toutes les N images\n"
-               "          [--tap <bouton>:<début>:<période>]   appuie 4 images sur a, b, c, x, y, z, l, r, start, haut, bas, gauche, droite\n"
+               "          [--tap <bouton>:<début>:<période>]   appuie 4 images sur a, b, c, x, y, z, l, r, start, select (pièce du ST-V), haut, bas, gauche, droite\n"
                "          [--partie <fichier>]  rejoue une partie enregistrée (frontend/host/partie.h) : appuis, état de\n"
                "                               départ, options, longueur ; captures <--screenshot>.<image>.ppm\n"
                "          [--empreintes <fichier>]   une ligne par image clé : enchaînement des empreintes d'image et\n"
@@ -131,7 +132,7 @@ void usage(const char* argv0) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string core, bios, disc, shot, banc, state_in, state_out, sauvegardes;
+  std::string core, bios, stv_bios, disc, shot, banc, state_in, state_out, sauvegardes;
   unsigned manette[12] = {1u, 1u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};   // manette sur les ports 0 et 1
   unsigned state_at = 120, state_every = 0;
   struct Tap { unsigned mask, debut, periode; };
@@ -154,6 +155,7 @@ int main(int argc, char** argv) {
     auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
     if (a == "--core") core = next();
     else if (a == "--bios") bios = next();
+    else if (a == "--stv-bios") stv_bios = next();
     else if (a == "--disc") disc = next();
     else if (a == "--frames") frames = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--screenshot") shot = next();
@@ -189,7 +191,7 @@ int main(int argc, char** argv) {
       static const std::pair<const char*, unsigned> noms[] = {
           {"a", RETRO_DEVICE_ID_JOYPAD_B}, {"b", RETRO_DEVICE_ID_JOYPAD_A}, {"c", RETRO_DEVICE_ID_JOYPAD_R},
           {"x", RETRO_DEVICE_ID_JOYPAD_Y}, {"y", RETRO_DEVICE_ID_JOYPAD_X}, {"z", RETRO_DEVICE_ID_JOYPAD_L},
-          {"l", RETRO_DEVICE_ID_JOYPAD_L2}, {"r", RETRO_DEVICE_ID_JOYPAD_R2}, {"start", RETRO_DEVICE_ID_JOYPAD_START},
+          {"l", RETRO_DEVICE_ID_JOYPAD_L2}, {"r", RETRO_DEVICE_ID_JOYPAD_R2}, {"start", RETRO_DEVICE_ID_JOYPAD_START}, {"select", RETRO_DEVICE_ID_JOYPAD_SELECT},
           {"haut", RETRO_DEVICE_ID_JOYPAD_UP}, {"bas", RETRO_DEVICE_ID_JOYPAD_DOWN},
           {"gauche", RETRO_DEVICE_ID_JOYPAD_LEFT}, {"droite", RETRO_DEVICE_ID_JOYPAD_RIGHT}};
       const std::string v = next();
@@ -275,6 +277,8 @@ int main(int argc, char** argv) {
   const fs::path tmp = fs::temp_directory_path() / ("kronos-run-" + std::to_string(getpid()));
   fs::create_directories(tmp / "kronos");
   fs::create_symlink(fs::absolute(bios), tmp / "kronos" / "saturn_bios.bin");
+  // ST-V : le cœur cherche stvbios.zip dans <système>/kronos (libretro.c) ; --disc est alors le zip du jeu.
+  if (!stv_bios.empty()) fs::create_symlink(fs::absolute(stv_bios), tmp / "kronos" / "stvbios.zip");
   // le cœur range ses sauvegardes dans <dossier de sauvegarde>/kronos/saturn (libretro.c)
   if (!sauvegardes.empty() && fs::is_directory(sauvegardes)) {
     std::error_code e;
