@@ -1,6 +1,6 @@
 # numéro	critère (demarrage | blocage | ecran)	disque (relatif à SATURN_DIR)	images	appuis kronos-run --tap	options --option	note
 976	demarrage	Sega - Saturn - redump/Die Hard Trilogy (USA).zip	3600	start:1500:300		aléatoire selon l'issue : écran noir ou avertissement de sauvegarde
-1039	demarrage	Sega - Saturn - redump/Densetsu no Ogre Battle (Japan).zip	3600	start:1500:300		
+1039	demarrage	Sega - Saturn - redump/Densetsu no Ogre Battle (Japan).zip	7200	start:1500:300		écran noir au démarrage ; aller jusqu’au jeu
 1042	demarrage	Sega - Saturn - redump/Device Reign (Japan).zip	3600	start:1500:300		
 1178	demarrage	Sega - Saturn - redump/Amagi Shien (J)(Saturn).zip	4800	start:1500:300		écran noir après la vidéo d'intro (2023)
 1179	demarrage	Sega - Saturn - redump/Another Memories (Japan).zip	3600	start:1500:300		
@@ -38,10 +38,10 @@
 1357	blocage	Sega - Saturn - redump/Mr. Bones (USA) (Disc 1).zip	6000	start:2000:200		figé au chargement du niveau 1
 1504	blocage	Sega - Saturn - redump/Battle Arena Toshinden URA - Ultimate Revenge Attack (USA).zip	4200	start:2400:400		figé à l'écran titre quand l'écran devient blanc
 1511	blocage	Sega - Saturn - redump/Bubble Bobble also featuring Rainbow Islands (Europe).zip	4200	start:1500:300		vidéo manquante et figé sur le press start
-1217	blocage	Sega - Saturn - redump/Sexy Parodius (Japan).zip	4200	start:1500:200		figé à la sélection du vaisseau
+1217	blocage	Sega - Saturn - redump/Sexy Parodius (Japan).zip	4800	start:1500:200 a:2400:150		figé à la sélection du vaisseau
 1354	blocage	Sega - Saturn - redump/Ochigee Designer Tsukutte Pon! (Japan).zip	4200	start:1500:300		bloque après le press start
 663	blocage	Sega - Saturn - redump/Kuro no Danshou - The Literary Fragment (Japan) (2M).zip	4800	start:1500:300		figé après start à l'écran titre (aléatoire)
-1446	blocage	Sega - Saturn - redump/WWF In Your House (Europe).zip	6000	start:1500:200 a:2000:100		figé en combat, son qui boucle
+1446	blocage	Sega - Saturn - redump/WWF In Your House (Europe).zip	9000	start:1500:150 a:2000:60 c:2030:60		figé en combat, son qui boucle
 1111	ecran	Sega - Saturn - redump/Hyper 3D Pinball (Japan).zip	3600	start:3000:600		phrase press start illisible
 1536	ecran	Sega - Saturn - redump/Monster Slider (Japan).zip	3600			caractères cassés sur le press start
 1503	ecran	Sega - Saturn - redump/Pro Yakyuu Greatest Nine '97 - Make Miracle (Japan).zip	3600			artefacts sur le press start
@@ -81,7 +81,7 @@
 1378	ecran	Sega - Saturn - redump/Aquazone - Desktop Life Option Disc Series 1 - Angel Fish (Japan) (Rev A).zip	3600			scintillement des sprites
 1033	ecran	Sega - Saturn - redump/Daisuki (Japan) (Disc 1).zip	4800	start:1500:300		rafraîchissement vertical bizarre
 1040	ecran	Sega - Saturn - redump/Densha de Go! EX (Japan).zip	3600			artefacts sur les rails, figé à la fin de la vidéo
-882	ecran	Sega - Saturn - redump/Dungeons & Dragons Collection (Japan) (Disc 2) (Shadow over Mystara).zip	3000			points blancs sur les écrans noirs
+882	ecran	Sega - Saturn - redump/Dungeons & Dragons Collection (Japan) (Disc 2) (Shadow over Mystara).zip	3000		kronos_addon_cartridge=4M_extended_ram	points blancs sur les écrans noirs ; le jeu demande la cartouche 4 Mo
 1448	ecran	Sega - Saturn - redump/LuLu - Un Conte Interactif de Romain Victor-Pujebet (Japan).zip	3600	start:1500:300		arrière-plan manquant
 269	ecran	Sega - Saturn - redump/Lifescape 2 - Body Bionics - Kyoui no Shouuchuu Jintai (Japan).zip	3600	start:1500:300		graphismes manquants
 146	demarrage	stv/games/colmns97.zip	3600	select:1200:600 start:1300:300		ST-V ; l'issue dit « Columns » (romset colmns97 dans l'archive)

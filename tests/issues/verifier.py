@@ -107,7 +107,17 @@ def disque_cue(s, travail):
     return cues[0] if cues else None
 
 
+# Une image extraite pèse 0,6 à 1 Go : deux Mednafen au plus à la fois pour ne pas remplir /home.
+import threading
+EXTRACTIONS = threading.Semaphore(int(os.environ.get("ISSUES_EXTRACTIONS", "2")))
+
+
 def lancer_mednafen(s, d):
+    with EXTRACTIONS:
+        return _lancer_mednafen(s, d)
+
+
+def _lancer_mednafen(s, d):
     if not MEDNAFEN.exists():
         return "absent"
     if s["disque"].startswith("stv/"):
@@ -146,7 +156,12 @@ def captures(d, prefixe):
     for f in d.glob(prefixe + ".*.ppm"):
         n = int(f.name.split(".")[1])
         png = f.with_suffix(".png")
-        Image.open(f).convert("RGB").save(png, optimize=True)
+        try:
+            Image.open(f).convert("RGB").save(png, optimize=True)
+        except (OSError, ValueError):
+            # Mednafen en entrelacé écrit une capture vide (largeur 0) une image sur deux : on l'oublie.
+            f.unlink()
+            continue
         f.unlink()
         res.append((n, png))
     for f in d.glob(prefixe + ".*.png"):
