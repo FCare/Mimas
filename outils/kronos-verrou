@@ -80,12 +80,15 @@ compte() {
     f=$(fichier "$i")
     flock -n "$f" true 2>/dev/null && continue
     { read -r q; read -r p || p=""; } < "$f.qui" 2>/dev/null || continue
+    # .qui d'une ancienne version (fil seul) : projet inconnu ; un indice vide est refusé par bash
+    [ -n "$q" ] || q="?"; [ -n "$p" ] || p="?"
     TENUS[$q]=$(( ${TENUS[$q]:-0} + 1 ))
     PTENUS[$p]=$(( ${PTENUS[$p]:-0} + 1 ))
   done
 }
 # Vrai si (projet, fil) peut prendre un emplacement de plus.
 admis() {  # <fil> <projet> <quota> <plafond du fil>
+  set -- "${1:-?}" "${2:-?}" "${3:-$N}" "${4:-}"
   [ "${PTENUS[$2]:-0}" -lt "$3" ] && { [ -z "$4" ] || [ "${TENUS[$1]:-0}" -lt "$4" ]; }
 }
 
@@ -102,6 +105,7 @@ cede() {
     [ "$pid" = "$$" ] && continue
     kill -0 "$pid" 2>/dev/null || { rm -f "$w"; continue; }
     { read -r t; read -r fil; read -r tout || tout=0; read -r proj || proj=""; read -r qw || qw=$N; read -r maxw || maxw=""; } < "$w" 2>/dev/null || continue
+    [ -n "$fil" ] || fil="?"; [ -n "$proj" ] || proj="?"   # attente d'une ancienne version
     if [ "${tout:-0}" = 1 ]; then
       [ $TOUT -eq 0 ] && return 0
       [ "$t" -lt "$DEBUT" ] && return 0
