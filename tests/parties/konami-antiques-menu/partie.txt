@@ -1,0 +1,28 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Konami Antiques - MSX Collection Ultra Pack (Japan) (2M).zip
+depart depart.kss
+option kronos_addon_cartridge=none
+option kronos_addon_cartridge_shared=enabled
+option kronos_mpeg_card=disabled
+option kronos_upscale_filter=none
+option kronos_video_filter_type=0
+port 0 pad
+port 1 pad
+images 863
+cle 60
+capture 215 431 647 863
+appuis
+1 0 -
+1 1 -
+204 0 start
+214 0 -
+497 0 start
+508 0 -
+625 0 bas
+635 0 -
+659 0 bas
+670 0 -
+720 0 bas
+729 0 -
+763 0 bas
+774 0 -

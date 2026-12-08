@@ -12,7 +12,7 @@ tests/campagne.sh --sans-compiler      # binaires de build/ tels quels (ou KRONO
 tests/campagne.sh --parallele N        # parties en même temps (défaut : mémoire libre / 4 Go, au plus 8)
 ```
 
-Dix parties (neuf de 6000 images, plus `rayman-start`) : 1 min 25 s sur la machine de Francois quand elles passent,
+Onze parties (neuf de 6000 images, plus `rayman-start` et `konami-antiques-menu`) : 1 min 25 s sur la machine de Francois quand elles passent,
 4 à 5 min avec l'analyse de huit écarts et la reconstruction des binaires de référence.
 
 Résultats hors dépôt : `~/.cache/kronos-campagne/<date>/rapport.html` (lien `dernier`, les 10
@@ -55,6 +55,9 @@ Les huit jeux de référence (`nights`, `daytona`, ...) sont pour l'instant des 
 boutons ; B tenu dans les jeux de course). `nights-depart-kss` part d'un état sauvé en plein jeu.
 `rayman-start` est la première vraie partie, jouée par Francois avec F9 (8 décembre 2026) : START sur
 l'écran titre de Rayman (Europe), qui écrit IREG0 = 40H juste après la commande INTBACK.
+`konami-antiques-menu` (F9 de Francois, 8 décembre 2026) : écran titre puis menu des jeux de Konami
+Antiques MSX Collection Ultra Pack (Japon), cadre jaune descendu ligne à ligne ; NBG0 et NBG1 en bitmap
+1024 x 512 qui débordent dans la banque de l'autre (cycles d'accès par banque).
 Elles seront remplacées par de vraies parties.
 
 **Attention** : un KSS de départ dépend du format de sauvegarde. Si une section change de version

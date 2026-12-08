@@ -366,6 +366,8 @@ static const char kPlaneCommon[] =
     "  if (g_gate < 0) return true;\n"
     "  if (g_gate >= 4) return rbank(uint(g_gate - 4), a & 0x7FFFFu, true);\n"
     "  uint vr8 = (R(0x06u) >> 15) & 1u;\n"
+    /* banque de l'adresse réellement lue (après repli sur la taille de la VRAM, comme v8) */
+    "  a &= g_vmask;\n"
     "  return ((g_fl >> (8u + ((((a >> 16) & 0xFu) >> vr8) >> 1))) & 1u) != 0u;\n"
     "}\n"
     "uint rv8(uint a) { return gate_ok(a) ? v8(a) : 0u; }\n"
@@ -621,6 +623,11 @@ static const char kNbgBody[] =
     "    idx = Y * bl + X;\n"
     "    pal = (bmpna & 7u) << 4;\n"
     "    spr = (bmpna >> 5) & 1u; scc = (bmpna >> 4) & 1u;\n"
+    /* banque sans cycle d'accès aux motifs (codes 4 à 7 de CYCxx) : point lu à 0, comme pour les
+       cellules (oracle lire_bitmap, Mednafen TileFetcher : banques permises selon CYCxx). Konami
+       Antiques : NBG0 et NBG1 en bitmap de 1024 x 512 qui débordent chacun dans la banque de l'autre ;
+       le menu des jeux n'est juste que si chaque plan ne lit que sa banque. */
+    "    g_gate = int(n); g_fl = fl;\n"
     "  } else {\n"
     "    uint pw = big != 0u ? 16u : 8u;\n"
     "    if (!lscroll && (fl & 4u) != 0u) {\n"
