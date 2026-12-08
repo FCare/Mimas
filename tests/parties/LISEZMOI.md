@@ -59,17 +59,56 @@ Elles seront remplacées par de vraies parties.
 sans lecture des anciennes, la partie ne se charge plus (statut « erreur ») : il faut alors la
 réenregistrer, ou faire partir la partie de l'allumage.
 
-## Enregistrer une partie (Francois)
+## Que faire d'un résultat
 
-1. Lancer l'interface : `build/frontend/kronos <disque>` et aller jusqu'à l'endroit voulu.
-2. Appuyer sur **F9** (ou menu Émulation, « Enregistrer une partie (test) ») : l'état de départ est sauvé
-   et chaque appui est noté. Jouer normalement, à la manette ou au clavier.
-3. Appuyer de nouveau sur **F9** pour arrêter. Le message donne le dossier :
+Ouvrir `~/.cache/kronos-campagne/dernier/rapport.html`. Une ligne par partie, avec son statut :
+
+- **identique** : rien à faire.
+- **divergence** (code 1) : lire la première image en écart et les sections qui diffèrent, regarder
+  la planche et écouter les extraits.
+  - Changement voulu (correction montrée à Francois, avant/après) : committer le code, puis
+    `tests/campagne.sh --accepter <partie...>` et committer les `attendu.txt`. Accepter sur un arbre
+    commité, sinon la référence ne pourra pas être reconstruite plus tard.
+  - Régression : partir de `etat-<K0>-*.kss` (dernière image clé identique) avec
+    `kronos-run --state-load`, et comparer les deux états de la première image en écart :
+    `outils/kss.py diff etat-<F>-reference.kss etat-<F>-actuel.kss`.
+- **nouveau** : partie sans attendus, lancer `tests/campagne.sh --accepter <partie>`.
+- **erreur** (code 2) : disque introuvable, partie illisible ou kronos-run planté ; le journal est
+  dans `<partie>/kronos-run.log` du dossier de résultats.
+
+## Ajouter un jeu en y jouant
+
+1. Lancer le jeu dans l'interface, depuis le dossier du dépôt :
+   ```bash
+   build/frontend/kronos "/run/media/francois/Archives/Saturn/Sega - Saturn - redump/<jeu>.zip"
+   ```
+   Le disque doit venir du dossier redump : la campagne le retrouve par son nom.
+2. Aller jusqu'à l'endroit qui intéresse (on peut aussi partir de l'allumage), puis appuyer sur
+   **F9** (ou menu Émulation, « Enregistrer une partie (test) »). L'état de départ est sauvé à cet
+   instant et chaque appui est noté.
+3. Jouer normalement, à la manette ou au clavier. Ne pas charger d'état (F7) ni réinitialiser
+   (Ctrl+R) : l'enregistrement s'arrêterait. Ne pas changer les options du cœur en route.
+4. Appuyer de nouveau sur **F9**. Le message donne le dossier :
    `~/.config/kronos/parties/<jeu>-<date>/` (`partie.txt` et `depart.kss`).
-4. Copier ce dossier dans `tests/parties/<nom-court>/`, puis
-   `tests/campagne.sh --accepter <nom-court>` et committer le dossier.
+5. Le ranger dans le dépôt sous un nom court (minuscules, tirets), faire ses attendus, vérifier
+   qu'il se rejoue à l'identique, et committer :
+   ```bash
+   cp -r ~/.config/kronos/parties/<jeu>-<date> tests/parties/<nom-court>
+   tests/campagne.sh --accepter <nom-court>
+   tests/campagne.sh <nom-court>          # doit dire « identique »
+   git add tests/parties/<nom-court> && git commit -m "Campagne : partie <nom-court>"
+   ```
+
+Une partie peut durer ce qu'on veut : la campagne rejoue sans limite de vitesse (environ 70 images
+par seconde par partie quand huit tournent ensemble). Pour réenregistrer une partie, remplacer son
+dossier de la même façon. Pour la retirer, `git rm -r tests/parties/<nom-court>`.
 
 Pendant l'enregistrement, l'interface donne les manettes au cœur une fois par image (pas de
 sondage tardif) pour que le rejeu soit exact ; la latence est donc celle d'avant le réglage du
-7 décembre, d'une image au plus. Charger un état (F7) ou réinitialiser arrête l'enregistrement.
-Les options du cœur sont notées au début ; en changer pendant l'enregistrement n'est pas noté.
+7 décembre, d'une image au plus. Les options du cœur sont notées au début.
+
+## Parties programmées
+
+`programmer.py` réécrit les `partie.txt` des huit jeux de référence (appuis calculés, pas joués).
+Après l'avoir changé : `tests/parties/programmer.py`, puis `tests/campagne.sh --accepter` sur les
+parties touchées.
