@@ -39,6 +39,10 @@ struct Settings {
   void load();
   void save() const;
   void add_recent(const std::string& path);
+  // Noms affichés pour les n premiers récents : le titre (nom sans extension), avec l'extension
+  // quand deux entrées ont le même titre (Lunar.cue / Lunar.7z), puis le dossier parent si le nom
+  // complet est encore partagé.
+  std::vector<std::string> recent_labels(size_t n) const;
 };
 
 }  // namespace kronos

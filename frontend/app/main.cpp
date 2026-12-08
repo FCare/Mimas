@@ -469,12 +469,17 @@ struct App {
     if (ImGui::BeginMenu("Fichier")) {
       if (ImGui::MenuItem("Ouvrir un disque...", "Ctrl+O")) open_dialog(1);
       if (ImGui::BeginMenu("Récents", !settings.recent.empty())) {
-        for (const auto& r : settings.recent)
-          if (ImGui::MenuItem(fs::path(r).filename().string().c_str())) {
-            const std::string path = r;  // start_game modifie la liste
+        const auto labels = settings.recent_labels(settings.recent.size());
+        for (size_t i = 0; i < labels.size(); ++i) {
+          ImGui::PushID(static_cast<int>(i));  // deux noms identiques ne doivent pas partager d'ID
+          const bool clicked = ImGui::MenuItem(labels[i].c_str());
+          ImGui::PopID();
+          if (clicked) {
+            const std::string path = settings.recent[i];  // start_game modifie la liste
             start_game(path);
             break;
           }
+        }
         ImGui::EndMenu();
       }
       ImGui::Separator();
@@ -599,9 +604,12 @@ struct App {
       ImGui::TextUnformatted("Kronos – émulateur Sega Saturn");
       ImGui::Spacing();
       if (ImGui::Button("Ouvrir un disque...", ImVec2(260, 0))) open_dialog(1);
-      for (size_t i = 0; i < std::min<size_t>(5, settings.recent.size()); ++i) {
-        const std::string label = fs::path(settings.recent[i]).stem().string();
-        if (ImGui::Selectable(label.c_str())) {
+      const auto labels = settings.recent_labels(5);
+      for (size_t i = 0; i < labels.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));  // deux noms identiques ne doivent pas partager d'ID
+        const bool clicked = ImGui::Selectable(labels[i].c_str());
+        ImGui::PopID();
+        if (clicked) {
           const std::string path = settings.recent[i];
           start_game(path);
           break;

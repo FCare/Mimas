@@ -7,6 +7,24 @@
 
 namespace kronos {
 
+namespace {
+
+// Chemin canonique pour comparer deux entrées (liens, « .. », « ./ ») ; le disque peut être absent
+// (support démonté), d'où weakly_canonical, et en dernier recours le chemin tel quel.
+std::string canonical_key(const std::string& path) {
+  std::error_code ec;
+  const auto c = std::filesystem::weakly_canonical(path, ec);
+  return ec ? path : c.string();
+}
+
+void remove_same(std::vector<std::string>& list, const std::string& path) {
+  const std::string key = canonical_key(path);
+  list.erase(std::remove_if(list.begin(), list.end(), [&](const std::string& r) { return canonical_key(r) == key; }),
+             list.end());
+}
+
+}  // namespace
+
 std::string Settings::config_dir() {
   const char* xdg = std::getenv("XDG_CONFIG_HOME");
   const char* home = std::getenv("HOME");
@@ -24,7 +42,12 @@ void Settings::load() {
     if (key == "core") core_path = value;
     else if (key == "bios") bios_path = value;
     else if (key == "last_dir") last_dir = value;
-    else if (key == "recent") recent.push_back(value);
+    else if (key == "recent") {
+      // Un fichier déjà listé (même chemin canonique) n'apparaît qu'une fois, à sa place la plus récente.
+      const std::string k = canonical_key(value);
+      if (std::none_of(recent.begin(), recent.end(), [&](const std::string& r) { return canonical_key(r) == k; }))
+        recent.push_back(value);
+    }
     else if (key == "window_w") window_w = std::max(320, std::atoi(value.c_str()));
     else if (key == "window_h") window_h = std::max(240, std::atoi(value.c_str()));
     else if (key == "integer_scale") integer_scale = value == "1";
@@ -53,9 +76,29 @@ void Settings::save() const {
 }
 
 void Settings::add_recent(const std::string& path) {
-  recent.erase(std::remove(recent.begin(), recent.end(), path), recent.end());
+  remove_same(recent, path);
   recent.insert(recent.begin(), path);
   if (recent.size() > 10) recent.resize(10);
+}
+
+std::vector<std::string> Settings::recent_labels(size_t n) const {
+  namespace fs = std::filesystem;
+  n = std::min(n, recent.size());
+  std::vector<std::string> labels(n);
+  for (size_t i = 0; i < n; ++i) labels[i] = fs::path(recent[i]).stem().string();
+  auto shared = [&](size_t i) {
+    for (size_t j = 0; j < n; ++j)
+      if (j != i && labels[j] == labels[i]) return true;
+    return false;
+  };
+  std::vector<bool> again(n);
+  for (size_t i = 0; i < n; ++i) again[i] = shared(i);
+  for (size_t i = 0; i < n; ++i)
+    if (again[i]) labels[i] = fs::path(recent[i]).filename().string();
+  for (size_t i = 0; i < n; ++i) again[i] = shared(i);
+  for (size_t i = 0; i < n; ++i)
+    if (again[i]) labels[i] += "  (" + fs::path(recent[i]).parent_path().filename().string() + ")";
+  return labels;
 }
 
 }  // namespace kronos
