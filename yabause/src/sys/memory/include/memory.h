@@ -425,6 +425,23 @@ extern "C" {
   int BackupInit(const char* path, int extended);
   void BackupFlush();
   void BackupDeinit();
+  void BackupAutoSave(void);
+
+  /* Écriture automatique d'une mémoire de sauvegarde (mémoire interne, cartouche) : appelée à
+     intervalle régulier entre deux images, elle écrit le fichier quand le contenu a changé depuis
+     la dernière écriture et n'a plus bougé depuis l'appel précédent (le jeu a fini d'écrire).
+     L'écriture passe par un fichier temporaire renommé : un arrêt brutal ne laisse jamais un
+     fichier à moitié écrit. */
+  typedef struct {
+    const u8 *mem;     /* mémoire suivie (NULL : rien encore) */
+    u32 size;
+    u8 *shadow;        /* contenu du fichier tel qu'écrit (ou lu) la dernière fois */
+    u64 hash;          /* empreinte du contenu au dernier appel, quand il différait */
+    int pending;
+  } YabAutoSave;
+  void YabAutoSaveCheck(YabAutoSave *s, u8 *mem, u32 size, int type, const char *filename);
+  void YabAutoSaveFree(YabAutoSave *s);
+  int T123SaveAtomic(void *mem, u32 size, int type, const char *filename);
 
 #ifdef __cplusplus
 }

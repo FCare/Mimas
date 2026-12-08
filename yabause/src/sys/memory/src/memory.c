@@ -1237,10 +1237,12 @@ int BackupInit(const char* path, int extended) {
   return 0;
 }
 
+static YabAutoSave bup_autosave;
+
 void BackupFlush() {
   if (BupRam)
   {
-      if (T123Save(BupRam, backup_file_size, 1, bupfilename) != 0)
+      if (T123SaveAtomic(BupRam, backup_file_size, 1, bupfilename) != 0)
         YabSetError(YAB_ERR_FILEWRITE, (void *)bupfilename);
   }
 }
@@ -1248,11 +1250,77 @@ void BackupFlush() {
 void BackupDeinit() {
    if (BupRam)
    {
-       if (T123Save(BupRam, backup_file_size, 1, bupfilename) != 0)
+       if (T123SaveAtomic(BupRam, backup_file_size, 1, bupfilename) != 0)
         YabSetError(YAB_ERR_FILEWRITE, (void *)bupfilename);
        T1MemoryDeInit(BupRam);
    }
    BupRam = NULL;
+   YabAutoSaveFree(&bup_autosave);
+}
+
+void BackupAutoSave(void) {
+   if (BupRam) YabAutoSaveCheck(&bup_autosave, BupRam, backup_file_size, 1, bupfilename);
+}
+
+//////////////////////////////////////////////////////////////////////////////
+
+int T123SaveAtomic(void *mem, u32 size, int type, const char *filename)
+{
+   char tmp[4096];
+   if (filename == NULL || filename[0] == 0) return 0;
+   if (snprintf(tmp, sizeof(tmp), "%s.tmp", filename) >= (int)sizeof(tmp)) return -1;
+   if (T123Save(mem, size, type, tmp) != 0) { remove(tmp); return -1; }
+   if (rename(tmp, filename) != 0) { remove(tmp); return -1; }
+   return 0;
+}
+
+static u64 autosave_hash(const u8 *mem, u32 size)
+{
+   u64 h = 0xcbf29ce484222325ULL;   /* FNV-1a, huit octets à la fois */
+   u32 i = 0;
+   for (; i + 8 <= size; i += 8) {
+      u64 w;
+      memcpy(&w, mem + i, 8);
+      h = (h ^ w) * 0x100000001b3ULL;
+   }
+   for (; i < size; i++) h = (h ^ mem[i]) * 0x100000001b3ULL;
+   return h;
+}
+
+void YabAutoSaveFree(YabAutoSave *s)
+{
+   free(s->shadow);
+   memset(s, 0, sizeof(*s));
+}
+
+void YabAutoSaveCheck(YabAutoSave *s, u8 *mem, u32 size, int type, const char *filename)
+{
+   u64 h;
+   if (mem == NULL || size == 0 || filename == NULL || filename[0] == 0) return;
+   if (s->mem != mem || s->size != size) {
+      /* Premier appel : le contenu est celui du fichier lu au démarrage (ou une mémoire neuve
+         formatée, écrite à la première modification ou à l'arrêt). */
+      YabAutoSaveFree(s);
+      if ((s->shadow = (u8 *)malloc(size)) == NULL) return;
+      memcpy(s->shadow, mem, size);
+      s->mem = mem;
+      s->size = size;
+      return;
+   }
+   if (memcmp(mem, s->shadow, size) == 0) { s->pending = 0; return; }
+   h = autosave_hash(mem, size);
+   if (!s->pending || h != s->hash) {
+      /* Le jeu est peut-être en train d'écrire : on attend que le contenu ne bouge plus. */
+      s->pending = 1;
+      s->hash = h;
+      return;
+   }
+   if (T123SaveAtomic(mem, size, type, filename) != 0) {
+      YabSetError(YAB_ERR_FILEWRITE, (void *)filename);
+      return;
+   }
+   memcpy(s->shadow, mem, size);
+   s->pending = 0;
 }
 
 

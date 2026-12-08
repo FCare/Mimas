@@ -1310,3 +1310,23 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
 - Disque de démonstration (`tests/mpeg/rom/effets.c`, Francois : « mets à jour le bin de test pour montrer
   les capacités », légende de cinq mots par test) : parties 6 à 8 après la vidéo (bancs lus par A7H, image
   miroir écrite par A8H, tampon de secteurs par AAH puis A9H) ; BIN et CUE de `tests/mpeg/disques` refaits.
+
+## Cartouches et sauvegardes dans l'interface autonome (8 décembre 2026)
+
+- Francois : « A, B, C et D » (propositions du 8 décembre ; la sauvegarde est une priorité).
+- **Écriture automatique** (cœur) : `YabAutoSaveBackups` (`yabause.c`), appelée par `retro_run`
+  toutes les 60 images. Mémoire interne (`BackupAutoSave`, `memory.c`) et cartouche de sauvegarde
+  (`CartAutoSave`, `cs0.c`) comparées à une copie du dernier contenu écrit ; un contenu changé et
+  stable d'un contrôle au suivant (le jeu a fini d'écrire) est écrit aussitôt. Toutes les écritures
+  de sauvegarde passent par `T123SaveAtomic` (fichier `.tmp` puis renommage) : un arrêt brutal
+  ne laisse jamais un fichier à moitié écrit. Avant, avec le vrai BIOS, rien n'était écrit avant
+  l'arrêt du jeu : un plantage perdait toute la session.
+- **Cartouche partagée** : option `kronos_addon_cartridge_shared` (défaut `disabled` pour
+  RetroArch) ; activée, la cartouche de sauvegarde est `kronos/saturn/shared-ext<taille>.ram`,
+  commune à tous les jeux comme une vraie cartouche, au lieu de `<jeu>-ext<taille>.ram`.
+- **Interface** : Réglages > « BIOS et cœur… » : choix de la cartouche (clé `cartridge` de
+  `kronos.ini`, défaut `none` : inchangé, les parties enregistrées restent rejouables), case
+  « une seule cartouche pour tous les jeux » (clé `shared_cartridge`, défaut 1), bouton « Relancer le
+  jeu avec cette cartouche » quand le jeu tourne avec une autre, chemin des sauvegardes et bouton
+  « Ouvrir le dossier des sauvegardes ». La base du cœur (`utils/src/db.c`) branche toujours d'office
+  la RAM ou la ROM qu'exigent ses 31 jeux.

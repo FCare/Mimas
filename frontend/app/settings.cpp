@@ -59,6 +59,8 @@ void Settings::load() {
     else if (key == "output_filter") output_filter = value;
     else if (key == "mpeg_card") mpeg_card = value == "1";
     else if (key == "mpeg_rom") mpeg_rom_path = value;
+    else if (key == "cartridge") cartridge = value;
+    else if (key == "shared_cartridge") shared_cartridge = value == "1";
     else input.set(key, value);
   }
 }
@@ -70,7 +72,8 @@ void Settings::save() const {
       << "\nwindow_h=" << window_h << "\ninteger_scale=" << (integer_scale ? 1 : 0) << "\nsmooth=" << (smooth ? 1 : 0)
       << "\nshow_fps=" << (show_fps ? 1 : 0) << "\nno_vsync=" << (no_vsync ? 1 : 0) << "\npresentation=" << presentation
       << "\nupscale_filter=" << upscale_filter << "\noutput_filter=" << output_filter
-      << "\nmpeg_card=" << (mpeg_card ? 1 : 0) << "\nmpeg_rom=" << mpeg_rom_path << "\n";
+      << "\nmpeg_card=" << (mpeg_card ? 1 : 0) << "\nmpeg_rom=" << mpeg_rom_path
+      << "\ncartridge=" << cartridge << "\nshared_cartridge=" << (shared_cartridge ? 1 : 0) << "\n";
   for (const auto& r : recent) out << "recent=" << r << "\n";
   input.write(out);
 }

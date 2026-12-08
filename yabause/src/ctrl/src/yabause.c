@@ -658,6 +658,13 @@ void YabFlushBackups(void)
   CartFlush();
 }
 
+// Écriture automatique des sauvegardes, à appeler entre deux images (une fois par seconde suffit).
+void YabAutoSaveBackups(void)
+{
+  BackupAutoSave();
+  CartAutoSave();
+}
+
 //////////////////////////////////////////////////////////////////////////////
 
 void YabauseDeInit(void) {

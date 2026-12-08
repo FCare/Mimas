@@ -78,6 +78,11 @@ static int initial_resolution_mode = 0;
 static int force_downsampling = 0;
 static int numthreads = 4;
 static int use_beetle_saves = 0;
+/* Cartouche de sauvegarde partagée entre tous les jeux (comme une vraie cartouche) plutôt qu'un
+   fichier par jeu (option kronos_addon_cartridge_shared). */
+static int shared_addon_cart = 0;
+/* Images depuis le dernier contrôle des sauvegardes (écriture automatique, YabAutoSaveBackups). */
+static unsigned autosave_frames = 0;
 static int wireframe_mode = 0;
 static int stv_favorite_region = STV_REGION_EU;
 static int language_id = LANGUAGE_ENGLISH;
@@ -966,6 +971,11 @@ void check_variables(void)
          addon_cart_type = CART_BACKUPRAM32MBIT;
    }
 
+   var.key = "kronos_addon_cartridge_shared";
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      shared_addon_cart = strcmp(var.value, "enabled") == 0;
+
    var.key = "kronos_multitap_port1";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -1343,14 +1353,16 @@ void configure_saturn_addon_cart()
    }
    else
    {
+      /* Partagée : un fichier par taille de cartouche, commun à tous les jeux. */
+      const char *cart_name = shared_addon_cart ? "shared" : game_basename;
       if (addon_cart_type == CART_BACKUPRAM4MBIT)
-         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%ckronos%csaturn%c%s-ext512K.ram", g_save_dir, slash, slash, slash, game_basename);
+         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%ckronos%csaturn%c%s-ext512K.ram", g_save_dir, slash, slash, slash, cart_name);
       if (addon_cart_type == CART_BACKUPRAM8MBIT)
-         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%ckronos%csaturn%c%s-ext1M.ram", g_save_dir, slash, slash, slash, game_basename);
+         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%ckronos%csaturn%c%s-ext1M.ram", g_save_dir, slash, slash, slash, cart_name);
       if (addon_cart_type == CART_BACKUPRAM16MBIT)
-         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%ckronos%csaturn%c%s-ext2M.ram", g_save_dir, slash, slash, slash, game_basename);
+         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%ckronos%csaturn%c%s-ext2M.ram", g_save_dir, slash, slash, slash, cart_name);
       if (addon_cart_type == CART_BACKUPRAM32MBIT)
-         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%ckronos%csaturn%c%s-ext4M.ram", g_save_dir, slash, slash, slash, game_basename);
+         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%ckronos%csaturn%c%s-ext4M.ram", g_save_dir, slash, slash, slash, cart_name);
    }
 }
 
@@ -1907,6 +1919,13 @@ void retro_run(void)
    if (rendering_started) {
      audio_size -= soundlen;
      YabauseExec();
+     /* Sauvegardes écrites sur disque peu après chaque modification (une vérification par seconde
+        environ), pas seulement à l'arrêt : un plantage ou un arrêt brutal ne les perd plus. */
+     if (++autosave_frames >= 60)
+     {
+        autosave_frames = 0;
+        YabAutoSaveBackups();
+     }
    }
 }
 

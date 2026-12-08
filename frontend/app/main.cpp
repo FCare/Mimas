@@ -139,6 +139,22 @@ struct App {
     }
   }
 
+  // Cartouche du port d'extension : options lues par le cœur au lancement d'un disque.
+  std::vector<std::pair<std::string, std::string>> cartridge_options() const {
+    return {{"kronos_addon_cartridge", settings.cartridge},
+            {"kronos_addon_cartridge_shared", settings.shared_cartridge ? "enabled" : "disabled"}};
+  }
+
+  // Vrai quand le jeu en cours a été lancé avec une autre cartouche que celle des réglages.
+  bool cartridge_changed() const {
+    if (!host || !host->game_loaded()) return false;
+    for (const auto& [k, v] : cartridge_options()) {
+      const auto it = host->options().find(k);
+      if (it == host->options().end() || it->second != v) return true;
+    }
+    return false;
+  }
+
   void stop_game() {
     fin_enregistrement();
     if (host && host->game_loaded()) host->unload_game();
@@ -184,6 +200,7 @@ struct App {
     host->set_directories(system_dir, kronos::Settings::config_dir());
     apply_video_options();
     host->set_option("kronos_mpeg_card", settings.mpeg_card ? "enabled" : "disabled");
+    for (const auto& [k, v] : cartridge_options()) host->set_option(k, v);
     apply_peripherals();
     host->set_input_poll([this] { late_poll(); });
     host->set_audio_sink([this](const int16_t* data, size_t frames) {
@@ -552,6 +569,42 @@ struct App {
     ImGui::EndMainMenuBar();
   }
 
+  // Réglages > cartouche et sauvegardes.
+  void cartridge_settings() {
+    static const char* const carts[][2] = {{"none", "Aucune"},
+                                           {"512K_backup_ram", "Sauvegarde 512 Ko (4 Mbit, Sega)"},
+                                           {"1M_backup_ram", "Sauvegarde 1 Mo (8 Mbit)"},
+                                           {"2M_backup_ram", "Sauvegarde 2 Mo (16 Mbit)"},
+                                           {"4M_backup_ram", "Sauvegarde 4 Mo (32 Mbit)"},
+                                           {"1M_extended_ram", "Extension RAM 1 Mo"},
+                                           {"4M_extended_ram", "Extension RAM 4 Mo"},
+                                           {"16M_extended_ram", "Extension RAM 16 Mo (prototypes)"}};
+    const char* current = carts[0][1];
+    for (const auto& c : carts)
+      if (settings.cartridge == c[0]) current = c[1];
+    if (ImGui::BeginCombo("Cartouche", current)) {
+      for (const auto& c : carts)
+        if (ImGui::Selectable(c[1], settings.cartridge == c[0])) settings.cartridge = c[0], settings.save();
+      ImGui::EndCombo();
+    }
+    if (settings.cartridge.find("backup") != std::string::npos &&
+        ImGui::Checkbox("Une seule cartouche pour tous les jeux (sinon, une par jeu)", &settings.shared_cartridge))
+      settings.save();
+    ImGui::TextDisabled("Prise en compte au prochain lancement d'un disque. Les jeux qui exigent\n"
+                        "une extension RAM ou une cartouche ROM la reçoivent d'office.");
+    if (cartridge_changed() && ImGui::Button("Relancer le jeu avec cette cartouche")) {
+      const std::string path = game_path;   // start_game vide game_path
+      start_game(path);
+    }
+    const std::string saves = (fs::path(kronos::Settings::config_dir()) / "kronos" / "saturn").string();
+    ImGui::TextWrapped("Sauvegardes (mémoire interne et cartouches, écrites dès que le jeu sauvegarde) : %s", saves.c_str());
+    if (ImGui::Button("Ouvrir le dossier des sauvegardes")) {
+      std::error_code ec;
+      fs::create_directories(saves, ec);
+      if (!SDL_OpenURL(("file://" + saves).c_str())) show_notice(std::string("Ouverture impossible : ") + SDL_GetError());
+    }
+  }
+
   void draw_windows() {
     if (show_settings) {
       ImGui::SetNextWindowSize(ImVec2(620, 0), ImGuiCond_Appearing);
@@ -572,6 +625,8 @@ struct App {
           ImGui::SameLine();
           if (ImGui::Button("Retirer la ROM")) settings.mpeg_rom_path.clear(), settings.save();
         }
+        ImGui::Separator();
+        cartridge_settings();
         ImGui::Separator();
         ImGui::TextDisabled("Fichier de réglages : %s/kronos.ini", kronos::Settings::config_dir().c_str());
       }

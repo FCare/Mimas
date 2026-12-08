@@ -1445,6 +1445,27 @@ int CartInit(const char * filename, int type)
 
 //////////////////////////////////////////////////////////////////////////////
 
+static YabAutoSave cart_autosave;
+
+static u32 CartBupSize(int carttype)
+{
+   switch (carttype)
+   {
+      case CART_BACKUPRAM4MBIT: return CART_BUP4MBIT_SIZE;
+      case CART_BACKUPRAM8MBIT: return CART_BUP8MBIT_SIZE;
+      case CART_BACKUPRAM16MBIT: return CART_BUP16MBIT_SIZE;
+      case CART_BACKUPRAM32MBIT: return CART_BUP32MBIT_SIZE;
+      default: return 0;
+   }
+}
+
+// Écriture automatique de la cartouche de sauvegarde (voir YabAutoSaveCheck).
+void CartAutoSave(void)
+{
+   if (CartridgeArea && CartridgeArea->bupram && CartBupSize(CartridgeArea->carttype) != 0)
+      YabAutoSaveCheck(&cart_autosave, CartridgeArea->bupram, CartBupSize(CartridgeArea->carttype), 1, CartridgeArea->filename);
+}
+
 void CartFlush(void){
    if (CartridgeArea)
    {
@@ -1487,7 +1508,7 @@ void CartFlush(void){
 
          if (size != 0)
          {
-            if (T123Save(CartridgeArea->bupram, size, 1, CartridgeArea->filename) != 0)
+            if (T123SaveAtomic(CartridgeArea->bupram, size, 1, CartridgeArea->filename) != 0)
                YabSetError(YAB_ERR_FILEWRITE, (void *)CartridgeArea->filename);
          }
       }
@@ -1545,7 +1566,7 @@ void CartDeInit(void)
 
          if (size != 0)
          {
-            if (T123Save(CartridgeArea->bupram, size, 1, CartridgeArea->filename) != 0)
+            if (T123SaveAtomic(CartridgeArea->bupram, size, 1, CartridgeArea->filename) != 0)
                YabSetError(YAB_ERR_FILEWRITE, (void *)CartridgeArea->filename);
 
             T1MemoryDeInit(CartridgeArea->bupram);
@@ -1558,6 +1579,7 @@ void CartDeInit(void)
       free(CartridgeArea);
    }
    CartridgeArea = NULL;
+   YabAutoSaveFree(&cart_autosave);
 }
 
 //////////////////////////////////////////////////////////////////////////////

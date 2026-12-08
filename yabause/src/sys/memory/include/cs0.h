@@ -84,6 +84,7 @@ extern cartridge_struct *CartridgeArea;
 
 int CartInit(const char *filename, int);
 void CartFlush(void);
+void CartAutoSave(void);
 void CartDeInit(void);
 
 

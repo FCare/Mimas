@@ -33,6 +33,14 @@ struct Settings {
   // d'un disque) et ROM de la carte (lecteur Video CD intégré, facultative ; clés mpeg_card, mpeg_rom).
   bool mpeg_card = false;
   std::string mpeg_rom_path;
+  // Cartouche du port d'extension (option du cœur kronos_addon_cartridge, prise en compte au
+  // lancement d'un disque ; clé cartridge) : none, 1M_extended_ram, 4M_extended_ram,
+  // 16M_extended_ram, 512K_backup_ram, 1M_backup_ram, 2M_backup_ram, 4M_backup_ram. Le cœur
+  // branche de lui-même la RAM ou la ROM qu'exigent les jeux de sa base (utils/src/db.c).
+  std::string cartridge = "none";
+  // Cartouche de sauvegarde commune à tous les jeux, comme une vraie (kronos_addon_cartridge_shared ;
+  // clé shared_cartridge). Sinon, un fichier par jeu.
+  bool shared_cartridge = true;
   InputConfig input;  // manettes et clavier (clés « input.* »)
 
   static std::string config_dir();

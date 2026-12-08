@@ -118,6 +118,17 @@ struct retro_core_option_definition option_defs_us[] = {
       "512K_backup_ram"
    },
    {
+      "kronos_addon_cartridge_shared",
+      "Shared backup cartridge",
+      "Use one backup cartridge file for all games, like a real cartridge, instead of one file per game. Requires a restart.",
+      {
+         { "disabled", NULL },
+         { "enabled", NULL },
+         { NULL, NULL},
+      },
+      "disabled"
+   },
+   {
       "kronos_multitap_port1",
       "6Player Adaptor on Port 1",
       "Enable multitap in port 1",

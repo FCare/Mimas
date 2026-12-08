@@ -85,6 +85,7 @@ void print_usage(const char *program_name);
 void YabauseChangeTiming(int freqtype);
 int YabauseInit(yabauseinit_struct *init);
 void YabFlushBackups(void);
+void YabAutoSaveBackups(void);
 void YabauseDeInit(void);
 void YabauseResetNoLoad(void);
 int YabauseExec(void);
