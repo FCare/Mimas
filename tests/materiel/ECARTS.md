@@ -1081,6 +1081,7 @@ Détail : `docs/RENDU_ORACLE.md`, « Cas arbitrés le 7 décembre 2026 ».
 |---|---|
 | `P N0 16MC 2M0 2X2 PL0` | motifs lus dans une banque sans accès : valeur de bus (31 points) |
 | `CY N0 256C UN SEUL MOTIF` | un seul accès aux motifs en 256 couleurs : points 4 à 7 de chaque cellule gardés du registre `NBG_CDC` |
+| `CY BM 32K ACCES EN A`, `CY BM 32K ACCES EN B` (8 décembre, réglage d'Aquazone) | bitmap lu dans la banque sans accès : sortie de la mémoire à la dernière adresse présentée (bandes verticales) ; Kronos, l'oracle et Mednafen : transparent. Sur l'état du jeu lui-même, le VDP2 de MiSTer simulé donne aussi du noir (aucun accès antérieur à la banque) |
 | `G GRADATION NBG0`, `G GRADATION NBG1`, `G GRADATION ET ETENDU`, `G GRADATION PAR LE DESSOUS` | colonnes 0 et 1 : points du pipeline lus avant le bord gauche |
 
 ## Écarts restants corrigés (branche `ecarts-restants`, 7 décembre 2026)

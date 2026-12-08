@@ -933,6 +933,19 @@ cartouche : le jeu n'est pas dans `db.c` et n'en exige pas (Mednafen : mémoire 
 La partie F9 de Francois partait d'un état déjà bloqué ; la campagne a `akumajou-demarrage`
 (allumage jusqu'à la saisie du nom, 6000 images).
 
+## Aquazone, image corrompue au démarrage (branche `aquazone`, 8 décembre 2026)
+
+Écran de chargement et écran titre d'Aquazone - Desktop Life (Japon) : moitié basse de l'image en
+bruit. NBG0 est un bitmap de 1024 x 256 en 32 768 couleurs (512 Ko : lignes 0-127 en banque A, 128-255
+en banque B), VRAM non partagée, accès aux motifs en T0-T3 de A0 seulement. Le rendu Vulkan lisait le
+bitmap dans toute la VRAM. Même cause que Konami Antiques : corrigée par le filtre des banques des
+bitmaps (`gate_ok` de `vk_nbg.c`, commit 22ed82a55, branche `konami-cadre`), qui suffit aussi ici. Mednafen
+(TileFetcher `cg_ok`), l'oracle et le VDP2 de MiSTer simulé sur l'état du jeu donnent le même noir ;
+oracle = Vulkan sur toute la partie. Le manuel interdit ce réglage sans dire ce qui s'affiche : sur les
+scènes du banc `CY BM 32K ACCES EN A/B`, MiSTer montre la sortie de la mémoire à la dernière adresse
+présentée (écart connu, comme `P N0 16MC 2M0 2X2 PL0`). Partie `tests/parties/aquazone-chargement`
+(enregistrée par Francois avec F9).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
