@@ -34,6 +34,9 @@ image, son et état à chaque image (`kronos-run --fenetre A B`). Le rapport don
 - le premier écran différent (l'état peut diverger plus tôt sans se voir) ;
 - une planche : référence en haut, actuel au milieu, différence en rouge en bas ;
 - deux extraits WAV (référence, actuel) d'une demi-seconde avant à une seconde après.
+- des sauvegardes d'état : `etat-<K0>-*.kss` à la dernière image clé identique (même état pour les
+  deux binaires : point de départ pour déboguer, `kronos-run --state-load`), et `etat-<F>-reference.kss`
+  / `etat-<F>-actuel.kss` à la première image en écart, à comparer avec `outils/kss.py diff`.
 
 Les binaires de référence sont cherchés dans `~/.cache/kronos-campagne/binaires/<commit>` (rangés
 à chaque `--accepter`), sinon reconstruits depuis le commit noté dans `attendu.txt` (copie de travail
