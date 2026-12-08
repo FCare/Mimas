@@ -73,6 +73,15 @@ static const struct smpc_op smpc_script[] = {
   {S_ECRIT, 0x01, 0x01, 0}, {S_ECRIT, 0x03, 0x00, 0}, {S_ECRIT, 0x05, 0xF0, 0},
   COM(0x10), FIN_COM(0),
   {S_LIT, 0x37, 0, "CDON OREG11 ETAT 2"},
+  // INTBACK : l'état n'est rendu que si l'un des bits 3-0 de IREG0 est à 1 (le manuel ne donne que 00H et
+  // 01H). Rayman écrit IREG0 = 40H juste après COMREG : manettes seules (SR bit 7 à 1). IREG0 = 02H : état.
+  {S_ECRIT, 0x01, 0x00, 0}, {S_ECRIT, 0x03, 0x08, 0}, {S_ECRIT, 0x05, 0xF0, 0},
+  COM(0x10), {S_ECRIT, 0x01, 0x40, 0}, FIN_COM(0),
+  {S_LIT, 0x61, 0, "INTBACK IREG0 40H APRES COMREG SR"},
+  {S_ATTEND, 0, 200, 0},
+  {S_ECRIT, 0x01, 0x02, 0}, {S_ECRIT, 0x03, 0x00, 0}, {S_ECRIT, 0x05, 0xF0, 0},
+  COM(0x10), FIN_COM(0),
+  {S_LIT, 0x61, 0, "INTBACK IREG0 02H SR"},
   // NMIREQ (18H) : NMI vers le maître (gestionnaire posé par rom/smpc.c)
   COM(0x18), FIN_COM("NMIREQ DUREE"),
   {S_LIT, 0x5F, 0, "NMIREQ OREG31"},
