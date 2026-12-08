@@ -12,7 +12,7 @@ tests/campagne.sh --sans-compiler      # binaires de build/ tels quels (ou KRONO
 tests/campagne.sh --parallele N        # parties en même temps (défaut : mémoire libre / 4 Go, au plus 8)
 ```
 
-Neuf parties, 6000 images chacune : 1 min 25 s sur la machine de Francois quand elles passent,
+Dix parties (neuf de 6000 images, plus `rayman-start`) : 1 min 25 s sur la machine de Francois quand elles passent,
 4 à 5 min avec l'analyse de huit écarts et la reconstruction des binaires de référence.
 
 Résultats hors dépôt : `~/.cache/kronos-campagne/<date>/rapport.html` (lien `dernier`, les 10
@@ -53,6 +53,8 @@ est signalée « nouveau » et ne fait pas échouer la campagne.
 Les huit jeux de référence (`nights`, `daytona`, ...) sont pour l'instant des parties programmées
 (`programmer.py` : Start pour passer le démarrage, A et C dans les menus, puis directions et
 boutons ; B tenu dans les jeux de course). `nights-depart-kss` part d'un état sauvé en plein jeu.
+`rayman-start` est la première vraie partie, jouée par Francois avec F9 (8 décembre 2026) : START sur
+l'écran titre de Rayman (Europe), qui écrit IREG0 = 40H juste après la commande INTBACK.
 Elles seront remplacées par de vraies parties.
 
 **Attention** : un KSS de départ dépend du format de sauvegarde. Si une section change de version
