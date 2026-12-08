@@ -1088,10 +1088,13 @@ static INLINE void SetInterrupt(u8 id) {
 // 3.2 DMA control register
 static INLINE void ScuChekIntrruptDMA(int id){
   // départ par un facteur (lignes de suppression, minuteries, son, fin de tracé) : le niveau est
-  // mis en attente au temps de la SCU ; DxEN retombe (banc tests/scu, SCU du cœur MiSTer)
-  if ((ScuRegs->D0EN & 0x100) && (ScuRegs->D0MD & 0x07) == id) { ScuRegs->D0EN = 0; ScuDmaLaunch(0, scuNow); }
-  if ((ScuRegs->D1EN & 0x100) && (ScuRegs->D1MD & 0x07) == id) { ScuRegs->D1EN = 0; ScuDmaLaunch(1, scuNow); }
-  if ((ScuRegs->D2EN & 0x100) && (ScuRegs->D2MD & 0x07) == id) { ScuRegs->D2EN = 0; ScuDmaLaunch(2, scuNow); }
+  // mis en attente au temps de la SCU. DxEN reste à 1 : le DMA repart à chaque nouveau facteur
+  // tant que le programme ne le remet pas à 0 (manuel ST-097, 2.4 : « After DMA has ended, DMA is
+  // activated each time the start factor ... occurs » ; SCU de MiSTer et Mednafen pareil). World
+  // Heroes Perfect envoie ainsi sa liste VDP1 à chaque VBLANK-IN, réglée une seule fois.
+  if ((ScuRegs->D0EN & 0x100) && (ScuRegs->D0MD & 0x07) == id) ScuDmaLaunch(0, scuNow);
+  if ((ScuRegs->D1EN & 0x100) && (ScuRegs->D1MD & 0x07) == id) ScuDmaLaunch(1, scuNow);
+  if ((ScuRegs->D2EN & 0x100) && (ScuRegs->D2MD & 0x07) == id) ScuDmaLaunch(2, scuNow);
 }
 
 //////////////////////////////////////////////////////////////////////////////
