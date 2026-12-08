@@ -12,7 +12,7 @@ tests/campagne.sh --sans-compiler      # binaires de build/ tels quels (ou KRONO
 tests/campagne.sh --parallele N        # parties en même temps (défaut : mémoire libre / 4 Go, au plus 8)
 ```
 
-Neuf parties, 6000 images chacune : 1 min 25 s sur la machine de Francois quand elles passent,
+Dix parties (neuf de 6000 images, plus `rayman-start`) : 1 min 25 s sur la machine de Francois quand elles passent,
 4 à 5 min avec l'analyse de huit écarts et la reconstruction des binaires de référence.
 
 Résultats hors dépôt : `~/.cache/kronos-campagne/<date>/rapport.html` (lien `dernier`, les 10
@@ -53,6 +53,8 @@ est signalée « nouveau » et ne fait pas échouer la campagne.
 Les huit jeux de référence (`nights`, `daytona`, ...) sont pour l'instant des parties programmées
 (`programmer.py` : Start pour passer le démarrage, A et C dans les menus, puis directions et
 boutons ; B tenu dans les jeux de course). `nights-depart-kss` part d'un état sauvé en plein jeu.
+`rayman-start` est la première vraie partie, jouée par Francois avec F9 (8 décembre 2026) : START sur
+l'écran titre de Rayman (Europe), qui écrit IREG0 = 40H juste après la commande INTBACK.
 Elles seront remplacées par de vraies parties.
 
 **Attention** : un KSS de départ dépend du format de sauvegarde. Si une section change de version
@@ -80,9 +82,10 @@ Ouvrir `~/.cache/kronos-campagne/dernier/rapport.html`. Une ligne par partie, av
 
 1. Lancer le jeu dans l'interface, depuis le dossier du dépôt :
    ```bash
-   build/frontend/kronos "/run/media/francois/Archives/Saturn/Sega - Saturn - redump/<jeu>.zip"
+   build/frontend/kronos "<chemin du disque>"
    ```
-   Le disque doit venir du dossier redump : la campagne le retrouve par son nom.
+   Le disque peut être n'importe où : F9 note son chemin complet dans `partie.txt`, et la campagne
+   le relit là (il doit donc y rester). Un nom sans chemin désigne une archive du dossier redump.
 2. Aller jusqu'à l'endroit qui intéresse (on peut aussi partir de l'allumage), puis appuyer sur
    **F9** (ou menu Émulation, « Enregistrer une partie (test) »). L'état de départ est sauvé à cet
    instant et chaque appui est noté.

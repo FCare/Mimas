@@ -1,0 +1,20 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+disque /run/media/francois/Archives/Saturn/Saturn no redump/Rayman (Europe) (En,Fr,De) (6S)/Rayman (Europe) (En,Fr,De) (6S).cue
+depart depart.kss
+option kronos_mpeg_card=disabled
+option kronos_upscale_filter=none
+option kronos_video_filter_type=0
+port 0 pad
+port 1 pad
+images 221
+cle 60
+capture 55 110 165 221
+appuis
+1 0 -
+1 1 -
+157 0 start
+171 0 -
+179 0 start
+187 0 -
+194 0 start
+208 0 -

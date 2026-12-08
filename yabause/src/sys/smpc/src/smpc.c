@@ -506,7 +506,11 @@ static void SmpcINTBACK(void) {
       ScuSendSystemManager();
       return;
   }
-  if (SmpcRegs->IREG[0] != 0x0) {
+  // État demandé si l'un des bits 3-0 de IREG0 est à 1. Le manuel (ST-169, INTBACK) ne donne que 00H et
+  // 01H ; le programme du SMPC de MiSTer simulé et Mednafen (IREG[0] & 0xF) ignorent les bits 7-4. Rayman
+  // écrit IREG0 = 40H (arrêt) juste après COMREG : sans ce masque, Kronos rendait l'état au lieu des
+  // manettes et START restait sans effet sur l'écran titre.
+  if (SmpcRegs->IREG[0] & 0xF) {
       // Return non-peripheral data
       SMPCLOG("non peripheral require controlers %d\n", (SmpcRegs->IREG[1]&0x8)!=0);
       SmpcInternalVars->firstPeri = ((SmpcRegs->IREG[1] & 0x8) >> 3);   // 1 : périphériques après la suite

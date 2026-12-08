@@ -4,7 +4,8 @@
 // Fichier texte, fait pour git (une ligne par changement d'appui) :
 //
 //   # partie Kronos 1
-//   disque NiGHTS into Dreams. (USA, Brazil)     nom du fichier dans l'archive redump, sans .zip
+//   disque /chemin/complet/du/disque.cue          chemin absolu de l'image (noté par F9), ou nom du
+//                                                fichier de l'archive redump sans .zip (NiGHTS into Dreams. (USA, Brazil))
 //   depart allumage                              ou : depart <fichier.kss> (à côté du fichier de partie)
 //   rtc 915148800                                horloge de la console au démarrage (allumage seulement)
 //   option kronos_videoformattype=auto           options du cœur, dans l'ordre (facultatif)
