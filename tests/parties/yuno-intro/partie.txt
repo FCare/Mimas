@@ -1,0 +1,16 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Yu-No - Konoyo no Hate de Koi o Utau Shoujo (Japan) (Disc A).zip
+depart depart.kss
+option kronos_addon_cartridge=none
+option kronos_addon_cartridge_shared=enabled
+option kronos_mpeg_card=disabled
+option kronos_upscale_filter=none
+option kronos_video_filter_type=0
+port 0 pad
+port 1 pad
+images 1899
+cle 60
+capture 474 949 1424 1899
+appuis
+1 0 -
+1 1 -

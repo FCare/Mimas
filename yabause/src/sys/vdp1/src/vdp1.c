@@ -46,7 +46,8 @@ u8 * Vdp1Ram;
 int vdp1Ram_update_start;
 /* Rendu Vulkan : écritures VRAM envoyées au fil VDP1 (vulkan/vk_vdp1_fil.c), VRAM à
    recopier après un chargement d'état. */
-void (*g_vdp1_ram_hook)(int size, u32 addr, u32 val) = NULL;
+void (*g_vdp1_ram_hook)(int size, u32 addr, u32 val, int en_cours) = NULL;
+static int Vdp1TraceEnCours(void);
 void (*g_vdp1_resync_hook)(void) = NULL;
 int vdp1Ram_update_end;
 int VDP1_MASK = 0xFFFF;
@@ -131,9 +132,32 @@ static void abortVdp1() {
   }
 }
 //////////////////////////////////////////////////////////////////////////////
+/* Accès du processeur pendant le tracé. Manuel VDP1 corrigé (2.2, VRAM et tampon d'image) : le
+   contrôleur système passe toujours avant le tracé, qui est interrompu et attend. MiSTer (VDP1.sv) :
+   DRAW_WAIT tant que CPU_VRAM_BUSY (accès choisi, en attente ou en cours). Durée de l'arrêt par accès :
+   celle de Mednafen (Write_CheckDrawSlowdown / Read_CheckDrawSlowdown, vdp1.cpp) : 25 cycles par
+   écriture en VRAM, 22 dans le tampon, 41 par lecture de la VRAM, 44 du tampon, bornés par le temps
+   écoulé depuis l'accès précédent (des accès serrés arrêtent le tracé tout le temps qu'ils durent,
+   pas plus). Mednafen ne le fait que pour une liste de jeux, dont YU-NO (« Reduces FMV tearing ») ;
+   avant, Kronos ne retirait que 1 à 4 cycles par écriture : dans l'intro de YU-NO, le SH-2 réécrivait
+   le haut de la texture du film avant que le VDP1 ne la lise (bande de l'image suivante en haut).
+   PROVISOIRE : durées de Mednafen, pas mesurées sur MiSTer ni sur console. Les accès sans processeur
+   (context NULL : lectures du VDP1 lui-même, DMA de la SCU) gardent l'ancien compte. */
+static u32 v1_acces_prec = 0;
+static void Vdp1AccesProcesseur(SH2_struct *context, u32 duree) {
+  u32 maintenant, ecart;
+  if ((Vdp1External.status & VDP1_STATUS_MASK) != VDP1_STATUS_RUNNING) return;
+  maintenant = context->cycles + (u32)context->frameOff;
+  ecart = maintenant - v1_acces_prec;
+  v1_acces_prec = maintenant;
+  vdp1_clock -= (int)(ecart < duree ? ecart : duree);
+}
+
+//////////////////////////////////////////////////////////////////////////////
 static u32 lastVRamBankCol = 0;
 
 u8 FASTCALL Vdp1RamReadByte(SH2_struct *context, u8* mem, u32 addr) {
+   if (context) Vdp1AccesProcesseur(context, 41);
    addr &= 0x7FFFF;
    int rowBank = ((addr>>9)&0x3FF);
    if (rowBank != lastVRamBankCol) {
@@ -146,6 +170,7 @@ u8 FASTCALL Vdp1RamReadByte(SH2_struct *context, u8* mem, u32 addr) {
 //////////////////////////////////////////////////////////////////////////////
 
 u16 FASTCALL Vdp1RamReadWord(SH2_struct *context, u8* mem, u32 addr) {
+   if (context) Vdp1AccesProcesseur(context, 41);
     addr &= 0x07FFFF;
     int rowBank = ((addr>>9)&0x3FF);
     if (rowBank != lastVRamBankCol) {
@@ -158,6 +183,7 @@ u16 FASTCALL Vdp1RamReadWord(SH2_struct *context, u8* mem, u32 addr) {
 //////////////////////////////////////////////////////////////////////////////
 
 u32 FASTCALL Vdp1RamReadLong(SH2_struct *context, u8* mem, u32 addr) {
+   if (context) Vdp1AccesProcesseur(context, 41);
    addr &= 0x7FFFF;
    int rowBank = ((addr>>9)&0x3FF);
    if (rowBank != lastVRamBankCol) {
@@ -168,6 +194,7 @@ u32 FASTCALL Vdp1RamReadLong(SH2_struct *context, u8* mem, u32 addr) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
+
 
 static int Vdp1LoopAddr = -1;
 void FASTCALL Vdp1RamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
@@ -181,11 +208,12 @@ void FASTCALL Vdp1RamWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
 
    // printf("Write 0x%x @ 0x%x (%d %d)\n", val, addr, yabsys.LineCount, yabsys.DecilineCount);
    Vdp1External.updateVdp1Ram = 1;
-   if( (Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_RUNNING) vdp1_clock -= 1;
+   if (context) Vdp1AccesProcesseur(context, 25);
+   else if( (Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_RUNNING) vdp1_clock -= 1;
    if (vdp1Ram_update_start > addr) vdp1Ram_update_start = addr;
    if (vdp1Ram_update_end < addr+1) vdp1Ram_update_end = addr + 1;
    T1WriteByte(mem, addr, val);
-   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(1, addr, val);
+   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(1, addr, val, Vdp1TraceEnCours());
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -200,11 +228,12 @@ void FASTCALL Vdp1RamWriteWord(SH2_struct *context, u8* mem, u32 addr, u16 val) 
    if (context)context->cycles += 1;
    // printf("Write 0x%x @ 0x%x (%d %d)\n", val, addr, yabsys.LineCount, yabsys.DecilineCount);
    Vdp1External.updateVdp1Ram = 1;
-   if( (Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_RUNNING) vdp1_clock -= 2;
+   if (context) Vdp1AccesProcesseur(context, 25);
+   else if( (Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_RUNNING) vdp1_clock -= 2;
    if (vdp1Ram_update_start > addr) vdp1Ram_update_start = addr;
    if (vdp1Ram_update_end < addr+2) vdp1Ram_update_end = addr + 2;
    T1WriteWord(mem, addr, val);
-   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(2, addr, val);
+   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(2, addr, val, Vdp1TraceEnCours());
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -219,11 +248,12 @@ void FASTCALL Vdp1RamWriteLong(SH2_struct *context, u8* mem, u32 addr, u32 val) 
    if (context)context->cycles += 3;
    // printf("Write 0x%x @ 0x%x (%d %d)\n", val, addr, yabsys.LineCount, yabsys.DecilineCount);
    Vdp1External.updateVdp1Ram = 1;
-   if( (Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_RUNNING) vdp1_clock -= 4;
+   if (context) Vdp1AccesProcesseur(context, 25);
+   else if( (Vdp1External.status&VDP1_STATUS_MASK) == VDP1_STATUS_RUNNING) vdp1_clock -= 4;
    if (vdp1Ram_update_start > addr) vdp1Ram_update_start = addr;
    if (vdp1Ram_update_end < addr+4) vdp1Ram_update_end = addr + 4;
    T1WriteLong(mem, addr, val);
-   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(4, addr, val);
+   if (g_vdp1_ram_hook && mem == Vdp1Ram) g_vdp1_ram_hook(4, addr, val, Vdp1TraceEnCours());
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -234,7 +264,7 @@ u8 FASTCALL Vdp1FrameBuffer16bReadByte(SH2_struct *context, u8* mem, u32 addr) {
    u32 pixIdx = addr>>1;
    if (pixIdx/512 >= 256) return 0;
    u32* buf = getVDP1ReadFramebuffer();
-   vdp1_clock -= 2;
+   if (context) Vdp1AccesProcesseur(context, 44); else vdp1_clock -= 2;
    if (context != NULL) context->cycles += 2;
    PRINT_FB("R B 0x%x@0x%x\n", buf[pixIdx]&0xFF,addr);
    //take care of half pixel.
@@ -249,7 +279,7 @@ u16 FASTCALL Vdp1FrameBuffer16bReadWord(SH2_struct *context, u8* mem, u32 addr) 
    u32 pixIdx = addr>>1;
    if (pixIdx/512 >= 256) return 0;
    u32* buf = getVDP1ReadFramebuffer();
-   vdp1_clock -= 2;
+   if (context) Vdp1AccesProcesseur(context, 44); else vdp1_clock -= 2;
    if (context != NULL) context->cycles += 2;
    PRINT_FB("R W 0x%x@0x%x (%d, %d)\n", T1ReadLong((u8*)buf, pixIdx*4) & 0xFFFF, addr, yabsys.LineCount, yabsys.DecilineCount);
    return T1ReadLong((u8*)buf, pixIdx*4) & 0xFFFF;
@@ -266,7 +296,7 @@ u32 FASTCALL Vdp1FrameBuffer16bReadLong(SH2_struct *context, u8* mem, u32 addr) 
      return 0;
    }
    u32* buf = getVDP1ReadFramebuffer();
-   vdp1_clock -= 4;
+   if (context) Vdp1AccesProcesseur(context, 44); else vdp1_clock -= 4;
    if (context != NULL) context->cycles += 4;
    u16 val1 = T1ReadLong((u8*)buf, pixIdx*4) & 0xFFFF;
    u16 val2 = T1ReadLong((u8*)buf, (pixIdx+1)*4) & 0xFFFF;
@@ -289,7 +319,7 @@ void FASTCALL Vdp1FrameBuffer16bWriteByte(SH2_struct *context, u8* mem, u32 addr
    PRINT_FB("W B 0x%x@0x%x line %d(%d) frame %d\n", val, pixIdx, yabsys.LineCount, yabsys.DecilineCount, _Ygl->drawframe);
    buf[pixIdx] = (val&0xFF)|0xFF000000;
    syncVdp1FBBuffer(pixIdx);
-   vdp1_clock -= 2;
+   if (context) Vdp1AccesProcesseur(context, 22); else vdp1_clock -= 2;
    if (context != NULL) context->cycles += 2;
    _Ygl->FBDirty[_Ygl->drawframe] = 1;
    _Ygl->vdp1IsNotEmpty[_Ygl->drawframe] = yabsys.LineCount;
@@ -307,7 +337,7 @@ void FASTCALL Vdp1FrameBuffer16bWriteWord(SH2_struct *context, u8* mem, u32 addr
   PRINT_FB("W W 0x%x@0x%x line %d(%d) frame %d\n", val, pixIdx, yabsys.LineCount, yabsys.DecilineCount, _Ygl->drawframe);
   buf[pixIdx] = (val&0xFFFF)|0xFF000000;
   syncVdp1FBBuffer(pixIdx);
-  vdp1_clock -= 2;
+  if (context) Vdp1AccesProcesseur(context, 22); else vdp1_clock -= 2;
   if (context != NULL) context->cycles += 2;
   _Ygl->FBDirty[_Ygl->drawframe] = 1;
   _Ygl->vdp1IsNotEmpty[_Ygl->drawframe] = yabsys.LineCount;
@@ -327,7 +357,7 @@ void FASTCALL Vdp1FrameBuffer16bWriteLong(SH2_struct *context, u8* mem, u32 addr
   syncVdp1FBBuffer(pixIdx);
   buf[pixIdx+1] = ((val)&0xFFFF)|0xFF000000;
   syncVdp1FBBuffer(pixIdx+1);
-  vdp1_clock -= 4;
+  if (context) Vdp1AccesProcesseur(context, 22); else vdp1_clock -= 4;
   if (context != NULL) context->cycles += 4;
   _Ygl->FBDirty[_Ygl->drawframe] = 1;
   _Ygl->vdp1IsNotEmpty[_Ygl->drawframe] = yabsys.LineCount;
@@ -341,7 +371,7 @@ u8 FASTCALL Vdp1FrameBuffer8bReadByte(SH2_struct *context, u8* mem, u32 addr) {
    u32 pixIdx = addr;
    if (pixIdx >= 0x40000)  /* 8 bits : tout le tampon de 256 Ko (1024 x 256 ou 512 x 512 octets) */ return 0;
    u32* buf = getVDP1ReadFramebuffer();
-   vdp1_clock -= 2;
+   if (context) Vdp1AccesProcesseur(context, 44); else vdp1_clock -= 2;
    if (context != NULL) context->cycles += 2;
    PRINT_FB("R B 0x%x@0x%x\n", buf[pixIdx]&0xFF,addr);
    return T1ReadLong((u8*)buf, pixIdx*4) & 0xFF;
@@ -355,7 +385,7 @@ u16 FASTCALL Vdp1FrameBuffer8bReadWord(SH2_struct *context, u8* mem, u32 addr) {
    u32 pixIdx = addr;
    if (pixIdx >= 0x40000)  /* 8 bits : tout le tampon de 256 Ko (1024 x 256 ou 512 x 512 octets) */ return 0;
    u32* buf = getVDP1ReadFramebuffer();
-   vdp1_clock -= 2;
+   if (context) Vdp1AccesProcesseur(context, 44); else vdp1_clock -= 2;
    if (context != NULL) context->cycles += 2;
    PRINT_FB("R W 0x%x@0x%x (%d, %d)\n", T1ReadLong((u8*)buf, pixIdx*4) & 0xFFFF, addr, yabsys.LineCount, yabsys.DecilineCount);
    u8 val1 = T1ReadLong((u8*)buf, pixIdx*4) & 0xFF;
@@ -372,7 +402,7 @@ u32 FASTCALL Vdp1FrameBuffer8bReadLong(SH2_struct *context, u8* mem, u32 addr) {
    u32 pixIdx = addr;
    if (pixIdx >= 0x40000)  /* 8 bits : tout le tampon de 256 Ko (1024 x 256 ou 512 x 512 octets) */ return 0;
    u32* buf = getVDP1ReadFramebuffer();
-   vdp1_clock -= 4;
+   if (context) Vdp1AccesProcesseur(context, 44); else vdp1_clock -= 4;
    if (context != NULL) context->cycles += 4;
    u8 val1 = T1ReadLong((u8*)buf, pixIdx*4) & 0xFF;
    u8 val2 = T1ReadLong((u8*)buf, (pixIdx+1)*4) & 0xFF;
@@ -394,7 +424,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteByte(SH2_struct *context, u8* mem, u32 addr,
    PRINT_FB("W B 0x%x@0x%x line %d(%d) frame %d\n", val, pixIdx, yabsys.LineCount, yabsys.DecilineCount, _Ygl->drawframe);
    buf[pixIdx] = (val&0xFF)|0xFF000000;
    syncVdp1FBBuffer(pixIdx);
-   vdp1_clock -= 2;
+   if (context) Vdp1AccesProcesseur(context, 22); else vdp1_clock -= 2;
    if (context != NULL) context->cycles += 2;
    _Ygl->FBDirty[_Ygl->drawframe] = 1;
    _Ygl->vdp1IsNotEmpty[_Ygl->drawframe] = yabsys.LineCount;
@@ -414,7 +444,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteWord(SH2_struct *context, u8* mem, u32 addr,
   syncVdp1FBBuffer(pixIdx);
   buf[pixIdx+1] = (val&0xFF)|0xFF000000;
   syncVdp1FBBuffer(pixIdx+1);
-  vdp1_clock -= 2;
+  if (context) Vdp1AccesProcesseur(context, 22); else vdp1_clock -= 2;
   if (context != NULL) context->cycles += 2;
   _Ygl->FBDirty[_Ygl->drawframe] = 1;
   _Ygl->vdp1IsNotEmpty[_Ygl->drawframe] = yabsys.LineCount;
@@ -438,7 +468,7 @@ void FASTCALL Vdp1FrameBuffer8bWriteLong(SH2_struct *context, u8* mem, u32 addr,
   syncVdp1FBBuffer(pixIdx+2);
   buf[pixIdx+3] = (val&0xFF)|0xFF000000;
   syncVdp1FBBuffer(pixIdx+3);
-  vdp1_clock -= 4;
+  if (context) Vdp1AccesProcesseur(context, 22); else vdp1_clock -= 4;
   if (context != NULL) context->cycles += 4;
   _Ygl->FBDirty[_Ygl->drawframe] = 1;
   _Ygl->vdp1IsNotEmpty[_Ygl->drawframe] = yabsys.LineCount;
@@ -1431,6 +1461,13 @@ void (*g_v1x_ligne_hook)(const V1xLigne*) = NULL;
 int (*g_v1x_actif)(void) = NULL;
 V1xEtat g_v1x_etat;              /* registres de l'automate gardés d'une commande à l'autre */
 static int v1x_on = 0, v1x_cmd_envoyee = 0;
+static int v1x_derniere_tracee = 0;   /* la dernière commande exécutée a rendu des lignes au rendu */
+/* Le VDP1 trace encore la dernière commande rendue au rendu (tracé exact) : elle a été exécutée d'un
+   coup et sa durée se paie après (vdp1_clock négatif). Voir vk1x_vram_lue. */
+static int Vdp1TraceEnCours(void) {
+  return v1x_on && v1x_derniere_tracee && vdp1_clock < 0
+      && (Vdp1External.status & VDP1_STATUS_MASK) == VDP1_STATUS_RUNNING;
+}
 static void v1x_ligne_cb(void* ctx, const V1xCmd* c, const V1xLigne* l) {
   (void)ctx;
   if (!v1x_cmd_envoyee) { g_v1x_cmd_hook(c); v1x_cmd_envoyee = 1; }
@@ -1475,6 +1512,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
      Vdp1Regs->drawFBCR = Vdp1Regs->FBCR & 0xC;   // DIE et DIL pris au départ du tracé
      if (VIDCore->startVdp1Render) VIDCore->startVdp1Render();
      v1x_on = g_v1x_actif && g_v1x_cmd_hook && g_v1x_ligne_hook && g_v1x_actif();
+     v1x_derniere_tracee = 0;
   }
 
    Vdp1External.status &= ~VDP1_STATUS_MASK;
@@ -1519,6 +1557,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
            /* tracé exact : toutes les commandes passent par l'automate (découpes comprises,
               qui gardent aussi les registres de Kronos à jour) */
            yabsys.vdp1cycles += v1x_exec(ram, regs);
+           v1x_derniere_tracee = v1x_cmd_envoyee;
            switch (command & 0x000F) {
              case 8: VIDCore->Vdp1UserClipping(&cmd, ram, regs); break;
              case 9: VIDCore->Vdp1SystemClipping(&cmd, ram, regs); break;
@@ -1612,6 +1651,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
         /* commande sautée (JP bit 2) : lue mais pas exécutée, 50 cycles du VDP1 chez MiSTer simulé, comme
            les commandes sans tracé (vdp1_exact.c : 51 demi-cycles) ; banc matériel, D COMMANDES SAUTEES */
         yabsys.vdp1cycles += 26;
+        v1x_derniere_tracee = 0;
       }
       vdp1_clock -= yabsys.vdp1cycles;
       yabsys.vdp1cycles = 0;
@@ -1839,6 +1879,13 @@ void Vdp1StateSync(StateIO *io)
       g_v1x_etat.ux2 = (s16)(Vdp1Regs->userclipX2 & 0x3FF); g_v1x_etat.uy2 = (s16)(Vdp1Regs->userclipY2 & 0x3FF);
       g_v1x_etat.sx2 = (s16)(Vdp1Regs->systemclipX2 & 0x3FF); g_v1x_etat.sy2 = (s16)(Vdp1Regs->systemclipY2 & 0x3FF);
       g_v1x_etat.locx = (s16)(Vdp1Regs->localX & 0xFFF); g_v1x_etat.locy = (s16)(Vdp1Regs->localY & 0xFFF);
+   }
+
+   // Version 6 : instant du dernier accès du processeur (arrêt du tracé, Vdp1AccesProcesseur)
+   if (io->version >= 6) {
+      ST32(io, v1_acces_prec);
+   } else if (io->loading) {
+      v1_acces_prec = 0;
    }
 
    if (io->loading) {
