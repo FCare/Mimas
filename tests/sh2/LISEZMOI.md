@@ -33,7 +33,8 @@ et le modèle exécutent un pas sur la même mémoire, puis on compare :
 - R0 à R15 (y compris ceux que l'instruction ne doit pas toucher), SR (T, S, Q, M, masque
   d'interruption), GBR, VBR, MACH, MACL, PR, PC ;
 - la suite des accès mémoire : sens, taille, adresse, valeur, dans l'ordre ;
-- le nombre de cycles, contre la colonne « State » du manuel (un intervalle pour les
+- le nombre de cycles, contre la colonne « State » du manuel plus l'attente d'une instruction
+  qui lit le registre qu'une lecture mémoire vient de charger (manuel, 7.5) (un intervalle pour les
   multiplications, que le manuel donne « 2 to 4 ») ; compté à part ;
 - la retenue des interruptions après LDC/LDS/STC/STS (l'interpréteur ne doit pas pouvoir
   s'arrêter entre une telle instruction et la suivante).

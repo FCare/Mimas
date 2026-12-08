@@ -371,6 +371,7 @@ static void interpAhead(SH2_struct *context, u32 cycles) { SH2KronosInterpreterE
 int SH2KronosInterpreterInit(void)
 {
    SH2AheadExecHook = interpAhead;
+   SH2LoadUseInit();
 
    int i,j;
    SH2SetExecSet(0);

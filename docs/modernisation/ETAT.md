@@ -933,6 +933,25 @@ cartouche : le jeu n'est pas dans `db.c` et n'en exige pas (Mednafen : mémoire 
 La partie F9 de Francois partait d'un état déjà bloqué ; la campagne a `akumajou-demarrage`
 (allumage jusqu'à la saisie du nom, 6000 images).
 
+Die Hard Trilogy (8 décembre 2026, branche `die-hard`) : restait sur l'écran « SEGA ». Le maître
+démarre l'esclave (SSHOFF, attente, SSHON), puis, dans son traitement du VBLANK-OUT, attend un MINIT
+tant que le drapeau « esclave occupé » (2027C6F4H) est levé ; l'esclave, au démarrage, baisse ce
+drapeau et s'endort sans écrire MINIT. Si le VBLANK-OUT tombe entre SSHON et la fin du démarrage de
+l'esclave (fenêtre d'environ 8000 cycles), le maître attend pour toujours. L'endroit de SSHON dans
+l'image dépend d'une boucle de remplissage du chargeur (C non optimisé, variables dans la pile,
+4 x 128 Ko de VRAM du VDP2) : 16,5 cycles par tour dans Kronos, 18,2 sur le SH7604 de MiSTer simulé
+(`outils/temps-sh7604/scu/prog_memset.S`), 18 dans Mednafen. Il manquait l'attente d'une lecture
+mémoire (manuel de programmation SH-1/SH-2, 7.5) : l'instruction qui suit une lecture et lit le
+registre chargé attend un cycle. Ajoutée dans l'interpréteur et le dynarec (`sh2LoadUse`,
+`sh2int_kronos.h`), avec les essais MiSTer `prog_charge.S` : pas d'attente quand l'instruction
+suivante est elle-même une lecture mémoire (MiSTer et Mednafen d'accord contre la lettre du manuel),
+une écriture qui prend le registre attend (manuel et MiSTer). Le banc SH-2 compte l'attente dans sa
+référence. Mednafen ne passe ce jeu qu'en cache d'instructions complet (sa base `db.cpp` : « Fixes
+game hang »), même course. Partie `die-hard-demarrage` (allumage jusqu'à l'écran titre, sans
+cartouche : Mednafen note que le jeu plante avec une extension de RAM). Toutes les durées des jeux
+changent : attendus de campagne réacceptés. Non modélisé : le conflit IF/MA reste compté à un
+demi-cycle par lecture en cache (MiSTer : moins quand des instructions sans accès suivent).
+
 ## Aquazone, image corrompue au démarrage (branche `aquazone`, 8 décembre 2026)
 
 Écran de chargement et écran titre d'Aquazone - Desktop Life (Japon) : moitié basse de l'image en
