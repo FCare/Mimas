@@ -1118,6 +1118,36 @@ void tests_plans(void) {
         scene++;
       }
 
+  // ---- bitmap à cheval sur deux banques, cycles d'accès donnés dans une seule (3.3) : réglage
+  // d'Aquazone (écran de chargement) : NBG0 en 32 768 couleurs, 1024 x 256 (lignes 0 à 127 en banque A,
+  // 128 à 255 en banque B), VRAM non partagée, accès aux motifs en T0-T3 de A0 seulement. Le manuel
+  // ne dit pas ce qui s'affiche ; attendu du VDP2 de MiSTer simulé (Mednafen : moitié basse transparente).
+  {
+    static const struct { const char *nom; u16 a0l, b0l; } c[] = {
+      {"CY BM 32K ACCES EN A", 0x4444, 0xFFFF}, {"CY BM 32K ACCES EN B", 0xFFFF, 0x4444},
+    };
+    unsigned k;
+    for (k = 0; k < sizeof c / sizeof c[0]; k++) {
+      v2w(0x20, 0);
+      pose_cram(0);
+      v2w(0x0E, 0x0000);                                         // RAMCTL : A et B non partagées
+      for (i = 0x10; i < 0x20; i += 2) v2w(i, 0xFFFF);
+      v2w(0x10, c[k].a0l); v2w(0x18, c[k].b0l);
+      v2w(0x28, (u16)(2 | (2 << 2) | (3 << 4)));                 // NBG0 : bitmap 1024 x 256, 32 768 couleurs
+      v2w(0x2A, 0); v2w(0x2C, 0); v2w(0x3C, 0);
+      v2w(0x70, 0); v2w(0x72, 0); v2w(0x74, 0); v2w(0x76, 0);
+      v2w(0xF8, 3); v2w(0xFA, 0);
+      v2w(0x20, 0x0001);
+      for (i = 0; c[k].nom[i]; i++) nom[i] = c[k].nom[i];
+      nom[i] = 0;
+      sc_modele_sim(nom, "VDP2 3.3");
+      scene++;
+    }
+    v2w(0x20, 0);
+    v2w(0x0E, 0x0300);
+    for (i = 0x10; i < 0x20; i += 2) v2w(i, 0xFFFF);
+  }
+
   // ---- CRAM en mode 2 (chapitre 10) : 1024 couleurs de 24 bits, sur un bitmap de 256 couleurs
   v2w(0x20, 0);
   pose_cram(2);

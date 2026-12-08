@@ -933,6 +933,19 @@ cartouche : le jeu n'est pas dans `db.c` et n'en exige pas (Mednafen : mémoire 
 La partie F9 de Francois partait d'un état déjà bloqué ; la campagne a `akumajou-demarrage`
 (allumage jusqu'à la saisie du nom, 6000 images).
 
+## Aquazone, image corrompue au démarrage (branche `aquazone`, 8 décembre 2026)
+
+Écran de chargement et écran titre d'Aquazone - Desktop Life (Japon) : moitié basse de l'image en
+bruit. NBG0 est un bitmap de 1024 x 256 en 32 768 couleurs (512 Ko : lignes 0-127 en banque A, 128-255
+en banque B), VRAM non partagée, accès aux motifs en T0-T3 de A0 seulement. Le rendu Vulkan lisait le
+bitmap dans toute la VRAM. Même cause que Konami Antiques : corrigée par le filtre des banques des
+bitmaps (`gate_ok` de `vk_nbg.c`, commit 22ed82a55, branche `konami-cadre`), qui suffit aussi ici. Mednafen
+(TileFetcher `cg_ok`), l'oracle et le VDP2 de MiSTer simulé sur l'état du jeu donnent le même noir ;
+oracle = Vulkan sur toute la partie. Le manuel interdit ce réglage sans dire ce qui s'affiche : sur les
+scènes du banc `CY BM 32K ACCES EN A/B`, MiSTer montre la sortie de la mémoire à la dernière adresse
+présentée (écart connu, comme `P N0 16MC 2M0 2X2 PL0`). Partie `tests/parties/aquazone-chargement`
+(enregistrée par Francois avec F9).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
@@ -1338,3 +1351,17 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   jeu avec cette cartouche » quand le jeu tourne avec une autre, chemin des sauvegardes et bouton
   « Ouvrir le dossier des sauvegardes ». La base du cœur (`utils/src/db.c`) branche toujours d'office
   la RAM ou la ROM qu'exigent ses 31 jeux.
+
+## Konami Antiques : menu des jeux décalé sous le cadre jaune (8 décembre 2026, branche `konami-cadre`)
+
+- Constat de Francois : dans le menu de Konami Antiques MSX Collection Ultra Pack (Japon), les jeux du
+  milieu ne sont pas alignés avec le cadre jaune. Le cadre (VDP1) était juste ; la grille (NBG0 et
+  NBG1, bitmaps de 1024 x 512 en 256 couleurs, haute résolution entrelacée) avait 8 lignes de trop au
+  milieu (« HYPER HYPER SPORTS »). Mednafen et l'oracle logiciel : grille régulière.
+- Cause : chaque bitmap déborde dans la banque de l'autre (NBG0 en 0, défilement vertical -8 ; NBG1
+  en 40000H, défilement 708H) et les cycles d'accès ne donnent à NBG0 que la banque A, à NBG1 que la
+  banque B. Le rendu Vulkan ne filtrait les banques que pour les cellules : en bitmap, NBG0 lisait la
+  banque B. Correctif (`vk_nbg.c`) : même filtre que les cellules (`gate_ok`, banque de l'adresse
+  repliée à la taille de la VRAM), comme l'oracle (`lire_bitmap`) et Mednafen (banque sans accès :
+  point à 0). Oracle et Vulkan identiques sur les 860 images de la partie (399 en écart avant).
+- Partie `tests/parties/konami-antiques-menu` ; les dix autres parties restent identiques.

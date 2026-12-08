@@ -32,6 +32,13 @@ en anglais et on suit son style.
 - **Provisoire** : un comportement non confirmé sur le matériel porte `PROVISOIRE` ou `À FAIRE`
   en commentaire et une ligne dans `ETAT.md`.
 - **Documents** : à chaque étape, mettre à jour `ETAT.md`, et `PLAN.md` si une décision change.
+- **Worktrees** : un fil qui travaille dans un worktree (`.worktrees/<nom>`) le nettoie quand il
+  a fini : dès que sa branche est fusionnée dans `modernisation` (ou abandonnée avec l'accord de
+  Francois), `outils/nettoyer-worktree.sh .worktrees/<nom>` supprime le worktree, ses dossiers de
+  compilation et sa branche. Le script refuse si un commit manque à `modernisation` ou s'il reste
+  des modifications : les régler d'abord. Un fil qui attend une décision garde son worktree mais
+  vide ses compilations (`--build`). Même règle pour les copies dans `~/.cache/kronos-*` créées
+  par le fil. `outils/nettoyer-worktree.sh --liste` montre l'état de tous les worktrees.
 - **Rendu** : Vulkan seul (OpenGL retiré le 5 décembre 2026). Après chaque changement du
   rendu, les images doivent rester identiques au point près (`frontend/test/reference.sh`,
   `frontend/test/jeux.sh`), sauf correction voulue, montrée à Francois avant/après.
