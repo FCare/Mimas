@@ -10,7 +10,17 @@ tests/campagne.sh nights daytona       # seulement ces parties
 tests/campagne.sh --accepter [partie...]   # changement voulu : rejoue en entier et remplace attendu.txt (à committer)
 tests/campagne.sh --sans-compiler      # binaires de build/ tels quels (ou KRONOS_BIN=<dossier>)
 tests/campagne.sh --parallele N        # parties en même temps (défaut : mémoire libre / 4 Go, au plus 8)
+tests/campagne.sh --sans-cache         # rejouer même les parties déjà jouées par ces binaires
+KRONOS_BIN=$(tests/parties/binaires.py modernisation) tests/campagne.sh   # « avant » : binaires de modernisation
 ```
+
+**Résultats gardés.** Une partie déjà jouée en entier par les mêmes binaires (empreinte sha256) avec
+les mêmes entrées (fichiers de la partie hors attendus, disque, variables `KRONOS_*`) n'est pas
+rejouée : ses empreintes sont reprises de `~/.cache/kronos-campagne/resultats` et comparées aux
+attendus du moment (statut suivi de « résultat gardé » dans le rapport). Après compilation de sources
+sans modification, la campagne utilise les binaires canoniques de ces sources (`binaires.py`), si
+bien qu'un autre worktree au même état profite des mêmes résultats. Détail et file de fusion :
+`docs/modernisation/VERIFICATION.md`. `resultats.json` dans le dossier de sortie donne les statuts.
 
 Douze parties (neuf de 6000 images, plus `rayman-start`, `akumajou-demarrage` et `konami-antiques-menu`) : 1 min 25 s sur la machine de Francois quand elles passent,
 4 à 5 min avec l'analyse de huit écarts et la reconstruction des binaires de référence.
@@ -39,8 +49,9 @@ image, son et état à chaque image (`kronos-run --fenetre A B`). Le rapport don
   / `etat-<F>-actuel.kss` à la première image en écart, à comparer avec `outils/kss.py diff`.
 
 Les binaires de référence sont cherchés dans `~/.cache/kronos-campagne/binaires/<commit>` (rangés
-à chaque `--accepter`), sinon reconstruits depuis le commit noté dans `attendu.txt` (copie de travail
-`~/.cache/kronos-campagne/reference-src`, quelques minutes la première fois). Des attendus acceptés
+à chaque `--accepter`), puis parmi les binaires canoniques, sinon reconstruits depuis le commit noté
+dans `attendu.txt` (`binaires.py`, copie de travail `~/.cache/kronos-campagne/reference-src`, un fil
+à la fois, quelques minutes la première fois). Des attendus acceptés
 sur un arbre modifié ne se reconstruisent pas : seule l'image clé en écart est alors donnée.
 Accepter de préférence sur un arbre commité.
 

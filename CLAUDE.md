@@ -32,9 +32,18 @@ en anglais et on suit son style.
 - **Provisoire** : un comportement non confirmé sur le matériel porte `PROVISOIRE` ou `À FAIRE`
   en commentaire et une ligne dans `ETAT.md`.
 - **Documents** : à chaque étape, mettre à jour `ETAT.md`, et `PLAN.md` si une décision change.
+- **Vérification et fusion** (`docs/modernisation/VERIFICATION.md`) : un fil vérifie sa branche
+  **une seule fois** (campagne, banc matériel, bancs de ce qu'il a touché), sans rebaser pour
+  revérifier. Pour un « avant », `KRONOS_BIN=$(tests/parties/binaires.py modernisation)` : déjà
+  vérifié par la file, repris du cache. Avec l'accord de Francois, il fusionne par
+  `outils/fusionner.sh <branche>` (en arrière-plan), jamais par `git merge` à la main : fusion
+  tout de suite, puis une vérification commune de la tête de `modernisation` qui couvre toutes les
+  fusions arrivées pendant l'attente ; en cas d'écart, la fusion fautive est désignée. Ne pas relancer
+  soi-même la campagne sur `modernisation` (`outils/fusionner.sh --verifier`). Les résultats sont
+  gardés par empreinte des binaires : rien n'est rejoué deux fois pour les mêmes sources.
 - **Worktrees** : un fil qui travaille dans un worktree (`.worktrees/<nom>`) le nettoie quand il
-  a fini : dès que sa branche est fusionnée dans `modernisation` (ou abandonnée avec l'accord de
-  Francois), `outils/nettoyer-worktree.sh .worktrees/<nom>` supprime le worktree, ses dossiers de
+  a fini : dès que sa branche est fusionnée dans `modernisation` et que `outils/fusionner.sh` a
+  rendu « vérifié » (ou abandonnée avec l'accord de Francois), `outils/nettoyer-worktree.sh .worktrees/<nom>` supprime le worktree, ses dossiers de
   compilation et sa branche. Le script refuse si un commit manque à `modernisation` ou s'il reste
   des modifications : les régler d'abord. Un fil qui attend une décision garde son worktree mais
   vide ses compilations (`--build`). Même règle pour les copies dans `~/.cache/kronos-*` créées
@@ -56,7 +65,9 @@ build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so -
                                                        # (--fps-from N : im/s mesurées ; --readback : relit chaque image)
 build/frontend/test-manettes                           # manettes de l'interface (branchement à chaud, correspondance, saisie) sur des manettes virtuelles, sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
-tests/campagne.sh [--accepter] [partie...]            # non-régression par parties rejouées (tests/parties/LISEZMOI.md) : 1 min 30, rapport HTML, code 1 si régression ; F9 dans l'interface pour enregistrer une partie
+tests/campagne.sh [--accepter] [partie...]            # non-régression par parties rejouées (tests/parties/LISEZMOI.md) : 1 min 30, rapport HTML, code 1 si régression ; F9 dans l'interface pour enregistrer une partie ; parties déjà jouées par les mêmes binaires reprises du cache
+tests/parties/binaires.py <commit>                    # dossier des binaires canoniques d'un commit (KRONOS_BIN=... pour un « avant »)
+outils/fusionner.sh <branche> | --etat | --verifier    # file de fusion : fusionne, puis vérification commune de modernisation (docs/modernisation/VERIFICATION.md)
 KRONOS_WAV=son.wav build/frontend/kronos <disque>     # enregistre la sortie son dans un WAV (aussi avec kronos-run)
 frontend/test/son-wav.sh <sortie hors dépôt> [images] [jeu...]   # WAV du SCSP exact (défaut) et de l'ancien mode horizons sur six jeux, comparaison.txt
 frontend/test/perf.sh <sortie> avant=<binaires> apres=<binaires>   # performance machine calme (prend les 8 emplacements jeu par jeu) ; synthèse : frontend/test/perf_analyse.py <sortie> avant,apres
