@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@
 #include "app/settings.h"
 #include "app/vk_display.h"
 #include "host/libretro_host.h"
+#include "host/partie.h"
 
 namespace fs = std::filesystem;
 
@@ -70,7 +72,75 @@ struct App {
   std::string dialog_result;
   int dialog_kind = 0;  // 1 disque, 2 BIOS, 3 cœur
 
+  // Enregistrement d'une partie (F9) pour la campagne de non-régression (tests/parties/LISEZMOI.md) :
+  // état de départ (KSS) au début, puis appuis des deux ports image par image.
+  bool enregistre = false;
+  kronos::Partie partie;
+  std::string partie_dossier;
+  unsigned partie_image = 0;
+  kronos::PortState dernier_etat[2];   // état des ports donné au cœur pour l'image en cours
+  kronos::Partie::Appui partie_dernier[2];
+
+  void debut_enregistrement() {
+    if (!host || !host->game_loaded() || enregistre) return;
+    char date[32];
+    const std::time_t t = std::time(nullptr);
+    std::strftime(date, sizeof date, "%Y%m%d-%H%M%S", std::localtime(&t));
+    partie_dossier = (fs::path(kronos::Settings::config_dir()) / "parties" / (fs::path(game_path).stem().string() + "-" + date)).string();
+    std::error_code ec;
+    fs::create_directories(partie_dossier, ec);
+    const std::vector<uint8_t> data = host->save_state();
+    std::FILE* f = data.empty() ? nullptr : std::fopen((fs::path(partie_dossier) / "depart.kss").string().c_str(), "wb");
+    const bool ok = f && std::fwrite(data.data(), 1, data.size(), f) == data.size();
+    if (f) std::fclose(f);
+    if (!ok) {
+      show_notice("Enregistrement impossible : état de départ refusé ou non écrit (" + partie_dossier + ")");
+      return;
+    }
+    partie = kronos::Partie();
+    partie.disque = fs::path(game_path).stem().string();
+    partie.depart = "depart.kss";
+    for (const auto& [k, v] : host->options()) partie.options.emplace_back(k, v);
+    for (unsigned p = 0; p < 2; ++p) {
+      const unsigned d = host->port_device(p);
+      partie.port[p] = d == RETRO_DEVICE_ANALOG ? "3d" : d == RETRO_DEVICE_NONE ? "aucun" : "pad";
+      partie_dernier[p] = kronos::Partie::Appui();
+      partie_dernier[p].boutons = 0xFFFF;   // force la première ligne
+    }
+    partie_image = 0;
+    enregistre = true;
+    show_notice("Enregistrement de la partie commencé (F9 pour l'arrêter)");
+  }
+
+  void fin_enregistrement() {
+    if (!enregistre) return;
+    enregistre = false;
+    partie.images = partie_image;
+    for (unsigned k = 1; k <= 4; ++k) partie.captures.push_back(std::max(1u, partie_image * k / 4));
+    const std::string chemin = (fs::path(partie_dossier) / "partie.txt").string();
+    show_notice(partie.images && partie.ecrire(chemin) ? "Partie enregistrée (" + std::to_string(partie.images) + " images) : " + partie_dossier
+                                                     : "Échec de l'enregistrement de la partie : " + chemin);
+  }
+
+  // Appelé juste avant chaque image émulée : note les changements d'appui de l'image.
+  void noter_appuis() {
+    if (!enregistre) return;
+    ++partie_image;
+    for (unsigned p = 0; p < 2; ++p) {
+      const kronos::PortState& st = dernier_etat[p];
+      kronos::Partie::Appui a;
+      a.image = partie_image, a.port = p, a.boutons = st.buttons;
+      if (partie.port[p] == "3d") a.x = st.x, a.y = st.y, a.l = st.l, a.r = st.r;
+      const kronos::Partie::Appui& d = partie_dernier[p];
+      if (a.boutons != d.boutons || a.x != d.x || a.y != d.y || a.l != d.l || a.r != d.r) {
+        partie.appuis.push_back(a);
+        partie_dernier[p] = a;
+      }
+    }
+  }
+
   void stop_game() {
+    fin_enregistrement();
     if (host && host->game_loaded()) host->unload_game();
     delete host;
     host = nullptr;
@@ -198,6 +268,7 @@ struct App {
       show_notice("Emplacement " + std::to_string(slot) + " vide");
       return;
     }
+    fin_enregistrement();   // un chargement d'état casse la partie en cours d'enregistrement
     const bool ok = host->load_state(data);
     if (ok && audio) SDL_ClearAudioStream(audio);
     accumulator = 0.0;
@@ -268,6 +339,7 @@ struct App {
       const kronos::PortState st = input.state(p, keyboard);
       host->set_buttons(p, st.buttons);
       host->set_analog(p, st.x, st.y, st.l, st.r);
+      dernier_etat[p] = st;
       any |= st.buttons;
     }
     return any;
@@ -280,7 +352,9 @@ struct App {
   // Lectures directes en rafale : SDL n'est repompé qu'une fois par demi-milliseconde.
   uint64_t last_poll_ns = 0;
   void late_poll() {
-    if (!host || !SDL_IsMainThread()) return;
+    // Pendant l'enregistrement d'une partie, l'état reste celui du début de l'image : le rejeu
+    // (kronos-run --partie) le donne une fois par image, il faut donc que le jeu ait vu la même chose.
+    if (!host || !SDL_IsMainThread() || enregistre) return;
     const uint64_t now = SDL_GetTicksNS();
     if (now - last_poll_ns < 500000) return;
     last_poll_ns = now;
@@ -301,6 +375,7 @@ struct App {
     unsigned run = 0;
     while (accumulator >= frame && run < 3) {
       const uint16_t buttons = feed_input();
+      noter_appuis();
       if (kronos::latence::actif()) kronos::latence::debut_image(buttons);
       host->run_frame();
       if (kronos::latence::actif()) kronos::latence::fin_image();
@@ -409,12 +484,14 @@ struct App {
     const bool running = host && host->game_loaded();
     if (ImGui::BeginMenu("Émulation")) {
       if (ImGui::MenuItem("Pause", "Espace", &paused, running)) {}
-      if (ImGui::MenuItem("Réinitialiser", "Ctrl+R", false, running)) host->reset();
+      if (ImGui::MenuItem("Réinitialiser", "Ctrl+R", false, running)) fin_enregistrement(), host->reset();
       if (ImGui::MenuItem("Arrêter", nullptr, false, running)) {
         stop_game();
         update_title();
       }
       ImGui::Separator();
+      if (ImGui::MenuItem(enregistre ? "Arrêter l'enregistrement de la partie" : "Enregistrer une partie (test)", "F9", enregistre, running))
+        enregistre ? fin_enregistrement() : debut_enregistrement();
       if (ImGui::MenuItem("Sauvegarder l'état", "F5", false, running)) save_state(state_slot);
       if (ImGui::MenuItem("Charger l'état", "F7", false, running)) load_state(state_slot);
       if (ImGui::BeginMenu("Emplacement")) {
@@ -508,6 +585,7 @@ struct App {
         ImGui::Separator();
         ImGui::TextUnformatted("Espace = pause ; F11 = plein écran ; Ctrl+O = ouvrir ; Ctrl+R = réinitialiser\n"
                                "F5 = sauvegarder l'état ; F7 = le charger ; F6 = emplacement suivant (1 à 9)\n"
+                               "F9 = enregistrer une partie pour les tests (tests/parties/LISEZMOI.md)\n"
                                "Les manettes sont reconnues dès qu'elles sont branchées (joueurs 1 et 2).\n"
                                "Boutons et touches : Réglages > Manettes et clavier.");
       }
@@ -563,7 +641,8 @@ struct App {
         else if (e.key.key == SDLK_SPACE && host) paused = !paused;
         else if (ctrl && e.key.key == SDLK_O) open_dialog(1);
         else if (ctrl && e.key.key == SDLK_Q) quit = true;
-        else if (ctrl && e.key.key == SDLK_R && host) host->reset();
+        else if (ctrl && e.key.key == SDLK_R && host) fin_enregistrement(), host->reset();
+        else if (e.key.key == SDLK_F9) enregistre ? fin_enregistrement() : debut_enregistrement();
         else if (e.key.key == SDLK_F5) save_state(state_slot);
         else if (e.key.key == SDLK_F7) load_state(state_slot);
         else if (e.key.key == SDLK_F6) {

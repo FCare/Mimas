@@ -100,6 +100,9 @@ class LibretroHost {
   void set_input_poll(std::function<void()> poll) { input_poll_ = std::move(poll); }
   // Options du cœur (clé -> valeur), lues par le cœur au chargement et sur changement.
   void set_option(const std::string& key, const std::string& value);
+  // Options posées et périphériques branchés (enregistrement d'une partie, host/partie.h).
+  const std::map<std::string, std::string>& options() const { return options_; }
+  unsigned port_device(unsigned port) const { return port < 12 ? port_device_[port] : ~0u; }
   bool quiet = false;
   // Mesure de latence (interface autonome, KRONOS_LATENCE) : appelés pendant retro_run quand le
   // cœur lit l'état d'un port et quand il rend son image. Nuls d'ordinaire.

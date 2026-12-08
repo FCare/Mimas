@@ -8,15 +8,20 @@
 // dossier temporaire qui contient un lien vers lui (rien n'est copié).
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <map>
 #include <chrono>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "host/libretro_host.h"
+#include "host/partie.h"
+#include "host/wav_writer.h"
 #include "savestate.h"
 
 namespace fs = std::filesystem;
@@ -110,6 +115,14 @@ void usage(const char* argv0) {
                "          [--state <fichier.kss>] [--state-at N]   charge une sauvegarde d'état à l'image N (120 par défaut)\n"
                "          [--state-out <préfixe>] [--state-every N]   écrit une sauvegarde d'état toutes les N images\n"
                "          [--tap <bouton>:<début>:<période>]   appuie 4 images sur a, b, c, x, y, z, l, r, start, haut, bas, gauche, droite\n"
+               "          [--partie <fichier>]  rejoue une partie enregistrée (frontend/host/partie.h) : appuis, état de\n"
+               "                               départ, options, longueur ; captures <--screenshot>.<image>.ppm\n"
+               "          [--empreintes <fichier>]   une ligne par image clé : enchaînement des empreintes d'image et\n"
+               "                               de son depuis la clé précédente, état par section\n"
+               "          [--attendus <fichier>]     compare chaque image clé aux attendus et s'arrête à la première\n"
+               "                               qui diverge (garde-fou d'une partie désynchronisée), code de sortie 3\n"
+               "          [--fenetre A B <dossier>]  images A à B : capture, empreintes et état à chaque image\n"
+               "                               (<dossier>/trace.txt, <image>.ppm) et son (<dossier>/son.wav) ; arrêt à B\n"
                "          [--banc <préfixe>]   banc matériel (tests/materiel) : s'arrête quand le programme de test\n"
                "                               a fini, écrit <préfixe>.bin (bloc de résultats) et les captures de scènes\n",
                argv0, argv0);
@@ -132,6 +145,10 @@ int main(int argc, char** argv) {
   std::string state_save, state_load, state_resave, state_trace, state_info;
   unsigned state_save_at = 0, frame_base = 0, state_trace_from = 0;
   std::vector<std::pair<std::string, std::string>> options;
+  // Partie rejouée (campagne de non-régression, tests/parties/LISEZMOI.md)
+  std::string partie_chemin, empreintes_chemin, attendus_chemin, fen_dossier;
+  unsigned fen_a = 0, fen_b = 0;
+  int code_rejeu = 0;   // 3 : écart aux attendus
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
@@ -182,6 +199,14 @@ int main(int argc, char** argv) {
           if (v.substr(0, p1) == nom)
             taps.push_back({1u << id, static_cast<unsigned>(std::atoi(v.c_str() + p1 + 1)), static_cast<unsigned>(std::atoi(v.c_str() + p2 + 1))});
     }
+    else if (a == "--partie") partie_chemin = next();
+    else if (a == "--empreintes") empreintes_chemin = next();
+    else if (a == "--attendus") attendus_chemin = next();
+    else if (a == "--fenetre") {
+      fen_a = static_cast<unsigned>(std::atoi(next()));
+      fen_b = static_cast<unsigned>(std::atoi(next()));
+      fen_dossier = next();
+    }
     else if (a == "--quiet") quiet = true;
     else if (a == "--son") son = true;
     else if (a == "--vulkan") {}  // ancien choix du rendu : Vulkan est le seul
@@ -220,6 +245,32 @@ int main(int argc, char** argv) {
     usage(argv[0]);
     return 2;
   }
+  kronos::Partie partie;
+  const bool rejeu = !partie_chemin.empty();
+  if (rejeu) {
+    std::string err;
+    if (!partie.lire(partie_chemin, &err)) {
+      std::fprintf(stderr, "erreur : %s\n", err.c_str());
+      return 2;
+    }
+    frames = partie.images;
+    if (!partie.depart.empty()) state_load = (fs::path(partie_chemin).parent_path() / partie.depart).string();
+    // L'horloge de la console est lue par le cœur au chargement du jeu (libretro.c).
+    if (partie.rtc) setenv("KRONOS_RTC", std::to_string(partie.rtc).c_str(), 1);
+    for (const auto& o : partie.options) options.push_back(o);
+    for (unsigned p = 0; p < 2; ++p) manette[p] = kronos::Partie::peripherique(partie.port[p]);
+    if (fen_b) frames = std::min(frames, fen_b);
+  }
+  // Attendus : ligne « <image> <empreintes> » par image clé.
+  std::map<unsigned, std::string> attendus;
+  if (!attendus_chemin.empty()) {
+    std::ifstream in(attendus_chemin);
+    for (std::string l; std::getline(in, l);) {
+      if (l.empty() || l[0] == '#') continue;
+      const size_t sp = l.find(' ');
+      if (sp != std::string::npos) attendus[static_cast<unsigned>(std::atoi(l.c_str()))] = l.substr(sp + 1);
+    }
+  }
 
   const fs::path tmp = fs::temp_directory_path() / ("kronos-run-" + std::to_string(getpid()));
   fs::create_directories(tmp / "kronos");
@@ -239,13 +290,22 @@ int main(int argc, char** argv) {
   }
 
   uint64_t audio_frames = 0, audio_hash = 14695981039346656037ull;
+  uint64_t son_image = 14695981039346656037ull;   // son de l'image en cours (rejeu)
+  uint64_t son_n = 0;                               // échantillons de l'image en cours
+  kronos::WavWriter fen_wav;                        // son de la fenêtre (--fenetre)
+  bool fen_wav_actif = false;
   std::string error;
   {
     kronos::LibretroHost host;
     host.quiet = quiet;
-    host.set_audio_sink([&audio_frames, &audio_hash](const int16_t* s, size_t n) {
+    host.set_audio_sink([&](const int16_t* s, size_t n) {
       audio_frames += n;
-      for (size_t k = 0; k < n * 2; ++k) audio_hash = (audio_hash ^ static_cast<uint16_t>(s[k])) * 1099511628211ull;   // deux voies par échantillon
+      son_n += n;
+      for (size_t k = 0; k < n * 2; ++k) {   // deux voies par échantillon
+        audio_hash = (audio_hash ^ static_cast<uint16_t>(s[k])) * 1099511628211ull;
+        son_image = (son_image ^ static_cast<uint16_t>(s[k])) * 1099511628211ull;
+      }
+      if (fen_wav_actif) fen_wav.write(s, n);
     });
     host.set_directories(tmp.string(), tmp.string());
     for (unsigned p = 0; p < 12; ++p)
@@ -293,6 +353,14 @@ int main(int argc, char** argv) {
         return 1;
       }
     }
+    kronos::LecteurPartie lecteur(partie);
+    std::FILE* fen_trace = nullptr;
+    std::FILE* empreintes = empreintes_chemin.empty() ? nullptr : std::fopen(empreintes_chemin.c_str(), "w");
+    uint64_t chaine_image = 14695981039346656037ull, chaine_son = 14695981039346656037ull;
+    auto chainer = [](uint64_t& c, uint64_t v) {
+      for (int k = 0; k < 8; ++k) c = (c ^ ((v >> (8 * k)) & 0xFF)) * 1099511628211ull;
+    };
+    if (rejeu && empreintes) std::fprintf(empreintes, "# %s\n", fs::path(partie_chemin).filename().string().c_str());
     for (unsigned f = frame_base + 1; f <= frame_base + frames && !banc_fini; ++f) {
       if (pace) std::this_thread::sleep_until(pace_start + std::chrono::microseconds(16683ll * (f - frame_base - 1)));
       // Start enfoncé pendant 4 images toutes les `tap_start` images.
@@ -300,6 +368,23 @@ int main(int argc, char** argv) {
       for (const Tap& t : taps)
         if (f >= t.debut && t.periode && ((f - t.debut) % t.periode) < 4) boutons |= t.mask;
       host.set_buttons(0, static_cast<uint16_t>(boutons));
+      if (rejeu) {
+        kronos::Partie::Appui ports[2];
+        lecteur.etat(f - frame_base, ports);
+        for (unsigned p = 0; p < 2; ++p) {
+          host.set_buttons(p, ports[p].boutons);
+          host.set_analog(p, ports[p].x, ports[p].y, ports[p].l, ports[p].r);
+        }
+        son_image = 14695981039346656037ull;
+        son_n = 0;
+        const unsigned rf = f - frame_base;
+        if (fen_b && rf == fen_a) {
+          std::error_code ec;
+          fs::create_directories(fen_dossier, ec);
+          fen_trace = std::fopen((fs::path(fen_dossier) / "trace.txt").string().c_str(), "w");
+          fen_wav_actif = fen_wav.open((fs::path(fen_dossier) / "son.wav").string(), static_cast<unsigned>(host.av_info().timing.sample_rate + 0.5));
+        }
+      }
       if (!state_in.empty() && f == state_at) {
         std::vector<uint8_t> etat;
         if (std::FILE* in = std::fopen(state_in.c_str(), "rb")) {
@@ -315,6 +400,40 @@ int main(int argc, char** argv) {
       }
       if (reset_at && f == reset_at) host.reset();
       host.run_frame();
+      if (rejeu) {
+        const unsigned rf = f - frame_base;
+        const std::vector<uint8_t> rgb = host.frame_valid() ? host.read_rgb() : std::vector<uint8_t>();
+        const uint64_t h_image = fnv(rgb);
+        chainer(chaine_image, h_image);
+        chainer(chaine_son, son_image);
+        const bool capture = std::find(partie.captures.begin(), partie.captures.end(), rf) != partie.captures.end();
+        if (capture && !shot.empty() && !rgb.empty()) write_ppm(shot + "." + std::to_string(rf) + ".ppm", rgb, host.frame_width(), host.frame_height());
+        if (fen_trace) {
+          std::fprintf(fen_trace, "%u image=%016llX son=%016llX n=%llu %s\n", rf, static_cast<unsigned long long>(h_image),
+                       static_cast<unsigned long long>(son_image), static_cast<unsigned long long>(son_n), host.state_fingerprint().c_str());
+          if (!rgb.empty()) write_ppm((fs::path(fen_dossier) / (std::to_string(rf) + ".ppm")).string(), rgb, host.frame_width(), host.frame_height());
+          if (rf == fen_b) {
+            std::fclose(fen_trace);
+            fen_trace = nullptr;
+            fen_wav.close();
+            fen_wav_actif = false;
+          }
+        }
+        if (rf % partie.cle == 0 || rf == partie.images) {
+          char ligne[1024];
+          std::snprintf(ligne, sizeof ligne, "image=%016llX son=%016llX %s", static_cast<unsigned long long>(chaine_image),
+                        static_cast<unsigned long long>(chaine_son), host.state_fingerprint().c_str());
+          chaine_image = chaine_son = 14695981039346656037ull;
+          if (empreintes) std::fprintf(empreintes, "%u %s\n", rf, ligne), std::fflush(empreintes);
+          const auto it = attendus.find(rf);
+          if (it != attendus.end() && it->second != ligne) {
+            // Garde-fou : la partie a divergé, la suite n'a plus de sens (gel, boucle) ; arrêt en images.
+            std::printf("écart à l'image clé %u\n", rf);
+            code_rejeu = 3;
+            break;
+          }
+        }
+      }
       if (readback && host.frame_valid()) {
         const auto r0 = std::chrono::steady_clock::now();
         (void)host.read_rgb();
@@ -425,6 +544,9 @@ int main(int argc, char** argv) {
       }
     }
     if (trace) std::fclose(trace);
+    if (fen_trace) std::fclose(fen_trace);
+    fen_wav.close();
+    if (empreintes) std::fclose(empreintes);
     if (!banc.empty() && !banc_fini) {
       std::fprintf(stderr, "erreur : le programme de test n'a pas terminé en %u images\n", frames);
       const std::vector<uint8_t> bloc = host.read_work_ram(banc_offset, 0x24000);
@@ -446,5 +568,5 @@ int main(int argc, char** argv) {
       if (f.is_regular_file()) fs::copy_file(f.path(), fs::path(sauvegardes) / f.path().filename(), fs::copy_options::overwrite_existing, ec);
   }
   fs::remove_all(tmp, ec);
-  return 0;
+  return code_rejeu;
 }

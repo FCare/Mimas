@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+"""Campagne de non-régression par parties rejouées (appelée par tests/campagne.sh).
+
+Voir tests/parties/LISEZMOI.md. Une partie = un dossier de tests/parties/ avec partie.txt (format :
+frontend/host/partie.h), éventuellement l'état de départ (depart.kss) et les attendus (attendu.txt,
+une ligne par image clé, écrite par kronos-run --empreintes et acceptée par --accepter).
+"""
+import argparse
+import concurrent.futures
+import datetime
+import hashlib
+import html
+import os
+import shutil
+import subprocess
+import sys
+import wave
+from pathlib import Path
+
+ICI = Path(__file__).resolve().parent
+DEPOT = ICI.parent.parent
+CACHE = Path.home() / ".cache" / "kronos-campagne"
+SATURN = Path(os.environ.get("SATURN_DIR", "/run/media/francois/Archives/Saturn"))
+BIOS = SATURN / "Sega Saturn BIOS v1.01 (multinorm).bin"
+REDUMP = SATURN / "Sega - Saturn - redump"
+# Un kronos-run rejouant une partie monte à ~1 Go (mesuré le 8 décembre 2026 : 0,97 Go sur NiGHTS) :
+# plafond par commande pour kronos-verrou, et marge pour choisir le parallélisme.
+MEM_PAR_KRONOS = os.environ.get("KRONOS_MEM", "2G")
+OCTETS_PAR_KRONOS = 2 * 1024**3
+
+
+def git(*args, cwd=DEPOT):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True).stdout.strip()
+
+
+def identite_arbre():
+    """Commit et état de l'arbre (hors attendus des parties) : nom des binaires de référence."""
+    commit = git("rev-parse", "HEAD")
+    exclus = [".", ":(exclude)tests/parties/*/attendu.txt"]
+    sale = git("status", "--porcelain", "--untracked-files=no", "--", *exclus) != ""
+    if not sale:
+        return commit, commit[:12], False
+    diff = subprocess.run(["git", "diff", "HEAD", "--", *exclus], cwd=DEPOT, capture_output=True).stdout
+    return commit, f"{commit[:12]}-sale-{hashlib.sha1(diff).hexdigest()[:8]}", True
+
+
+def lire_partie(chemin):
+    """En-tête d'une partie : ce dont la campagne a besoin (kronos-run lit le reste)."""
+    p = {"disque": "", "images": 0, "cle": 60, "captures": [], "depart": "allumage"}
+    for ligne in chemin.read_text().splitlines():
+        if not ligne or ligne.startswith("#"):
+            continue
+        if ligne == "appuis":
+            break
+        cle, _, reste = ligne.partition(" ")
+        if cle == "disque":
+            p["disque"] = reste.strip()
+        elif cle == "depart":
+            p["depart"] = reste.strip()
+        elif cle in ("images", "cle"):
+            p[cle] = int(reste)
+        elif cle == "capture":
+            p["captures"] = [int(x) for x in reste.split()]
+    return p
+
+
+def lire_empreintes(chemin):
+    """{image clé: reste de la ligne} et lignes d'en-tête (#)."""
+    cles, entete = {}, []
+    if chemin.exists():
+        for ligne in chemin.read_text().splitlines():
+            if ligne.startswith("#"):
+                entete.append(ligne)
+            elif ligne.strip():
+                n, _, reste = ligne.partition(" ")
+                cles[int(n)] = reste
+    return cles, entete
+
+
+def champs(reste):
+    """« image=.. son=.. SYS =.. » -> {nom: valeur} (les étiquettes d'unité ont 4 caractères, espace compris)."""
+    out, mots = {}, reste.replace(" =", "=").split()
+    for m in mots:
+        k, _, v = m.partition("=")
+        out[k] = v
+    return out
+
+
+def kronos_run(binaires, disque, partie, *extra, log):
+    cmd = ["kronos-verrou"] if shutil.which("kronos-verrou") else []
+    cmd += [str(binaires / "kronos-run"), "--quiet", "--core", str(binaires / "kronos_libretro.so"), "--bios", str(BIOS),
+            "--disc", str(disque), "--partie", str(partie), *map(str, extra)]
+    env = dict(os.environ, KRONOS_MEM=MEM_PAR_KRONOS)
+    with open(log, "w") as f:
+        f.write(" ".join(cmd) + "\n")
+        f.flush()
+        return subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env).returncode
+
+
+def png(ppm, dest, largeur=None):
+    from PIL import Image
+    im = Image.open(ppm).convert("RGB")
+    if largeur:
+        im = im.resize((largeur, im.height * largeur // im.width))
+    im.save(dest)
+
+
+# ---------------------------------------------------------------------------- binaires de référence
+
+def binaires_reference(ident, commit):
+    """Binaires qui ont produit les attendus : cache, sinon reconstruits depuis le commit (arbre propre)."""
+    d = CACHE / "binaires" / ident
+    if (d / "kronos-run").exists():
+        return d, "cache"
+    if "-sale-" in ident or not commit:
+        return None, "attendus acceptés sur un arbre modifié : binaires de référence absents du cache"
+    src = CACHE / "reference-src"
+    if not src.exists():
+        subprocess.run(["git", "worktree", "add", "--detach", str(src), commit], cwd=DEPOT, capture_output=True)
+    elif subprocess.run(["git", "checkout", "--detach", "--force", commit], cwd=src, capture_output=True).returncode:
+        return None, f"commit {commit[:12]} introuvable"
+    if not src.exists():
+        return None, f"impossible de préparer les sources du commit {commit[:12]}"
+    build = src / "build"
+    if not (build / "build.ninja").exists():
+        deps = DEPOT / "build" / "_deps"
+        defs = [f"-DFETCHCONTENT_SOURCE_DIR_{n.upper()}={deps}/{n}-src" for n in ("glslang", "imgui", "sdl3", "volk")
+                if (deps / f"{n}-src").exists()]
+        subprocess.run(["cmake", "-S", str(src), "-B", str(build), "-G", "Ninja", *defs], capture_output=True)
+    print(f"  construction des binaires de référence ({commit[:12]})...", flush=True)
+    r = subprocess.run(["cmake", "--build", str(build)], capture_output=True, text=True)
+    if r.returncode:
+        (CACHE / f"construction-{ident}.log").write_text(r.stdout + r.stderr)
+        return None, f"construction du commit {commit[:12]} en échec ({CACHE}/construction-{ident}.log)"
+    ranger_binaires(build / "frontend" / "kronos-run", build / "yabause/src/libretro/kronos_libretro.so", d)
+    return d, "reconstruits"
+
+
+def ranger_binaires(run, so, d):
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(run, d / "kronos-run")
+    shutil.copy2(so, d / "kronos_libretro.so")
+
+
+# ---------------------------------------------------------------------------- analyse d'un écart
+
+def lire_trace(chemin):
+    out = {}
+    if chemin.exists():
+        for ligne in chemin.read_text().splitlines():
+            n, _, reste = ligne.partition(" ")
+            out[int(n)] = champs(reste)
+    return out
+
+
+def extrait_wav(src, dest, debut, n):
+    if not src.exists():
+        return False
+    with wave.open(str(src)) as w:
+        params = w.getparams()
+        w.setpos(min(max(0, debut), w.getnframes()))
+        data = w.readframes(n)
+    with wave.open(str(dest), "wb") as o:
+        o.setparams(params)
+        o.writeframes(data)
+    return True
+
+
+def planche(dossier, ref, act, images, dest):
+    """Lignes : référence, actuel, différence (en rouge), une colonne par image."""
+    from PIL import Image, ImageChops, ImageDraw
+    cols = []
+    for n in images:
+        a = ref / f"{n}.ppm" if ref else None
+        b = act / f"{n}.ppm"
+        ia = Image.open(a).convert("RGB") if a and a.exists() else None
+        ib = Image.open(b).convert("RGB") if b.exists() else None
+        if ia is None and ib is None:
+            continue
+        w = max(i.width for i in (ia, ib) if i)
+        h = max(i.height for i in (ia, ib) if i)
+        vide = Image.new("RGB", (w, h), (40, 40, 40))
+        ia2, ib2 = ia or vide, ib or vide
+        if ia and ib and ia.size == ib.size:
+            d = ImageChops.difference(ia, ib).convert("L").point(lambda v: 255 if v else 0)
+            diff = Image.composite(Image.new("RGB", ia.size, (255, 0, 0)), ib.point(lambda v: v // 3), d)
+        else:
+            diff = vide
+        cols.append((n, [ia2, ib2, diff], w, h))
+    if not cols:
+        return False
+    W = sum(c[2] for c in cols) + 8 * (len(cols) - 1)
+    H = max(c[3] for c in cols)
+    im = Image.new("RGB", (W, 3 * H + 16 + 18), (20, 20, 20))
+    dr = ImageDraw.Draw(im)
+    x = 0
+    for n, trio, w, h in cols:
+        dr.text((x + 4, 2), f"image {n}", fill=(255, 255, 255))
+        for k, i in enumerate(trio):
+            im.paste(i, (x, 18 + k * (H + 8)))
+        x += w + 8
+    im.save(dest)
+    return True
+
+
+def analyser(r, sortie, bin_actuel, refs):
+    """Rejoue la fenêtre de la première image clé en écart, avec l'actuel et la référence."""
+    nom, d = r["nom"], sortie / r["nom"]
+    k = r["cle_ecart"]
+    k0 = max(c for c in [0] + list(r["attendus"]) if c < k)
+    a, b = k0 + 1, k
+    ref_bin, ref_info = refs.get(r["ident_ref"], (None, "attendus sans identité"))
+    r["reference"] = ref_info
+    jobs = [("actuel", bin_actuel)] + ([("reference", ref_bin)] if ref_bin else [])
+    with concurrent.futures.ThreadPoolExecutor(len(jobs)) as ex:
+        list(ex.map(lambda j: kronos_run(j[1], r["disque_chemin"], r["partie"], "--fenetre", a, b, d / f"fenetre-{j[0]}",
+                                         log=d / f"fenetre-{j[0]}.log"), jobs))
+    act, ref = d / "fenetre-actuel", (d / "fenetre-reference" if ref_bin else None)
+    ta = lire_trace(act / "trace.txt")
+    tr = lire_trace(ref / "trace.txt") if ref else {}
+    premiere = None
+    if tr:
+        for n in range(a, b + 1):
+            x, y = tr.get(n), ta.get(n)
+            if x != y:
+                premiere = n
+                if x and y:
+                    r["differe"] = sorted(c for c in set(x) | set(y) if c not in ("total", "n") and x.get(c) != y.get(c))
+                else:
+                    r["differe"] = ["image absente"]
+                break
+        if premiere is None:
+            r["note"] = "la fenêtre rejouée ne diverge plus : écart non reproductible (non-déterminisme ?)"
+    else:
+        # Sans référence : sections en écart à l'image clé seulement.
+        x, y = champs(r["attendus"][k]), champs(r["empreintes"].get(k, ""))
+        r["differe"] = sorted(c for c in set(x) | set(y) if c != "total" and x.get(c) != y.get(c))
+    r["premiere"] = premiere
+    vues = [premiere, min(b, premiere + 10), b] if premiere else [b]
+    vues = sorted(set(v for v in vues if v))
+    if planche(d, ref, act, vues, d / "planche.png"):
+        r["planche"] = f"{nom}/planche.png"
+    # Extraits WAV : une demi-seconde avant la première image en écart, une seconde après.
+    if premiere:
+        avant = sum(int(ta[n].get("n", 0)) for n in range(a, premiere) if n in ta)
+        for qui, dos in (("actuel", act), ("reference", ref)):
+            if dos and extrait_wav(dos / "son.wav", d / f"extrait-{qui}.wav", avant - 22050, 22050 + 44100):
+                r[f"wav_{qui}"] = f"{nom}/extrait-{qui}.wav"
+
+
+# ---------------------------------------------------------------------------- une partie
+
+def jouer(nom, sortie, bin_actuel, accepter):
+    dossier = ICI / nom
+    partie = dossier / "partie.txt"
+    d = sortie / nom
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    r = {"nom": nom, "partie": partie, "statut": "erreur", "note": ""}
+    try:
+        p = lire_partie(partie)
+    except (OSError, ValueError) as e:
+        r["note"] = f"partie illisible : {e}"
+        return r
+    r.update(disque=p["disque"], images=p["images"], cle=p["cle"])
+    disque = Path(p["disque"]) if Path(p["disque"]).is_absolute() else REDUMP / f"{p['disque']}.zip"
+    if not disque.exists():
+        r["note"] = f"disque introuvable : {disque}"
+        return r
+    r["disque_chemin"] = disque
+    attendu = dossier / "attendu.txt"
+    r["attendus"], entete = lire_empreintes(attendu)
+    r["ident_ref"], r["commit_ref"] = "", ""
+    for ligne in entete:
+        if ligne.startswith("# binaires "):
+            mots = ligne.split()
+            r["ident_ref"], r["commit_ref"] = mots[2], mots[4] if len(mots) > 4 else ""
+    extra = ["--empreintes", d / "empreintes.txt", "--screenshot", d / "capture"]
+    if r["attendus"] and not accepter:
+        extra += ["--attendus", attendu]
+    code = kronos_run(bin_actuel, disque, partie, *extra, log=d / "kronos-run.log")
+    r["empreintes"], _ = lire_empreintes(d / "empreintes.txt")
+    r["jouees"] = max(r["empreintes"], default=0)
+    r["captures"] = []
+    for c in p["captures"]:
+        f = d / f"capture.{c}.ppm"
+        if f.exists():
+            png(f, d / f"capture.{c}.png")
+            f.unlink()
+            r["captures"].append((c, f"{nom}/capture.{c}.png"))
+    if code not in (0, 3):
+        r["note"] = f"kronos-run a échoué (code {code}, journal {nom}/kronos-run.log)"
+        return r
+    if accepter:
+        r["statut"] = "accepte"
+        return r
+    if not r["attendus"]:
+        r["statut"] = "nouveau"
+        r["note"] = "pas encore d'attendus : lancer tests/campagne.sh --accepter " + nom
+        return r
+    for k in sorted(r["attendus"]):
+        if r["empreintes"].get(k) != r["attendus"][k]:
+            r["statut"], r["cle_ecart"] = "divergence", k
+            return r
+    if max(r["empreintes"], default=0) < max(r["attendus"]):
+        r["statut"], r["cle_ecart"] = "divergence", min(k for k in r["attendus"] if k not in r["empreintes"])
+        return r
+    r["statut"] = "identique"
+    return r
+
+
+# ---------------------------------------------------------------------------- rapport
+
+COULEURS = {"identique": "#2e7d32", "divergence": "#c62828", "erreur": "#ef6c00", "nouveau": "#1565c0", "accepte": "#6a1b9a"}
+
+
+def rapport(resultats, sortie, ident, accepter):
+    e = html.escape
+    lignes = []
+    for r in resultats:
+        st = r["statut"]
+        det = []
+        if st == "divergence":
+            if r.get("premiere"):
+                det.append(f"<b>première image en écart : {r['premiere']}</b> (image clé {r['cle_ecart']})")
+            else:
+                det.append(f"écart à l'image clé {r['cle_ecart']} (entre {max([0] + [c for c in r['attendus'] if c < r['cle_ecart']]) + 1} et {r['cle_ecart']})")
+            if r.get("differe"):
+                det.append("diffère : " + e(", ".join(r["differe"])))
+            det.append("référence : " + e(r.get("reference", "")))
+        if r.get("note"):
+            det.append(e(r["note"]))
+        medias = ""
+        if r.get("planche"):
+            medias += f'<p>Référence (haut), actuel (milieu), différence en rouge (bas)</p><a href="{r["planche"]}"><img class="planche" src="{r["planche"]}"></a>'
+        for qui in ("reference", "actuel"):
+            if r.get(f"wav_{qui}"):
+                medias += f'<div>Son {"de référence" if qui == "reference" else "actuel"} : <audio controls src="{r[f"wav_{qui}"]}"></audio></div>'
+        caps = "".join(f'<figure><a href="{c}"><img src="{c}"></a><figcaption>{n}</figcaption></figure>' for n, c in r.get("captures", []))
+        lignes.append(f"""<tr><td><b>{e(r['nom'])}</b><br><small>{e(r.get('disque', ''))}</small></td>
+<td><span class="st" style="background:{COULEURS.get(st, '#555')}">{e(st)}</span></td>
+<td>{r.get('jouees', 0)} / {r.get('images', '?')}</td><td>{'<br>'.join(det)}{medias}</td><td class="caps">{caps}</td></tr>""")
+    n = {s: sum(1 for r in resultats if r["statut"] == s) for s in COULEURS}
+    resume = " ; ".join(f"{v} {k}" for k, v in n.items() if v)
+    page = f"""<!doctype html><html lang="fr"><meta charset="utf-8"><title>Campagne Kronos {e(ident)}</title>
+<style>body{{font-family:sans-serif;margin:1.5em;background:#fafafa}}table{{border-collapse:collapse;width:100%}}
+td,th{{border:1px solid #ccc;padding:.5em;vertical-align:top;text-align:left}}.st{{color:#fff;padding:.2em .6em;border-radius:.3em}}
+.caps img{{width:160px;image-rendering:pixelated}}figure{{display:inline-block;margin:.2em}}figcaption{{font-size:.8em;text-align:center}}
+img.planche{{max-width:900px;width:100%}}</style>
+<h1>Campagne de non-régression {'(acceptation) ' if accepter else ''}— {e(ident)}</h1>
+<p>{datetime.datetime.now():%d/%m/%Y %H:%M} ; {len(resultats)} parties : {e(resume)}</p>
+<table><tr><th>Partie</th><th>Statut</th><th>Images</th><th>Détail</th><th>Captures</th></tr>{''.join(lignes)}</table></html>"""
+    (sortie / "rapport.html").write_text(page)
+
+
+# ---------------------------------------------------------------------------- campagne
+
+def main():
+    ap = argparse.ArgumentParser(description="Campagne de non-régression par parties rejouées")
+    ap.add_argument("--accepter", action="store_true", help="rejouer en entier et remplacer les attendus")
+    ap.add_argument("--sortie", type=Path)
+    ap.add_argument("--parallele", type=int, default=0, help="parties en même temps (défaut : selon la mémoire libre)")
+    ap.add_argument("parties", nargs="*")
+    a = ap.parse_args()
+
+    toutes = sorted(p.parent.name for p in ICI.glob("*/partie.txt"))
+    noms = a.parties or toutes
+    inconnues = [n for n in noms if n not in toutes]
+    if inconnues:
+        print("erreur : parties inconnues : " + ", ".join(inconnues), file=sys.stderr)
+        return 2
+    commit, ident, sale = identite_arbre()
+    sortie = a.sortie or CACHE / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    sortie.mkdir(parents=True, exist_ok=True)
+    src = Path(os.environ["KRONOS_BIN"]) if os.environ.get("KRONOS_BIN") else None
+    bin_actuel = sortie / "bin"
+    ranger_binaires((src or DEPOT / "build/frontend") / "kronos-run",
+                    (src or DEPOT / "build/yabause/src/libretro") / "kronos_libretro.so", bin_actuel)
+    if a.parallele <= 0:
+        dispo = next(int(l.split()[1]) * 1024 for l in open("/proc/meminfo") if l.startswith("MemAvailable"))
+        a.parallele = max(1, min(8, len(noms), dispo // 2 // OCTETS_PAR_KRONOS))
+    print(f"Campagne {ident} : {len(noms)} parties, {a.parallele} en parallèle, sortie {sortie}", flush=True)
+
+    with concurrent.futures.ThreadPoolExecutor(a.parallele) as ex:
+        futurs = {ex.submit(jouer, n, sortie, bin_actuel, a.accepter): n for n in noms}
+        resultats = []
+        for f in concurrent.futures.as_completed(futurs):
+            r = f.result()
+            print(f"  {r['nom']} : {r['statut']} {r.get('note', '')}", flush=True)
+            resultats.append(r)
+    resultats.sort(key=lambda r: r["nom"])
+
+    if a.accepter:
+        if sale:
+            print("note : arbre modifié ; les binaires sont gardés dans le cache, mais ne pourront pas être reconstruits")
+        ranger_binaires(bin_actuel / "kronos-run", bin_actuel / "kronos_libretro.so", CACHE / "binaires" / ident)
+        for r in resultats:
+            if r["statut"] != "accepte":
+                continue
+            lignes = (sortie / r["nom"] / "empreintes.txt").read_text().splitlines()
+            corps = [l for l in lignes if not l.startswith("#")]
+            (ICI / r["nom"] / "attendu.txt").write_text(
+                f"# attendus de la partie {r['nom']} (tests/parties/LISEZMOI.md), acceptés le {datetime.date.today()}\n"
+                f"# binaires {ident} commit {commit}{' (arbre modifié)' if sale else ''}\n" + "\n".join(corps) + "\n")
+        print("Attendus remplacés : penser à les committer (git add tests/parties).")
+    else:
+        ecarts = [r for r in resultats if r["statut"] == "divergence"]
+        refs = {}
+        for i in sorted(set(r["ident_ref"] for r in ecarts)):
+            c = next(r["commit_ref"] for r in ecarts if r["ident_ref"] == i)
+            refs[i] = binaires_reference(i, c) if i else (None, "attendus sans identité")
+        if ecarts:
+            print(f"Analyse de {len(ecarts)} écart(s)...", flush=True)
+            with concurrent.futures.ThreadPoolExecutor(max(1, a.parallele // 2)) as ex:
+                list(ex.map(lambda r: analyser(r, sortie, bin_actuel, refs), ecarts))
+            for r in ecarts:
+                print(f"  {r['nom']} : première image en écart {r.get('premiere') or '?'} ; diffère : {', '.join(r.get('differe', []))}")
+
+    rapport(resultats, sortie, ident, a.accepter)
+    lien = CACHE / "dernier"
+    if lien.is_symlink() or lien.exists():
+        lien.unlink()
+    lien.symlink_to(sortie)
+    print(f"Rapport : {sortie / 'rapport.html'}")
+    if any(r["statut"] == "erreur" for r in resultats):
+        return 2
+    if any(r["statut"] == "divergence" for r in resultats):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -9,7 +9,7 @@ set(LIBRETRO_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../yabause/src/libretro/libretr
 option(KRONOS_BUILD_APP "Construire l'interface autonome (télécharge SDL3 et Dear ImGui)" ON)
 
 find_package(Vulkan REQUIRED)
-add_library(libretro_host STATIC host/libretro_host.cpp host/vulkan_host.cpp)
+add_library(libretro_host STATIC host/libretro_host.cpp host/vulkan_host.cpp host/partie.cpp)
 target_include_directories(libretro_host PUBLIC ${LIBRETRO_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(libretro_host PUBLIC ${CMAKE_DL_LIBS} Vulkan::Vulkan)
 target_compile_options(libretro_host PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
