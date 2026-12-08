@@ -1330,3 +1330,17 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   jeu avec cette cartouche » quand le jeu tourne avec une autre, chemin des sauvegardes et bouton
   « Ouvrir le dossier des sauvegardes ». La base du cœur (`utils/src/db.c`) branche toujours d'office
   la RAM ou la ROM qu'exigent ses 31 jeux.
+
+## Konami Antiques : menu des jeux décalé sous le cadre jaune (8 décembre 2026, branche `konami-cadre`)
+
+- Constat de Francois : dans le menu de Konami Antiques MSX Collection Ultra Pack (Japon), les jeux du
+  milieu ne sont pas alignés avec le cadre jaune. Le cadre (VDP1) était juste ; la grille (NBG0 et
+  NBG1, bitmaps de 1024 x 512 en 256 couleurs, haute résolution entrelacée) avait 8 lignes de trop au
+  milieu (« HYPER HYPER SPORTS »). Mednafen et l'oracle logiciel : grille régulière.
+- Cause : chaque bitmap déborde dans la banque de l'autre (NBG0 en 0, défilement vertical -8 ; NBG1
+  en 40000H, défilement 708H) et les cycles d'accès ne donnent à NBG0 que la banque A, à NBG1 que la
+  banque B. Le rendu Vulkan ne filtrait les banques que pour les cellules : en bitmap, NBG0 lisait la
+  banque B. Correctif (`vk_nbg.c`) : même filtre que les cellules (`gate_ok`, banque de l'adresse
+  repliée à la taille de la VRAM), comme l'oracle (`lire_bitmap`) et Mednafen (banque sans accès :
+  point à 0). Oracle et Vulkan identiques sur les 860 images de la partie (399 en écart avant).
+- Partie `tests/parties/konami-antiques-menu` ; les dix autres parties restent identiques.
