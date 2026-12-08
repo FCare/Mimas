@@ -1366,6 +1366,21 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   point à 0). Oracle et Vulkan identiques sur les 860 images de la partie (399 en écart avant).
 - Partie `tests/parties/konami-antiques-menu` ; les dix autres parties restent identiques.
 
+## DMA de la SCU relancé à chaque facteur : World Heroes Perfect (branche `world-heroes`, 8 décembre 2026)
+
+Écran de sélection de World Heroes Perfect (Japon) sans aucun personnage. Le jeu règle une seule fois,
+au démarrage, un DMA de niveau 0 (RAM haute 06004178H vers la VRAM du VDP1, 11000H octets, départ à
+VBLANK-IN, D0EN = 100H) qui recopie sa liste de commandes VDP1 à chaque image. Kronos remettait DxEN
+à 0 après le premier départ (`ScuChekIntrruptDMA`, `scu.c`) : la liste restait celle du démarrage
+(découpes et coordonnée locale, puis des zéros). Le manuel est clair (ST-097 2.4 : « After DMA has
+ended, DMA is activated each time the start factor ... occurs ») et la SCU de MiSTer (`DEN[i].EN`
+jamais remis à 0) comme Mednafen (`d.Enable` gardé) font de même : DxEN reste à 1. L'oracle rendait
+la même image que Vulkan (pas un défaut du rendu) ; Mednafen montrait les portraits.
+Partie `tests/parties/world-heroes-selection` (allumage, A, A, écran de sélection) ; banc matériel :
+3 vérifications « DMA 0 V-BLANK-IN » (trois fins, recopie à chaque image, arrêt par D0EN à 0).
+Vu en passant, non corrigé : `Vdp1DrawCommands` s'arrête à 2048 commandes par tracé
+(`CMD_QUEUE_SIZE`), sans fin de liste ni CEF ; le manuel ne fixe aucune limite. À FAIRE.
+
 ## Vérification en commun et quota de kronos-verrou (8-9 décembre 2026, branche `verif-commune`)
 
 - Quota par projet dans `kronos-verrou` (4 places pour tous les fils de Kronos, 2 par autre projet),
