@@ -282,6 +282,7 @@ def jouer(nom, sortie, bin_actuel, accepter):
         r["note"] = f"partie illisible : {e}"
         return r
     r.update(disque=p["disque"], images=p["images"], cle=p["cle"])
+    # chemin absolu (noté par F9 : le disque peut être n'importe où), sinon nom dans l'archive redump
     disque = Path(p["disque"]) if Path(p["disque"]).is_absolute() else REDUMP / f"{p['disque']}.zip"
     if not disque.exists():
         r["note"] = f"disque introuvable : {disque}"

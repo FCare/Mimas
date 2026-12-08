@@ -98,7 +98,7 @@ struct App {
       return;
     }
     partie = kronos::Partie();
-    partie.disque = fs::path(game_path).stem().string();
+    partie.disque = fs::absolute(game_path).string();   // un disque de test peut être n'importe où
     partie.depart = "depart.kss";
     for (const auto& [k, v] : host->options()) partie.options.emplace_back(k, v);
     for (unsigned p = 0; p < 2; ++p) {

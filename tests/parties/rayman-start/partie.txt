@@ -1,5 +1,5 @@
 # partie Kronos 1 (format : frontend/host/partie.h)
-disque Rayman (Europe) (En,Fr,De) (6S)
+disque /run/media/francois/Archives/Saturn/Saturn no redump/Rayman (Europe) (En,Fr,De) (6S)/Rayman (Europe) (En,Fr,De) (6S).cue
 depart depart.kss
 option kronos_mpeg_card=disabled
 option kronos_upscale_filter=none

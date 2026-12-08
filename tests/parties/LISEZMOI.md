@@ -82,9 +82,10 @@ Ouvrir `~/.cache/kronos-campagne/dernier/rapport.html`. Une ligne par partie, av
 
 1. Lancer le jeu dans l'interface, depuis le dossier du dépôt :
    ```bash
-   build/frontend/kronos "/run/media/francois/Archives/Saturn/Sega - Saturn - redump/<jeu>.zip"
+   build/frontend/kronos "<chemin du disque>"
    ```
-   Le disque doit venir du dossier redump : la campagne le retrouve par son nom.
+   Le disque peut être n'importe où : F9 note son chemin complet dans `partie.txt`, et la campagne
+   le relit là (il doit donc y rester). Un nom sans chemin désigne une archive du dossier redump.
 2. Aller jusqu'à l'endroit qui intéresse (on peut aussi partir de l'allumage), puis appuyer sur
    **F9** (ou menu Émulation, « Enregistrer une partie (test) »). L'état de départ est sauvé à cet
    instant et chaque appui est noté.
