@@ -910,6 +910,21 @@ sauvegardes d'état identiques. Détail, ce qui est gardé et pourquoi : `CODE_M
 Francois : cdbase.c. Suite le même soir, sur décision de Francois : cartouches modem, ancien
 moteur de voix du SCSP et includes inutilisés retirés (lots 10 à 12), même non-régression.
 
+## Campagne de non-régression par parties rejouées (branche `campagne`, 8 décembre 2026)
+
+`tests/campagne.sh` (une commande, sans surveillance) rejoue les parties de `tests/parties/` (voir son
+`LISEZMOI.md`) : enregistreur F9 dans l'interface (appuis image par image, KSS de départ, disque,
+options), rejeu `kronos-run --partie` sans fenêtre, empreintes image/son/état aux images clés,
+comparaison aux attendus versionnés avec arrêt à la première image clé en écart (garde-fou en
+images), recherche de la première image en écart contre les binaires de référence (reconstruits
+depuis le commit des attendus), planche avant/après, extraits WAV, rapport HTML, code 1 en cas de
+régression, `--accepter`. Première série : les 8 jeux de référence en parties programmées
+(`programmer.py`, 6000 images ; en jeu pour NiGHTS, Guardian Heroes, VF2, Sega Rally, AITD,
+Virtual Hydlide ; Daytona reste dans la démo, 3D Baseball au menu) et `nights-depart-kss`.
+Vérifié : deux campagnes de suite identiques ; régression provoquée (mémoire de travail modifiée à
+l'image 2500) trouvée à l'image 2500 dans les 8 parties concernées, la partie KSS restée identique.
+Mémoire : 0,97 Go par kronos-run (KRONOS_MEM=2G), 8 parties en parallèle.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

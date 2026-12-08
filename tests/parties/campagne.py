@@ -236,7 +236,10 @@ def analyser(r, sortie, bin_actuel, refs):
         x, y = champs(r["attendus"][k]), champs(r["empreintes"].get(k, ""))
         r["differe"] = sorted(c for c in set(x) | set(y) if c != "total" and x.get(c) != y.get(c))
     r["premiere"] = premiere
-    vues = [premiere, min(b, premiere + 10), b] if premiere else [b]
+    # Première image où l'écran lui-même diffère (l'état peut diverger plus tôt sans se voir).
+    visible = next((n for n in range(premiere or a, b + 1) if tr.get(n, {}).get("image") != ta.get(n, {}).get("image")), None) if tr else None
+    r["premiere_visible"] = visible
+    vues = [premiere, visible, min(b, (visible or premiere) + 10), b] if premiere else [b]
     vues = sorted(set(v for v in vues if v))
     if planche(d, ref, act, vues, d / "planche.png"):
         r["planche"] = f"{nom}/planche.png"
@@ -246,6 +249,11 @@ def analyser(r, sortie, bin_actuel, refs):
         for qui, dos in (("actuel", act), ("reference", ref)):
             if dos and extrait_wav(dos / "son.wav", d / f"extrait-{qui}.wav", avant - 22050, 22050 + 44100):
                 r[f"wav_{qui}"] = f"{nom}/extrait-{qui}.wav"
+    # Les images et le son de toute la fenêtre ne servent plus (planche et extraits faits) : place disque.
+    for dos in (act, ref):
+        if dos:
+            for f in list(dos.glob("*.ppm")) + [dos / "son.wav"]:
+                f.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------- une partie
@@ -323,6 +331,7 @@ def rapport(resultats, sortie, ident, accepter):
         if st == "divergence":
             if r.get("premiere"):
                 det.append(f"<b>première image en écart : {r['premiere']}</b> (image clé {r['cle_ecart']})")
+                det.append("premier écran différent : " + (str(r["premiere_visible"]) if r.get("premiere_visible") else f"aucun jusqu'à {r['cle_ecart']}"))
             else:
                 det.append(f"écart à l'image clé {r['cle_ecart']} (entre {max([0] + [c for c in r['attendus'] if c < r['cle_ecart']]) + 1} et {r['cle_ecart']})")
             if r.get("differe"):
@@ -414,9 +423,15 @@ def main():
             with concurrent.futures.ThreadPoolExecutor(max(1, a.parallele // 2)) as ex:
                 list(ex.map(lambda r: analyser(r, sortie, bin_actuel, refs), ecarts))
             for r in ecarts:
-                print(f"  {r['nom']} : première image en écart {r.get('premiere') or '?'} ; diffère : {', '.join(r.get('differe', []))}")
+                print(f"  {r['nom']} : première image en écart {r.get('premiere') or '?'} (écran : {r.get('premiere_visible') or '-'}) ;"
+                      f" diffère : {', '.join(r.get('differe', []))}")
 
     rapport(resultats, sortie, ident, a.accepter)
+    # On garde les 10 dernières campagnes (dossiers datés du cache).
+    datees = sorted(d for d in CACHE.glob("20??????-??????") if d.is_dir())
+    for vieux in datees[:-10]:
+        if vieux != sortie:
+            shutil.rmtree(vieux, ignore_errors=True)
     lien = CACHE / "dernier"
     if lien.is_symlink() or lien.exists():
         lien.unlink()
