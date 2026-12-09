@@ -85,6 +85,7 @@ void SH2IntcSetNmi(SH2_struct *sh)
 }
 
 static void SH2RtcSync(SH2_struct *context);
+extern void (*SH2CacheStateHook)(SH2_struct *context);   // sh2int.c
 void SH2EvaluateInterrupt(SH2_struct *sh) {
   if (sh->intPriority != 0) return;
   sh->intVector = 0xFF;
@@ -154,6 +155,7 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
     // force the next PC to be decodeWithInterrupt so that interrupt is evaluated asap
     if (SH2Core->notifyInterrupt != NULL) SH2Core->notifyInterrupt(sh);
     if (g_exact_mode) SH2ExactBreak();   // mode exact : la fenêtre en cours s'arrête (yabause.c)
+    else if (SH2CacheStateHook) SH2CacheStateHook(sh);   // recompilateur : le code natif sort après l'instruction, l'interruption est prise à la suivante (sh2dyn.c)
   }
 }
 
@@ -438,6 +440,7 @@ CACHE_LOG("%s reset\n", (context==SSH2)?"SSH2":"MSH2" );
    context->target_cycles = 0x00000000;
    context->cycles = 0;
    context->divcycles = 0;
+   context->multUntil = 0;
    context->frtcycles = 0;
    context->wdtcycles = 0;
    context->timersEnd = 0;
@@ -527,6 +530,10 @@ void SH2TimersFrameEnd(SH2_struct *context)
    // le compteur de cycles repart de zéro : l'occupation du bus aussi
    context->busUntil = ((s32)(context->busUntil - context->cycles) > 0) ? context->busUntil - context->cycles : 0;
    context->scuUntil = ((s32)(context->scuUntil - context->cycles) > 0) ? context->scuUntil - context->cycles : 0;
+   // de même le multiplieur et le diviseur : une opération à cheval sur deux images garde sa fin
+   // (le diviseur repartait de zéro, son attente était perdue)
+   context->multUntil = ((s32)(context->multUntil - context->cycles) > 0) ? context->multUntil - context->cycles : 0;
+   context->divcycles = ((s32)(context->divcycles - context->cycles) > 0) ? context->divcycles - context->cycles : 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1002,6 +1009,17 @@ void OnchipReset(SH2_struct *context) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Accès au diviseur (manuel du SH7604, 10.4.1) : tout accès pendant une division attend sa fin
+   (39 cycles, 7 en dépassement, depuis l'écriture qui l'a lancée) ; l'accès lui-même passe par le bus
+   interne, un cycle de plus que l'instruction (7.11.2 : cycle ajouté aux lectures des modules
+   internes ; SH7604 de MiSTer simulé, outils/temps-sh7604/prog_durees.S : 2,5 cycles par lecture de
+   DVDNTL, 2 par écriture de DVSR ; banc matériel rom/sh2_durees.c). Les autres modules internes
+   restent à 1 cycle (À FAIRE : même règle, à mesurer module par module). */
+static INLINE void SH2DivuAccess(SH2_struct *context) {
+   if ((s32)(context->divcycles - context->cycles) > 0) context->cycles = context->divcycles;
+   context->cycles += 1;
+}
+
 u8 FASTCALL OnchipReadByte(SH2_struct *context, u32 addr) {
   SH2TimersCatchUp(context);
   switch(addr) {
@@ -1227,34 +1245,35 @@ u32 FASTCALL OnchipReadLong(SH2_struct *context, u32 addr) {
    {
       case 0x100:
       case 0x120:
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          return context->onchip.DVSR;
       case 0x104: // DVDNT
       case 0x124:
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          return context->onchip.DVDNTL;
       case 0x108:
       case 0x128:
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          return context->onchip.DVCR;
       case 0x10C:
       case 0x12C:
+         SH2DivuAccess(context);
          return context->onchip.VCRDIV;
       case 0x110:
       case 0x130:
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          return context->onchip.DVDNTH;
       case 0x114:
       case 0x134:
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          return context->onchip.DVDNTL;
       case 0x118: // Acts as a separate register, but is set to the same value
       case 0x138: // as DVDNTH after division
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          return context->onchip.DVDNTUH;
       case 0x11C: // Acts as a separate register, but is set to the same value
       case 0x13C: // as DVDNTL after division
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          return context->onchip.DVDNTUL;
       case 0x180:
          return context->onchip.SAR0;
@@ -1629,6 +1648,7 @@ void FASTCALL OnchipWriteWord(SH2_struct *context, u32 addr, u16 val) {
          return;
       case 0x108:
       case 0x128:
+         SH2DivuAccess(context);
          context->onchip.DVCR = val & 0x3;
          SH2EvaluateInterrupt(context);
          return;
@@ -1662,6 +1682,7 @@ void FASTCALL OnchipWriteWord(SH2_struct *context, u32 addr, u16 val) {
    Durée : 39 cycles, 7 en dépassement (étapes du cœur MiSTer). */
 static void SH2Divide(SH2_struct *context, int div64, u32 val)
 {
+   SH2DivuAccess(context);   // écriture qui lance la division : attend la division en cours
    const u32 dvsr = context->onchip.DVSR;
    const u32 h = div64 ? context->onchip.DVDNTH : (u32)((s32)val >> 31);
    const u64 dividend = ((u64)h << 32) | val;
@@ -1740,7 +1761,7 @@ void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
      break;
       case 0x100:
       case 0x120:
-        context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+        SH2DivuAccess(context);
          context->onchip.DVSR = val;
          return;
       case 0x104: // 32-bit / 32-bit divide operation
@@ -1749,17 +1770,19 @@ void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
          return;
       case 0x108:
       case 0x128:
+         SH2DivuAccess(context);
          context->onchip.DVCR = val & 0x3;
          SH2EvaluateInterrupt(context);
          return;
       case 0x10C:
       case 0x12C:
+         SH2DivuAccess(context);
          context->onchip.VCRDIV = val & 0xFFFF;
          SH2EvaluateInterrupt(context);
          return;
       case 0x110:
       case 0x130:
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          context->onchip.DVDNTH = val;
          return;
       case 0x114:
@@ -1768,12 +1791,12 @@ void FASTCALL OnchipWriteLong(SH2_struct *context, u32 addr, u32 val)  {
          return;
       case 0x118:
       case 0x138:
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          context->onchip.DVDNTUH = val;
          return;
       case 0x11C:
       case 0x13C:
-         context->cycles += MAX((int)context->divcycles - (int)context->cycles,0);
+         SH2DivuAccess(context);
          context->onchip.DVDNTUL = val;
          return;
       case 0x140:
@@ -2778,6 +2801,9 @@ void SH2StateSync(SH2_struct *context, StateIO *io)
    // Version 3 : erreur d'adresse en attente (processeur ou DMAC, SH2AddressErrorTake)
    if (io->version >= 3) ST8(io, context->aeVec);
    else if (io->loading) context->aeVec = 0;
+   // Version 4 : fin du calcul en cours dans le multiplieur (SH2MultUse)
+   if (io->version >= 4) ST32(io, context->multUntil);
+   else if (io->loading) context->multUntil = 0;
 
    if (io->loading) {
       // État déduit : boucle d'exécution selon les blocages, recompilateur prévenu d'un

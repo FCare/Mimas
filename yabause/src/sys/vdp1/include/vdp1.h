@@ -30,8 +30,6 @@ extern "C" {
 
 #define VIDCORE_DEFAULT         -1
 
-#define CMD_QUEUE_SIZE 2048
-
 //#define YAB_ASYNC_RENDERING 1
 
 typedef struct {

@@ -23,9 +23,9 @@ mkdir -p "$sortie/cd"
 CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Wno-missing-field-initializers -fno-strict-aliasing -I$sortie"
 [ -n "${BANC_TRANCHES:-}" ] && CFLAGS="$CFLAGS -DBM_TRANCHES=$BANC_TRANCHES"   # passe partielle (voir rom/banc.c)
 objets=()
-for s in "$ici"/rom/*.c; do
-  o="$sortie/$(basename "$s" .c).o"
-  "${SH_ELF}gcc" $CFLAGS -c "$s" -o "$o"
+for s in "$ici"/rom/*.c "$ici"/rom/*.S; do
+  o="$sortie/$(basename "$s").o"
+  "${SH_ELF}gcc" $CFLAGS -Wa,-I"$ici/rom" -c "$s" -o "$o"
   objets+=("$o")
 done
 "${SH_ELF}gcc" $CFLAGS -c "$ici/rom/crt0.s" -o "$sortie/crt0.o"

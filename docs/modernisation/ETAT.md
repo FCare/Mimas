@@ -1508,3 +1508,99 @@ Garde-fou : un jeu qui exécute des données produisait des millions de messages
 premiers puis aux puissances de 2 ; `KRONOS_ARRET_OPCODE=N` fait demander l'arrêt par le cœur
 (RETRO_ENVIRONMENT_SHUTDOWN) au-delà de N ; `kronos-run` le pose à 64 par défaut et s'arrête avec le code
 5 (« le cœur a demandé l'arrêt à l'image ... »).
+
+## Interruption prise à l'instruction suivante : gel du portage de Wipeout (branche `wipeout-gel-dma`, 9 décembre 2026)
+
+Le portage Saturn de Wipeout (libyaul) se figeait vers l'écran titre (image 751) : `_vdp1_sync_put`
+attendait `VDP1_FLAG_LIST_XFERRED` sans fin. Le DMA SCU niveau 0 de la liste VDP1 (96 octets vers
+la VRAM du VDP1) finissait bien et son interruption était prise ; mais Kronos, en mode quantum (par
+défaut), ne prenait une interruption présente qu'au début de la tranche suivante du SH-2 : ici une
+centaine de cycles après la fin du DMA, alors que le maître était déjà dans
+`vdp1_sync_interval_set`, au milieu d'une lecture-écriture non protégée du mot de `_state.vdp1`
+(libyaul) : le gestionnaire posait le drapeau, le programme le réécrivait aussitôt avec l'ancienne
+valeur. Sur la console, le maître est arrêté sur le bus jusqu'à la fin du DMA et l'interruption est
+acceptée à la fin de l'instruction en cours (SH7604, 5.4) : bien avant cette écriture. Le mode exact
+ne se figeait pas.
+
+- `SH2_INTERRUPTION_EN_COURS` (sh2int.c, boucles de l'interpréteur et d'ExecSave) et la boucle du
+  recompilateur (sh2dyn.c, avant la lecture du PC, sans lien vers le gestionnaire) : une interruption
+  devenue présente pendant la tranche du processeur est prise à la frontière d'instruction suivante
+  (sauf après une instruction qui l'interdit). `SH2EvaluateInterrupt` fait sortir le code natif.
+  Mode exact inchangé (la fenêtre est déjà finie par `SH2ExactBreak`).
+- Partie `tests/parties/wipeout-gel-dma` (3000 images ; disque hors des archives,
+  `~/workspace/WipeoutSaturn/build-gel`). Banc matériel : « IT FIN DMA 0 TOUT DE SUITE » (PC empilé au
+  plus 4 instructions après l'écriture sur le bus B qui attend la fin du DMA).
+- Campagne : l'état de toutes les parties diverge (instant des interruptions), attendus réacceptés.
+  Écrans (`tests/parties/comparer.py`, nouveau) : identiques pour Aquazone, Konami Antiques, Rayman,
+  World Heroes ; décalés de quelques images ailleurs (VF2 : même combat de démonstration, coups
+  décalés ; Sega Rally : même course, 3 centièmes d'écart ; Guardian Heroes, Daytona, Hydlide pareil).
+  Banc SH-2 inchangé (interpréteur et recompilateur). Banc matériel : seuls écarts instables connus
+  (CDOFF DUREE, D COMMANDES SAUTEES, taille du fichier du disque de test).
+- La lecture-écriture non protégée reste un défaut latent de libyaul (signalé pour le portage).
+
+## VDP1 : plus de plafond de 2048 commandes par tracé (9 décembre 2026, branche `vdp1-sans-plafond`)
+
+- Relevé par le fil World Heroes : `Vdp1DrawCommands` s'arrêtait à 2048 commandes de tracé
+  (`CMD_QUEUE_SIZE`) sans lire la commande de fin ; CEF restait à 0 et le tracé restait en suspens
+  jusqu'au tracé suivant. Le manuel corrigé ne fixe aucune limite (3.1, 4.6 : CEF passe à 1 quand la
+  commande de fin est lue ; sans commande de fin atteignable, CEF reste à 0, BEF aussi au changement de
+  tampon) ; le VDP1 de MiSTer (`CMDS_END` → `CMDS_READ` jusqu'à `CMDCTRL.END`) et Mednafen (`DoDrawing`)
+  n'en ont pas non plus.
+- Correctif (`vdp1.c`) : la liste est suivie jusqu'à la commande de fin, bornée seulement par le temps.
+  Le budget de cycles de la ligne est vérifié avant chaque commande, sautée ou non (avant, une table
+  sautée ne le vérifiait pas : deux tables sautées qui se renvoient l'une à l'autre figeaient
+  l'émulateur), et toute commande lue coûte au moins 16 cycles, sa lecture (Mednafen,
+  `VDP1_EAT_CLOCKS(16)` ; l'ancien tracé ne comptait rien pour les lignes et polylignes). Une liste qui
+  boucle tourne donc jusqu'au tracé suivant (PTMR = 1, ou changement de tampon avec PTMR = 2). Inchangé :
+  la détection de Kronos d'un saut vers l'adresse 0 ou d'une table sautée qui saute sur elle-même
+  (`CmdListInLoop`), qui ne fait que reporter la suite à la ligne suivante.
+- Banc matériel, section « VDP1 CHANGEMENT ET ARRET » : 12 vérifications (liste de 3000 commandes : CEF,
+  carré final et carré 2999 tracés ; boucle sur une commande de tracé : CEF à 0, suite jamais atteinte,
+  COPR ; boucle de deux tables sautées : CEF et BEF à 0, COPR ; tracé normal après chaque boucle). Toutes
+  conformes en NTSC et en PAL, le reste du banc inchangé (références enregistrées complétées de ces 12 lignes).
+
+## Durées du multiplieur et du diviseur du SH-2 (9 décembre 2026, branche `sh2-durees-mul`)
+
+- Demande venue du portage Wipeout : micro-mesures à ~960 cycles par `fix16_mul` et ~1000 par
+  `fix16_div` dans Kronos. Ce n'était pas Kronos : la boucle mesurée (`banc_micro_mesures`,
+  WipeoutSaturn 9e4e927) écrit `fix16_mul(FIX16(i), FIX16(3))` ; `FIX16()` de libyaul est une macro
+  en flottant, réservée aux constantes, et avec `i` variable chaque tour appelle `__floatsisf`,
+  `__mulsf3`, `__addsf3` et `__fixsfsi` (désassemblage du binaire). Signalé au portage.
+- Vérifié quand même dans Kronos : banc matériel, section « SH7604 DUREES MULT DIVU »
+  (`tests/materiel/rom/sh2_durees.c`, suites dans `sh2_durees.inc`, 19 vérifications, cache allumé,
+  au FRT), attendus du SH7604 de MiSTer simulé sur les mêmes suites (`outils/temps-sh7604/lancer.sh`
+  avec `PROG=prog_durees.S RESUME=resume_durees.py`). `tests/materiel/durees.sh` joue la section dans
+  les quatre réglages (interpréteur ou recompilateur, ordonnancement par défaut ou exact).
+- Avant : mêmes durées dans les quatre réglages, toujours plus courtes que le matériel. Aucune
+  attente du multiplieur (STS MACL juste après une multiplication, multiplications enchaînées) ;
+  accès au diviseur comptés comme un registre : `fix16_mul` (dmuls.l, sts, sts, xtrct) 6 cycles contre
+  12 sur MiSTer, `fix16_div` de libyaul 43 contre 47, 16 DMULS.L enchaînés 32 contre 79.
+- Correctif (`sh2core.h` `SH2MultUse`, `sh2_opcodes.c`, `sh2dyn.c`) : le multiplieur calcule encore
+  mm cycles après la multiplication (4 pour MUL.L, DMULx.L, MAC.L ; 2 pour MAC.W ; 1 pour MULx.W,
+  valeurs de MULT.sv) ; une instruction qui y accède pendant ce temps (multiplication, MAC, STS, STS.L,
+  LDS, LDS.L de MACH/MACL, CLRMAC) attend la fin et un cycle (manuel de programmation 7.4 : « the MA is
+  extended until the mm ends »). Recompilateur : appel de `SH2MultUse` avant ces instructions.
+  Diviseur (`sh2core.c` `SH2DivuAccess`) : tout accès attend la division en cours (y compris
+  l'écriture qui en lance une, DVCR et VCRDIV) et coûte un cycle de plus (bus interne, manuel du
+  SH7604 7.11.2 et 10.4.1). La fin de division et celle du multiplieur passent d'une image à l'autre
+  (le diviseur repartait de zéro à chaque image). KSS : sections MSH2/SSH2 en version 4 (`multUntil`).
+- Règle des sources : MiSTer ne fait pas attendre une multiplication qui en suit une autre de près
+  (`MULT.sv` remet `MM_DONE` à 1 dès le premier opérande) ; le manuel et Mednafen (`MM_until`) la font
+  attendre. Le banc de MiSTer retire cette ligne (`MULT_MISTER=1` la garde) ; attendus alignés sur le
+  manuel pour 16 DMULS.L, MUL.L, DMULU.L, MAC.L, MAC.W.
+- Après : `fix16_mul` 10 cycles (MiSTer 12), `fix16_div` 47 (47), 16 DMULS.L 77 (79), DIVU puis
+  lecture 42 (43). Écarts restants (`tests/materiel/ECARTS.md`) : le recouvrement des étages MA et IF
+  n'est pas compté (Kronos en est à 1 à 2 cycles de moins par multiplication suivie de STS), MAC.W
+  enchaînés 4,1 cycles contre 3,2 (coût des lectures du MAC.W, d'avant), lectures du diviseur 2 cycles
+  contre 2,5. À FAIRE : le cycle ajouté aux lectures vaut pour tous les modules internes (manuel
+  7.11.2), seul le diviseur l'a.
+- Vérifié : banc SH-2 (comportement inchangé, interpréteur et recompilateur à la même empreinte ;
+  référence réenregistrée : cycles des séquences), banc matériel NTSC (rien d'autre ne bouge que la
+  nouvelle section et la taille du disque) et PAL (trois durées SMPC/SCSP sensibles à l'instant,
+  `ECARTS.md`). Parties visées seulement (règle du 9 décembre, 8 h 30) : `die-hard-demarrage` (écran
+  titre atteint, animation décalée) et `wipeout-gel-dma` (plus de gel, mêmes écrans finaux), attendus
+  réacceptés. Puis, sur accord de Francois, toutes les parties réacceptées (elles divergent dès
+  l'image 1 : sections MSH2/SSH2 en version 4). Écrans (`tests/parties/comparer.py`) : identiques
+  pour Aquazone, Konami Antiques, Rayman ; ailleurs mêmes scènes décalées de quelques images
+  (VF2 : même combat, 47"06 au lieu de 47"10 ; Sega Rally : 0'50"50 au lieu de 0'50"53 ; NiGHTS,
+  Burning Rangers, Hydlide pareil).

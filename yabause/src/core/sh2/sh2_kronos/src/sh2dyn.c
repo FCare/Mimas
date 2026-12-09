@@ -363,6 +363,11 @@ static void loadUse(int *cyc, u32 dst) {
   ccall((void *)dynLoadUse, 0);
 }
 
+/* Multiplieur occupé (SH2MultUse, sh2core.h) : appelé avant l'instruction, cycles à jour ; c et mm
+   comme dans l'interpréteur. */
+static void FASTCALL dynMultUse(SH2_struct *sh, u32 c, u32 mm) { SH2MultUse(sh, c, mm); }
+static void multUse(u32 c, u32 mm) { be_movi(T1, c); be_movi(T2, mm); ccall((void *)dynMultUse, 0); }
+
 static void iraCheck(void) { /* if (sh->interruptReturnAddress != 0) sh->branchDepth++; */
   patch_t p;
   be_ld(T0, OFF_IRA); p = be_jz(T0); be_inc16(OFF_BD); be_bind(p, E);
@@ -391,11 +396,11 @@ static int body(u16 op, int *cyc, int *dni) {
           size = 1 << ((op & 0xF) - 4);
           be_ld(T1, RN); be_ld(T0, OFF_R(0)); be_add(T1, T0); be_ld(T2, RM); wr(size); return 1;
         case 0x7: /* MUL.L */
-          be_ld(T0, RN); be_ld(T1, RM); be_mul(T0, T1); be_st(OFF_MACL, T0); *cyc = 2; return 1;
+          multUse(2, 4); be_ld(T0, RN); be_ld(T1, RM); be_mul(T0, T1); be_st(OFF_MACL, T0); *cyc = 2; return 1;
         case 0x8:
           if (op == 0x0008) { be_sr_andi(~1u); return 1; }      /* CLRT */
           if (op == 0x0018) { be_sr_ori(1); return 1; }          /* SETT */
-          if (op == 0x0028) { be_sti(OFF_MACH, 0); be_sti(OFF_MACL, 0); return 1; }                     /* CLRMAC */
+          if (op == 0x0028) { multUse(1, 0); be_sti(OFF_MACH, 0); be_sti(OFF_MACL, 0); return 1; }                     /* CLRMAC */
           return 0;
         case 0x9:
           if (op == 0x0009) return 1;                                                                    /* NOP */
@@ -404,6 +409,7 @@ static int body(u16 op, int *cyc, int *dni) {
           return 0;
         case 0xA: /* STS MACH/MACL/PR,Rn */
           if (m > 2) return 0;
+          if (m != 2) multUse(1, 0);
           be_ld(T0, m == 0 ? OFF_MACH : m == 1 ? OFF_MACL : OFF_PR); be_st(RN, T0); *dni = 1;
           if (m != 2) loadUse(cyc, n);   /* STS MACH/MACL,Rn (manuel, table 7.2) */
           return 1;
@@ -441,9 +447,9 @@ static int body(u16 op, int *cyc, int *dni) {
         case 0xD: /* XTRCT */
           be_ld(T0, RM); be_shli(T0, 16); be_ld(T1, RN); be_shri(T1, 16); be_or(T0, T1); be_st(RN, T0); return 1;
         case 0xE: /* MULU */
-          be_ld(T0, RN); be_zext16(T0, T0); be_ld(T1, RM); be_zext16(T1, T1); be_mul(T0, T1); be_st(OFF_MACL, T0); return 1;
+          multUse(1, 1); be_ld(T0, RN); be_zext16(T0, T0); be_ld(T1, RM); be_zext16(T1, T1); be_mul(T0, T1); be_st(OFF_MACL, T0); return 1;
         case 0xF: /* MULS */
-          be_ld(T0, RN); be_sext16(T0, T0); be_ld(T1, RM); be_sext16(T1, T1); be_mul(T0, T1); be_st(OFF_MACL, T0); return 1;
+          multUse(1, 1); be_ld(T0, RN); be_sext16(T0, T0); be_ld(T1, RM); be_sext16(T1, T1); be_mul(T0, T1); be_st(OFF_MACL, T0); return 1;
         default: return 0;
       }
     case 0x3:
@@ -456,9 +462,9 @@ static int body(u16 op, int *cyc, int *dni) {
         compare:
           be_ld(T0, RN); be_setccm(T0, T0, RM, k); setT(T0); return 1;
         case 0x5: /* DMULU */
-          be_ld(T0, RN); be_ld(T1, RM); be_mul64(T0, T1, 0); be_st(OFF_MACL, T0); be_st(OFF_MACH, T1); *cyc = 2; return 1;
+          multUse(2, 4); be_ld(T0, RN); be_ld(T1, RM); be_mul64(T0, T1, 0); be_st(OFF_MACL, T0); be_st(OFF_MACH, T1); *cyc = 2; return 1;
         case 0xD: /* DMULS */
-          be_ld(T0, RN); be_ld(T1, RM); be_mul64(T0, T1, 1); be_st(OFF_MACL, T0); be_st(OFF_MACH, T1); *cyc = 2; return 1;
+          multUse(2, 4); be_ld(T0, RN); be_ld(T1, RM); be_mul64(T0, T1, 1); be_st(OFF_MACL, T0); be_st(OFF_MACH, T1); *cyc = 2; return 1;
         case 0x8: be_ld(T0, RM); be_stop(OP_SUB, RN, T0); return 1;
         case 0xC: be_ld(T0, RM); be_stop(OP_ADD, RN, T0); return 1;
         case 0xE: /* ADDC: tmp1 = Rn + Rm; Rn = tmp1 + T; T = (tmp0 > tmp1) | (tmp1 > Rn) */
@@ -512,14 +518,15 @@ static int body(u16 op, int *cyc, int *dni) {
           be_ld(T0, R); be_setcci(T0, T0, 0, CC_GE); setT(T0); return 1;
         case 0x15: /* CMP/PL */
           be_ld(T0, R); be_setcci(T0, T0, 0, CC_GT); setT(T0); return 1;
-        case 0x0A: be_ld(T0, R); be_st(OFF_MACH, T0); *dni = 1; return 1;                 /* LDS Rm,MACH */
-        case 0x1A: be_ld(T0, R); be_st(OFF_MACL, T0); *dni = 1; return 1;                 /* LDS Rm,MACL */
+        case 0x0A: multUse(1, 0); be_ld(T0, R); be_st(OFF_MACH, T0); *dni = 1; return 1;                 /* LDS Rm,MACH */
+        case 0x1A: multUse(1, 0); be_ld(T0, R); be_st(OFF_MACL, T0); *dni = 1; return 1;                 /* LDS Rm,MACL */
         case 0x2A: iraCheck(); be_ld(T0, R); be_st(OFF_PR, T0); *dni = 1; return 1;       /* LDS Rm,PR */
         case 0x1E: be_ld(T0, R); be_st(OFF_GBR, T0); *dni = 1; return 1;                  /* LDC Rm,GBR */
         case 0x2E: be_ld(T0, R); be_st(OFF_VBR, T0); *dni = 1; return 1;                  /* LDC Rm,VBR */
         case 0x02: case 0x12: case 0x22: case 0x03: case 0x13: case 0x23: { /* STS.L / STC.L xx,@-Rn */
           const u32 src = (op & 0xFF) == 0x02 ? OFF_MACH : (op & 0xFF) == 0x12 ? OFF_MACL : (op & 0xFF) == 0x22 ? OFF_PR
                         : (op & 0xFF) == 0x03 ? OFF_SR : (op & 0xFF) == 0x13 ? OFF_GBR : OFF_VBR;
+          if (src == OFF_MACH || src == OFF_MACL) multUse(1, 0);
           be_ld(T1, R); be_addi(T1, (u32)-4); be_st(R, T1); if (src == OFF_SR) be_sr_get(T2); else be_ld(T2, src); wr(4);
           *cyc = ((op & 0xF) == 3) ? 2 : 1; *dni = 1; return 1;
         }
@@ -527,6 +534,7 @@ static int body(u16 op, int *cyc, int *dni) {
           const u32 dst = (op & 0xFF) == 0x06 ? OFF_MACH : (op & 0xFF) == 0x16 ? OFF_MACL : (op & 0xFF) == 0x26 ? OFF_PR
                         : (op & 0xFF) == 0x17 ? OFF_GBR : OFF_VBR;
           if ((op & 0xFF) == 0x26) iraCheck();
+          if (dst == OFF_MACH || dst == OFF_MACL) multUse(1, 0);
           be_ld(T1, R); rd(4); be_st(dst, T0);
           be_stopi(OP_ADD, R, 4);
           *cyc = ((op & 0xF) == 7) ? 3 : 1; *dni = 1;
@@ -1113,6 +1121,13 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
   context->target_cycles = context->cycles + cycles;
   if (context->intPriority != 0) SH2HandleInterrupts(context); /* it does nothing otherwise */
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    /* interruption devenue présente pendant la tranche (voir SH2_INTERRUPTION_EN_COURS, sh2int.c) :
+       le code natif est sorti après l'instruction (SH2EvaluateInterrupt lève exitFlag). Le PC change :
+       pas de reprise dans le bloc quitté, et surtout pas de lien de ce bloc vers le gestionnaire. */
+    if (UNLIKELY(context->intPriority != 0) && !context->doNotInterrupt) {
+      SH2HandleInterrupts(context);
+      d->resBlk = NULL; d->link = NULL; d->fromNative = 0; d->seqPC = 0xFFFFFFFFu;
+    }
     const u32 pc = context->regs.PC;
     u8 *entry = NULL;
     u32 id;
