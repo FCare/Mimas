@@ -1455,7 +1455,8 @@ rapport `tests/issues/RAPPORT.md`).
   `tests/parties/hyper-3d-pinball-demarrage` pour le garder.
 - **Greatest Nine '97** (fusion 3e2d12d88) : NON RÉSOLU. Le jeu se fige dans sa fonction d'envoi d'une
   commande au SMPC (060050CCH) : si SF vaut 1, elle tombe dans `bt .` (060050E4H, 89FEH), boucle sans
-  relecture (attente compilée sans `volatile`) dont rien ne la sort. Elle est appelée (SNDOFF) juste après
+  relecture (attente compilée sans `volatile`). Le jeu démarre sur console : SF y vaut toujours 0 à cet
+  endroit ; c'est la chronologie de Kronos qui est fausse, pas le jeu. Elle est appelée (SNDOFF) juste après
   que le gestionnaire de V-BLANK-OUT a écrit RESENAB puis SSHON (il attend SF = 0 entre les deux, pas
   après) : le programme principal lit SF 390 cycles après l'écriture de SSHON, alors que le SMPC du cœur
   MiSTer met 126 à 132 cycles du SMPC (31 à 33 µs, environ 900 cycles du SH-2) à baisser SF (le reset
