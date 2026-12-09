@@ -1610,6 +1610,17 @@ gestionnaire de V-BLANK-IN en 0606A994H ; la branche dépend du bit 20H de GBR +
 pour toujours dans `slSynch` (0605E86EH), écran noir. À poursuivre : qui pose le bit 20H de 060FFCA9H et
 quand, comparé à l'ordre attendu des SINIT ; l'arbitrage du bus entre les deux SH-2 (écart connu de
 `sh2core.c` : MiSTer laisse le bus à l'esclave qui enchaîne des accès) est un suspect.
+Suite (9 décembre, soir, `KRONOS_WATCH`, `KRONOS_PC_GUET` étendu à l'esclave et à R0-R3) : à l'image 765
+le maître met dans la file de travaux de l'esclave (début 060F05A0H, lu par l'esclave en 260F05A0H)
+le travail 8 (initialisation, ligne 188, SINIT n° 1), puis `slSynch` y ajoute 30H, 4 (liaison des listes
+VDP1, 0606B114H) et 2CH (SINIT n° 3, environ 1260 cycles plus tard). L'esclave n'exécute le travail 8
+qu'à la ligne 190 : après 4 effacements de 512 octets, il construit en 0606A48EH une table de 32 x 32
+octets sur trois plans espacés de 400H à partir de 060F01A0H ; le deuxième plan commence en 060F05A0H et
+écrase la file, travaux de `slSynch` compris. L'esclave lit ensuite des octets de table comme codes de
+travail (4 tombe par hasard sur la liaison à l'image 765, plus à la 766) et le drapeau de fin d'image
+n'est plus jamais levé. Sur console, l'ordre doit être inverse (le plan 2 écrit avant les travaux de
+`slSynch`), ou le travail 8 ne doit pas être relu : question de chronologie entre les deux SH-2 au
+redémarrage de l'esclave, à départager (banc à deux SH7604 de MiSTer, `outils/temps-sh7604/scu`).
 
 ## Jeux qui bouclent sur 00H / 48H / 51H : relevé (9 décembre 2026)
 

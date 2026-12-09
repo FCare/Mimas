@@ -521,15 +521,15 @@ static char itraceAhead[1 << 20]; static int itraceAheadLen;
 static void itrace(SH2_struct *c) {
   if (itraceOn < 0) { const char *f = getenv("KRONOS_ITRACE"); itraceOn = f && (itraceFile = fopen(f, "w")); itraceFrame = getenv("KRONOS_ITRACE_FRAME") ? (u32)atoi(getenv("KRONOS_ITRACE_FRAME")) : 0; }
   if (!itraceOn) return;
-  /* KRONOS_PC_GUET=a,b,... (hexadécimal) : une ligne « image pc r4 r5 r6 r7 pr » à chaque passage du
-     maître sur ces adresses, toutes images (étude d'un programme) */
+  /* KRONOS_PC_GUET=a,b,... (hexadécimal) : une ligne « image pc r4 r5 r6 r7 pr r0-r3 » (préfixe E pour l'esclave) à chaque passage du
+     maître ou de l'esclave sur ces adresses, toutes images (étude d'un programme) */
   { static int ng = -1; static u32 guet[32];
     if (ng < 0) { const char *e = getenv("KRONOS_PC_GUET"); ng = 0;
       while (e && *e && ng < 32) { guet[ng++] = (u32)strtoul(e, (char **)&e, 16); if (*e == ',') e++; } }
     if (ng > 0) {
       int i;
-      if (!c->isslave) for (i = 0; i < ng; i++) if (c->regs.PC == guet[i])
-        fprintf(itraceFile, "%u %08x %08x %08x %08x %08x pr=%08x\n", yabsys.frame_count, c->regs.PC, c->regs.R[4], c->regs.R[5], c->regs.R[6], c->regs.R[7], c->regs.PR);
+      for (i = 0; i < ng; i++) if (c->regs.PC == guet[i])
+        fprintf(itraceFile, "%s%u %08x %08x %08x %08x %08x pr=%08x r0-r3=%08x %08x %08x %08x\n", c->isslave ? "E " : "", yabsys.frame_count, c->regs.PC, c->regs.R[4], c->regs.R[5], c->regs.R[6], c->regs.R[7], c->regs.PR, c->regs.R[0], c->regs.R[1], c->regs.R[2], c->regs.R[3]);
       return;
     }
   }
