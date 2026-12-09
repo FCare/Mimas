@@ -14,6 +14,7 @@ tests/materiel/lancer.sh                 # construit le disque, le lance (2 min 
 tests/materiel/lancer.sh --enregistrer   # après une correction voulue de l'émulateur
 tests/materiel/lancer.sh --tout [--enregistrer]   # passes NTSC et PAL en parallèle (2 min 30), deux emplacements de kronos-verrou
 tests/materiel/lancer.sh <copie>         # sur une autre copie des sources (elle doit avoir kronos-run --banc)
+BANC_SANS_CACHE=1 tests/materiel/lancer.sh   # rejouer même si ces binaires ont déjà passé ce banc
 ```
 
 Comme pour le banc SH-2, `lancer.sh` ne réussit pas sur « zéro écart » mais sur « rien n'a

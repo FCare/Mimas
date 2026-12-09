@@ -239,13 +239,15 @@ def comparer_une_scene(prefixe, modele, n):
 
 def comparer_scenes(prefixe, modele=None):
     """Rend une liste de dictionnaires, un par scène capturée. Les scènes sont comparées en parallèle,
-    un processus par scène et autant que de cœurs (modèles simulés et comparaison point à point)."""
+    un processus par scène (modèles simulés et comparaison point à point), BANC_TRAVAUX à la fois
+    (2 par défaut, soit le poids d'un kronos : lancer.sh fait tourner ce rapport dans un emplacement
+    de kronos-verrou, pour qu'il compte dans le quota du projet)."""
     import concurrent.futures
     import glob
     import os
     import re
     numeros = sorted(int(re.search(r"scene-(\d+)\.att$", f).group(1)) for f in glob.glob(prefixe + ".scene-*.att"))
-    with concurrent.futures.ProcessPoolExecutor(max_workers=os.cpu_count()) as ex:
+    with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, int(os.environ.get("BANC_TRAVAUX", "2")))) as ex:
         return list(ex.map(comparer_une_scene, [prefixe] * len(numeros), [modele] * len(numeros), numeros, chunksize=1))
 
 

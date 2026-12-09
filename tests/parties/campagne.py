@@ -17,6 +17,9 @@ import sys
 import wave
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import binaires  # noqa: E402  binaires canoniques par état des sources (binaires.py)
+
 ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parent.parent
 CACHE = Path.home() / ".cache" / "kronos-campagne"
@@ -27,6 +30,12 @@ REDUMP = SATURN / "Sega - Saturn - redump"
 # plafond par commande pour kronos-verrou, et marge pour choisir le parallélisme.
 MEM_PAR_KRONOS = os.environ.get("KRONOS_MEM", "2G")
 OCTETS_PAR_KRONOS = 2 * 1024**3
+# Résultats gardés : <empreinte des binaires>/<partie>-<clé des entrées>/ (empreintes.txt, captures).
+# Une partie déjà jouée en entier par les mêmes binaires n'est pas rejouée (voir LISEZMOI.md).
+RESULTATS = CACHE / "resultats"
+JOURS_RESULTATS = 21
+# Variables d'environnement des scripts eux-mêmes, sans effet sur l'émulation.
+ENV_SANS_EFFET = {"KRONOS_BIN", "KRONOS_MEM", "KRONOS_FIL", "KRONOS_EMPLACEMENTS", "KRONOS_COMPILE", "KRONOS_SANS_CACHE"}
 
 
 def git(*args, cwd=DEPOT):
@@ -114,26 +123,7 @@ def binaires_reference(ident, commit):
         return d, "cache"
     if "-sale-" in ident or not commit:
         return None, "attendus acceptés sur un arbre modifié : binaires de référence absents du cache"
-    src = CACHE / "reference-src"
-    if not src.exists():
-        subprocess.run(["git", "worktree", "add", "--detach", str(src), commit], cwd=DEPOT, capture_output=True)
-    elif subprocess.run(["git", "checkout", "--detach", "--force", commit], cwd=src, capture_output=True).returncode:
-        return None, f"commit {commit[:12]} introuvable"
-    if not src.exists():
-        return None, f"impossible de préparer les sources du commit {commit[:12]}"
-    build = src / "build"
-    if not (build / "build.ninja").exists():
-        deps = DEPOT / "build" / "_deps"
-        defs = [f"-DFETCHCONTENT_SOURCE_DIR_{n.upper()}={deps}/{n}-src" for n in ("glslang", "imgui", "sdl3", "volk")
-                if (deps / f"{n}-src").exists()]
-        subprocess.run(["cmake", "-S", str(src), "-B", str(build), "-G", "Ninja", *defs], capture_output=True)
-    print(f"  construction des binaires de référence ({commit[:12]})...", flush=True)
-    r = subprocess.run(["cmake", "--build", str(build)], capture_output=True, text=True)
-    if r.returncode:
-        (CACHE / f"construction-{ident}.log").write_text(r.stdout + r.stderr)
-        return None, f"construction du commit {commit[:12]} en échec ({CACHE}/construction-{ident}.log)"
-    ranger_binaires(build / "frontend" / "kronos-run", build / "yabause/src/libretro/kronos_libretro.so", d)
-    return d, "reconstruits"
+    return binaires.construire(commit, DEPOT)
 
 
 def ranger_binaires(run, so, d):
@@ -267,9 +257,48 @@ def analyser(r, sortie, bin_actuel, refs):
                 f.unlink(missing_ok=True)
 
 
+# ---------------------------------------------------------------------------- résultats gardés
+
+def cle_entrees(dossier, disque):
+    """Tout ce qui décide d'un rejeu, hors binaires et hors attendus : fichiers de la partie, disque, BIOS, environnement."""
+    h = hashlib.sha256()
+    for f in sorted(x for x in dossier.rglob("*") if x.is_file() and x.name != "attendu.txt"):
+        h.update(str(f.relative_to(dossier)).encode() + b"\0" + f.read_bytes() + b"\0")
+    h.update(f"{disque}\0{BIOS}\0".encode())
+    for k in sorted(os.environ):
+        if (k.startswith("KRONOS_") or k.startswith("V1X_")) and k not in ENV_SANS_EFFET:
+            h.update(f"{k}={os.environ[k]}\0".encode())
+    return h.hexdigest()[:16]
+
+
+def resultat_garde(emp, nom, cle):
+    return RESULTATS / emp / f"{nom}-{cle}" if emp else None
+
+
+def garder(entree, d):
+    """Range empreintes.txt et les captures d'un rejeu complet (écriture atomique : plusieurs fils à la fois)."""
+    tmp = entree.parent / f".{entree.name}.{os.getpid()}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    for f in [d / "empreintes.txt", *d.glob("capture.*.png")]:
+        shutil.copy2(f, tmp / f.name)
+    try:
+        tmp.rename(entree)
+    except OSError:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def elaguer_resultats():
+    import time
+    limite = time.time() - JOURS_RESULTATS * 86400
+    for d in RESULTATS.glob("*"):
+        if d.is_dir() and d.stat().st_mtime < limite:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 # ---------------------------------------------------------------------------- une partie
 
-def jouer(nom, sortie, bin_actuel, accepter):
+def jouer(nom, sortie, bin_actuel, accepter, emp=None):
     dossier = ICI / nom
     partie = dossier / "partie.txt"
     d = sortie / nom
@@ -295,10 +324,20 @@ def jouer(nom, sortie, bin_actuel, accepter):
         if ligne.startswith("# binaires "):
             mots = ligne.split()
             r["ident_ref"], r["commit_ref"] = mots[2], mots[4] if len(mots) > 4 else ""
-    extra = ["--empreintes", d / "empreintes.txt", "--screenshot", d / "capture"]
-    if r["attendus"] and not accepter:
-        extra += ["--attendus", attendu]
-    code = kronos_run(bin_actuel, disque, partie, *extra, log=d / "kronos-run.log")
+    # Même binaires, mêmes entrées, déjà joués en entier : on reprend le résultat sans rejouer.
+    entree = resultat_garde(emp, nom, cle_entrees(dossier, disque))
+    r["cache"] = bool(entree and (entree / "empreintes.txt").exists())
+    if r["cache"]:
+        os.utime(entree.parent)
+        for f in entree.iterdir():
+            shutil.copy2(f, d / f.name)
+        (d / "kronos-run.log").write_text(f"résultat repris de {entree} (mêmes binaires, mêmes entrées)\n")
+        code = 0
+    else:
+        extra = ["--empreintes", d / "empreintes.txt", "--screenshot", d / "capture"]
+        if r["attendus"] and not accepter:
+            extra += ["--attendus", attendu]
+        code = kronos_run(bin_actuel, disque, partie, *extra, log=d / "kronos-run.log")
     r["empreintes"], _ = lire_empreintes(d / "empreintes.txt")
     r["jouees"] = max(r["empreintes"], default=0)
     r["captures"] = []
@@ -307,26 +346,35 @@ def jouer(nom, sortie, bin_actuel, accepter):
         if f.exists():
             png(f, d / f"capture.{c}.png")
             f.unlink()
+        if (d / f"capture.{c}.png").exists():
             r["captures"].append((c, f"{nom}/capture.{c}.png"))
+    r["statut"] = statut_rejeu(r, code, accepter)
+    # Rejeu allé au bout (accepté, nouveau ou identique) : gardé pour les prochaines campagnes.
+    if entree and not r["cache"] and code == 0 and r["statut"] in ("identique", "accepte", "nouveau"):
+        garder(entree, d)
+    if r["cache"]:
+        r["note"] = (r["note"] + " " if r["note"] else "") + "(résultat gardé : non rejoué)"
+    return r
+
+
+def statut_rejeu(r, code, accepter):
+    nom = r["nom"]
     if code not in (0, 3):
         r["note"] = f"kronos-run a échoué (code {code}, journal {nom}/kronos-run.log)"
-        return r
+        return "erreur"
     if accepter:
-        r["statut"] = "accepte"
-        return r
+        return "accepte"
     if not r["attendus"]:
-        r["statut"] = "nouveau"
         r["note"] = "pas encore d'attendus : lancer tests/campagne.sh --accepter " + nom
-        return r
+        return "nouveau"
     for k in sorted(r["attendus"]):
         if r["empreintes"].get(k) != r["attendus"][k]:
-            r["statut"], r["cle_ecart"] = "divergence", k
-            return r
+            r["cle_ecart"] = k
+            return "divergence"
     if max(r["empreintes"], default=0) < max(r["attendus"]):
-        r["statut"], r["cle_ecart"] = "divergence", min(k for k in r["attendus"] if k not in r["empreintes"])
-        return r
-    r["statut"] = "identique"
-    return r
+        r["cle_ecart"] = min(k for k in r["attendus"] if k not in r["empreintes"])
+        return "divergence"
+    return "identique"
 
 
 # ---------------------------------------------------------------------------- rapport
@@ -383,6 +431,7 @@ def main():
     ap.add_argument("--accepter", action="store_true", help="rejouer en entier et remplacer les attendus")
     ap.add_argument("--sortie", type=Path)
     ap.add_argument("--parallele", type=int, default=0, help="parties en même temps (défaut : selon la mémoire libre)")
+    ap.add_argument("--sans-cache", action="store_true", help="rejouer même si ces binaires ont déjà joué la partie (aussi KRONOS_SANS_CACHE=1)")
     ap.add_argument("parties", nargs="*")
     a = ap.parse_args()
 
@@ -396,16 +445,23 @@ def main():
     sortie = a.sortie or CACHE / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     sortie.mkdir(parents=True, exist_ok=True)
     src = Path(os.environ["KRONOS_BIN"]) if os.environ.get("KRONOS_BIN") else None
+    # Compilé par tests/campagne.sh sur des sources sans modification : binaires canoniques de ces
+    # sources (mêmes octets d'un worktree à l'autre, donc mêmes résultats gardés).
+    if not src and os.environ.get("KRONOS_COMPILE"):
+        src = binaires.adopter(DEPOT)
+        if src:
+            print(f"Binaires canoniques des sources : {src}", flush=True)
     bin_actuel = sortie / "bin"
     ranger_binaires((src or DEPOT / "build/frontend") / "kronos-run",
                     (src or DEPOT / "build/yabause/src/libretro") / "kronos_libretro.so", bin_actuel)
     if a.parallele <= 0:
         dispo = next(int(l.split()[1]) * 1024 for l in open("/proc/meminfo") if l.startswith("MemAvailable"))
         a.parallele = max(1, min(8, len(noms), dispo // 2 // OCTETS_PAR_KRONOS))
-    print(f"Campagne {ident} : {len(noms)} parties, {a.parallele} en parallèle, sortie {sortie}", flush=True)
+    emp = None if (a.sans_cache or os.environ.get("KRONOS_SANS_CACHE")) else binaires.empreinte(bin_actuel)
+    print(f"Campagne {ident} : {len(noms)} parties, {a.parallele} en parallèle, binaires {emp or '(sans cache)'}, sortie {sortie}", flush=True)
 
     with concurrent.futures.ThreadPoolExecutor(a.parallele) as ex:
-        futurs = {ex.submit(jouer, n, sortie, bin_actuel, a.accepter): n for n in noms}
+        futurs = {ex.submit(jouer, n, sortie, bin_actuel, a.accepter, emp): n for n in noms}
         resultats = []
         for f in concurrent.futures.as_completed(futurs):
             r = f.result()
@@ -416,7 +472,8 @@ def main():
     if a.accepter:
         if sale:
             print("note : arbre modifié ; les binaires sont gardés dans le cache, mais ne pourront pas être reconstruits")
-        ranger_binaires(bin_actuel / "kronos-run", bin_actuel / "kronos_libretro.so", CACHE / "binaires" / ident)
+        if not (CACHE / "binaires" / ident / "kronos-run").exists():
+            ranger_binaires(bin_actuel / "kronos-run", bin_actuel / "kronos_libretro.so", CACHE / "binaires" / ident)
         for r in resultats:
             if r["statut"] != "accepte":
                 continue
@@ -441,6 +498,15 @@ def main():
                       f" diffère : {', '.join(r.get('differe', []))}")
 
     rapport(resultats, sortie, ident, a.accepter)
+    # Verdicts lisibles par un script (outils/fusionner.sh : parties à rejouer pour trouver la fusion fautive).
+    import json
+    (sortie / "resultats.json").write_text(json.dumps(
+        {"binaires": emp, "ident": ident, "parties": {r["nom"]: {"statut": r["statut"], "cache": r.get("cache", False)} for r in resultats}},
+        indent=1, ensure_ascii=False) + "\n")
+    n_cache = sum(1 for r in resultats if r.get("cache"))
+    if n_cache:
+        print(f"{n_cache} partie(s) sur {len(resultats)} reprises du cache (mêmes binaires déjà joués en entier)")
+    elaguer_resultats()
     # On garde les 10 dernières campagnes (dossiers datés du cache).
     datees = sorted(d for d in CACHE.glob("20??????-??????") if d.is_dir())
     for vieux in datees[:-10]:
