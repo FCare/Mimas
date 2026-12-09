@@ -505,6 +505,7 @@ static void SH2clrmac(SH2_struct * sh)
    sh->regs.MACH = 0;
    sh->regs.MACL = 0;
    sh->regs.PC += 2;
+   SH2MultUse(sh, 1, 0);   // multiplieur (sh2core.h)
    sh->cycles++;
 }
 
@@ -775,6 +776,7 @@ static void SH2dmuls(SH2_struct * sh, u32 n, u32 m)
    sh->regs.MACL = result >> 0;
    sh->regs.MACH = result >> 32;
    sh->regs.PC += 2;
+   SH2MultUse(sh, 2, 4);   // multiplieur (sh2core.h)
    sh->cycles += 2;
 }
 
@@ -810,6 +812,7 @@ static void SH2dmulu(SH2_struct * sh, u32 n, u32 m)
    sh->regs.MACH = Res2;
    sh->regs.MACL = Res0;
    sh->regs.PC += 2;
+   SH2MultUse(sh, 2, 4);   // multiplieur (sh2core.h)
    sh->cycles += 2;
 }
 
@@ -984,6 +987,7 @@ static void SH2ldsmach(SH2_struct * sh, u32 m)
 {
    sh->regs.MACH = sh->regs.R[m];
    sh->regs.PC+=2;
+   SH2MultUse(sh, 1, 0);   // multiplieur (sh2core.h)
    sh->cycles++;
    SH2next(sh);
 }
@@ -995,6 +999,7 @@ static void SH2ldsmacl(SH2_struct * sh, u32 m)
 {
    sh->regs.MACL = sh->regs.R[m];
    sh->regs.PC += 2;
+   SH2MultUse(sh, 1, 0);   // multiplieur (sh2core.h)
    sh->cycles++;
    SH2next(sh);
 }
@@ -1004,6 +1009,7 @@ static void SH2ldsmacl(SH2_struct * sh, u32 m)
 
 static void SH2ldsmmach(SH2_struct * sh, u32 m)
 {
+   SH2MultUse(sh, 1, 0);   // multiplieur (sh2core.h)
    sh->regs.MACH = SH2MappedMemoryReadLong(sh, sh->regs.R[m]);
    sh->regs.R[m] += 4;
    sh->regs.PC += 2;
@@ -1016,6 +1022,7 @@ static void SH2ldsmmach(SH2_struct * sh, u32 m)
 
 static void SH2ldsmmacl(SH2_struct * sh, u32 m)
 {
+   SH2MultUse(sh, 1, 0);   // multiplieur (sh2core.h)
    sh->regs.MACL = SH2MappedMemoryReadLong(sh, sh->regs.R[m]);
    sh->regs.R[m] += 4;
    sh->regs.PC += 2;
@@ -1160,6 +1167,7 @@ static void SH2macl(SH2_struct * sh, u32 n, u32 m)
    }
 #endif
    sh->regs.PC+=2;
+   SH2MultUse(sh, 3, 4);   // multiplieur (sh2core.h)
    sh->cycles += 3;
 }
 
@@ -1216,6 +1224,7 @@ static void SH2macw(SH2_struct * sh, u32 n, u32 m)
          sh->regs.MACH+=1;
    }
    sh->regs.PC+=2;
+   SH2MultUse(sh, 3, 2);   // multiplieur (sh2core.h)
    sh->cycles += 3;
 }
 
@@ -1614,6 +1623,7 @@ static void SH2mull(SH2_struct * sh, u32 n, u32 m)
 {
    sh->regs.MACL = sh->regs.R[n] * sh->regs.R[m];
    sh->regs.PC+=2;
+   SH2MultUse(sh, 2, 4);   // multiplieur (sh2core.h)
    sh->cycles += 2;
 }
 
@@ -1624,6 +1634,7 @@ static void SH2muls(SH2_struct * sh, u32 n, u32 m)
 {
    sh->regs.MACL = ((s32)(s16)sh->regs.R[n]*(s32)(s16)sh->regs.R[m]);
    sh->regs.PC += 2;
+   SH2MultUse(sh, 1, 1);   // multiplieur (sh2core.h)
    sh->cycles++;
 }
 
@@ -1634,6 +1645,7 @@ static void SH2mulu(SH2_struct * sh, u32 n, u32 m)
 {
    sh->regs.MACL = ((u32)(u16)sh->regs.R[n] * (u32)(u16)sh->regs.R[m]);
    sh->regs.PC+=2;
+   SH2MultUse(sh, 1, 1);   // multiplieur (sh2core.h)
    sh->cycles++;
 }
 
@@ -2061,6 +2073,7 @@ static void SH2stsmach(SH2_struct * sh, u32 n)
 {
    sh->regs.R[n]=sh->regs.MACH;
    sh->regs.PC+=2;
+   SH2MultUse(sh, 1, 0);   // multiplieur (sh2core.h)
    sh->cycles++;
    SH2_LOAD_USE(sh, n);
    SH2next(sh);
@@ -2072,6 +2085,7 @@ static void SH2stsmacl(SH2_struct * sh, u32 n)
 {
    sh->regs.R[n]=sh->regs.MACL;
    sh->regs.PC+=2;
+   SH2MultUse(sh, 1, 0);   // multiplieur (sh2core.h)
    sh->cycles++;
    SH2_LOAD_USE(sh, n);
    SH2next(sh);
@@ -2081,6 +2095,7 @@ static void SH2stsmacl(SH2_struct * sh, u32 n)
 
 static void SH2stsmmach(SH2_struct * sh, u32 n)
 {
+   SH2MultUse(sh, 1, 0);   // multiplieur (sh2core.h)
    sh->regs.R[n] -= 4;
    SH2MappedMemoryWriteLong(sh, sh->regs.R[n],sh->regs.MACH);
    sh->regs.PC+=2;
@@ -2092,6 +2107,7 @@ static void SH2stsmmach(SH2_struct * sh, u32 n)
 
 static void SH2stsmmacl(SH2_struct * sh, u32 n)
 {
+   SH2MultUse(sh, 1, 0);   // multiplieur (sh2core.h)
    sh->regs.R[n] -= 4;
    SH2MappedMemoryWriteLong(sh, sh->regs.R[n],sh->regs.MACL);
    sh->regs.PC+=2;

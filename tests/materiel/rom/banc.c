@@ -252,6 +252,7 @@ void principal(void) {
   if (BM_TRANCHES & 512) { tests_sh2(); tests_sh7604(); }
   if (BM_TRANCHES & 2048) tests_scu();
   if (BM_TRANCHES & 64) tests_smpc_fin();
+  if (BM_TRANCHES & 512) tests_sh2_durees();     // en dernier : les numéros des sections précédentes ne bougent pas
   bm_fin();
   for (;;) attente_vblank();
 }

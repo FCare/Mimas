@@ -1213,12 +1213,10 @@ int YabauseEmulate(void) {
    SH2TimersFrameEnd(MSH2);
    SH2TimersFrameEnd(SSH2);
    MSH2->cycles = 0;
-   MSH2->divcycles = 0;
    MSH2->frtcycles = 0;
    // MSH2->depth = 0;
    // SSH2->depth = 0;
    SSH2->cycles = 0;
-   SSH2->divcycles = 0;
    SSH2->frtcycles = 0;
    /* temps de l'image d'un SH-2 = cycles + frameOff : un processeur qui a dépassé la fin de l'image
       précédente (cdiff < 0) y est déjà de -cdiff cycles (moteur de DMA daté, scu.c) */

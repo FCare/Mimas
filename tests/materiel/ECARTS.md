@@ -1070,6 +1070,19 @@ le tracé exact ; transmis au fil vdp1-exact).
   53 ; HCNT à la fin de HBLANK : point 46 au lieu de 2) : Kronos efface HBLANK au début de sa ligne (point 32)
   au lieu du point 2. Transmis au fil du bus (boucle des lignes).
 
+### Durées du multiplieur et du diviseur (9 décembre 2026, branche `sh2-durees-mul`)
+
+Section « SH7604 DUREES MULT DIVU » (`rom/sh2_durees.c`) : attendus du SH7604 de MiSTer simulé
+(`outils/temps-sh7604`, `PROG=prog_durees.S`), multiplications enchaînées alignées sur le manuel. Kronos
+compte maintenant l'occupation du multiplieur et l'attente du diviseur (`docs/modernisation/ETAT.md`).
+Restent en écart, parce que Kronos ne compte pas le recouvrement des étages MA et IF (lecture des
+instructions dans le cache) : 16 DMULS.L, MUL.L et DMULU.L (77 pour 79), 8 FIX16_MUL (80 pour 96),
+8 DMULS.L + 5 NOP (56 pour 64), 8 MUL.L + STS MACL (56 pour 65), 8 MULS.W + STS MACL (24 pour 32) ;
+16 MAC.W (66 pour 51) et 8 MAC.L + STS MACL (74 pour 67), lectures des opérandes de MAC comptées trop
+cher, d'avant ; diviseur : lectures à 2 cycles au lieu de 2,5 (16 LECTURES DVDNTL 32 pour 40, DIVU puis
+lecture 336 pour 344, 352 pour 356, 168 pour 172, 352 pour 360). Conformes : 16 MULS.W, 16 MAC.L,
+16 ECRITURES DVSR, 8 FIX16_DIV, 4 DIVU 32 + 40 NOP.
+
 ## Écarts connus par décision : réglages interdits (Francois, 7 décembre 2026)
 
 Scènes dont l'attendu vient du VDP2 de MiSTer simulé sur des réglages que le manuel interdit ; MiSTer y

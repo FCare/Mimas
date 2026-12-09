@@ -113,6 +113,7 @@ void tests_cd(void);
 void tests_scsp(void);
 void tests_scsp_tranches(void);   // rom/scsp_tranche.c : sortie des tranches par le DSP (EFREG0)
 void tests_sh2(void);
+void tests_sh2_durees(void);   // rom/sh2_durees.c : durées du multiplieur et du diviseur (attendus MiSTer)
 void tests_esclave(void);
 void tests_sauvegarde(void);
 void tests_sh2_suite(void);
