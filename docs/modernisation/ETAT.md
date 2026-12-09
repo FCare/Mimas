@@ -1437,10 +1437,14 @@ rapport `tests/issues/RAPPORT.md`).
   des manettes à la ligne 10 la première fois puis aux lignes 205 à 207 (V-BLANK-IN à 224) avec
   optimisation, toujours à la ligne 10 sans ; SF retombe une dizaine de lignes après l'arrêt ; durée des
   commandes simples 126 à 132 cycles du SMPC. Mednafen fait de même (début à V-BLANK-IN moins la durée de
-  collecte et 1,25 ms). Correctif (`smpc.c`) : après une collecte optimisée menée à son terme, la
-  suivante commence 19 lignes avant V-BLANK-IN (`SmpcAttenteOptimisee`, état SMPC version 2).
+  collecte et 1,25 ms). INTBACK lancé pendant le retour vertical (ligne 240) avec optimisation :
+  interruption des manettes à la ligne 206 de l'image suivante, pas à V-BLANK-OUT. Correctif
+  (`smpc.c`) : après une collecte optimisée menée à son terme, la suivante commence 19 lignes avant
+  V-BLANK-IN, celle de l'image suivante si elle est demandée pendant le retour vertical
+  (`SmpcAttenteOptimisee`, état SMPC version 2).
   `KRONOS_SMPC_LOG=1` trace les commandes et les écritures du SMPC. Banc matériel : `INTBACK SANS OPT
-  TOT`, `INTBACK OPT PREMIERE TOT`, `INTBACK OPT ENSUITE TARD`, `INTBACK ARRET APRES FIN SR`. Partie
+  TOT`, `INTBACK OPT PREMIERE TOT`, `INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`,
+  `INTBACK SANS OPT VBL TOT`, `INTBACK ARRET APRES FIN SR`. Partie
   `tests/parties/jissen-mahjong-demarrage`.
   Écart restant, non corrigé : MiSTer garde SF à 1 quelques lignes après l'interruption des manettes
   (jusqu'à l'arrêt ou la fin), Kronos le baisse aussitôt.

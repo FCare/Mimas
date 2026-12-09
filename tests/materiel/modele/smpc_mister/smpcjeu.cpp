@@ -4,6 +4,7 @@
 // INTBACK (collecte des manettes à V-BLANK-OUT, optimisation du temps de collecte, arrêt) que les scripts
 // de smpcsim ne voient pas.
 //   smpcjeu duree <commande hex>...    durée (cycles du SMPC, 4 MHz) de chaque commande jusqu'à SF = 0
+//   smpcjeu suite <c1> <c2> [pause]     c2 écrite dès que SF de c1 retombe (plus pause cycles) : durée de c2
 //   smpcjeu [ligne de l'INTBACK] [IREG1] [images] [arrêt]       (défauts : 0, 08H, 6, 1 ; arrêt 0 : rien n'est écrit
 //   après les données des manettes)
 // Construit par jeu.sh (même image Docker que construire.sh).
@@ -97,6 +98,27 @@ int main(int argc, char **argv) {
         while (lit(0x63) & 1) {}
         std::printf("commande %02X : SF retombe %llu cycles après l'écriture de COMREG\n", c, cycles - d);
       }
+    }
+    delete t;
+    return 0;
+  }
+  if (argc > 3 && std::string(argv[1]) == "suite") {
+    const unsigned c1 = std::strtoul(argv[2], 0, 16), c2 = std::strtoul(argv[3], 0, 16);
+    const int pause = argc > 4 ? std::atoi(argv[4]) : 0;
+    for (int r = 0; r < 6; r++) {
+      while (lit(0x63) & 1) {}
+      for (int i = 0; i < 20000 + r * 37; i++) tic();
+      ecrit(0x63, 1); ecrit(0x1F, c1);
+      while (lit(0x63) & 1) {}
+      for (int i = 0; i < pause; i++) tic();
+      ecrit(0x63, 1);
+      const unsigned long long d = cycles;
+      const int res0 = t->D8;
+      unsigned long long tres = 0;
+      ecrit(0x1F, c2);
+      while (lit(0x63) & 1) { if (!tres && t->D8 != res0) tres = cycles - d; }
+      for (int i = 0; i < 2000 && !tres; i++) { tic(); if (t->D8 != res0) tres = cycles - d; }
+      std::printf("%02X puis %02X (pause %d) : SF de %02X retombe %llu cycles après COMREG ; SSHRES_N %d -> %d à %llu\n", c1, c2, pause, c2, cycles - d, res0, t->D8, tres);
     }
     delete t;
     return 0;

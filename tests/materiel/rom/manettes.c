@@ -193,19 +193,21 @@ static void intback_multi(void) {
 #define TVSTAT REG16(0x25F80004)
 #define VCNT   REG16(0x25F8000A)
 #define EXTEN  REG16(0x25F80002)
-static u32 sr_apres_arret;
-static u32 ligne_manettes(u8 ireg1) {
+static u32 sr_apres_arret, vbl_apres;
+static u32 ligne_manettes(u8 ireg1, u32 dans_vbl) {
   u32 t, l = 0x3FF;
   while (SMPC(0x63) & 1) {}
-  while (!(TVSTAT & 8)) {}                                   // retour vertical
-  while (TVSTAT & 8) {}                                      // V-BLANK-OUT
+  while (TVSTAT & 8) {}
+  while (!(TVSTAT & 8)) {}                                   // V-BLANK-IN
+  if (!dans_vbl) while (TVSTAT & 8) {}                       // V-BLANK-OUT
   IST = ~0x80u;
   SMPC(0x01) = 0x01; SMPC(0x03) = ireg1; SMPC(0x05) = 0xF0;
   SMPC(0x63) = 1; SMPC(0x1F) = 0x10;
   for (t = 0; t < 4000000 && !(IST & 0x80); t++) {}          // interruption d'état
   IST = ~0x80u;
   SMPC(0x01) = 0x80;                                         // suite
-  for (t = 0; t < 8000000 && !(IST & 0x80); t++) {}          // interruption des manettes
+  vbl_apres = 0;
+  for (t = 0; t < 8000000 && !(IST & 0x80); t++) if (!(TVSTAT & 8)) vbl_apres = 1;   // interruption des manettes
   if (IST & 0x80) { (void)EXTEN; l = VCNT & 0x3FF; }
   IST = ~0x80u;
   SMPC(0x01) = 0xC0;                                         // arrêt après la fin
@@ -214,20 +216,27 @@ static u32 ligne_manettes(u8 ireg1) {
   return l;
 }
 
+// Avec optimisation, un INTBACK lancé pendant le retour vertical (MiSTer : ligne 240) rend les manettes
+// vers la fin de l'image suivante (ligne 206), pas à V-BLANK-OUT ; sans, à V-BLANK-OUT (ligne 10).
 static void intback_optimise(void) {
-  u32 l0, l1, l2, n0;
-  n0 = ligne_manettes(0x0A);
+  u32 l0, l1, l2, n0, v0, v1;
+  n0 = ligne_manettes(0x0A, 0);
   bm_releve("INTBACK SANS OPT LIGNE", n0);
   bm_verifie("INTBACK SANS OPT TOT", 1, (u32)(n0 < 40));
   bm_verifie("INTBACK ARRET APRES FIN SR", 0xC0, sr_apres_arret & 0xF0);
-  l0 = ligne_manettes(0x08);                                 // la collecte précédente n'était pas optimisée
-  l1 = ligne_manettes(0x08);
-  l2 = ligne_manettes(0x08);
+  l0 = ligne_manettes(0x08, 0);                              // la collecte précédente n'était pas optimisée
+  l1 = ligne_manettes(0x08, 0);
+  l2 = ligne_manettes(0x08, 0);
   bm_releve("INTBACK OPT LIGNE 1", l0);
   bm_releve("INTBACK OPT LIGNE 2", l1);
   bm_verifie("INTBACK OPT PREMIERE TOT", 1, (u32)(l0 < 40));
   bm_verifie("INTBACK OPT ENSUITE TARD", 1, (u32)(l1 >= 180 && l1 < 0x3FF && l2 >= 180 && l2 < 0x3FF));
-  ligne_manettes(0x0A);                                      // retour sans optimisation pour la suite
+  v0 = ligne_manettes(0x08, 1);
+  v1 = vbl_apres;
+  bm_releve("INTBACK OPT VBL LIGNE", v0);
+  bm_verifie("INTBACK OPT VBL TARD", 1, (u32)(v1 && v0 >= 180 && v0 < 0x3FF));
+  v0 = ligne_manettes(0x0A, 1);
+  bm_verifie("INTBACK SANS OPT VBL TOT", 1, (u32)(vbl_apres && v0 < 40));
 }
 
 void tests_manettes(void) {

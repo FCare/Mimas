@@ -51,7 +51,8 @@ Smpc * SmpcRegs;
 SmpcInternal * SmpcInternalVars;
 
 static u8 * SmpcRegsT;
-static int intback_wait_for_vblankout = 0;   /* 1 : collecte au V-BLANK-OUT ; 2 : collecte optimisée, à la ligne intback_ligne_opt */
+static int intback_wait_for_vblankout = 0;   /* 1 : collecte au V-BLANK-OUT ; 2 : collecte optimisée, à la ligne intback_ligne_opt ;
+                                                3 : V-BLANK-OUT, puis comme 2 */
 /* Optimisation du temps de collecte (IREG1 bit 1 = 0, ST-169 « Peripheral Data Collection Time Optimization ») :
    après une collecte optimisée menée à son terme, la suivante commence le plus tard possible avant V-BLANK-IN.
    SMPC du cœur MiSTer simulé avec son programme (tests/materiel/modele/smpc_mister/jeu.sh) : INTBACK à la ligne 0,
@@ -724,17 +725,22 @@ static void processCommand(void) {
 }
 
 void SmpcExec(s32 t) {
-  if (intback_wait_for_vblankout != 0)
+  if (intback_wait_for_vblankout == 1 || intback_wait_for_vblankout == 3)
   {
     // après VBLANK-OUT, qui tombe à la déciligne 12 de la dernière ligne (yabause.c, VLINE_STEP)
     if ((yabsys.LineCount == yabsys.MaxLineCount - 1 && yabsys.DecilineCount > 12) || yabsys.LineCount == 0)
     {
+      if (intback_wait_for_vblankout == 3) {   // collecte optimisée : attend encore sa ligne
+        intback_wait_for_vblankout = 2;
+        SMPCLOG("Intback after vblank out : collecte optimisée à la ligne %d\n", intback_ligne_opt);
+        return;
+      }
       intback_wait_for_vblankout = 0;
       SmpcInternalVars->timing = 1;
       SMPCLOG("Intback after vblank out\n");
     }
   }
-  if (intback_wait_for_vblankout == 2 && yabsys.LineCount >= intback_ligne_opt)
+  if (intback_wait_for_vblankout == 2 && yabsys.LineCount >= intback_ligne_opt && yabsys.LineCount < yabsys.VBlankLineCount)
   {
     intback_wait_for_vblankout = 0;
     SmpcInternalVars->timing = 1;
@@ -758,7 +764,7 @@ void SmpcINTBACKEnd(void) {
       SMPCLOG("Intback Abort %d\n", SmpcInternalVars->timing);
       SmpcRegs->SF = 0; //End command without interrupt - not enough time
       SmpcInternalVars->timing = -1;
-      if (intback_wait_for_vblankout == 2) intback_wait_for_vblankout = 0;   // collecte optimisée pas commencée
+      if (intback_wait_for_vblankout >= 2) intback_wait_for_vblankout = 0;   // collecte optimisée pas commencée
       // collecte en cours : arrêtée (manuel, Mednafen). Après l'état seul (firstPeri = 1), une suite tardive
       // reste acceptée : Sega Rally répond une image plus tard et attend alors l'interruption des données des
       // périphériques (l'ancien Kronos la lui donnait par accident). PROVISOIRE : sur la console, la réponse
@@ -827,12 +833,16 @@ u32 FASTCALL SmpcReadLong(SH2_struct *context, u8* mem, USED_IF_SMPC_DEBUG u32 a
 #define SMPC_PAR_UNITE 4
 #define SMPC_DUREE(c) ((c) / SMPC_PAR_UNITE)
 
-/* Début d'une collecte des manettes hors du retour vertical : 1 si elle attend la ligne de la collecte optimisée */
+/* Début d'une collecte des manettes : 1 si elle attend la ligne de la collecte optimisée. Demandée pendant
+   le retour vertical, la collecte optimisée part à cette ligne de l'image suivante (MiSTer : INTBACK à la
+   ligne 240, interruption des manettes à la ligne 206 de l'image d'après ; Mednafen : attente comptée depuis
+   V-BLANK-IN) ; demandée après cette ligne, elle part tout de suite. */
 static int SmpcAttenteOptimisee(void) {
    const int l = yabsys.VBlankLineCount - INTBACK_OPT_AVANCE;
-   if ((SmpcRegs->IREG[1] & 0x2) || !intback_opt_pret || yabsys.LineCount >= l) return 0;
+   const int retour = yabsys.LineCount >= yabsys.VBlankLineCount;
+   if ((SmpcRegs->IREG[1] & 0x2) || !intback_opt_pret || (!retour && yabsys.LineCount >= l)) return 0;
    intback_ligne_opt = l;
-   intback_wait_for_vblankout = 2;
+   intback_wait_for_vblankout = retour ? 3 : 2;
    SmpcInternalVars->timing = 0;
    SmpcRegs->SF = 1;
    SMPCLOG("Intback : collecte optimisée attendue à la ligne %d\n", l);
@@ -861,13 +871,15 @@ static void SmpcSetTiming(void) {
       case 0x10:
           if (SmpcInternalVars->firstPeri != 0) {
             //Continue
-            if (yabsys.LineCount >= yabsys.VBlankLineCount) {
+            if (SmpcInternalVars->firstPeri == 1 && SmpcAttenteOptimisee()) {
+            }
+            else if (yabsys.LineCount >= yabsys.VBlankLineCount) {
               SMPCLOG("Continue on read for peri 1 - wait for vblankout\n");
               SmpcInternalVars->timing = 0;
               intback_wait_for_vblankout = 1;
               SmpcRegs->SF = 1;
             }
-            else if (SmpcInternalVars->firstPeri != 1 || !SmpcAttenteOptimisee()) {
+            else {
               SmpcInternalVars->timing = 15;
             }
           } else {
@@ -889,13 +901,15 @@ static void SmpcSetTiming(void) {
             {
                //peripheral only
                //In case of Vblank - wait for Vblankout
-               if (yabsys.LineCount >= yabsys.VBlankLineCount) {
+               if (SmpcAttenteOptimisee()) {
+               }
+               else if (yabsys.LineCount >= yabsys.VBlankLineCount) {
                  SMPCLOG("Peripheral only - wait for vblankout\n");
                  SmpcInternalVars->timing = 0;
                  intback_wait_for_vblankout = 1;
                  SmpcRegs->SF = 1;
                }
-               else if (!SmpcAttenteOptimisee()) {
+               else {
                  SmpcInternalVars->timing = 272;
                }
             }
