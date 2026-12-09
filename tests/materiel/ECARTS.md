@@ -39,6 +39,7 @@ reste à établir lequel a tort, par relecture ou par mesure sur console.
 | Mosaïque sur NBG1, NBG2, NBG3 (15 scènes) | 4.11 | le plan n'est pas affiché du tout |
 | `M N0 H02 V01` | 4.11 | conforme sauf la dernière ligne de l'écran, qui montre le fond |
 | T908 TYPE F TAMPON 16 BITS (provisoire) | ticket 908, observé sur console, absent du manuel, confirmé par le cœur MiSTer : un type de sprite 8 bits sur un tampon de 16 bits ne regarde que les 8 bits bas | une colonne sur deux en noir |
+| `DMAC DUREE 256 LONGS (CYCLES)` | SH7604 de MiSTer simulé (outils/temps-sh7604/scu, prog_dma.S, essai 55) : 2898 cycles pour 256 mots longs RAM haute -> RAM haute en vol de cycle | 2736 cycles (5,6 % trop vite). Avant le 9 décembre 2026, environ la moitié : la tranche du DMAC était doublée en adressage double (sh2core.c, DMAProc). Reste un écart du modèle par unité (dmacUnitQ) |
 
 Les deux dernières lignes ne viennent pas du manuel : elles sont à mesurer sur MiSTer ou
 console avant de toucher à l'émulateur. Les deux premières viennent du manuel, mais leur
@@ -569,12 +570,19 @@ Conformes : SETSMEM et sa relecture, RESENAB/RESDISA (bit RESD), OREG31 de SETSM
 
 Référence : le SMPC du cœur MiSTer piloté comme un jeu (`modele/smpc_mister/jeu.sh`). Sans optimisation,
 interruption des manettes environ 6 lignes après la suite ou l'INTBACK (Kronos : 1500 cycles du SMPC,
-conforme à une ligne près ; une collecte lancée juste avant V-BLANK-IN va à son terme). Écarts connus :
-avec optimisation du temps de collecte (IREG1 bit 1 = 0), MiSTer finit la collecte 18 lignes avant
-V-BLANK-IN à partir de la deuxième (`INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`) ; Kronos ne
-l'applique pas (essayée, elle casse START dans Rayman : voir ETAT.md). SF reste à 1 chez MiSTer quelques
+conforme à une ligne près ; une collecte lancée juste avant V-BLANK-IN va à son terme). Avec
+optimisation du temps de collecte (IREG1 bit 1 = 0), MiSTer finit la collecte 18 lignes avant V-BLANK-IN
+à partir de la deuxième, Kronos aussi (`INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`). Écart restant :
+Kronos rend les données au moment même où la collecte commence. SF reste à 1 chez MiSTer quelques
 lignes après l'interruption. Après l'arrêt (IREG0 C0H) écrit une fois les données rendues, SR reste C0H
 (MiSTer, Mednafen) : conforme.
+
+Branche `sgl-noirs` (9 décembre, soir) : en PAL, passe complète seulement, `SSHON DUREE` et `NMIREQ DUREE`
+passent en écart (81 et 99 cycles du SMPC pour 126 et 144 attendus, reproductible ; conformes dans la
+tranche SMPC seule et en NTSC). Kronos fait avancer le SMPC par décilignes (`SmpcExec`, environ 25 cycles
+du SMPC en PAL) en décomptant la déciligne entière où la commande a été écrite : jusqu'à deux décilignes
+d'erreur, au-delà des 25 % de tolérance selon la phase. La phase a bougé avec les durées corrigées plus tôt
+dans le banc (DMAC du SH-2, bloc CD). À FAIRE : décompter depuis l'instant de l'écriture dans COMREG.
 
 ## Reprise de `modernisation` (b6fd2a833) : NBG calculés ligne par ligne (6 décembre)
 

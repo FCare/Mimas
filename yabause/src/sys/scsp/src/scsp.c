@@ -2612,16 +2612,13 @@ scsp_w_d (SH2_struct *context, UNUSED u8* m, u32 a, u32 d)
           return;
         }
     }
-  else if (a < 0x700)
-  {
-  }
-  else if (a >= 0xEC0 && a <= 0xEDF){
-    scsp_dsp.efreg[ (a>>1) & 0x1F] = d;
-  }
-  else if (a < 0xee4)
+  else if (a >= 0x600)
     {
-      a &= 0x3ff;
-      *(u32 *)&scsp_dcr[a] = d;
+      /* bus du SCSP sur 16 bits : un mot long fait deux accès mot (Mednafen, MiSTer SCSP.sv). Avant,
+         les mots longs vers le DSP (COEF, MADRS, MPRO) allaient dans un tableau à part et se relisaient
+         à 0 : Tunnel B1 écrit COEF 0-1 par mot long et attend de les relire (boucle sans fin). */
+      scsp_w_w (context, m, a + 0, d >> 16);
+      scsp_w_w (context, m, a + 2, d & 0xFFFF);
       return;
     }
 
@@ -2649,6 +2646,12 @@ scsp_r_b (SH2_struct *context, UNUSED u8* m, u32 a)
   else if (a < 0x700)
     {
 
+    }
+  else if (a < 0xC00)
+    {
+      /* COEF, MADRS, MPRO : octet du mot lu (Mednafen) */
+      const u16 w = scsp_r_w (context, m, a & ~1);
+      return (a & 1) ? (w & 0xFF) : (w >> 8);
     }
   else if (a >= 0xEC0 && a <= 0xEDF){
     u16 val = scsp_dsp.efreg[ (a>>1) & 0x1F];
@@ -2701,15 +2704,11 @@ scsp_r_w (SH2_struct *context, UNUSED u8* m, u32 a)
      u32 address = (a - 0x700) / 2;
      return scsp_dsp.coef[address] << 3;
   }
-  else if (a >= 0x780 && a < 0x7A0)
+  else if (a >= 0x780 && a < 0x7C0)
   {
+     /* 32 MADRS de 780H à 7BEH (MASA sur 5 bits ; Mednafen, MiSTer SCSP.sv) : 7A0H-7BEH ne sont pas un
+        miroir de 780H-79EH (Tunnel B1 écrit puis relit toute la zone et bouclait) */
      u32 address = (a - 0x780) / 2;
-     return scsp_dsp.madrs[address];
-  }
-  else if (a >= 0x7A0 && a < 0x7C0)
-  {
-     //madrs mirror
-     u32 address = (a - 0x7A0) / 2;
      return scsp_dsp.madrs[address];
   }
   else if (a >= 0x800 && a < 0xC00)
@@ -2780,13 +2779,11 @@ scsp_r_d (SH2_struct *context, UNUSED u8* m, u32 a)
     {
       if (a < 0x440) return (scsp_get_w (a + 0) << 16) | scsp_get_w (a + 2);
     }
-  else if (a < 0x700)
+  else if (a >= 0x600)
     {
-
-    }
-  else if (a < 0xee4)
-    {
-      if (a == 0xee0) { return ((u32)(scsp_dsp.exts[0]) << 16) | (u32)scsp_dsp.exts[1]; }
+      /* deux accès mot, comme l'écriture (voir scsp_w_d) */
+      const u32 hi = scsp_r_w (context, m, a + 0);
+      return (hi << 16) | scsp_r_w (context, m, a + 2);
     }
 
   SCSPLOG("WARNING: scsp r_d to %08lx\n", a);

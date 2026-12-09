@@ -143,6 +143,25 @@ static void dmac(void) {
   bm_verifie("DMAC DAR APRES", (u32)dst + 256, DAR0);
   CHCR0 = 0;
   DMAOR = 0;
+  // durée : 256 mots longs RAM haute -> RAM haute, vol de cycle (CHCR 5A01), de l'écriture de CHCR à TE
+  // vu par le processeur : 2898 cycles sur le SH7604 de MiSTer simulé (outils/temps-sh7604/scu, prog_dma.S,
+  // essai 55), soit 11,3 cycles par unité (lecture puis écriture). Kronos doublait la tranche du DMAC en
+  // adressage double et allait deux fois trop vite. Mesure au FRT (φ/8), tolérance 3 %.
+  {
+    u16 f0, f1;
+    u32 cyc;
+    REG8(0xFFFFFE16) = 0;
+    SAR0 = 0x26040000; DAR0 = 0x26050000; TCR0 = 256;
+    DMAOR = 1;
+    f0 = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+    CHCR0 = 0x5A01;
+    for (i = 0; i < 1000000; i++) if (CHCR0 & 2) break;
+    f1 = (u16)((REG8(0xFFFFFE12) << 8) | REG8(0xFFFFFE13));
+    cyc = bm_tics_vers_reels((u16)(f1 - f0)) * 8;
+    bm_verifie("DMAC DUREE 256 LONGS (CYCLES)", 2898, (cyc + 87 >= 2898 && cyc <= 2898 + 87) ? 2898 : cyc);
+    CHCR0 = 0;
+    DMAOR = 0;
+  }
 }
 
 // DMAC sur demande d'un périphérique interne : voie 1 vers le registre d'émission de la SCI (TDR), à la

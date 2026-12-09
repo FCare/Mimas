@@ -1,0 +1,17 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+# Shichuu Suimei Pitagraph restait sur le logo SEGA (image 769) : après une lecture de 3 secteurs, le jeu
+# envoie Reset Selector, Seek pause (11H, FFFFFFH), Reset Selector, puis attend que l'état du lecteur
+# quitte PAUSE. Kronos repassait de BUSY à PAUSE au pas suivant de Cs2Exec : en pause, le rapport
+# périodique partait à chaque pas au lieu de toutes les 16,7 ms (Mednafen : PeriodicIdleCounter ;
+# trace CDB de Mednafen : BUSY tenu jusqu'au rapport suivant). Même cause pour Fully Cowled Mini Yonku.
+# Part de l'allumage, va jusqu'aux logos DATAM et InVision.
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Shichuu Suimei Pitagraph (Japan) (2M).zip
+depart allumage
+rtc 915148800
+port 0 pad
+port 1 pad
+images 2400
+cle 60
+capture 800 1200 1600 2000 2400
+appuis
+1 0 -

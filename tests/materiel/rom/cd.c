@@ -414,5 +414,25 @@ void tests_cd(void) {
       bm_verifie(k == 0 ? "CD RECHERCHE +10 SOUS 500 MS" : k == 1 ? "CD RECHERCHE +4096 SOUS 500 MS" : "CD RECHERCHE -4096 SOUS 500 MS", 1, (u32)(us <= 500000));
     }
   }
+  // en pause, le rapport périodique (SCDQ, HIRQ bit 10) part toutes les 16,7 ms (manuel ST-038 : « periodic
+  // response », Mednafen : PeriodicIdleCounter) : effacé, il ne remonte pas tout de suite mais avant deux
+  // images. Kronos le relançait à chaque pas du bloc CD.
+  {
+    u16 h0;
+    HIRQ = (u16)~0x0400;
+    h0 = HIRQ & 0x0400;
+    bm_verifie("CD PAUSE : SCDQ PAS AUSSITOT", 0, h0);
+    attente_vblank(); attente_vblank();
+    bm_verifie("CD PAUSE : SCDQ AVANT 2 IMAGES", 0x0400, HIRQ & 0x0400);
+    // Seek pause (11H, FFFFFFH) : état BUSY jusqu'au rapport suivant (Mednafen : status BUSY à la commande,
+    // PAUSE au rapport périodique) ; Shichuu Suimei Pitagraph attend de voir l'état quitter PAUSE
+    bm_provisoire();
+    commande(0x11FF, 0xFFFF, 0, 0);
+    commande(0x0000, 0, 0, 0);
+    bm_verifie("CD SEEK PAUSE : BUSY", 0x00, (r[0] >> 8) & 0x0F);
+    attente_vblank(); attente_vblank();
+    commande(0x0000, 0, 0, 0);
+    bm_verifie("CD SEEK PAUSE : PUIS PAUSE", 0x01, (r[0] >> 8) & 0x0F);
+  }
   autres_commandes();
 }

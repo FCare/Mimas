@@ -9,7 +9,13 @@ MiSTer simulé (premier usage : sol d'Athlete Kings au départ du 100 m, 7 déce
 
 ```bash
 outils/mednafen-ak/construire.sh            # dans ~/.cache/mednafen-ak (clonage, correctif, compilation)
+outils/mednafen-ak/construire.sh --dev      # version de développement dans build-dev : traces -ss.dbg_mask
 ```
+
+Traces de la version de développement : `-ss.dbg_mask cdb` écrit chaque commande du bloc CD et sa réponse
+(`[CDB] Command: ...`, `Results: ...`), à comparer à `KRONOS_CD_LOG=1` de Kronos (premier usage :
+Shichuu Suimei Pitagraph et Tunnel B1, 9 décembre 2026). Autres masques : `scu`, `smpc`, `vdp1`... (liste
+`DBGMask_List` de `src/ss/ss.cpp`).
 
 ## Lancer
 

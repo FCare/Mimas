@@ -1439,12 +1439,15 @@ rapport `tests/issues/RAPPORT.md`).
   abandonnée au V-BLANK-IN (MiSTer : INTBACK des périphériques aux lignes 218 à 222, interruption 5 à 6
   lignes plus tard, dans le retour vertical). `KRONOS_SMPC_LOG=1` trace commandes, écritures et
   interruptions du SMPC. Partie `tests/parties/jissen-mahjong-demarrage`.
-  À FAIRE, essayé puis retiré : l'optimisation du temps de collecte (IREG1 bit 1 = 0). MiSTer : après
-  une première collecte, la suivante finit 18 lignes avant V-BLANK-IN, même lancée pendant le retour
-  vertical ou suivie aussitôt d'un arrêt (schéma de Rayman) ; Mednafen pareil. Implantée, elle rendait
-  START inopérant dans `tests/parties/rayman-start` (les données des manettes, START compris, arrivaient
-  bien, à la ligne 238 au lieu de 5) : un autre écart de Kronos reste à trouver avant de la remettre.
-  Banc : `INTBACK OPT ENSUITE TARD` et `INTBACK OPT VBL TARD` restent des écarts connus.
+  Optimisation du temps de collecte (IREG1 bit 1 = 0), retirée un temps puis remise (branche
+  `sgl-noirs`) : MiSTer, après une première collecte, finit la suivante 18 lignes avant V-BLANK-IN, même
+  lancée pendant le retour vertical ou suivie aussitôt d'un arrêt (schéma de Rayman) ; Mednafen pareil.
+  Rayman n'était pas cassé : il lit OREG à la ligne 1, juste après avoir lancé l'INTBACK, donc les
+  données de l'image précédente, avec et sans optimisation (mêmes valeurs aux mêmes images, traces
+  `KRONOS_SMPC_LOG=2`) ; le menu « CHOOSE A GAME » arrive simplement une vingtaine d'images plus tard
+  (image 240 au lieu de 221, où s'arrêtait la partie). Partie `rayman-start` prolongée à 260 images.
+  `KRONOS_SMPC_LOG=2` trace aussi les lectures. Banc : `INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`
+  conformes.
 - **Hyper 3D Pinball** (cassé par cd40a416b, rapport périodique pendant une recherche) : redémarre déjà
   à 5d89457e6 (vidéos, titre, menu, chargement d'une table) ; sans le rapport périodique pendant la
   recherche, les empreintes sont identiques : le rapport n'y est plus pour rien. Course de temps réglée
@@ -1610,6 +1613,66 @@ gestionnaire de V-BLANK-IN en 0606A994H ; la branche dépend du bit 20H de GBR +
 pour toujours dans `slSynch` (0605E86EH), écran noir. À poursuivre : qui pose le bit 20H de 060FFCA9H et
 quand, comparé à l'ordre attendu des SINIT ; l'arbitrage du bus entre les deux SH-2 (écart connu de
 `sh2core.c` : MiSTer laisse le bus à l'esclave qui enchaîne des accès) est un suspect.
+Suite (9 décembre, soir, `KRONOS_WATCH`, `KRONOS_PC_GUET` étendu à l'esclave et à R0-R3) : à l'image 765
+le maître met dans la file de travaux de l'esclave (début 060F05A0H, lu par l'esclave en 260F05A0H)
+le travail 8 (initialisation, ligne 188, SINIT n° 1), puis `slSynch` y ajoute 30H, 4 (liaison des listes
+VDP1, 0606B114H) et 2CH (SINIT n° 3, environ 1260 cycles plus tard). L'esclave n'exécute le travail 8
+qu'à la ligne 190 : après 4 effacements de 512 octets, il construit en 0606A48EH une table de 32 x 32
+octets sur trois plans espacés de 400H à partir de 060F01A0H ; le deuxième plan commence en 060F05A0H et
+écrase la file, travaux de `slSynch` compris. L'esclave lit ensuite des octets de table comme codes de
+travail (4 tombe par hasard sur la liaison à l'image 765, plus à la 766) et le drapeau de fin d'image
+n'est plus jamais levé. Sur console, l'ordre doit être inverse (le plan 2 écrit avant les travaux de
+`slSynch`), ou le travail 8 ne doit pas être relu : question de chronologie entre les deux SH-2 au
+redémarrage de l'esclave, à départager (banc à deux SH7604 de MiSTer, `outils/temps-sh7604/scu`).
+Chiffres (image 765, cycles) : SINIT n° 1 à 321215, l'esclave prend le travail 8 à 321289, 4 effacements
+de 512 octets en 0606A47CH (3150 cycles, 6,2 cycles par écriture, proche des 5,88 de l'esclave seul sur
+MiSTer), table à partir de 324987 ; le maître écrit les travaux de `slSynch` à 322859 sans attendre
+l'esclave (aucune boucle d'attente entre SINIT n° 2 et `slSynch`). À l'image 766, le maître remet la file
+à zéro ; l'esclave traite d'abord l'entrée de son ancien pointeur (260F05B8H), qui contient un octet de
+table (08090A0BH -> travail 8) : il refait la table et efface encore la file, à chaque image. Ce qui
+départage la console reste à trouver. Les adresses viennent de la table de configuration de SGL compilée
+dans le jeu (0606D04CH à 0606D05CH : 060E1560H, 060E1D60H, 060E9DA0H, table 060F01A0H, file 060F05A0H) :
+la table de 3 x 400H recouvre la file par construction, sur console aussi. Avec les durées de Kronos
+(proches de MiSTer pour les écritures de l'esclave), l'esclave ne peut pas finir le travail 8 avant que
+le maître écrive les travaux de `slSynch` (1640 cycles) ; il faudrait que le maître soit plus lent de
+plusieurs milliers de cycles entre l'initialisation et le premier `slSynch` (400 instructions, une
+interruption, l'attente de TVSTAT bit 1 en 0605E822H passée du premier coup ; ODD vaut toujours 1 hors
+entrelacement, manuel VDP2). Banc à deux SH7604 de MiSTer (`outils/temps-sh7604/scu/prog_sgl.S`,
+`PROG=prog_sgl.S RESUME=resume_sgl.py lancer_2sh.sh`) : l'effacement de 512 octets de l'esclave prend 775
+cycles (Kronos : 787), la table 25590 cycles. Les durées de l'esclave sont donc justes ; reste à mesurer
+le maître sur cette fenêtre, ou un écart ailleurs (contenu de la file à l'image 766). Essai (non gardé) :
+écritures de l'esclave gratuites, mode exact : l'esclave reste derrière (le travail 8 commence 220 cycles
+après le SINIT n° 1, ses quatre effacements demandent encore 1625 cycles d'instructions, la table commence
+2070 cycles après ; le maître écrit les travaux de `slSynch` 2020 cycles après le SINIT n° 1). Même avec
+un esclave infiniment rapide en écriture, la file est écrasée : il faudrait un maître plus lent d'au
+moins 2000 cycles (sur 490 instructions) pour que la console s'en sorte.
+Reprise sur le banc à deux SH7604 de MiSTer (nouveau : `KRONOS_DUMP_PC` relève RAM et registres au
+passage du maître sur une adresse ; `outils/temps-sh7604/scu/lancer_jeu.sh` rejoue ce relevé sur les
+SH7604 et la SCU de MiSTer, avec MINIT/SINIT comme DCC.sv) : depuis l'état de l'image 765 (0606AECCH),
+MiSTer fait exactement comme Kronos (travaux de `slSynch` écrits au cycle 5159, table de l'esclave sur la
+file à partir de 7800, pointeur de l'esclave a8, ac, b0, b4, drapeau levé par chance au cycle 41814) ;
+depuis l'image 766 (0605E8A4H), MiSTer refait le travail 8 sur l'entrée périmée et ne lève plus le
+drapeau, comme Kronos. À partir du même état, Kronos et MiSTer s'accordent : l'écart avec la console est
+donc antérieur (état de la RAM ou des registres déjà différent avant l'image 765 : par exemple ce qui
+place la file et la table au même endroit, ou le chemin qui relance l'esclave après la remise à zéro du
+bloc CD).
+
+Comparaison avec Mednafen (9 décembre, fin d'après-midi ; Mednafen compilé en version de développement,
+`outils/mednafen-ak/construire.sh --dev`, avec un relevé de la RAM haute et des registres au n-ième
+MINIT/SINIT, retouche locale non gardée) : Mednafen démarre Device Reign (logos MEDIAWORKS, CRI, intro).
+Au premier SINIT, la RAM haute et les registres des deux SH-2 sont identiques dans Kronos et dans Mednafen
+(12 octets de copie de l'état du CD près) : l'écart n'est donc pas dans l'état, mais dans l'instant. Chez
+Mednafen ce SINIT tombe à la ligne 224 de l'image du SSHON, juste avant V-BLANK-IN : le gestionnaire de
+V-BLANK-IN du maître retarde les travaux de `slSynch` et l'esclave écrit la première rangée du plan 2
+de sa table avant eux (file intacte). Chez Kronos il tombait à la ligne 188 trois images plus tard, sans
+interruption entre les deux. Entre SSHON et ce SINIT, le maître efface la VRAM du VDP2 par le DMAC du
+SH-2 : 262 144 mots, source fixe en RAM haute (CHCR 4601H), et attend TE. Durée sur le SH7604 de MiSTer
+simulé (`prog_dma.S`, essai 58, 1024 mots) : 12,3 cycles par mot, soit 6,7 images ; Kronos allait deux
+fois plus vite (tranche du DMAC doublée en adressage double, reprise de Yabause : retirée, banc matériel
+`DMAC DUREE 256 LONGS`), Mednafen bien plus vite encore (moins d'une image). Avec la durée de MiSTer, le
+SINIT tombe à la ligne 0 de l'image 770 : toujours pas d'interruption dans la fenêtre, le jeu reste noir.
+À poursuivre : ce qui, sur console, retarde le maître ou place ce SINIT avant V-BLANK-IN (attentes de la
+VRAM du VDP2 pendant l'affichage, vol de cycle par les gestionnaires d'interruption pendant le DMA).
 
 ## Jeux qui bouclent sur 00H / 48H / 51H : relevé (9 décembre 2026)
 
@@ -1620,12 +1683,27 @@ Relevé sur `modernisation` après la fusion des chantiers SMPC et bloc CD (4204
   qu'il soit déjà levé (attente compilée sans `volatile`). Course entre la prise de l'interruption
   VBLANK-OUT (le bit retombe quand la SCU la présente, MiSTer SCU.sv et Mednafen) et ce masquage ; sur
   console le bit est donc levé à cet endroit. Même famille que Greatest Nine '97 : chronologie de Kronos.
-- **Shichuu Suimei Pitagraph**, **Fully Cowled Mini Yonku**, **Tunnel B1** : dernières commandes Reset
-  Selector (48H) puis 00H, puis plus rien ; **GunBlaze-S** : 00H seul à chaque image (état PAUSE).
-  Pas encore étudiés.
-- Vu en passant (À FAIRE, non corrigé) : après une transition BUSY -> PAUSE, `_periodictiming` reste à 0
-  dans `Cs2Exec_unit` (les cas PAUSE et BUSY ne le reposent pas) : le rapport périodique et SCDQ partent à
-  chaque pas de `Cs2Exec` au lieu de toutes les 16,7 ms (Mednafen : PeriodicIdleCounter).
+- **Shichuu Suimei Pitagraph** et **Fully Cowled Mini Yonku** : réglés. Après Reset Selector, Seek pause
+  (11H, FFFFFFH) et Reset Selector, le jeu attend que l'état quitte PAUSE. En pause, `_periodictiming`
+  restait à 0 dans `Cs2Exec_unit` (les cas PAUSE et BUSY ne le reposaient pas) : le rapport périodique et
+  SCDQ partaient à chaque pas de `Cs2Exec` et l'état BUSY du Seek pause ne durait rien. Il part maintenant
+  toutes les 16,7 ms (Mednafen : PeriodicIdleCounter ; trace CDB d'un Mednafen compilé en version de
+  développement, `-ss.dbg_mask cdb` : BUSY tenu jusqu'au rapport suivant). Banc matériel : CD PAUSE SCDQ,
+  CD SEEK PAUSE (BUSY : PROVISOIRE, Mednafen). Partie `pitagraph-demarrage`.
+- **Tunnel B1** : réglé. Le jeu écrit COEF et MADRS du DSP du SCSP par mots longs (25B00700H...) et relit
+  chaque mot jusqu'à le retrouver. `scsp_w_d` rangeait les mots longs de 700H-EE3H dans un tableau à part
+  et `scsp_r_d` les relisait à 0 ; `scsp_r_w` lisait MADRS 10H-1FH (7A0H-7BEH) comme un miroir de 00H-0FH.
+  Bus du SCSP sur 16 bits : un mot long au-delà de 600H fait deux accès mot (Mednafen, scsp.inc) ; 32 MADRS
+  (MASA sur 5 bits) ; lecture d'octet de COEF, MADRS et MPRO. Banc matériel : DSP COEF / MADRS. Partie
+  `tunnel-b1-demarrage`.
+- **GunBlaze-S** : réglé. À l'image 1094, un DMA de la SCU de 1 Mo (D0C = 0) vers la VRAM du VDP1 en
+  05C20620H déborde sur les registres du VDP1 ; PTMR et FBCR repassaient à 0 et le gestionnaire de
+  V-BLANK attendait CEF sans fin. Mednafen (scu.inc, `SCU_DMA_VDP1WriteIgnoreKludge`, « pour approcher ce
+  que fait une Saturn », ChangeLog : corrige GunBlaze-S) ne garde que la première écriture d'une suite qui
+  commence en 05D00000H ; le manuel interdit les accès mot long aux registres du VDP1 (ST-210, n° 03 et 04)
+  sans dire ce qu'il advient ; MiSTer (VDP1.sv) écrit tous les registres, cas non vérifié sur lui.
+  PROVISOIRE : règle de Mednafen (`ScuDmaWriteWordB`, scu.c ; compteur dans la section SCU, version 3).
+  Partie `gunblaze-s-demarrage`.
 
 Partie `hyper-3d-pinball-demarrage` raccourcie à 5400 images : vers l'image 5524 (menu, après Start), la
 mémoire diffère de quelques octets d'une passe à l'autre avec les mêmes binaires (vu par la file de
