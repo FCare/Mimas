@@ -157,6 +157,8 @@ void dut_set(const Sh2RefRegs *g) {
   c->regs.PC = g->pc;
   c->cycles = 0;
   c->target_cycles = 0;
+  c->multUntil = 0;   /* multiplieur au repos (SH2MultUse) : chaque test part d'un processeur sans calcul en cours */
+  c->divcycles = 0;
   c->isDelayed = 0;
   c->doNotInterrupt = 0;
   c->isSleeping = 0;
