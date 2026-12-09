@@ -1627,7 +1627,13 @@ MiSTer), table à partir de 324987 ; le maître écrit les travaux de `slSynch` 
 l'esclave (aucune boucle d'attente entre SINIT n° 2 et `slSynch`). À l'image 766, le maître remet la file
 à zéro ; l'esclave traite d'abord l'entrée de son ancien pointeur (260F05B8H), qui contient un octet de
 table (08090A0BH -> travail 8) : il refait la table et efface encore la file, à chaque image. Ce qui
-départage la console reste à trouver.
+départage la console reste à trouver. Les adresses viennent de la table de configuration de SGL compilée
+dans le jeu (0606D04CH à 0606D05CH : 060E1560H, 060E1D60H, 060E9DA0H, table 060F01A0H, file 060F05A0H) :
+la table de 3 x 400H recouvre la file par construction, sur console aussi. Avec les durées de Kronos
+(proches de MiSTer pour les écritures de l'esclave), l'esclave ne peut pas finir le travail 8 avant que
+le maître écrive les travaux de `slSynch` (1640 cycles) ; il faudrait que le maître soit plus lent de
+plusieurs milliers de cycles entre l'initialisation et le premier `slSynch` (400 instructions, une
+interruption, l'attente de TVSTAT bit 1 en 0605E822H passée du premier coup).
 
 ## Jeux qui bouclent sur 00H / 48H / 51H : relevé (9 décembre 2026)
 
