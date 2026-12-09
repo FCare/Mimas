@@ -1535,17 +1535,24 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
    vdp1cmd_struct oldCmd = {0};
 
    yabsys.vdp1cycles = 0;
-   //Shall continue is used for prohibited usage of ENd bit. In case a command is valid (like polygon drawing) but with a end bit set, the command is executed then stopped.
-   //Not sure it is really stopped in that case, maybe end bit is ignored for other code than 0x8000
-   while (!(command & 0x8000) && (nbCmdToProcess < CMD_QUEUE_SIZE) && (CmdListInLoop == 0)) {
+   /* La liste est suivie jusqu'à la commande de fin, sans plafond sur le nombre de commandes : le manuel
+      n'en fixe aucun (VDP1 corrigé 3.1 et 4.6 : CEF passe à 1 quand la commande de fin est lue ; sans
+      commande de fin atteignable, CEF reste à 0), le VDP1 de MiSTer (CMDS_END → CMDS_READ jusqu'à
+      CMD.CMDCTRL.END) et Mednafen (DoDrawing) non plus. Kronos s'arrêtait à 2048 commandes de tracé
+      (CMD_QUEUE_SIZE) sans poser CEF et laissait le tracé en suspens jusqu'au tracé suivant.
+      Ce qui borne une liste longue, ou qui boucle sans fin, c'est le temps : chaque commande lue, sautée
+      ou non, coûte des cycles du VDP1 et attend la ligne suivante quand le budget de la ligne est épuisé ;
+      un changement de tampon avec PTMR = 2 ou une écriture de PTMR = 1 coupe la liste (abortVdp1), CEF
+      reste alors à 0 et BEF prend 0 (Vdp1SwitchFrame, Vdp1TryDraw). */
+   while (!(command & 0x8000) && (CmdListInLoop == 0)) {
      vdp1cmd_struct cmd = {0};
+      if (vdp1_clock <= 0) {
+        // plus de cycles pour cette ligne : la lecture de la commande attend la ligne suivante
+        return;
+      }
       // First, process the command
       if (!(command & 0x4000)) { // if (!skip)
          int ret;
-         if (vdp1_clock <= 0) {
-           //No more clock cycle, wait next line
-           return;
-         }
          /* la commande ne devient la commande en cours (COPR) que lorsque le VDP1 peut la commencer, la
             précédente finie (temps du VDP1) ; avant, COPR passait à la suivante dès que la précédente était
             exécutée d'un coup, en avance sur son temps de tracé (banc matériel, durées du VDP1 : avancée de
@@ -1653,6 +1660,10 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
         yabsys.vdp1cycles += 26;
         v1x_derniere_tracee = 0;
       }
+      /* toute commande lue coûte au moins sa lecture (16 mots ; 16 cycles chez Mednafen, VDP1_EAT_CLOCKS(16)) :
+         l'ancien tracé ne compte rien pour les lignes et polylignes, et une liste qui boucle sur elles
+         ne doit pas tourner sans fin dans une ligne */
+      if (yabsys.vdp1cycles < 16) yabsys.vdp1cycles = 16;
       vdp1_clock -= yabsys.vdp1cycles;
       yabsys.vdp1cycles = 0;
 

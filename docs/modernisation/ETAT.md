@@ -1460,3 +1460,24 @@ ne se figeait pas.
   Banc SH-2 inchangé (interpréteur et recompilateur). Banc matériel : seuls écarts instables connus
   (CDOFF DUREE, D COMMANDES SAUTEES, taille du fichier du disque de test).
 - La lecture-écriture non protégée reste un défaut latent de libyaul (signalé pour le portage).
+
+## VDP1 : plus de plafond de 2048 commandes par tracé (9 décembre 2026, branche `vdp1-sans-plafond`)
+
+- Relevé par le fil World Heroes : `Vdp1DrawCommands` s'arrêtait à 2048 commandes de tracé
+  (`CMD_QUEUE_SIZE`) sans lire la commande de fin ; CEF restait à 0 et le tracé restait en suspens
+  jusqu'au tracé suivant. Le manuel corrigé ne fixe aucune limite (3.1, 4.6 : CEF passe à 1 quand la
+  commande de fin est lue ; sans commande de fin atteignable, CEF reste à 0, BEF aussi au changement de
+  tampon) ; le VDP1 de MiSTer (`CMDS_END` → `CMDS_READ` jusqu'à `CMDCTRL.END`) et Mednafen (`DoDrawing`)
+  n'en ont pas non plus.
+- Correctif (`vdp1.c`) : la liste est suivie jusqu'à la commande de fin, bornée seulement par le temps.
+  Le budget de cycles de la ligne est vérifié avant chaque commande, sautée ou non (avant, une table
+  sautée ne le vérifiait pas : deux tables sautées qui se renvoient l'une à l'autre figeaient
+  l'émulateur), et toute commande lue coûte au moins 16 cycles, sa lecture (Mednafen,
+  `VDP1_EAT_CLOCKS(16)` ; l'ancien tracé ne comptait rien pour les lignes et polylignes). Une liste qui
+  boucle tourne donc jusqu'au tracé suivant (PTMR = 1, ou changement de tampon avec PTMR = 2). Inchangé :
+  la détection de Kronos d'un saut vers l'adresse 0 ou d'une table sautée qui saute sur elle-même
+  (`CmdListInLoop`), qui ne fait que reporter la suite à la ligne suivante.
+- Banc matériel, section « VDP1 CHANGEMENT ET ARRET » : 12 vérifications (liste de 3000 commandes : CEF,
+  carré final et carré 2999 tracés ; boucle sur une commande de tracé : CEF à 0, suite jamais atteinte,
+  COPR ; boucle de deux tables sautées : CEF et BEF à 0, COPR ; tracé normal après chaque boucle). Toutes
+  conformes en NTSC et en PAL, le reste du banc inchangé (références enregistrées complétées de ces 12 lignes).
