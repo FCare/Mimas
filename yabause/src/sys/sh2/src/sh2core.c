@@ -2668,6 +2668,9 @@ void SH2InputCapture(SH2_struct *t)
 
 static void InputCaptureWrite(SH2_struct *context, SH2_struct *t)
 {
+   /* KRONOS_SINIT_LOG=1 : chaque écriture MINIT/SINIT (image, ligne, cible, PC de celui qui écrit) */
+   { static int j = -1; if (j < 0) j = getenv("KRONOS_SINIT_LOG") != NULL;
+     if (j) fprintf(stderr, "[sinit] image %u ligne %d : vers %s, PC %08X, FTCSR cible %02X\n", (unsigned)yabsys.frame_count, yabsys.LineCount, t->isslave ? "esclave" : "maitre", context ? context->regs.PC : 0, t->onchip.FTCSR); }
    /* Avance privée de t (mode exact) : retour en arrière, capture différée jusqu'à ce que t arrive à
       l'instant de l'écriture ; la fenêtre de celui qui écrit s'arrête après cette instruction. */
    if (SH2AheadHook && context && SH2AheadHook(t, 0, context->unitStart + (u32)context->frameOff, 0, 0)) { SH2ExactBreak(); return; }   // instant : début de l'instruction qui écrit (case de retard comprise)

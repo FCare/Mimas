@@ -1594,3 +1594,19 @@ ne se figeait pas.
   pour Aquazone, Konami Antiques, Rayman ; ailleurs mêmes scènes décalées de quelques images
   (VF2 : même combat, 47"06 au lieu de 47"10 ; Sega Rally : 0'50"50 au lieu de 0'50"53 ; NiGHTS,
   Burning Rangers, Hydlide pareil).
+
+## Dix jeux noirs après 06H / 75H / 04H : enquête (branche `cd-reinit`, 9 décembre 2026, EN COURS)
+
+Issues #1042, #1179, #1180, #1227, #1229, #1242, #1243, #1374, #1501, #1322. Ce n'est pas le bloc CD :
+la réinitialisation logicielle (04H, CR1 = 0401H) est bien traitée (les bits de fin MPED, EFLS, ECPY, EHST
+que Mednafen lève après SWReset sont déjà levés dans HIRQ). Neuf des dix jeux suivent le même schéma
+(bibliothèque SGL) : une centaine d'images après 04H, SSHOFF puis SSHON (l'esclave redémarre sur son
+attente de SINIT), puis trois SINIT envoyés en 1500 cycles ; le troisième trouve encore ICF levé dans le
+FTCSR de l'esclave (`KRONOS_SINIT_LOG=1`, nouveau : chaque MINIT/SINIT avec l'image, la ligne, le PC et
+le FTCSR de la cible). Bedlam (prototype) n'a pas ce schéma.
+Device Reign, suivi pas à pas : le premier `slSynch` (image 765) aboutit ; au suivant (766) le travail de
+l'esclave passe par la branche qui ne lève pas le drapeau de fin d'image (GBR + A8H = 060FFCA8H, lu par le
+gestionnaire de V-BLANK-IN en 0606A994H ; la branche dépend du bit 20H de GBR + A9H) et le maître attend
+pour toujours dans `slSynch` (0605E86EH), écran noir. À poursuivre : qui pose le bit 20H de 060FFCA9H et
+quand, comparé à l'ordre attendu des SINIT ; l'arbitrage du bus entre les deux SH-2 (écart connu de
+`sh2core.c` : MiSTer laisse le bus à l'esclave qui enchaîne des accès) est un suspect.
