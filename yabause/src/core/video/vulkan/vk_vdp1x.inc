@@ -36,7 +36,8 @@ static struct {
   u32 n_cmds, n_lines;
   int frame;
   u32 tvm;
-  u32 blocs[2048 / 32];      /* blocs de 256 octets de VRAM lus par les lignes du lot */
+  u32 blocs[2048 / 32];      /* blocs de 256 octets de VRAM lus par les lignes du lot (commandes finies) */
+  u32 blocs_cmd[2048 / 32];  /* ... et par celles de la dernière commande, peut-être encore en cours */
   /* mesures */
   unsigned long long lots, lignes, coupes_vram;
 } X;
@@ -249,15 +250,22 @@ void vk1x_flush_lot(void) {
   }
   X.n_cmds = X.n_lines = 0;
   memset(X.blocs, 0, sizeof(X.blocs));
+  memset(X.blocs_cmd, 0, sizeof(X.blocs_cmd));
 }
 
 /* Une écriture du processeur dans la VRAM du VDP1 touche-t-elle une rangée de texture lue par
    une ligne du lot ouvert ? (Les tables de couleurs et de Gouraud sont déjà recopiées par le
-   marcheur.) */
-int vk1x_vram_lue(u32 adr, int taille) {
+   marcheur.) en_cours : le VDP1 trace encore la dernière commande (vdp1.c, Vdp1RamWrite*) ; ses
+   rangées ne comptent pas : le marcheur l'a rangée d'un coup à son départ, mais le VDP1 lit sa
+   texture au fil du tracé, et un accès du processeur l'arrête (Vdp1AccesProcesseur) : ce que le
+   processeur écrit pendant ce tracé est lu par le VDP1 (intro de YU-NO : texture du film écrite par
+   le SH-2 pendant le tracé du sprite). Approximation : aussi pour les rangées déjà tracées. */
+static int vk1x_bloc(const u32* t, u32 b) { return (t[b >> 5] >> (b & 31)) & 1; }
+int vk1x_vram_lue(u32 adr, int taille, int en_cours) {
   u32 b0 = (adr & 0x7FFFF) >> 8, b1 = ((adr + (u32)taille - 1) & 0x7FFFF) >> 8;
   if (X.n_lines == 0) return 0;
-  return ((X.blocs[b0 >> 5] >> (b0 & 31)) & 1) || ((X.blocs[b1 >> 5] >> (b1 & 31)) & 1);
+  if (vk1x_bloc(X.blocs, b0) || vk1x_bloc(X.blocs, b1)) return 1;
+  return !en_cours && (vk1x_bloc(X.blocs_cmd, b0) || vk1x_bloc(X.blocs_cmd, b1));
 }
 
 /* Fil VDP1 : une commande du marcheur (les lignes qui suivent s'y rapportent). */
@@ -268,6 +276,8 @@ void vk1x_cmd(const V1xCmd* c) {
     X.frame = _Ygl->drawframe & 1;
     X.tvm = c->tvmr & 7;
   }
+  /* la commande précédente est finie : ses rangées rejoignent celles des commandes finies */
+  for (int k = 0; k < 2048 / 32; k++) { X.blocs[k] |= X.blocs_cmd[k]; X.blocs_cmd[k] = 0; }
   X.lot_cmds[X.n_cmds++] = *c;
 }
 
@@ -286,7 +296,7 @@ void vk1x_ligne(const V1xLigne* l) {
     const V1xCmd* c = &X.lot_cmds[X.n_cmds - 1];
     u32 cm = (c->pmod >> 3) & 7, w = c->w;
     u32 debut = (l->tex_base << 1) & 0x7FFFF, n = cm <= 1 ? (w + 1) / 2 : cm <= 4 ? w : 2 * w, b;
-    for (b = debut >> 8; b <= ((debut + n - 1) >> 8); b++) X.blocs[(b & 2047) >> 5] |= 1u << (b & 31);
+    for (b = debut >> 8; b <= ((debut + n - 1) >> 8); b++) X.blocs_cmd[(b & 2047) >> 5] |= 1u << (b & 31);
   }
 }
 

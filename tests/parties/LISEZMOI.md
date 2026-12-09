@@ -12,7 +12,7 @@ tests/campagne.sh --sans-compiler      # binaires de build/ tels quels (ou KRONO
 tests/campagne.sh --parallele N        # parties en même temps (défaut : mémoire libre / 4 Go, au plus 8)
 ```
 
-Douze parties (neuf de 6000 images, plus `rayman-start`, `akumajou-demarrage` et `konami-antiques-menu`) : 1 min 25 s sur la machine de Francois quand elles passent,
+Quinze parties (neuf de 6000 images, plus `rayman-start`, `akumajou-demarrage`, `konami-antiques-menu`, `aquazone-chargement`, `world-heroes-selection` et `yuno-intro`) : 1 min 25 s sur la machine de Francois quand elles passent,
 4 à 5 min avec l'analyse de huit écarts et la reconstruction des binaires de référence.
 
 Résultats hors dépôt : `~/.cache/kronos-campagne/<date>/rapport.html` (lien `dernier`, les 10
@@ -58,6 +58,10 @@ l'écran titre de Rayman (Europe), qui écrit IREG0 = 40H juste après la comman
 `konami-antiques-menu` (F9 de Francois, 8 décembre 2026) : écran titre puis menu des jeux de Konami
 Antiques MSX Collection Ultra Pack (Japon), cadre jaune descendu ligne à ligne ; NBG0 et NBG1 en bitmap
 1024 x 512 qui débordent dans la banque de l'autre (cycles d'accès par banque).
+`yuno-intro` (F9 de Francois, 8 décembre 2026) : film de l'intro de YU-NO (Japon), 1899 images sans
+manette. Le film est un sprite VDP1 dont le SH-2 réécrit la texture pendant le tracé : déchiré (bande de
+l'image suivante en haut) tant qu'un accès du processeur n'arrêtait pas le tracé (vdp1.c,
+`Vdp1AccesProcesseur`). Images 1311 à 1337 : vol au-dessus des montagnes, à comparer à Mednafen.
 Elles seront remplacées par de vraies parties.
 
 **Attention** : un KSS de départ dépend du format de sauvegarde. Si une section change de version

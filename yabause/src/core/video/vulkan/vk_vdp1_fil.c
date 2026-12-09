@@ -60,7 +60,7 @@ extern void vk1x_cmd(const V1xCmd* c);
 extern void vk1x_ligne(const V1xLigne* l);
 extern void vk1x_flush_lot(void);
 extern void vk1x_note_coupe_vram(void);
-extern int vk1x_vram_lue(u32 adr, int taille);
+extern int vk1x_vram_lue(u32 adr, int taille, int en_cours);
 
 #define V1_RING 8192
 static V1Msg* ring = NULL;
@@ -90,8 +90,9 @@ static void apply(const V1Msg* m) {
     case V1_XLIGNE: vk1x_ligne(&m->x.xl); return;
     case V1_RAM:
       /* une écriture dans une rangée de texture lue par une ligne du lot ouvert le clôt d'abord :
-         les lignes déjà rangées lisent la VRAM d'avant */
-      if (vk1x_vram_lue(m->addr, m->size)) { vk1x_note_coupe_vram(); vk1x_flush_lot(); }
+         les lignes déjà rangées lisent la VRAM d'avant (sauf celles de la commande en cours de
+         tracé, m->clip : vk1x_vram_lue) */
+      if (vk1x_vram_lue(m->addr, m->size, m->clip)) { vk1x_note_coupe_vram(); vk1x_flush_lot(); }
       if (m->size == 1) T1WriteByte(vk1_ram, m->addr, (u8)m->val);
       else if (m->size == 2) T1WriteWord(vk1_ram, m->addr, (u16)m->val);
       else T1WriteLong(vk1_ram, m->addr, m->val);
@@ -146,9 +147,9 @@ static void* worker(void* p) {
   return NULL;
 }
 
-extern void (*g_vdp1_ram_hook)(int size, u32 addr, u32 val);
+extern void (*g_vdp1_ram_hook)(int size, u32 addr, u32 val, int en_cours);
 extern void (*g_vdp1_resync_hook)(void);
-static void ram_hook(int size, u32 addr, u32 val);
+static void ram_hook(int size, u32 addr, u32 val, int en_cours);
 void vk_vdp1_resync_ram(void);
 static int enabled(void) {
   if (fil_on < 0) {
@@ -231,11 +232,11 @@ void vk_vdp1_post_start(int upscale) { dernier_depart_agrandi = upscale; post(up
 void vk_vdp1_post_end(int upscale) { post(upscale ? V1_END_UP : V1_END, NULL, 0); }
 
 /* Écriture SH-2/DMA dans la VRAM du VDP1 (crochet de sys/vdp1/src/vdp1.c). */
-static void ram_hook(int size, u32 addr, u32 val) {
+static void ram_hook(int size, u32 addr, u32 val, int en_cours) {
   if (!started) {
     if (!vk1_ram) return;
     V1Msg m;
-    m.type = V1_RAM; m.size = size; m.addr = addr & 0x7FFFF; m.val = val;
+    m.type = V1_RAM; m.size = size; m.addr = addr & 0x7FFFF; m.val = val; m.clip = en_cours;
     apply(&m);
     return;
   }
@@ -244,6 +245,7 @@ static void ram_hook(int size, u32 addr, u32 val) {
   m->size = size;
   m->addr = addr & 0x7FFFF;
   m->val = val;
+  m->clip = en_cours;
   commit();
 }
 
