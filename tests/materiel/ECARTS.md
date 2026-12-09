@@ -577,6 +577,13 @@ Kronos rend les données au moment même où la collecte commence. SF reste à 1
 lignes après l'interruption. Après l'arrêt (IREG0 C0H) écrit une fois les données rendues, SR reste C0H
 (MiSTer, Mednafen) : conforme.
 
+Branche `sgl-noirs` (9 décembre, soir) : en PAL, passe complète seulement, `SSHON DUREE` et `NMIREQ DUREE`
+passent en écart (81 et 99 cycles du SMPC pour 126 et 144 attendus, reproductible ; conformes dans la
+tranche SMPC seule et en NTSC). Kronos fait avancer le SMPC par décilignes (`SmpcExec`, environ 25 cycles
+du SMPC en PAL) en décomptant la déciligne entière où la commande a été écrite : jusqu'à deux décilignes
+d'erreur, au-delà des 25 % de tolérance selon la phase. La phase a bougé avec les durées corrigées plus tôt
+dans le banc (DMAC du SH-2, bloc CD). À FAIRE : décompter depuis l'instant de l'écriture dans COMREG.
+
 ## Reprise de `modernisation` (b6fd2a833) : NBG calculés ligne par ligne (6 décembre)
 
 Le rendu Vulkan calcule maintenant les NBG ligne par ligne sur le GPU (fil « Passer au rendu Vulkan
