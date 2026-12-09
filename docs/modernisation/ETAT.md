@@ -1517,3 +1517,10 @@ ne se figeait pas.
   enchaînés 4,1 cycles contre 3,2 (coût des lectures du MAC.W, d'avant), lectures du diviseur 2 cycles
   contre 2,5. À FAIRE : le cycle ajouté aux lectures vaut pour tous les modules internes (manuel
   7.11.2), seul le diviseur l'a.
+- Vérifié : banc SH-2 (comportement inchangé, interpréteur et recompilateur à la même empreinte ;
+  référence réenregistrée : cycles des séquences), banc matériel NTSC (rien d'autre ne bouge que la
+  nouvelle section et la taille du disque) et PAL (trois durées SMPC/SCSP sensibles à l'instant,
+  `ECARTS.md`). Parties visées seulement (règle du 9 décembre, 8 h 30) : `die-hard-demarrage` (écran
+  titre atteint, animation décalée) et `wipeout-gel-dma` (plus de gel, mêmes écrans finaux), attendus
+  réacceptés. Les autres parties divergent forcément dès l'image 1 (sections MSH2/SSH2 en version 4)
+  et attendent leur réacceptation.
