@@ -1258,6 +1258,19 @@ void BackupDeinit() {
    YabAutoSaveFree(&bup_autosave);
 }
 
+// Réinitialisation : mémoire interne écrite si le jeu l'a modifiée depuis la dernière écriture
+// (pas d'écrasement d'un fichier remplacé à la main entre-temps), puis libérée ; BackupInit la
+// relit ensuite.
+void BackupRelease(void) {
+   if (BupRam)
+   {
+      YabAutoSaveFlushChanged(&bup_autosave, BupRam, backup_file_size, 1, bupfilename);
+      T1MemoryDeInit(BupRam);
+   }
+   BupRam = NULL;
+   YabAutoSaveFree(&bup_autosave);
+}
+
 void BackupAutoSave(void) {
    if (BupRam) YabAutoSaveCheck(&bup_autosave, BupRam, backup_file_size, 1, bupfilename);
 }
@@ -1323,6 +1336,15 @@ void YabAutoSaveCheck(YabAutoSave *s, u8 *mem, u32 size, int type, const char *f
    s->pending = 0;
 }
 
+// Écrit la mémoire si elle diffère de ce qui a été lu ou écrit en dernier (YabAutoSaveCheck) ;
+// sans relevé (aucun contrôle encore fait), elle est écrite.
+void YabAutoSaveFlushChanged(YabAutoSave *s, u8 *mem, u32 size, int type, const char *filename)
+{
+   if (mem == NULL || size == 0 || filename == NULL || filename[0] == 0) return;
+   if (s->mem == mem && s->size == size && s->shadow && memcmp(mem, s->shadow, size) == 0) return;
+   if (T123SaveAtomic(mem, size, type, filename) != 0)
+      YabSetError(YAB_ERR_FILEWRITE, (void *)filename);
+}
 
 //////////////////////////////////////////////////////////////////////////////
 

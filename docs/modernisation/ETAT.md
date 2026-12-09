@@ -1366,10 +1366,27 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   commune à tous les jeux comme une vraie cartouche, au lieu de `<jeu>-ext<taille>.ram`.
 - **Interface** : Réglages > « BIOS et cœur… » : choix de la cartouche (clé `cartridge` de
   `kronos.ini`, défaut `none` : inchangé, les parties enregistrées restent rejouables), case
-  « une seule cartouche pour tous les jeux » (clé `shared_cartridge`, défaut 1), bouton « Relancer le
-  jeu avec cette cartouche » quand le jeu tourne avec une autre, chemin des sauvegardes et bouton
+  « une seule cartouche pour tous les jeux » (clé `shared_cartridge`, défaut 1), bouton « Réinitialiser
+  avec cette cartouche » quand le jeu tourne avec une autre (relance du jeu jusqu'au 9 décembre), chemin des sauvegardes et bouton
   « Ouvrir le dossier des sauvegardes ». La base du cœur (`utils/src/db.c`) branche toujours d'office
   la RAM ou la ROM qu'exigent ses 31 jeux.
+
+## Réinitialiser reprend la cartouche et les sauvegardes (9 décembre 2026, branche `reset-cartouche`)
+
+- Demande de Francois : « Réinitialiser » (Ctrl+R) doit reprendre la cartouche choisie et ses données,
+  sans éteindre et relancer l'émulateur. `retro_reset` (`libretro.c`) relit les options de cartouche
+  (`check_cart_variables`, aussi appelée par `check_variables`), puis `YabauseReleaseBackups` écrit la
+  mémoire interne et la cartouche de sauvegarde seulement si le jeu les a modifiées depuis la dernière
+  écriture (`YabAutoSaveFlushChanged` : un fichier remplacé à la main n'est pas écrasé) et les libère ;
+  `YabauseReloadBackups` relit la mémoire interne, rebranche la cartouche (base `db.c` comprise) et
+  refait la carte mémoire. En deux temps parce que les noms de fichiers changent avec l'option partagée.
+  Saturn seulement (rien en ST-V). Une extension RAM repart à zéro au reset, comme la RAM de travail.
+- Interface : Réinitialiser pose d'abord les options de cartouche des réglages.
+- `kronos-run` : `--reset-option clé=valeur` (posée juste avant `--reset-at`) et `--save-dir`.
+  Vérifié sur 3D Baseball : sans cartouche puis reset avec 512 Ko, le fichier `-ext512K.ram` est lu
+  (marqueur conservé) et l'état sauvé après le reset contient une cartouche 512 Ko ; reset vers la
+  cartouche partagée : `shared-ext512K.ram` créé, celle du jeu intacte ; fichier remplacé pendant le
+  jeu : relu au reset, non écrasé. Aucune partie de la campagne n'utilise le reset.
 
 ## Konami Antiques : menu des jeux décalé sous le cadre jaune (8 décembre 2026, branche `konami-cadre`)
 

@@ -869,6 +869,50 @@ void retro_get_system_info(struct retro_system_info *info)
    info->valid_extensions = "cue|iso|mds|ccd|zip|chd|m3u";
 }
 
+/* Cartouche et fichiers de sauvegarde : lus au lancement du jeu et à chaque réinitialisation
+   (retro_reset), qui rebranche la cartouche choisie. */
+static void check_cart_variables(void)
+{
+   struct retro_variable var;
+
+   var.key = "kronos_use_beetle_saves";
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (strcmp(var.value, "disabled") == 0)
+         use_beetle_saves = 0;
+      else if (strcmp(var.value, "enabled") == 0)
+         use_beetle_saves = 1;
+   }
+
+   var.key = "kronos_addon_cartridge";
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+   {
+      if (strcmp(var.value, "none") == 0)
+         addon_cart_type = CART_NONE;
+      else if (strcmp(var.value, "1M_extended_ram") == 0)
+         addon_cart_type = CART_DRAM8MBIT;
+      else if (strcmp(var.value, "4M_extended_ram") == 0 )
+         addon_cart_type = CART_DRAM32MBIT;
+      else if (strcmp(var.value, "16M_extended_ram") == 0 )
+         addon_cart_type = CART_DRAM128MBIT;
+      else if (strcmp(var.value, "512K_backup_ram") == 0)
+         addon_cart_type = CART_BACKUPRAM4MBIT;
+      else if (strcmp(var.value, "1M_backup_ram") == 0)
+         addon_cart_type = CART_BACKUPRAM8MBIT;
+      else if (strcmp(var.value, "2M_backup_ram") == 0)
+         addon_cart_type = CART_BACKUPRAM16MBIT;
+      else if (strcmp(var.value, "4M_backup_ram") == 0)
+         addon_cart_type = CART_BACKUPRAM32MBIT;
+   }
+
+   var.key = "kronos_addon_cartridge_shared";
+   var.value = NULL;
+   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+      shared_addon_cart = strcmp(var.value, "enabled") == 0;
+}
+
 void check_variables(void)
 {
    struct retro_variable var;
@@ -940,42 +984,7 @@ void check_variables(void)
          hle_bios_force = true;
    }
 
-   var.key = "kronos_use_beetle_saves";
-   var.value = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (strcmp(var.value, "disabled") == 0)
-         use_beetle_saves = 0;
-      else if (strcmp(var.value, "enabled") == 0)
-         use_beetle_saves = 1;
-   }
-
-   var.key = "kronos_addon_cartridge";
-   var.value = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (strcmp(var.value, "none") == 0)
-         addon_cart_type = CART_NONE;
-      else if (strcmp(var.value, "1M_extended_ram") == 0)
-         addon_cart_type = CART_DRAM8MBIT;
-      else if (strcmp(var.value, "4M_extended_ram") == 0 )
-         addon_cart_type = CART_DRAM32MBIT;
-      else if (strcmp(var.value, "16M_extended_ram") == 0 )
-         addon_cart_type = CART_DRAM128MBIT;
-      else if (strcmp(var.value, "512K_backup_ram") == 0)
-         addon_cart_type = CART_BACKUPRAM4MBIT;
-      else if (strcmp(var.value, "1M_backup_ram") == 0)
-         addon_cart_type = CART_BACKUPRAM8MBIT;
-      else if (strcmp(var.value, "2M_backup_ram") == 0)
-         addon_cart_type = CART_BACKUPRAM16MBIT;
-      else if (strcmp(var.value, "4M_backup_ram") == 0)
-         addon_cart_type = CART_BACKUPRAM32MBIT;
-   }
-
-   var.key = "kronos_addon_cartridge_shared";
-   var.value = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      shared_addon_cart = strcmp(var.value, "enabled") == 0;
+   check_cart_variables();
 
    var.key = "kronos_multitap_port1";
    var.value = NULL;
@@ -1347,6 +1356,11 @@ static void extract_directory(char *buf, const char *path, size_t size)
 
 void configure_saturn_addon_cart()
 {
+   if (use_beetle_saves == 1)
+      snprintf(bup_path, sizeof(bup_path), "%s%c%s.bkr", g_save_dir, slash, game_basename);
+   else
+      snprintf(bup_path, sizeof(bup_path), "%s%ckronos%csaturn%c%s.ram", g_save_dir, slash, slash, slash, game_basename);
+
    if (use_beetle_saves == 1)
    {
       addon_cart_type = CART_BACKUPRAM4MBIT;
@@ -1769,12 +1783,7 @@ bool retro_load_game(const struct retro_game_info *info)
          log_cb(RETRO_LOG_WARN, "HLE bios is enabled, this is for debugging purpose only, expect lots of issues\n");
       }
 
-      if (use_beetle_saves == 1)
-         snprintf(bup_path, sizeof(bup_path), "%s%c%s.bkr", g_save_dir, slash, game_basename);
-      else
-         snprintf(bup_path, sizeof(bup_path), "%s%ckronos%csaturn%c%s.ram", g_save_dir, slash, slash, slash, game_basename);
-
-      // Configure addon cart settings
+      // Configure internal backup ram and addon cart settings
       configure_saturn_addon_cart();
 
       yinit.stvgame          = "";
@@ -1868,6 +1877,18 @@ void retro_deinit(void)
 
 void retro_reset(void)
 {
+   /* Comme au lancement : cartouche choisie dans les options (type, partagée ou non) et
+      sauvegardes relues depuis leurs fichiers ; avant, il fallait relancer le jeu. */
+   if (!stv_mode)
+   {
+      YabauseReleaseBackups();   /* avant de changer bup_path et addon_cart_path, leurs noms */
+      check_cart_variables();
+      configure_saturn_addon_cart();
+      yinit.buppath  = bup_path;
+      yinit.carttype = addon_cart_type;
+      yinit.cartpath = addon_cart_path;
+      YabauseReloadBackups(&yinit);
+   }
    YabauseResetNoLoad();
    apply_video_format(1);
 }
