@@ -1296,8 +1296,11 @@ void SmpcStateSync(StateIO *io)
    }
    ST16(io, m_pmode);
    ST8(io, m_pdr1_readback); ST8(io, m_pdr2_readback);
-   if (io->version >= 3) ST8(io, bustmp);   /* section SMPC version 3 : dernier octet écrit (lecture de SF) */
-   else if (io->loading) bustmp = 0;
+   /* À FAIRE : bustmp (dernier octet écrit, lu dans les bits 7-1 de SF) n'est pas encore sauvé : à
+      ajouter avec la prochaine version de la section SMPC (une nouvelle version change l'empreinte
+      d'état de toutes les parties de la campagne). Après chargement, il vaut 0 jusqu'à la première
+      écriture dans le SMPC. */
+   if (io->loading) bustmp = 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
