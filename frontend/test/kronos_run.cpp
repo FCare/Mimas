@@ -316,6 +316,8 @@ int main(int argc, char** argv) {
       if (manette[p] != ~0u) host.set_port_device(p, manette[p]);
     for (const auto& [k, v] : options) host.set_option(k, v);
     host.set_vulkan(vk);
+    // arrêt après 64 opcodes invalides, sauf réglage contraire (KRONOS_ARRET_OPCODE=0 : jamais)
+    setenv("KRONOS_ARRET_OPCODE", "64", 0);
     if (!host.load_core(core, &error) || !host.load_game(fs::absolute(disc).string(), &error)) {
       std::fprintf(stderr, "erreur : %s\n", error.c_str());
       return 1;
@@ -404,6 +406,10 @@ int main(int argc, char** argv) {
       }
       if (reset_at && f == reset_at) host.reset();
       host.run_frame();
+      if (host.shutdown_requested()) {   // le cœur demande l'arrêt (opcodes invalides répétés)
+        std::fprintf(stderr, "erreur : le cœur a demandé l'arrêt à l'image %u (opcodes invalides, KRONOS_ARRET_OPCODE)\n", f);
+        return 5;
+      }
       if (rejeu) {
         const unsigned rf = f - frame_base;
         const std::vector<uint8_t> rgb = host.frame_valid() ? host.read_rgb() : std::vector<uint8_t>();

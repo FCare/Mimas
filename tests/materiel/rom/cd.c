@@ -157,6 +157,15 @@ static void autres_commandes(void) {
   for (i = 0; i < 30; i++) attente_vblank();
   commande(0x5000, 0, 0, 0);
   bm_verifie("CD REMISE A ZERO : TAMPONS LIBRES", 200, r[1]);
+  // Get Then Delete / Get Sector Data sur une partition vide ou avec un nombre nul : WAIT (bit 7 de
+  // l'état, commande reçue mais pas exécutée : ST-038 4.1 ; Mednafen, cdb.cpp), pas REJECT ni transfert
+  bm_ref("CD ST-038 63");
+  commande(0x6300, 0, 0x0000, 0x0001);
+  bm_verifie("CD 63H VIDE : WAIT", 0x80, (u32)(r[0] >> 8) & 0xF0);
+  commande(0x6300, 0, 0x0000, 0x0000);
+  bm_verifie("CD 63H NOMBRE NUL : WAIT", 0x80, (u32)(r[0] >> 8) & 0xF0);
+  commande(0x6100, 0, 0x0000, 0xFFFF);
+  bm_verifie("CD 61H VIDE : WAIT", 0x80, (u32)(r[0] >> 8) & 0xF0);
   bm_ref("CD ST-038");
 }
 

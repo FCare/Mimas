@@ -1420,6 +1420,53 @@ VDP1RWDRAWSLOWDOWN (« Reduces FMV tearing »).
   animation ; Die Hard : bas du film de l'intro à jour plus tôt (même mécanisme). Banc matériel :
   aucun écart VDP1.
 
+## Trois régressions de démarrage (branche `regressions-demarrage`, 9 décembre 2026)
+
+Issues #1159, #1111, #1503 : jeux devenus noirs après le BIOS pendant la modernisation (bissection du
+rapport `tests/issues/RAPPORT.md`).
+
+- **Jissen Mahjong** (cassé par 163a62727, INTBACK en plusieurs paquets). Le jeu lance l'INTBACK (état
+  puis manettes) juste après V-BLANK-OUT et écrit la suite dès l'interruption d'état. Son interruption du
+  SMPC lit les manettes si SR bit 7 = 1. Kronos faisait la collecte en 60 cycles du SMPC : l'interruption
+  d'état, servie après la suite, voyait déjà SR = C0H et prenait les données ; l'interruption des
+  manettes les relisait, l'analyse ne trouvait plus de port à traiter et bouclait, interruptions masquées.
+  L'ancien Kronos s'en sortait par accident (l'arrêt remettait SR à 0 ; MiSTer et Mednafen laissent SR
+  tel quel, 163a62727 avait raison sur ce point). Référence : le SMPC du cœur MiSTer simulé avec son
+  programme, piloté comme le jeu (`tests/materiel/modele/smpc_mister/jeu.sh`, nouveau) : interruption
+  d'état à la ligne 4, interruption des manettes à la ligne 10 (environ 1500 cycles du SMPC après la
+  suite) ; SF retombe une dizaine de lignes après l'arrêt ; commandes simples 126 à 132 cycles. Correctif
+  (`smpc.c`) : collecte de 1500 cycles du SMPC après une suite ; une collecte commencée n'est plus
+  abandonnée au V-BLANK-IN (MiSTer : INTBACK des périphériques aux lignes 218 à 222, interruption 5 à 6
+  lignes plus tard, dans le retour vertical). `KRONOS_SMPC_LOG=1` trace commandes, écritures et
+  interruptions du SMPC. Partie `tests/parties/jissen-mahjong-demarrage`.
+  À FAIRE, essayé puis retiré : l'optimisation du temps de collecte (IREG1 bit 1 = 0). MiSTer : après
+  une première collecte, la suivante finit 18 lignes avant V-BLANK-IN, même lancée pendant le retour
+  vertical ou suivie aussitôt d'un arrêt (schéma de Rayman) ; Mednafen pareil. Implantée, elle rendait
+  START inopérant dans `tests/parties/rayman-start` (les données des manettes, START compris, arrivaient
+  bien, à la ligne 238 au lieu de 5) : un autre écart de Kronos reste à trouver avant de la remettre.
+  Banc : `INTBACK OPT ENSUITE TARD` et `INTBACK OPT VBL TARD` restent des écarts connus.
+- **Hyper 3D Pinball** (cassé par cd40a416b, rapport périodique pendant une recherche) : redémarre déjà
+  à 5d89457e6 (vidéos, titre, menu, chargement d'une table) ; sans le rapport périodique pendant la
+  recherche, les empreintes sont identiques : le rapport n'y est plus pour rien. Course de temps réglée
+  en passant (probablement l'attente des lectures du SH-2, 81933c8a8). Partie
+  `tests/parties/hyper-3d-pinball-demarrage` pour le garder.
+- **Greatest Nine '97** (fusion 3e2d12d88) : NON RÉSOLU. Le jeu se fige dans sa fonction d'envoi d'une
+  commande au SMPC (060050CCH) : si SF vaut 1, elle tombe dans `bt .` (060050E4H, 89FEH), boucle sans
+  relecture (attente compilée sans `volatile`). Le jeu démarre sur console : SF y vaut toujours 0 à cet
+  endroit ; c'est la chronologie de Kronos qui est fausse, pas le jeu. Elle est appelée (SNDOFF) juste après
+  que le gestionnaire de V-BLANK-OUT a écrit RESENAB puis SSHON (il attend SF = 0 entre les deux, pas
+  après) : le programme principal lit SF 390 cycles après l'écriture de SSHON, alors que le SMPC du cœur
+  MiSTer met 126 à 132 cycles du SMPC (31 à 33 µs, environ 900 cycles du SH-2) à baisser SF (le reset
+  de l'esclave est relâché au cycle 108). Sur la console, ces deux événements ne doivent donc pas se
+  suivre ainsi ; dans Kronos ils se suivent parce que le programme principal reprend la main au même
+  moment. À 5d89457e6, une décompression vers la VRAM du VDP2, interruptions masquées, commencée juste
+  après V-BLANK-OUT, dure 3,24 images et finit à la ligne 64 : V-BLANK-IN et V-BLANK-OUT sont alors en
+  attente ensemble (avec la collecte optimisée essayée puis retirée, il se figeait plus tôt, image 801,
+  au même endroit). Essai sans effet, retiré : attente des créneaux de VRAM en écriture (affichage
+  éteint pendant la décompression). Pistes : la durée réelle de cette décompression (SH-2 et VRAM du
+  VDP2 en cache traversant), la synchronisation du programme principal sur V-BLANK-OUT ; Mednafen
+  instrumenté pour comparer l'ordre SSHON / SNDOFF.
+
 ## Vérification en commun et quota de kronos-verrou (8-9 décembre 2026, branche `verif-commune`)
 
 - Quota par projet dans `kronos-verrou` (4 places pour tous les fils de Kronos, 2 par autre projet),
@@ -1431,6 +1478,26 @@ VDP1RWDRAWSLOWDOWN (« Reduces FMV tearing »).
   0,2 s ; logique de la file (regroupement, dichotomie) sur un dépôt factice. La toute première passe
   du banc dans une copie diffère de la référence (`BUP PERSISTANCE : PREMIER LANCEMENT`), déjà avant :
   la file fait une passe d'amorçage.
+
+## Opcode invalide après un chargement : Independence Day, Sol Divide, Yoshimoto Mahjong Club (branche `opcode-invalide`, 9 décembre 2026)
+
+Issues #1445, #1222, #1241. Le maître partait à l'adresse 0 juste après un chargement (dernières commandes
+10H, 63H, 06H). Independence Day boucle sur Get Sector Number (51H) puis Get Then Delete Sector Data (63H)
+avec le nombre rendu par 51H, 0 tant que le secteur n'est pas arrivé, et relance tant que la réponse
+est WAIT. Kronos rendait REJECT (avec EHST) pour une partition vide et, le secteur arrivé entre les deux
+commandes, acceptait 63H avec 0 secteur (DRDY, transfert vide) : le jeu lisait des données absentes.
+Correctif (`cs2.c`, `Cs2PlageSecteurs`, pour 61H, 62H, 63H) : plage résolue comme Mednafen (FFFFH pour le
+dernier secteur et pour « jusqu'au dernier », indépendamment) ; nombre nul, partition vide ou plage qui
+dépasse : WAIT (bit 7 de l'état) et CMOK seul (ST-038 4.1 ; Mednafen, cdb.cpp). Le bloc CD de MiSTer
+(SH-1 et son programme) n'est pas simulé : référence manuel + Mednafen. Les trois jeux démarrent
+(titre, intro, menu). Banc : `CD 63H VIDE : WAIT`, `CD 63H NOMBRE NUL : WAIT`, `CD 61H VIDE : WAIT`.
+Partie `tests/parties/independence-day-demarrage`.
+
+Garde-fou : un jeu qui exécute des données produisait des millions de messages (journal de 12,8 Go).
+`error.c` compte les opcodes invalides (`yab_opcodes_invalides`) et n'écrit le message que pour les 8
+premiers puis aux puissances de 2 ; `KRONOS_ARRET_OPCODE=N` fait demander l'arrêt par le cœur
+(RETRO_ENVIRONMENT_SHUTDOWN) au-delà de N ; `kronos-run` le pose à 64 par défaut et s'arrête avec le code
+5 (« le cœur a demandé l'arrêt à l'image ... »).
 
 ## Interruption prise à l'instruction suivante : gel du portage de Wipeout (branche `wipeout-gel-dma`, 9 décembre 2026)
 

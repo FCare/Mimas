@@ -58,6 +58,7 @@ class LibretroHost {
   // Taille utile de l'image produite par la dernière image (si `frame_valid`) ; l'image
   // elle-même est vk_image().
   bool frame_valid() const { return frame_valid_; }
+  bool shutdown_requested() const { return shutdown_; }   // RETRO_ENVIRONMENT_SHUTDOWN reçu
   unsigned frame_width() const { return frame_w_; }
   unsigned frame_height() const { return frame_h_; }
   // Lit l'image courante en RVB, de haut en bas.
@@ -141,7 +142,7 @@ class LibretroHost {
   std::string core_name_, system_dir_, save_dir_;
   retro_hw_render_callback hw_{};
   retro_system_av_info av_{};
-  bool game_loaded_ = false, frame_valid_ = false, options_changed_ = false;
+  bool game_loaded_ = false, frame_valid_ = false, options_changed_ = false, shutdown_ = false;
   unsigned frame_w_ = 0, frame_h_ = 0;
   uint16_t buttons_[2] = {0, 0};
   int16_t analog_[2][4] = {};

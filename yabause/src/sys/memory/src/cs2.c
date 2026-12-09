@@ -2478,20 +2478,6 @@ void Cs2SetSectorLength(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-static INLINE void CalcSectorOffsetNumber(u32 bufno, u32 *sectoffset, u32 *sectnum)
-{
-   if (*sectoffset == 0xFFFF)
-   {
-      // Last sector
-      *sectoffset = Cs2Area->partition[bufno].numblocks - 1;
-   }
-   else if (*sectnum == 0xFFFF)
-   {
-      // From sectoffset to last sector in partition
-      *sectnum = Cs2Area->partition[bufno].numblocks - *sectoffset;
-   }
-}
-
 //////////////////////////////////////////////////////////////////////////////
 
 /* Longueur de secteur appliquée au transfert (Mednafen, cdb.cpp : les secteurs sont gardés bruts et
@@ -2518,6 +2504,26 @@ static void Cs2ApplyGetSectLen(partition_struct *p, u32 offs, u32 num) {
    }
 }
 
+/* Get/Delete/Get Then Delete Sector Data (61H-63H) : plage demandée résolue comme Mednafen (cdb.cpp :
+   FFFFH pour le dernier secteur ou pour « jusqu'au dernier », les deux indépendamment) ; nombre nul,
+   partition vide ou plage qui dépasse : réponse WAIT, seulement CMOK (manuel ST-038 4.1 : « WAIT :
+   Command was received, but has not currently been executed »). Kronos rendait REJECT, ou acceptait
+   un nombre nul : Independence Day demande 63H avec le nombre rendu par 51H (0), relance tant que la
+   réponse est WAIT, et lisait sinon un transfert vide puis sautait à l'adresse 0. */
+static int Cs2PlageSecteurs(u32 bufno, u32 *offs, u32 *num) {
+   const s32 n = (s32)Cs2Area->partition[bufno].numblocks;
+   s32 o = (s32)*offs, k = (s32)*num;
+   if (o == 0xFFFF) o = n - 1;
+   if (k == 0xFFFF) k = n - o;
+   if (k <= 0 || o < 0 || o + k > n) {
+      doCDReport(CDB_STAT_WAIT | Cs2Area->status);
+      Cs2SetIRQ(CDB_HIRQ_CMOK);
+      return 0;
+   }
+   *offs = (u32)o; *num = (u32)k;
+   return 1;
+}
+
 void Cs2GetSectorData(void)
 {
    u32 gsdsectoffset;
@@ -2537,16 +2543,7 @@ void Cs2GetSectorData(void)
       return;
    }
 
-   if (Cs2Area->partition[gsdbufno].numblocks == 0)
-   {
-      CDLOG("No sectors available\n");
-
-      doCDReport(CDB_STAT_REJECT);
-      Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_EHST);
-      return;
-   }
-
-   CalcSectorOffsetNumber(gsdbufno, &gsdsectoffset, &gsdsectnum);
+   if (!Cs2PlageSecteurs(gsdbufno, &gsdsectoffset, &gsdsectnum)) return;
    Cs2ApplyGetSectLen(Cs2Area->partition + gsdbufno, gsdsectoffset, gsdsectnum);
 
    // Setup Data Transfer
@@ -2588,16 +2585,7 @@ void Cs2DeleteSectorData(void)
       return;
    }
 
-   if (Cs2Area->partition[dsdbufno].numblocks == 0)
-   {
-      CDLOG("No sectors available\n");
-
-      doCDReport(CDB_STAT_REJECT);
-      Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_EHST);
-      return;
-   }
-
-   CalcSectorOffsetNumber(dsdbufno, &dsdsectoffset, &dsdsectnum);
+   if (!Cs2PlageSecteurs(dsdbufno, &dsdsectoffset, &dsdsectnum)) return;
 
    for (i = dsdsectoffset; i < (dsdsectoffset+dsdsectnum); i++)
    {
@@ -2638,16 +2626,7 @@ void Cs2GetThenDeleteSectorData(void)
       return;
    }
 
-   if (Cs2Area->partition[gtdsdbufno].numblocks == 0)
-   {
-      CDLOG("No sectors available\n");
-
-      doCDReport(CDB_STAT_REJECT);
-      Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_EHST);
-      return;
-   }
-
-   CalcSectorOffsetNumber(gtdsdbufno, &gtdsdsectoffset, &gtdsdsectnum);
+   if (!Cs2PlageSecteurs(gtdsdbufno, &gtdsdsectoffset, &gtdsdsectnum)) return;
    Cs2ApplyGetSectLen(Cs2Area->partition + gtdsdbufno, gtdsdsectoffset, gtdsdsectnum);
 
    // Setup Data Transfer

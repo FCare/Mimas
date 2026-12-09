@@ -1,0 +1,28 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+# Hyper 3D Pinball restait noir après les logos depuis cd40a416b (rapport périodique du bloc CD pendant
+# une recherche) ; il redémarre de nouveau à 5d89457e6 (course de temps, réglée en passant par d'autres
+# corrections). Garde le démarrage : allumage, vidéos d'intro, titre, Start, menu, chargement d'une table.
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Hyper 3D Pinball (Japan).zip
+depart allumage
+rtc 915148800
+port 0 pad
+port 1 pad
+images 7200
+cle 60
+capture 1800 3000 4800 6000 6600 7200
+appuis
+1 0 -
+3000 0 start
+3006 0 -
+3600 0 start
+3606 0 -
+4200 0 start
+4206 0 -
+4800 0 start
+4806 0 -
+5400 0 start
+5406 0 -
+6000 0 start
+6006 0 -
+6600 0 start
+6606 0 -

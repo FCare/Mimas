@@ -59,6 +59,21 @@ static u8 bustmp = 0;
 static const char *smpcfilename = NULL;
 
 // #define SMPCLOG printf
+/* KRONOS_SMPC_LOG=1 : commandes, écritures des registres, interruptions et déroulement des INTBACK sur la
+   sortie d'erreur (image, ligne). Les lectures ne sont pas tracées (SMPCLOG_LECT). */
+#include <stdarg.h>
+#include <stdio.h>
+static int smpc_log_actif = -1;
+static void smpc_log(const char *f, ...) {
+   va_list ap;
+   if (smpc_log_actif < 0) smpc_log_actif = getenv("KRONOS_SMPC_LOG") != NULL;
+   if (!smpc_log_actif) return;
+   fprintf(stderr, "[smpc] image %u ligne %d : ", (unsigned)yabsys.frame_count, yabsys.LineCount);
+   va_start(ap, f); vfprintf(stderr, f, ap); va_end(ap);
+}
+#undef SMPCLOG
+#define SMPCLOG smpc_log
+#define SMPCLOG_LECT(...)
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -503,6 +518,7 @@ static void SmpcINTBACK(void) {
       SmpcINTBACKPeripheral();
       SmpcRegs->SF = (SmpcRegs->SR & 0x20)!=0;
       SMPCLOG("Continue on command now SF is %d\n", SmpcRegs->SF);
+      SMPCLOG("interruption SMPC (SR %02X SF %d) OREG %02X %02X %02X %02X\n", SmpcRegs->SR, SmpcRegs->SF, SmpcRegs->OREG[0], SmpcRegs->OREG[1], SmpcRegs->OREG[2], SmpcRegs->OREG[3]);
       ScuSendSystemManager();
       return;
   }
@@ -520,6 +536,7 @@ static void SmpcINTBACK(void) {
       SmpcINTBACKStatus();
       SmpcRegs->SR = 0x4F | (SmpcInternalVars->firstPeri << 5); // quartet bas à FH (MiSTer et Mednafen)
       SmpcRegs->SF = (SmpcRegs->IREG[1]&0x8)!=0;
+      SMPCLOG("interruption SMPC (SR %02X SF %d) OREG %02X %02X %02X %02X\n", SmpcRegs->SR, SmpcRegs->SF, SmpcRegs->OREG[0], SmpcRegs->OREG[1], SmpcRegs->OREG[2], SmpcRegs->OREG[3]);
       ScuSendSystemManager();
       return;
   }
@@ -529,6 +546,7 @@ static void SmpcINTBACK(void) {
       SmpcInternalVars->port2.offset = 1;
       m_pmode = (SmpcRegs->IREG[1] >> 4) & 0xF;
       SmpcINTBACKPeripheral();
+      SMPCLOG("interruption SMPC (SR %02X SF %d) OREG %02X %02X %02X %02X\n", SmpcRegs->SR, SmpcRegs->SF, SmpcRegs->OREG[0], SmpcRegs->OREG[1], SmpcRegs->OREG[2], SmpcRegs->OREG[3]);
       ScuSendSystemManager();
       SmpcRegs->SF = (SmpcRegs->SR & 0x20)!=0;
   }
@@ -602,6 +620,7 @@ static void SmpcRESDISA(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 static void processCommand(void) {
+  SMPCLOG("commande %02X IREG %02X %02X %02X SF %d firstPeri %d\n", SmpcRegs->COMREG, SmpcRegs->IREG[0], SmpcRegs->IREG[1], SmpcRegs->IREG[2], SmpcRegs->SF, SmpcInternalVars->firstPeri);
   switch(SmpcRegs->COMREG) {
      case 0x0:
         SMPCLOG("smpc\t: MSHON not implemented\n");
@@ -717,7 +736,10 @@ void SmpcExec(s32 t) {
 
 
 void SmpcINTBACKEnd(void) {
-  if ((SmpcRegs->COMREG == 0x10) && ((SmpcRegs->SF != 0) || (SmpcInternalVars->timing>0))) {
+  /* Collecte en cours (timing > 0) : elle va à son terme. SMPC du cœur MiSTer (modele/smpc_mister/jeu.sh
+     peri) : INTBACK des périphériques lancé aux lignes 218 à 222, interruption 5 à 6 lignes plus tard,
+     après V-BLANK-IN (ligne 224) ; Kronos l'abandonnait au V-BLANK-IN. */
+  if ((SmpcRegs->COMREG == 0x10) && SmpcInternalVars->timing <= 0 && SmpcRegs->SF != 0) {
       SMPCLOG("Intback Abort %d\n", SmpcInternalVars->timing);
       SmpcRegs->SF = 0; //End command without interrupt - not enough time
       SmpcInternalVars->timing = -1;
@@ -737,7 +759,7 @@ u8 FASTCALL SmpcReadByte(SH2_struct *context, u8* mem, u32 addr) {
    if (addr == 0x063) {
      bustmp = SmpcRegsT[addr >> 1] & 0xFE;
      bustmp |= SmpcRegs->SF;
-     SMPCLOG("Read SMPC[0x63] 0x%x %d\n", bustmp, yabsys.LineCount);
+     SMPCLOG_LECT("Read SMPC[0x63] 0x%x %d\n", bustmp, yabsys.LineCount);
      return bustmp;
    }
    if (addr == 0x77){
@@ -759,7 +781,7 @@ u8 FASTCALL SmpcReadByte(SH2_struct *context, u8* mem, u32 addr) {
      }
    }
 
-   SMPCLOG("Read SMPC[0x%x] = 0x%x (%d %d)\n",addr, SmpcRegsT[addr >> 1], yabsys.LineCount, yabsys.DecilineCount);
+   SMPCLOG_LECT("Read SMPC[0x%x] = 0x%x (%d %d)\n",addr, SmpcRegsT[addr >> 1], yabsys.LineCount, yabsys.DecilineCount);
    return SmpcRegsT[addr >> 1];
 }
 
@@ -818,7 +840,11 @@ static void SmpcSetTiming(void) {
               SmpcRegs->SF = 1;
             }
             else {
-              SmpcInternalVars->timing = 15;
+              /* durée de la collecte : SMPC du cœur MiSTer simulé (jeu.sh), suite écrite à la ligne 4,
+                 interruption des manettes à la ligne 10, soit environ 1500 cycles du SMPC. Kronos la
+                 faisait en 60 : Jissen Mahjong, dont l'interruption d'état est servie après la suite,
+                 y trouvait déjà les données des manettes (SR bit 7) et les lisait deux fois. */
+              SmpcInternalVars->timing = SMPC_DUREE(1500);
             }
           } else {
             // Calculate timing based on what data is being retrieved

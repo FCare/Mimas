@@ -1,0 +1,17 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+# Jissen Mahjong restait noir après le BIOS depuis 163a62727 (INTBACK en plusieurs paquets). Le jeu
+# lance l'INTBACK (état puis manettes, optimisation du temps de collecte demandée) juste après
+# V-BLANK-OUT ; son interruption du SMPC prend les données des manettes si SR bit 7 est à 1. Kronos
+# rendait les manettes aussitôt la suite demandée : l'interruption d'état voyait déjà les données,
+# la suivante les relisait et le jeu bouclait, interruptions masquées. Le SMPC du cœur MiSTer simulé
+# commence la collecte optimisée 19 lignes avant V-BLANK-IN. Part de l'allumage, va dans la vidéo.
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Jissen Mahjong (Japan).zip
+depart allumage
+rtc 915148800
+port 0 pad
+port 1 pad
+images 2400
+cle 60
+capture 900 1200 1800 2400
+appuis
+1 0 -
