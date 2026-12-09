@@ -1431,3 +1431,23 @@ VDP1RWDRAWSLOWDOWN (« Reduces FMV tearing »).
   0,2 s ; logique de la file (regroupement, dichotomie) sur un dépôt factice. La toute première passe
   du banc dans une copie diffère de la référence (`BUP PERSISTANCE : PREMIER LANCEMENT`), déjà avant :
   la file fait une passe d'amorçage.
+
+## Opcode invalide après un chargement : Independence Day, Sol Divide, Yoshimoto Mahjong Club (branche `opcode-invalide`, 9 décembre 2026)
+
+Issues #1445, #1222, #1241. Le maître partait à l'adresse 0 juste après un chargement (dernières commandes
+10H, 63H, 06H). Independence Day boucle sur Get Sector Number (51H) puis Get Then Delete Sector Data (63H)
+avec le nombre rendu par 51H, 0 tant que le secteur n'est pas arrivé, et relance tant que la réponse
+est WAIT. Kronos rendait REJECT (avec EHST) pour une partition vide et, le secteur arrivé entre les deux
+commandes, acceptait 63H avec 0 secteur (DRDY, transfert vide) : le jeu lisait des données absentes.
+Correctif (`cs2.c`, `Cs2PlageSecteurs`, pour 61H, 62H, 63H) : plage résolue comme Mednafen (FFFFH pour le
+dernier secteur et pour « jusqu'au dernier », indépendamment) ; nombre nul, partition vide ou plage qui
+dépasse : WAIT (bit 7 de l'état) et CMOK seul (ST-038 4.1 ; Mednafen, cdb.cpp). Le bloc CD de MiSTer
+(SH-1 et son programme) n'est pas simulé : référence manuel + Mednafen. Les trois jeux démarrent
+(titre, intro, menu). Banc : `CD 63H VIDE : WAIT`, `CD 63H NOMBRE NUL : WAIT`, `CD 61H VIDE : WAIT`.
+Partie `tests/parties/independence-day-demarrage`.
+
+Garde-fou : un jeu qui exécute des données produisait des millions de messages (journal de 12,8 Go).
+`error.c` compte les opcodes invalides (`yab_opcodes_invalides`) et n'écrit le message que pour les 8
+premiers puis aux puissances de 2 ; `KRONOS_ARRET_OPCODE=N` fait demander l'arrêt par le cœur
+(RETRO_ENVIRONMENT_SHUTDOWN) au-delà de N ; `kronos-run` le pose à 64 par défaut et s'arrête avec le code
+5 (« le cœur a demandé l'arrêt à l'image ... »).
