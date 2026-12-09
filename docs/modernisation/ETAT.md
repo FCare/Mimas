@@ -1419,3 +1419,33 @@ VDP1RWDRAWSLOWDOWN (« Reduces FMV tearing »).
 - Campagne : image et son identiques pour 7 parties ; NiGHTS et Virtual Hydlide décalent une
   animation ; Die Hard : bas du film de l'intro à jour plus tôt (même mécanisme). Banc matériel :
   aucun écart VDP1.
+
+## Trois régressions de démarrage (branche `regressions-demarrage`, 9 décembre 2026)
+
+Issues #1159, #1111, #1503 : jeux devenus noirs après le BIOS pendant la modernisation (bissection du
+rapport `tests/issues/RAPPORT.md`).
+
+- **Jissen Mahjong** (cassé par 163a62727, INTBACK en plusieurs paquets). Le jeu lance l'INTBACK (état
+  puis manettes, IREG1 = 08H : optimisation du temps de collecte) juste après V-BLANK-OUT et écrit la
+  suite dès l'interruption d'état. Son interruption du SMPC lit les manettes si SR bit 7 = 1. Kronos
+  rendait les manettes aussitôt la suite écrite : l'interruption d'état, servie après, voyait déjà SR =
+  C0H et prenait les données ; l'interruption des manettes les relisait, l'analyse ne trouvait plus de
+  port à traiter et bouclait, interruptions masquées. L'ancien Kronos s'en sortait par accident (l'arrêt
+  remettait SR à 0 ; MiSTer et Mednafen laissent SR tel quel, 163a62727 avait raison sur ce point).
+  Référence : le SMPC du cœur MiSTer simulé avec son programme, piloté comme le jeu
+  (`tests/materiel/modele/smpc_mister/jeu.sh`, nouveau) : interruption d'état à la ligne 4, interruption
+  des manettes à la ligne 10 la première fois puis aux lignes 205 à 207 (V-BLANK-IN à 224) avec
+  optimisation, toujours à la ligne 10 sans ; SF retombe une dizaine de lignes après l'arrêt ; durée des
+  commandes simples 126 à 132 cycles du SMPC. Mednafen fait de même (début à V-BLANK-IN moins la durée de
+  collecte et 1,25 ms). Correctif (`smpc.c`) : après une collecte optimisée menée à son terme, la
+  suivante commence 19 lignes avant V-BLANK-IN (`SmpcAttenteOptimisee`, état SMPC version 2).
+  `KRONOS_SMPC_LOG=1` trace les commandes et les écritures du SMPC. Banc matériel : `INTBACK SANS OPT
+  TOT`, `INTBACK OPT PREMIERE TOT`, `INTBACK OPT ENSUITE TARD`, `INTBACK ARRET APRES FIN SR`. Partie
+  `tests/parties/jissen-mahjong-demarrage`.
+  Écart restant, non corrigé : MiSTer garde SF à 1 quelques lignes après l'interruption des manettes
+  (jusqu'à l'arrêt ou la fin), Kronos le baisse aussitôt.
+- **Hyper 3D Pinball** (cassé par cd40a416b, rapport périodique pendant une recherche) : redémarre déjà
+  à 5d89457e6 (vidéos, titre, menu, chargement d'une table) ; sans le rapport périodique pendant la
+  recherche, les empreintes sont identiques : le rapport n'y est plus pour rien. Course de temps réglée
+  en passant (probablement l'attente des lectures du SH-2, 81933c8a8). Partie
+  `tests/parties/hyper-3d-pinball-demarrage` pour le garder.
