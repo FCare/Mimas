@@ -47,7 +47,10 @@ en anglais et on suit son style.
   compilation et sa branche. Le script refuse si un commit manque à `modernisation` ou s'il reste
   des modifications : les régler d'abord. Un fil qui attend une décision garde son worktree mais
   vide ses compilations (`--build`). Même règle pour les copies dans `~/.cache/kronos-*` créées
-  par le fil. `outils/nettoyer-worktree.sh --liste` montre l'état de tous les worktrees.
+  par le fil, et pour son dossier temporaire de session (`/tmp/claude-1000/<projet>/<session>/`,
+  scratchpad et sorties de tâches) : y mettre les gros fichiers (traces, journaux, images de disque)
+  est interdit, ils vont dans `~/.cache/kronos-<fil>` ; le peu qui y reste est effacé en fin de fil
+  (le 9 décembre 2026, 22 Go laissés par des sessions finies avaient rempli le quota de `/tmp`). `outils/nettoyer-worktree.sh --liste` montre l'état de tous les worktrees.
 - **Rendu** : Vulkan seul (OpenGL retiré le 5 décembre 2026). Après chaque changement du
   rendu, les images doivent rester identiques au point près (`frontend/test/reference.sh`,
   `frontend/test/jeux.sh`), sauf correction voulue, montrée à Francois avant/après.
