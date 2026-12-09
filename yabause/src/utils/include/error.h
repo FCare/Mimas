@@ -39,6 +39,7 @@ extern "C" {
 
 #define YAB_ERR_OTHER                   10
 
+extern unsigned long yab_opcodes_invalides;   /* error.c : opcodes invalides depuis le démarrage */
 void YabSetError(int type, const void *extra);
 void YabErrorMsg(const char * format, ...);
 

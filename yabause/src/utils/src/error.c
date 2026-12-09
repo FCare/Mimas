@@ -49,6 +49,11 @@ static void AllocAmendPrintString(const char *string1, const char *string2)
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Opcodes invalides rencontrés depuis le démarrage. Un jeu qui part dans les choux peut en exécuter des
+   millions (Independence Day, 9 décembre 2026 : 12,8 Go de journal) : le registre n'est écrit que pour
+   les 8 premiers puis à chaque puissance de 2 ; libretro.c demande l'arrêt au-delà de KRONOS_ARRET_OPCODE. */
+unsigned long yab_opcodes_invalides = 0;
+
 void YabSetError(int type, const void *extra)
 {
    char tempstr[512];
@@ -72,12 +77,14 @@ void YabSetError(int type, const void *extra)
          AllocAmendPrintString(_("Cannot initialize "), (const char *)extra);
          break;
       case YAB_ERR_SH2INVALIDOPCODE:
+         yab_opcodes_invalides++;
+         if (yab_opcodes_invalides > 8 && (yab_opcodes_invalides & (yab_opcodes_invalides - 1)) != 0) break;
 #ifdef DMPHISTORY
         SH2DumpHistory(CurrentSH2);
 #endif
          sh = (SH2_struct *)extra;
          SH2GetRegisters(sh, &sh->regs);
-         sprintf(tempstr, "%s SH2 invalid opcode\n\n"
+         sprintf(tempstr, "%s SH2 invalid opcode (%lu)\n\n"
                           "R0 =  %08lX\tR12 =  %08lX\n"
                           "R1 =  %08lX\tR13 =  %08lX\n"
                           "R2 =  %08lX\tR14 =  %08lX\n"
@@ -89,7 +96,7 @@ void YabSetError(int type, const void *extra)
                           "R8 =  %08lX\tMACL = %08lX\n"
                           "R9 =  %08lX\tPR =   %08lX\n"
                           "R10 = %08lX\tPC =   %08lX\n"
-                          "R11 = %08lX\n", sh->isslave ? "Slave" : "Master",
+                          "R11 = %08lX\n", sh->isslave ? "Slave" : "Master", yab_opcodes_invalides,
                           (long)sh->regs.R[0], (long)sh->regs.R[12],
                           (long)sh->regs.R[1], (long)sh->regs.R[13],
                           (long)sh->regs.R[2], (long)sh->regs.R[14],

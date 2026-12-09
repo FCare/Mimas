@@ -223,6 +223,9 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
       static_cast<retro_log_callback*>(data)->log = log_cb;
       return true;
+    case RETRO_ENVIRONMENT_SHUTDOWN:   // le cœur demande l'arrêt (KRONOS_ARRET_OPCODE, libretro.c)
+      h.shutdown_ = true;
+      return true;
     case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
       *static_cast<const char**>(data) = h.system_dir_.c_str();
       return true;

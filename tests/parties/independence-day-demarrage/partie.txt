@@ -1,0 +1,16 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+# Independence Day (USA) partait en « MSH2 invalid opcode » (saut à l'adresse 0) juste après un
+# chargement : le jeu demande Get Then Delete Sector Data (63H) avec le nombre de secteurs rendu par
+# Get Sector Number (51H), 0 tant que le secteur n'est pas arrivé, et relance tant que la réponse est
+# WAIT. Kronos rendait REJECT, puis acceptait un transfert de 0 secteur quand le secteur arrivait : le
+# jeu lisait des données absentes. Part de l'allumage, va jusqu'à l'écran « PRESS START BUTTON ».
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Independence Day (USA).zip
+depart allumage
+rtc 915148800
+port 0 pad
+port 1 pad
+images 3600
+cle 60
+capture 2100 2700 3000 3600
+appuis
+1 0 -

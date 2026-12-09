@@ -20,6 +20,7 @@
 #include "cdbase.h"
 #include "stv.h"
 #include "yabause.h"
+#include "error.h"
 #include "yui.h"
 #include "savestate.h"
 #include "cheat.h"
@@ -1874,6 +1875,19 @@ void retro_reset(void)
 void retro_run(void)
 {
    bool updated  = false;
+   /* KRONOS_ARRET_OPCODE=N : au-delà de N opcodes invalides, le cœur demande l'arrêt au frontal
+      (kronos-run le pose à 64 : un jeu qui exécute des données ne remplit plus le disque de journaux) */
+   {
+      static long arret = -2;
+      if (arret == -2) { const char *e = getenv("KRONOS_ARRET_OPCODE"); arret = e ? atol(e) : 0; }
+      if (arret > 0 && yab_opcodes_invalides >= (unsigned long)arret) {
+         static int dit = 0;
+         if (!dit && log_cb) log_cb(RETRO_LOG_ERROR, "arrêt demandé : %lu opcodes invalides\n", yab_opcodes_invalides);
+         dit = 1;
+         environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
+         return;
+      }
+   }
    if (!all_devices_ready)
    {
       // Running first frame, so we can assume all devices id were set
