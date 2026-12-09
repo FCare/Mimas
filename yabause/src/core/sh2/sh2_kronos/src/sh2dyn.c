@@ -1113,6 +1113,13 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
   context->target_cycles = context->cycles + cycles;
   if (context->intPriority != 0) SH2HandleInterrupts(context); /* it does nothing otherwise */
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
+    /* interruption devenue présente pendant la tranche (voir SH2_INTERRUPTION_EN_COURS, sh2int.c) :
+       le code natif est sorti après l'instruction (SH2EvaluateInterrupt lève exitFlag). Le PC change :
+       pas de reprise dans le bloc quitté, et surtout pas de lien de ce bloc vers le gestionnaire. */
+    if (UNLIKELY(context->intPriority != 0) && !context->doNotInterrupt) {
+      SH2HandleInterrupts(context);
+      d->resBlk = NULL; d->link = NULL; d->fromNative = 0; d->seqPC = 0xFFFFFFFFu;
+    }
     const u32 pc = context->regs.PC;
     u8 *entry = NULL;
     u32 id;

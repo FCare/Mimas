@@ -1431,3 +1431,32 @@ VDP1RWDRAWSLOWDOWN (« Reduces FMV tearing »).
   0,2 s ; logique de la file (regroupement, dichotomie) sur un dépôt factice. La toute première passe
   du banc dans une copie diffère de la référence (`BUP PERSISTANCE : PREMIER LANCEMENT`), déjà avant :
   la file fait une passe d'amorçage.
+
+## Interruption prise à l'instruction suivante : gel du portage de Wipeout (branche `wipeout-gel-dma`, 9 décembre 2026)
+
+Le portage Saturn de Wipeout (libyaul) se figeait vers l'écran titre (image 751) : `_vdp1_sync_put`
+attendait `VDP1_FLAG_LIST_XFERRED` sans fin. Le DMA SCU niveau 0 de la liste VDP1 (96 octets vers
+la VRAM du VDP1) finissait bien et son interruption était prise ; mais Kronos, en mode quantum (par
+défaut), ne prenait une interruption présente qu'au début de la tranche suivante du SH-2 : ici une
+centaine de cycles après la fin du DMA, alors que le maître était déjà dans
+`vdp1_sync_interval_set`, au milieu d'une lecture-écriture non protégée du mot de `_state.vdp1`
+(libyaul) : le gestionnaire posait le drapeau, le programme le réécrivait aussitôt avec l'ancienne
+valeur. Sur la console, le maître est arrêté sur le bus jusqu'à la fin du DMA et l'interruption est
+acceptée à la fin de l'instruction en cours (SH7604, 5.4) : bien avant cette écriture. Le mode exact
+ne se figeait pas.
+
+- `SH2_INTERRUPTION_EN_COURS` (sh2int.c, boucles de l'interpréteur et d'ExecSave) et la boucle du
+  recompilateur (sh2dyn.c, avant la lecture du PC, sans lien vers le gestionnaire) : une interruption
+  devenue présente pendant la tranche du processeur est prise à la frontière d'instruction suivante
+  (sauf après une instruction qui l'interdit). `SH2EvaluateInterrupt` fait sortir le code natif.
+  Mode exact inchangé (la fenêtre est déjà finie par `SH2ExactBreak`).
+- Partie `tests/parties/wipeout-gel-dma` (3000 images ; disque hors des archives,
+  `~/workspace/WipeoutSaturn/build-gel`). Banc matériel : « IT FIN DMA 0 TOUT DE SUITE » (PC empilé au
+  plus 4 instructions après l'écriture sur le bus B qui attend la fin du DMA).
+- Campagne : l'état de toutes les parties diverge (instant des interruptions), attendus réacceptés.
+  Écrans (`tests/parties/comparer.py`, nouveau) : identiques pour Aquazone, Konami Antiques, Rayman,
+  World Heroes ; décalés de quelques images ailleurs (VF2 : même combat de démonstration, coups
+  décalés ; Sega Rally : même course, 3 centièmes d'écart ; Guardian Heroes, Daytona, Hydlide pareil).
+  Banc SH-2 inchangé (interpréteur et recompilateur). Banc matériel : seuls écarts instables connus
+  (CDOFF DUREE, D COMMANDES SAUTEES, taille du fichier du disque de test).
+- La lecture-écriture non protégée reste un défaut latent de libyaul (signalé pour le portage).

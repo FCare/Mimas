@@ -85,6 +85,7 @@ void SH2IntcSetNmi(SH2_struct *sh)
 }
 
 static void SH2RtcSync(SH2_struct *context);
+extern void (*SH2CacheStateHook)(SH2_struct *context);   // sh2int.c
 void SH2EvaluateInterrupt(SH2_struct *sh) {
   if (sh->intPriority != 0) return;
   sh->intVector = 0xFF;
@@ -154,6 +155,7 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
     // force the next PC to be decodeWithInterrupt so that interrupt is evaluated asap
     if (SH2Core->notifyInterrupt != NULL) SH2Core->notifyInterrupt(sh);
     if (g_exact_mode) SH2ExactBreak();   // mode exact : la fenêtre en cours s'arrête (yabause.c)
+    else if (SH2CacheStateHook) SH2CacheStateHook(sh);   // recompilateur : le code natif sort après l'instruction, l'interruption est prise à la suivante (sh2dyn.c)
   }
 }
 
