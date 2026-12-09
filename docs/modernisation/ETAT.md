@@ -26,7 +26,9 @@ Dernière mise à jour : 4 décembre 2026.
 - **Interface autonome** `frontend/app` (exécutable `kronos`) : SDL3 et Dear ImGui téléchargés
   et compilés par CMake. Menus Fichier (ouvrir, récents), Émulation (pause, réinitialiser,
   arrêter), Affichage (plein écran, échelle entière, images par seconde), Réglages (BIOS,
-  cœur), glisser-déposer d'un disque, clavier et manettes, son par flux SDL. Réglages dans
+  cœur), Son (volume 0-100 %, Ctrl+M pour couper, mémorisés : clés `volume`, `mute`), glisser-déposer
+  d'un disque, clavier et manettes, son par flux SDL. Le volume est le gain du flux SDL
+  (`SDL_SetAudioStreamGain`) : le SCSP et la copie `KRONOS_WAV`, prise avant, n'en voient rien. Réglages dans
   `~/.config/kronos/kronos.ini` ; le BIOS est lié (pas copié) dans `~/.config/kronos/system`.
   Latence d'entrée mesurée le 7 décembre 2026 (`docs/modernisation/LATENCE.md`, outil
   `KRONOS_LATENCE`) : 1,6 à 2,4 images de plus que la console en MAILBOX, machine calme (estimé).

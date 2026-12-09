@@ -61,6 +61,8 @@ void Settings::load() {
     else if (key == "mpeg_rom") mpeg_rom_path = value;
     else if (key == "cartridge") cartridge = value;
     else if (key == "shared_cartridge") shared_cartridge = value == "1";
+    else if (key == "volume") volume = std::clamp(std::atoi(value.c_str()), 0, 100);
+    else if (key == "mute") mute = value == "1";
     else input.set(key, value);
   }
 }
@@ -73,7 +75,8 @@ void Settings::save() const {
       << "\nshow_fps=" << (show_fps ? 1 : 0) << "\nno_vsync=" << (no_vsync ? 1 : 0) << "\npresentation=" << presentation
       << "\nupscale_filter=" << upscale_filter << "\noutput_filter=" << output_filter
       << "\nmpeg_card=" << (mpeg_card ? 1 : 0) << "\nmpeg_rom=" << mpeg_rom_path
-      << "\ncartridge=" << cartridge << "\nshared_cartridge=" << (shared_cartridge ? 1 : 0) << "\n";
+      << "\ncartridge=" << cartridge << "\nshared_cartridge=" << (shared_cartridge ? 1 : 0)
+      << "\nvolume=" << volume << "\nmute=" << (mute ? 1 : 0) << "\n";
   for (const auto& r : recent) out << "recent=" << r << "\n";
   input.write(out);
 }

@@ -41,6 +41,10 @@ struct Settings {
   // Cartouche de sauvegarde commune à tous les jeux, comme une vraie (kronos_addon_cartridge_shared ;
   // clé shared_cartridge). Sinon, un fichier par jeu.
   bool shared_cartridge = true;
+  // Volume de la sortie son en pour cent (0 à 100) et coupure (clés volume, mute). Appliqué au
+  // flux SDL seulement : le cœur, son SCSP et l'enregistrement KRONOS_WAV n'en voient rien.
+  int volume = 100;
+  bool mute = false;
   InputConfig input;  // manettes et clavier (clés « input.* »)
 
   static std::string config_dir();

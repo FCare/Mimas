@@ -252,6 +252,18 @@ struct App {
     if (!fullscreen && (w > max_w || h > max_h)) SDL_SetWindowSize(window, std::min(w, max_w), std::min(h, max_h));
   }
 
+  // Volume de sortie : gain du flux SDL (après la copie KRONOS_WAV, le son émulé n'est pas touché).
+  void apply_volume() {
+    if (audio) SDL_SetAudioStreamGain(audio, settings.mute ? 0.0f : settings.volume / 100.0f);
+  }
+
+  void toggle_mute() {
+    settings.mute = !settings.mute;
+    apply_volume();
+    settings.save();
+    show_notice(settings.mute ? "Son coupé (Ctrl+M pour le rétablir)" : "Son rétabli");
+  }
+
   void show_notice(const std::string& message) {
     notice = message;
     notice_until = SDL_GetTicksNS() + 4000000000ull;
@@ -562,6 +574,13 @@ struct App {
       filter_menu();
       ImGui::EndMenu();
     }
+    if (ImGui::BeginMenu("Son")) {
+      if (ImGui::MenuItem("Couper le son", "Ctrl+M", settings.mute)) toggle_mute();
+      ImGui::SetNextItemWidth(160);
+      if (ImGui::SliderInt("Volume", &settings.volume, 0, 100, "%d %%", ImGuiSliderFlags_AlwaysClamp)) apply_volume();
+      if (ImGui::IsItemDeactivatedAfterEdit()) settings.save();
+      ImGui::EndMenu();
+    }
     if (ImGui::BeginMenu("Réglages")) {
       if (ImGui::MenuItem("BIOS et cœur...")) show_settings = true;
       if (ImGui::MenuItem("Manettes et clavier...")) show_input = true;
@@ -649,6 +668,7 @@ struct App {
         if (host) ImGui::Text("Cœur : %s", host->core_name().c_str());
         ImGui::Separator();
         ImGui::TextUnformatted("Espace = pause ; F11 = plein écran ; Ctrl+O = ouvrir ; Ctrl+R = réinitialiser\n"
+                               "Ctrl+M = couper ou rétablir le son (volume : menu Son)\n"
                                "F5 = sauvegarder l'état ; F7 = le charger ; F6 = emplacement suivant (1 à 9)\n"
                                "F9 = enregistrer une partie pour les tests (tests/parties/LISEZMOI.md)\n"
                                "Les manettes sont reconnues dès qu'elles sont branchées (joueurs 1 et 2).\n"
@@ -710,6 +730,7 @@ struct App {
         else if (ctrl && e.key.key == SDLK_O) open_dialog(1);
         else if (ctrl && e.key.key == SDLK_Q) quit = true;
         else if (ctrl && e.key.key == SDLK_R && host) reset_game();
+        else if (ctrl && e.key.key == SDLK_M) toggle_mute();
         else if (e.key.key == SDLK_F9) enregistre ? fin_enregistrement() : debut_enregistrement();
         else if (e.key.key == SDLK_F5) save_state(state_slot);
         else if (e.key.key == SDLK_F7) load_state(state_slot);
@@ -793,6 +814,7 @@ int main(int argc, char** argv) {
   const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 44100};
   app.audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
   if (app.audio) SDL_ResumeAudioStreamDevice(app.audio);
+  app.apply_volume();
   app.dialog_mutex = SDL_CreateMutex();
   app.input.init(kronos::Settings::config_dir());
 
