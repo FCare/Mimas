@@ -1,0 +1,93 @@
+# numéro	critère (demarrage | blocage | ecran)	disque (relatif à SATURN_DIR)	images	appuis kronos-run --tap	options --option	note
+976	demarrage	Sega - Saturn - redump/Die Hard Trilogy (USA).zip	3600	start:1500:300		aléatoire selon l'issue : écran noir ou avertissement de sauvegarde
+1039	demarrage	Sega - Saturn - redump/Densetsu no Ogre Battle (Japan).zip	7200	start:1500:300		écran noir au démarrage ; aller jusqu’au jeu
+1042	demarrage	Sega - Saturn - redump/Device Reign (Japan).zip	3600	start:1500:300		
+1178	demarrage	Sega - Saturn - redump/Amagi Shien (J)(Saturn).zip	4800	start:1500:300		écran noir après la vidéo d'intro (2023)
+1179	demarrage	Sega - Saturn - redump/Another Memories (Japan).zip	3600	start:1500:300		
+1180	demarrage	Sega - Saturn - redump/Bedlam (USA) (Proto).zip	3600	start:1500:300		l'issue cite la version japonaise, l'archive n'a que le prototype USA
+1183	demarrage	Sega - Saturn - redump/Discworld (Japan).zip	3600	start:1500:300		
+1186	demarrage	Sega - Saturn - redump/Fully Cowled Mini Yonku - Super Factory (Japan) (Rev A).zip	3600	start:1500:300		2026 : figé sur l'écran press start avec le cache SH-2
+1189	demarrage	Sega - Saturn - redump/Ginga Eiyuu Densetsu Plus (Japan).zip	4800	start:2400:300		écran noir après la vidéo d'intro
+1190	demarrage	Sega - Saturn - redump/GunBlaze-S (Japan).zip	3600	start:1500:300 a:1650:300		
+1194	blocage	Sega - Saturn - redump/Hissatsu Pachinko Collection (Japan).zip	4200	start:1500:300		écran noir après le press start
+1200	demarrage	Sega - Saturn - redump/Sound Novel Machi (Japan) (Disc 1) (10.11-10.13 Incl.).zip	3600	start:1500:300		l'issue dit « Machi (Japan) »
+1210	demarrage	Sega - Saturn - redump/Real Sound - Kaze no Regret (Japan) (Disc 1) (2M).zip	3600	start:1500:300		jeu sonore : écran surtout noir aussi sur console
+1222	demarrage	Sega - Saturn - redump/Sol Divide (Japan).zip	3600	start:1500:300		
+1227	demarrage	Sega - Saturn - redump/Tennis Arena (Japan).zip	3600	start:1500:300		
+1229	demarrage	Sega - Saturn - redump/Tilk - Aoi Umi kara Kita Shoujo (Japan).zip	3600	start:1500:300		
+1241	demarrage	Sega - Saturn - redump/Yoshimoto Mahjong Club (Japan).zip	3600	start:1500:300		
+1242	demarrage	Sega - Saturn - redump/Yuukyuu Gensoukyoku Ensemble (Japan).zip	3600	start:1500:300		
+1243	demarrage	Sega - Saturn - redump/Zero4 Champ DooZy-J Type-R (Japan).zip	3600	start:1500:300		
+1322	demarrage	Sega - Saturn - redump/Murakoshi Seikai no Bakuchou Nihon Rettou (Japan).zip	3600	start:1500:300		
+1374	demarrage	Sega - Saturn - redump/Photo Genic (Japan).zip	3600	start:1500:300		
+1381	demarrage	Sega - Saturn - redump/BattleSport (USA).zip	3600	start:1500:300		figé sur le logo Acclaim
+1445	demarrage	Sega - Saturn - redump/Independence Day (USA).zip	3600	start:1500:300		
+1502	demarrage	Sega - Saturn - redump/Heisei Tensai Bakabon - Susume! Bakabons (Japan).zip	3600	start:1500:300		
+1542	demarrage	Sega - Saturn - redump/Shichuu Suimei Pitagraph (Japan) (2M).zip	3600	start:1500:300		
+1513	demarrage	Sega - Saturn - redump/Chisato Moritaka - Watarase Bashi & Lala Sunshine (Japan) (Disc 1).zip	3600	start:1500:300		
+1501	demarrage	Sega - Saturn - redump/Roommate - Ryouko in Summer Vacation (Japan) (2M).zip	3600	start:1500:300		démarrage aléatoire selon l'issue
+526	demarrage	Sega - Saturn - redump/Tunnel B1 (USA).zip	3600	start:1500:300		figé sur le premier logo
+526	demarrage	Sega - Saturn - redump/3D Mission Shooting - Finalist (Japan).zip	3600	start:1500:300		même issue, version japonaise
+532	demarrage	Sega - Saturn - redump/Fighting Vipers (Europe).zip	3600	start:1500:300		2023 : « le jeu ne boot plus » ; persos incomplets à vérifier à la main
+1499	demarrage	Sega - Saturn - redump/TNN Motor Sports HardCore 4X4 (USA).zip	3600	start:1500:300		bloque pendant la vidéo du logo
+1417	demarrage	Sega - Saturn - redump/Zero Divide - The Final Conflict (Japan).zip	4800	start:3000:300		écran noir après l'intro
+81	blocage	Sega - Saturn - redump/Bootleg Sampler (USA) (15S).zip	4200	start:1500:300 a:1800:300		lancer une démo : reboot ou écran noir
+1101	blocage	Sega - Saturn - redump/Hop Step Idol (Japan).zip	4800	start:1500:200 a:1600:200		figé avant d'entrer en jeu
+1185	blocage	Sega - Saturn - redump/Flash SegaSaturn Vol. 1 (Japan) (2M).zip	4200	start:1500:300 a:1800:300		figé après la sélection d'un jeu
+1213	blocage	Sega - Saturn - redump/SatMag Sono CD (Japan).zip	4200	start:1500:300 a:1800:300		vidéos absentes ou figées
+1357	blocage	Sega - Saturn - redump/Mr. Bones (USA) (Disc 1).zip	6000	start:2000:200		figé au chargement du niveau 1
+1504	blocage	Sega - Saturn - redump/Battle Arena Toshinden URA - Ultimate Revenge Attack (USA).zip	4200	start:2400:400		figé à l'écran titre quand l'écran devient blanc
+1511	blocage	Sega - Saturn - redump/Bubble Bobble also featuring Rainbow Islands (Europe).zip	4200	start:1500:300		vidéo manquante et figé sur le press start
+1217	blocage	Sega - Saturn - redump/Sexy Parodius (Japan).zip	4800	start:1500:200 a:2400:150		figé à la sélection du vaisseau
+1354	blocage	Sega - Saturn - redump/Ochigee Designer Tsukutte Pon! (Japan).zip	4200	start:1500:300		bloque après le press start
+663	blocage	Sega - Saturn - redump/Kuro no Danshou - The Literary Fragment (Japan) (2M).zip	4800	start:1500:300		figé après start à l'écran titre (aléatoire)
+1446	blocage	Sega - Saturn - redump/WWF In Your House (Europe).zip	9000	start:1500:150 a:2000:60 c:2030:60		figé en combat, son qui boucle
+1111	ecran	Sega - Saturn - redump/Hyper 3D Pinball (Japan).zip	3600	start:3000:600		phrase press start illisible
+1536	ecran	Sega - Saturn - redump/Monster Slider (Japan).zip	3600			caractères cassés sur le press start
+1503	ecran	Sega - Saturn - redump/Pro Yakyuu Greatest Nine '97 - Make Miracle (Japan).zip	3600			artefacts sur le press start
+1316	ecran	Sega - Saturn - redump/Digital Ange - Dennou Tenshi SS (Japan).zip	3600			ligne du haut de « Press start button » ; aussi #1419
+911	ecran	Sega - Saturn - redump/Interactive Movie Action - Thunder Storm & Road Blaster (Japan) (Disc 1) (Thunder Storm).zip	3600			press start corrompu
+1560	ecran	Sega - Saturn - redump/Shienryuu (Japan).zip	3600			press start zoomé
+1305	ecran	Sega - Saturn - redump/Elevator Action^2 - Returns (Japan).zip	2400			dégradé vers le blanc du logo Ving
+1533	ecran	Sega - Saturn - redump/Seikai Risshiden - Yoi Kuni, Yoi Seiji (Japan).zip	2400			logo Gather & Fly cassé
+694	ecran	Sega - Saturn - redump/DecAthlete (Japan) (Rev B) (20M).zip	2400			bas du logo Sega Sports
+1405	ecran	Sega - Saturn - redump/Teitoku no Ketsudan III (Japan).zip	3600			arrière-plan manquant du press start
+1406	ecran	Sega - Saturn - redump/Tempest 2000 (Europe).zip	3600	start:2400:600		texte de l'écran précédent en surimpression
+1289	ecran	Sega - Saturn - redump/Mega Man X3 (Europe).zip	2400			rémanence après le premier logo
+1230	ecran	Sega - Saturn - redump/Tokimeki Memorial - Forever with You (Japan) (1M).zip	3600			arrière-plan manquant
+1237	ecran	Sega - Saturn - redump/World Cup France '98 - Road to Win (Japan).zip	3600			écran brouillé (NBG3)
+1233	ecran	Sega - Saturn - redump/Virtual Mahjong (Japan).zip	3600			défilement par ligne du NBG1 bitmap
+980	ecran	Sega - Saturn - redump/Albert Odyssey - Legend of Eldean (USA).zip	3600			écran intermédiaire avant le press start
+1110	ecran	Sega - Saturn - redump/Hudson Soft - New Soft Line Up for Sega Saturn (Japan).zip	3600			moitié basse décalée dans la vidéo
+960	ecran	Sega - Saturn - redump/Thunder Force V (Japan).zip	3600			déchirure dans la vidéo d'intro
+1048	ecran	Sega - Saturn - redump/D-Xhird (Japan) (1M).zip	3600			intro désynchronisée haut/bas
+1016	ecran	Sega - Saturn - redump/BattleSport (USA).zip	3600			artefacts vidéo d'intro (le jeu doit d'abord dépasser le logo, #1381)
+1488	ecran	Sega - Saturn - redump/Wing Arms (USA).zip	3600			clignotement dans la vidéo d'intro
+402	ecran	Sega - Saturn - redump/Mechanical Violator Hakaider - Last Judgement (Japan).zip	3600			ligne horizontale dans la vidéo
+1359	ecran	Sega - Saturn - redump/Daytona USA C.C.E. Net Link Edition (USA).zip	2400			logo SEGA réaffiché un instant après le fondu
+1437	ecran	Sega - Saturn - redump/Virtua Fighter (Europe) (Made in EU).zip	6000			arène qui clignote dans la démo
+952	ecran	Sega - Saturn - redump/HatTrick Hero S (Japan).zip	3600			bas des joueurs tronqué dans l'intro
+1159	ecran	Sega - Saturn - redump/Jissen Mahjong (Japan).zip	4800			artefacts dans la vidéo laissée tourner
+226	ecran	Sega - Saturn - redump/Fantastep (Japan).zip	3600	start:1500:300		sprites absents jusqu'au jeu
+520	ecran	Sega - Saturn - redump/True Pinball (Europe).zip	4800	start:1500:300		tables de flipper non affichées
+843	ecran	Sega - Saturn - redump/Sega Rally Championship (Europe) (Made in EU).zip	4800			textures tronquées à l'avant de la voiture (démo)
+1450	ecran	Sega - Saturn - redump/Daytona USA C.C.E. Net Link Edition (USA).zip	6000			traits blancs (démo)
+973	ecran	Sega - Saturn - redump/X-Men vs. Street Fighter (Japan) (1M).zip	3000			sans cartouche : message attendu après le logo SEGA
+1361	ecran	Sega - Saturn - redump/Panzer Dragoon Saga (Europe) (Disc 1).zip	9000	start:1500:200		moitié basse du RBG0 à la saisie du nom
+1515	ecran	Sega - Saturn - redump/Rayman (Europe) (En,Fr,De) (6S).zip	3000		kronos_language_id=French	langue française suivie ?
+1269	ecran	Sega - Saturn - redump/Loaded (Europe).zip	3600			coupures d'1 s dans la vidéo d'intro (à l'oreille)
+699	ecran	Saturn no redump/THE NEED FOR SPEED (E) [iso+ape] [TOC Confirmed]/NEED_FOR_SPEED.cue	3600			couleurs de la vidéo d'intro
+772	ecran	Sega - Saturn - redump/Aquazone - Desktop Life (Japan).zip	3600			NBG0 corrompu à l'écran titre (fil aquazone)
+1378	ecran	Sega - Saturn - redump/Aquazone - Desktop Life Option Disc Series 1 - Angel Fish (Japan) (Rev A).zip	3600			scintillement des sprites
+1033	ecran	Sega - Saturn - redump/Daisuki (Japan) (Disc 1).zip	4800	start:1500:300		rafraîchissement vertical bizarre
+1040	ecran	Sega - Saturn - redump/Densha de Go! EX (Japan).zip	3600			artefacts sur les rails, figé à la fin de la vidéo
+882	ecran	Sega - Saturn - redump/Dungeons & Dragons Collection (Japan) (Disc 2) (Shadow over Mystara).zip	3000		kronos_addon_cartridge=4M_extended_ram	points blancs sur les écrans noirs ; le jeu demande la cartouche 4 Mo
+1448	ecran	Sega - Saturn - redump/LuLu - Un Conte Interactif de Romain Victor-Pujebet (Japan).zip	3600	start:1500:300		arrière-plan manquant
+269	ecran	Sega - Saturn - redump/Lifescape 2 - Body Bionics - Kyoui no Shouuchuu Jintai (Japan).zip	3600	start:1500:300		graphismes manquants
+146	demarrage	stv/games/colmns97.zip	3600	select:1200:600 start:1300:300		ST-V ; l'issue dit « Columns » (romset colmns97 dans l'archive)
+1436	demarrage	stv/games/gaxeduel.zip	3600	select:1200:600 start:1300:300		ST-V
+926	blocage	stv/games/batmanfr.zip	6000	select:1200:600 start:1300:200 a:1400:200		ST-V : plantage après la sélection du personnage
+1551	blocage	stv/games/othellos.zip	4200	select:1200:600 start:1300:200		ST-V : pièces acceptées, start sans effet
+820	ecran	stv/games/ffreveng.zip	6000	select:1200:600 start:1300:200 a:1400:200		ST-V : texture du personnage au début des combats
+172	ecran	stv/games/fhboxers.zip	4800	select:1200:600 start:1300:200		ST-V : arrière-plan
+153	ecran	stv/games/pblbeach.zip	4800	select:1200:600 start:1300:200 a:1400:200		ST-V : artefacts en jeu

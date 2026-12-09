@@ -69,7 +69,7 @@ static const Unit units[] = {
   {"SCSP", 2, SoundStateSync, 1},   /* 2 : SCSP au cycle (son-68k) */
   {"SCU ", 2, ScuStateSync, 1},   /* 2 : moteur de DMA daté (bus-cycle-exact) */
   {"SMPC", 1, SmpcStateSync, 1},
-  {"VDP1", 5, Vdp1StateSync, 1},
+  {"VDP1", 6, Vdp1StateSync, 1},
   {"VDP2", 1, Vdp2StateSync, 1},
   {"AFFI", 1, DisplayStateSync, 0},
 };

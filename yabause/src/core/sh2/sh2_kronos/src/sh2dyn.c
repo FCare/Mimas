@@ -347,6 +347,22 @@ static void wrCall(int size) {
 }
 static void sext(int size) { if (size == 1) be_sext8(T0, T0); else if (size == 2) be_sext16(T0, T0); }
 
+/* Attente d'une lecture mémoire (sh2int_kronos.h) : comptée par la lecture, comme dans
+   l'interpréteur. L'instruction suivante est connue à la compilation quand elle est dans le
+   bloc (hors case de retard) ; sinon (dernière instruction du bloc, case de retard) elle est
+   lue à l'exécution, à l'adresse où ira le processeur. */
+static void FASTCALL dynLoadUse(SH2_struct *sh, u32 pc, u32 dst) { SH2LoadUseAt(sh, pc, dst); }
+static void loadUse(int *cyc, u32 dst) {
+  const Block *b = tr.b;
+  if (!tr.delay && b != NULL && tr.pc >= b->pc && ((tr.pc - b->pc) >> 1) + 1 < b->n) {
+    if ((sh2LoadUse[b->ops[((tr.pc - b->pc) >> 1) + 1]] >> dst) & 1) (*cyc)++;
+    return;
+  }
+  if (tr.delay) { be_ld(T1, OFF_PC); be_addi(T1, 2); } else be_movi(T1, tr.pc + 2);
+  be_movi(T2, dst);
+  ccall((void *)dynLoadUse, 0);
+}
+
 static void iraCheck(void) { /* if (sh->interruptReturnAddress != 0) sh->branchDepth++; */
   patch_t p;
   be_ld(T0, OFF_IRA); p = be_jz(T0); be_inc16(OFF_BD); be_bind(p, E);
@@ -388,10 +404,12 @@ static int body(u16 op, int *cyc, int *dni) {
           return 0;
         case 0xA: /* STS MACH/MACL/PR,Rn */
           if (m > 2) return 0;
-          be_ld(T0, m == 0 ? OFF_MACH : m == 1 ? OFF_MACL : OFF_PR); be_st(RN, T0); *dni = 1; return 1;
+          be_ld(T0, m == 0 ? OFF_MACH : m == 1 ? OFF_MACL : OFF_PR); be_st(RN, T0); *dni = 1;
+          if (m != 2) loadUse(cyc, n);   /* STS MACH/MACL,Rn (manuel, table 7.2) */
+          return 1;
         case 0xC: case 0xD: case 0xE: /* MOV @(R0,Rm),Rn */
           size = 1 << ((op & 0xF) - 0xC);
-          be_ld(T1, RM); be_ld(T0, OFF_R(0)); be_add(T1, T0); rd(size); sext(size); be_st(RN, T0); return 1;
+          be_ld(T1, RM); be_ld(T0, OFF_R(0)); be_add(T1, T0); rd(size); sext(size); be_st(RN, T0); loadUse(cyc, n); return 1;
         default: return 0;
       }
     case 0x1: /* MOV.L Rm,@(disp,Rn) */
@@ -511,22 +529,27 @@ static int body(u16 op, int *cyc, int *dni) {
           if ((op & 0xFF) == 0x26) iraCheck();
           be_ld(T1, R); rd(4); be_st(dst, T0);
           be_stopi(OP_ADD, R, 4);
-          *cyc = ((op & 0xF) == 7) ? 3 : 1; *dni = 1; return 1;
+          *cyc = ((op & 0xF) == 7) ? 3 : 1; *dni = 1;
+          if ((op & 0xFF) == 0x26) loadUse(cyc, SH2LU_PR);
+          else if ((op & 0xFF) == 0x17) loadUse(cyc, SH2LU_GBR);
+          else if ((op & 0xFF) == 0x27) loadUse(cyc, SH2LU_VBR);
+          return 1;
         }
         default: return 0; /* JSR, JMP: branches; LDC SR, LDC.L SR, TAS, MAC.W: handler */
       }
     }
     case 0x5: /* MOV.L @(disp,Rm),Rn */
-      be_ld(T1, RM); be_addi(T1, (op & 0xF) << 2); rd(4); be_st(RN, T0); return 1;
+      be_ld(T1, RM); be_addi(T1, (op & 0xF) << 2); rd(4); be_st(RN, T0); loadUse(cyc, n); return 1;
     case 0x6:
       switch (op & 0xF) {
         case 0x0: case 0x1: case 0x2: /* MOV @Rm,Rn */
           size = 1 << (op & 0xF);
-          be_ld(T1, RM); rd(size); sext(size); be_st(RN, T0); return 1;
+          be_ld(T1, RM); rd(size); sext(size); be_st(RN, T0); loadUse(cyc, n); return 1;
         case 0x4: case 0x5: case 0x6: /* MOV @Rm+,Rn */
           size = 1 << ((op & 0xF) - 4);
           be_ld(T1, RM); rd(size); sext(size); be_st(RN, T0);
           if (n != m) be_stopi(OP_ADD, RM, size);
+          loadUse(cyc, n);
           return 1;
         case 0x3: be_ld(T0, RM); be_st(RN, T0); return 1;
         case 0x7: be_ld(T0, RM); be_not(T0); be_st(RN, T0); return 1;
@@ -552,22 +575,22 @@ static int body(u16 op, int *cyc, int *dni) {
       switch (n) {
         case 0x0: be_ld(T1, RM); be_addi(T1, op & 0xF); be_ld(T2, OFF_R(0)); wr(1); return 1;          /* MOV.B R0,@(disp,Rn) */
         case 0x1: be_ld(T1, RM); be_addi(T1, (op & 0xF) << 1); be_ld(T2, OFF_R(0)); wr(2); return 1;   /* MOV.W R0,@(disp,Rn) */
-        case 0x4: be_ld(T1, RM); be_addi(T1, op & 0xF); rd(1); sext(1); be_st(OFF_R(0), T0); return 1;
-        case 0x5: be_ld(T1, RM); be_addi(T1, (op & 0xF) << 1); rd(2); sext(2); be_st(OFF_R(0), T0); return 1;
+        case 0x4: be_ld(T1, RM); be_addi(T1, op & 0xF); rd(1); sext(1); be_st(OFF_R(0), T0); loadUse(cyc, 0); return 1;
+        case 0x5: be_ld(T1, RM); be_addi(T1, (op & 0xF) << 1); rd(2); sext(2); be_st(OFF_R(0), T0); loadUse(cyc, 0); return 1;
         case 0x8: /* CMP/EQ #imm,R0 */
           be_ld(T0, OFF_R(0)); be_setcci(T0, T0, (u32)(s32)(s8)op, CC_EQ); setT(T0); return 1;
         default: return 0; /* BT, BF, BT/S, BF/S: branches */
       }
     case 0x9: /* MOV.W @(disp,PC),Rn */
       if (tr.delay) return 0;
-      be_movi(T1, pc + ((op & 0xFF) << 1) + 4); rd(2); sext(2); be_st(RN, T0); return 1;
+      be_movi(T1, pc + ((op & 0xFF) << 1) + 4); rd(2); sext(2); be_st(RN, T0); loadUse(cyc, n); return 1;
     case 0xC:
       switch (n) {
         case 0x0: case 0x1: case 0x2: /* MOV R0,@(disp,GBR) */
           be_ld(T1, OFF_GBR); be_addi(T1, (op & 0xFF) << n); be_ld(T2, OFF_R(0)); wr(1 << n); return 1;
         case 0x4: case 0x5: case 0x6: /* MOV @(disp,GBR),R0 */
           size = 1 << (n - 4);
-          be_ld(T1, OFF_GBR); be_addi(T1, (op & 0xFF) << (n - 4)); rd(size); sext(size); be_st(OFF_R(0), T0); return 1;
+          be_ld(T1, OFF_GBR); be_addi(T1, (op & 0xFF) << (n - 4)); rd(size); sext(size); be_st(OFF_R(0), T0); loadUse(cyc, 0); return 1;
         case 0x7: /* MOVA */
           if (tr.delay) return 0;
           be_sti(OFF_R(0), ((pc + 4) & 0xFFFFFFFCu) + ((op & 0xFF) << 2)); return 1;
@@ -579,7 +602,7 @@ static int body(u16 op, int *cyc, int *dni) {
       }
     case 0xD: /* MOV.L @(disp,PC),Rn */
       if (tr.delay) return 0;
-      be_movi(T1, ((pc + 4) & 0xFFFFFFFCu) + ((op & 0xFF) << 2)); rd(4); be_st(RN, T0); return 1;
+      be_movi(T1, ((pc + 4) & 0xFFFFFFFCu) + ((op & 0xFF) << 2)); rd(4); be_st(RN, T0); loadUse(cyc, n); return 1;
     case 0xE: /* MOV #imm,Rn */
       be_sti(RN, (u32)(s32)(s8)op); return 1;
     default: return 0;

@@ -933,6 +933,25 @@ cartouche : le jeu n'est pas dans `db.c` et n'en exige pas (Mednafen : mémoire 
 La partie F9 de Francois partait d'un état déjà bloqué ; la campagne a `akumajou-demarrage`
 (allumage jusqu'à la saisie du nom, 6000 images).
 
+Die Hard Trilogy (8 décembre 2026, branche `die-hard`) : restait sur l'écran « SEGA ». Le maître
+démarre l'esclave (SSHOFF, attente, SSHON), puis, dans son traitement du VBLANK-OUT, attend un MINIT
+tant que le drapeau « esclave occupé » (2027C6F4H) est levé ; l'esclave, au démarrage, baisse ce
+drapeau et s'endort sans écrire MINIT. Si le VBLANK-OUT tombe entre SSHON et la fin du démarrage de
+l'esclave (fenêtre d'environ 8000 cycles), le maître attend pour toujours. L'endroit de SSHON dans
+l'image dépend d'une boucle de remplissage du chargeur (C non optimisé, variables dans la pile,
+4 x 128 Ko de VRAM du VDP2) : 16,5 cycles par tour dans Kronos, 18,2 sur le SH7604 de MiSTer simulé
+(`outils/temps-sh7604/scu/prog_memset.S`), 18 dans Mednafen. Il manquait l'attente d'une lecture
+mémoire (manuel de programmation SH-1/SH-2, 7.5) : l'instruction qui suit une lecture et lit le
+registre chargé attend un cycle. Ajoutée dans l'interpréteur et le dynarec (`sh2LoadUse`,
+`sh2int_kronos.h`), avec les essais MiSTer `prog_charge.S` : pas d'attente quand l'instruction
+suivante est elle-même une lecture mémoire (MiSTer et Mednafen d'accord contre la lettre du manuel),
+une écriture qui prend le registre attend (manuel et MiSTer). Le banc SH-2 compte l'attente dans sa
+référence. Mednafen ne passe ce jeu qu'en cache d'instructions complet (sa base `db.cpp` : « Fixes
+game hang »), même course. Partie `die-hard-demarrage` (allumage jusqu'à l'écran titre, sans
+cartouche : Mednafen note que le jeu plante avec une extension de RAM). Toutes les durées des jeux
+changent : attendus de campagne réacceptés. Non modélisé : le conflit IF/MA reste compté à un
+demi-cycle par lecture en cache (MiSTer : moins quand des instructions sans accès suivent).
+
 ## Aquazone, image corrompue au démarrage (branche `aquazone`, 8 décembre 2026)
 
 Écran de chargement et écran titre d'Aquazone - Desktop Life (Japon) : moitié basse de l'image en
@@ -1380,6 +1399,26 @@ Partie `tests/parties/world-heroes-selection` (allumage, A, A, écran de sélect
 3 vérifications « DMA 0 V-BLANK-IN » (trois fins, recopie à chaque image, arrêt par D0EN à 0).
 Vu en passant, non corrigé : `Vdp1DrawCommands` s'arrête à 2048 commandes par tracé
 (`CMD_QUEUE_SIZE`), sans fin de liste ni CEF ; le manuel ne fixe aucune limite. À FAIRE.
+
+## Déchirement de l'intro de YU-NO : arrêt du tracé du VDP1 par les accès du processeur (branche `yuno-dechirement`, 8 décembre 2026, fusionnée)
+
+Film de l'intro de YU-NO (Japon) déchiré : une bande de l'image suivante en haut. Émulation, pas
+Vulkan. Le film est un sprite VDP1 320 x 224 (texture 16 bits en 2D5C0H) précédé d'un fond plein
+écran (sprite 8 x 1 agrandi) ; le SH-2 réécrit la texture pendant le tracé. Kronos ne retirait que
+1 à 4 cycles au VDP1 par écriture : le sprite du film partait vers la ligne 60, texture déjà en
+partie réécrite. Manuel VDP1 corrigé (2.2) : le contrôleur système passe avant le tracé, qui attend ;
+MiSTer : DRAW_WAIT tant que CPU_VRAM_BUSY ; Mednafen applique YU-NO dans sa liste
+VDP1RWDRAWSLOWDOWN (« Reduces FMV tearing »).
+
+- `Vdp1AccesProcesseur` (vdp1.c) : arrêt de 25/22 cycles par écriture en VRAM/tampon, 41/44 par
+  lecture, borné par l'écart avec l'accès précédent. PROVISOIRE : durées de Mednafen.
+- Tracé exact : une écriture pendant le tracé de la dernière commande ne clôt plus le lot pour elle
+  (`vk1x_vram_lue(..., en_cours)`) : le VDP1 lit la texture au fil du tracé.
+- Sauvegarde d'état VDP1 version 6. Partie `tests/parties/yuno-intro` (F9 de Francois) : images
+  identiques à celles de Mednafen sur le vol au-dessus des montagnes.
+- Campagne : image et son identiques pour 7 parties ; NiGHTS et Virtual Hydlide décalent une
+  animation ; Die Hard : bas du film de l'intro à jour plus tôt (même mécanisme). Banc matériel :
+  aucun écart VDP1.
 
 ## Vérification en commun et quota de kronos-verrou (8-9 décembre 2026, branche `verif-commune`)
 
