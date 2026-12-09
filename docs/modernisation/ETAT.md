@@ -1447,8 +1447,9 @@ rapport `tests/issues/RAPPORT.md`).
   `INTBACK SANS OPT VBL TOT`, `INTBACK ARRET APRES FIN SR`. Partie
   `tests/parties/jissen-mahjong-demarrage`.
   Vu au banc et corrigé dans la foulée : une nouvelle commande abandonne une collecte optimisée en
-  attente ; un INTBACK des périphériques lancé moins de 300 µs (5 lignes) avant V-BLANK-IN attend
-  V-BLANK-OUT (ST-169) au lieu d'être abandonné par V-BLANK-IN. Références du banc réenregistrées
+  attente ; une collecte commencée avant V-BLANK-IN n'est plus abandonnée par V-BLANK-IN (SMPC de MiSTer :
+  INTBACK des périphériques aux lignes 218 à 222, interruption 5 à 6 lignes plus tard, dans le retour
+  vertical ; outil `jeu.sh peri`). Références du banc réenregistrées
   (NTSC et PAL) : en plus des nouvelles vérifications, `D COMMANDES SAUTEES`, `NMIREQ DUREE` et
   `CDOFF DUREE` changent aussi sur `modernisation` (vérification de la file), `BRUIT TRANCHE 1 DECALEE`
   (PAL, référence PAL pas réenregistrée depuis le 8 décembre) n'a pas été départagé.

@@ -102,6 +102,21 @@ int main(int argc, char **argv) {
     delete t;
     return 0;
   }
+  if (argc > 3 && std::string(argv[1]) == "peri") {   // peri <ligne> <IREG1> [images] : INTBACK des périphériques seuls
+    const unsigned lc = std::atoi(argv[2]), i1 = std::strtoul(argv[3], 0, 16), n = argc > 4 ? std::atoi(argv[4]) : 3;
+    for (unsigned k = 0; k < n; k++) {
+      while (lit(0x63) & 1) {}
+      while (ligne() != lc) tic();
+      ecrit(0x63, 1); ecrit(0x01, 0x00); ecrit(0x03, i1); ecrit(0x05, 0xF0); ecrit(0x1F, 0x10);
+      etat("INTBACK périphériques écrit");
+      if (!attend_irq(2 * IMAGE)) { etat("pas d'interruption"); continue; }
+      etat("interruption des manettes");
+      ecrit(0x01, 0x40);
+      for (int i = 0; i < 4000; i++) tic();
+    }
+    delete t;
+    return 0;
+  }
   if (argc > 3 && std::string(argv[1]) == "suite") {
     const unsigned c1 = std::strtoul(argv[2], 0, 16), c2 = std::strtoul(argv[3], 0, 16);
     const int pause = argc > 4 ? std::atoi(argv[4]) : 0;

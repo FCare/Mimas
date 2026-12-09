@@ -760,8 +760,10 @@ void SmpcExec(s32 t) {
 
 
 void SmpcINTBACKEnd(void) {
-  // collecte attendue à V-BLANK-OUT (intback_wait_for_vblankout = 1) : rien à abandonner
-  if ((SmpcRegs->COMREG == 0x10) && intback_wait_for_vblankout != 1 && ((SmpcRegs->SF != 0) || (SmpcInternalVars->timing>0))) {
+  /* Collecte en cours (timing > 0) ou attendue à V-BLANK-OUT : rien n'est abandonné. SMPC du cœur MiSTer
+     (modele/smpc_mister/jeu.sh peri) : INTBACK des périphériques lancé aux lignes 218 à 222, interruption
+     5 à 6 lignes plus tard, après V-BLANK-IN (ligne 224) ; Kronos l'abandonnait au V-BLANK-IN. */
+  if ((SmpcRegs->COMREG == 0x10) && intback_wait_for_vblankout != 1 && SmpcInternalVars->timing <= 0 && SmpcRegs->SF != 0) {
       SMPCLOG("Intback Abort %d\n", SmpcInternalVars->timing);
       SmpcRegs->SF = 0; //End command without interrupt - not enough time
       SmpcInternalVars->timing = -1;
@@ -904,10 +906,7 @@ static void SmpcSetTiming(void) {
                //In case of Vblank - wait for Vblankout
                if (SmpcAttenteOptimisee()) {
                }
-               // ST-169 (collecte non optimisée) : un INTBACK lancé moins de 300 µs avant V-BLANK-IN (5 lignes)
-               // ou pendant le retour vertical commence la collecte à V-BLANK-OUT ; avant, Kronos la lançait et
-               // V-BLANK-IN l'abandonnait (SmpcINTBACKEnd)
-               else if (yabsys.LineCount >= yabsys.VBlankLineCount - 5) {
+               else if (yabsys.LineCount >= yabsys.VBlankLineCount) {
                  SMPCLOG("Peripheral only - wait for vblankout\n");
                  SmpcInternalVars->timing = 0;
                  intback_wait_for_vblankout = 1;

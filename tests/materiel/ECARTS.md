@@ -570,9 +570,9 @@ Conformes : SETSMEM et sa relecture, RESENAB/RESDISA (bit RESD), OREG31 de SETSM
 Référence : le SMPC du cœur MiSTer piloté comme un jeu (`modele/smpc_mister/jeu.sh`). Avec optimisation
 du temps de collecte (IREG1 bit 1 = 0), après une première collecte la suivante finit 18 lignes avant
 V-BLANK-IN, y compris quand l'INTBACK est lancé pendant le retour vertical (pour l'image suivante) :
-Kronos conforme (`INTBACK OPT ...`). Sans optimisation, un INTBACK des périphériques lancé moins de
-300 µs avant V-BLANK-IN attend V-BLANK-OUT (ST-169) : Kronos conforme depuis ce jour (il lançait la
-collecte, que V-BLANK-IN abandonnait). Écart restant, toléré par les vérifications : Kronos rend les
+Kronos conforme (`INTBACK OPT ...`). Sans optimisation, un INTBACK des périphériques lancé juste avant
+V-BLANK-IN (lignes 218 à 222) rend les manettes 5 à 6 lignes plus tard, dans le retour vertical : Kronos
+les abandonnait au V-BLANK-IN, il les rend désormais. Écart restant, toléré par les vérifications : Kronos rend les
 données des manettes au moment même où la collecte commence (V-BLANK-OUT : VCNT 1FFH), MiSTer six lignes
 plus tard (interruption à la ligne 10) ; SF reste à 1 chez MiSTer quelques lignes après l'interruption.
 Après l'arrêt (IREG0 C0H) écrit une fois les données rendues, SR reste C0H (MiSTer, Mednafen) : conforme.
