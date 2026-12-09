@@ -1399,3 +1399,23 @@ Partie `tests/parties/world-heroes-selection` (allumage, A, A, écran de sélect
 3 vérifications « DMA 0 V-BLANK-IN » (trois fins, recopie à chaque image, arrêt par D0EN à 0).
 Vu en passant, non corrigé : `Vdp1DrawCommands` s'arrête à 2048 commandes par tracé
 (`CMD_QUEUE_SIZE`), sans fin de liste ni CEF ; le manuel ne fixe aucune limite. À FAIRE.
+
+## Déchirement de l'intro de YU-NO : arrêt du tracé du VDP1 par les accès du processeur (branche `yuno-dechirement`, 8 décembre 2026, fusionnée)
+
+Film de l'intro de YU-NO (Japon) déchiré : une bande de l'image suivante en haut. Émulation, pas
+Vulkan. Le film est un sprite VDP1 320 x 224 (texture 16 bits en 2D5C0H) précédé d'un fond plein
+écran (sprite 8 x 1 agrandi) ; le SH-2 réécrit la texture pendant le tracé. Kronos ne retirait que
+1 à 4 cycles au VDP1 par écriture : le sprite du film partait vers la ligne 60, texture déjà en
+partie réécrite. Manuel VDP1 corrigé (2.2) : le contrôleur système passe avant le tracé, qui attend ;
+MiSTer : DRAW_WAIT tant que CPU_VRAM_BUSY ; Mednafen applique YU-NO dans sa liste
+VDP1RWDRAWSLOWDOWN (« Reduces FMV tearing »).
+
+- `Vdp1AccesProcesseur` (vdp1.c) : arrêt de 25/22 cycles par écriture en VRAM/tampon, 41/44 par
+  lecture, borné par l'écart avec l'accès précédent. PROVISOIRE : durées de Mednafen.
+- Tracé exact : une écriture pendant le tracé de la dernière commande ne clôt plus le lot pour elle
+  (`vk1x_vram_lue(..., en_cours)`) : le VDP1 lit la texture au fil du tracé.
+- Sauvegarde d'état VDP1 version 6. Partie `tests/parties/yuno-intro` (F9 de Francois) : images
+  identiques à celles de Mednafen sur le vol au-dessus des montagnes.
+- Campagne : image et son identiques pour 7 parties ; NiGHTS et Virtual Hydlide décalent une
+  animation ; Die Hard : bas du film de l'intro à jour plus tôt (même mécanisme). Banc matériel :
+  aucun écart VDP1.
