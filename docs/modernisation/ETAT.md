@@ -1626,3 +1626,7 @@ Relevé sur `modernisation` après la fusion des chantiers SMPC et bloc CD (4204
 - Vu en passant (À FAIRE, non corrigé) : après une transition BUSY -> PAUSE, `_periodictiming` reste à 0
   dans `Cs2Exec_unit` (les cas PAUSE et BUSY ne le reposent pas) : le rapport périodique et SCDQ partent à
   chaque pas de `Cs2Exec` au lieu de toutes les 16,7 ms (Mednafen : PeriodicIdleCounter).
+
+Partie `hyper-3d-pinball-demarrage` raccourcie à 5400 images : vers l'image 5524 (menu, après Start), la
+mémoire diffère de quelques octets d'une passe à l'autre avec les mêmes binaires (vu par la file de
+fusion le 9 décembre, puis deux passes de 4204de65a). Non-déterminisme de Kronos, cause non établie : À FAIRE.
