@@ -567,15 +567,14 @@ Conformes : SETSMEM et sa relecture, RESENAB/RESDISA (bit RESD), OREG31 de SETSM
 
 ## SMPC : moment de la collecte des manettes (9 décembre, Jissen Mahjong)
 
-Référence : le SMPC du cœur MiSTer piloté comme un jeu (`modele/smpc_mister/jeu.sh`). Avec optimisation
-du temps de collecte (IREG1 bit 1 = 0), après une première collecte la suivante finit 18 lignes avant
-V-BLANK-IN, y compris quand l'INTBACK est lancé pendant le retour vertical (pour l'image suivante) :
-Kronos conforme (`INTBACK OPT ...`). Sans optimisation, un INTBACK des périphériques lancé juste avant
-V-BLANK-IN (lignes 218 à 222) rend les manettes 5 à 6 lignes plus tard, dans le retour vertical : Kronos
-les abandonnait au V-BLANK-IN, il les rend désormais. Écart restant, toléré par les vérifications : Kronos rend les
-données des manettes au moment même où la collecte commence (V-BLANK-OUT : VCNT 1FFH), MiSTer six lignes
-plus tard (interruption à la ligne 10) ; SF reste à 1 chez MiSTer quelques lignes après l'interruption.
-Après l'arrêt (IREG0 C0H) écrit une fois les données rendues, SR reste C0H (MiSTer, Mednafen) : conforme.
+Référence : le SMPC du cœur MiSTer piloté comme un jeu (`modele/smpc_mister/jeu.sh`). Sans optimisation,
+interruption des manettes environ 6 lignes après la suite ou l'INTBACK (Kronos : 1500 cycles du SMPC,
+conforme à une ligne près ; une collecte lancée juste avant V-BLANK-IN va à son terme). Écarts connus :
+avec optimisation du temps de collecte (IREG1 bit 1 = 0), MiSTer finit la collecte 18 lignes avant
+V-BLANK-IN à partir de la deuxième (`INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`) ; Kronos ne
+l'applique pas (essayée, elle casse START dans Rayman : voir ETAT.md). SF reste à 1 chez MiSTer quelques
+lignes après l'interruption. Après l'arrêt (IREG0 C0H) écrit une fois les données rendues, SR reste C0H
+(MiSTer, Mednafen) : conforme.
 
 ## Reprise de `modernisation` (b6fd2a833) : NBG calculés ligne par ligne (6 décembre)
 

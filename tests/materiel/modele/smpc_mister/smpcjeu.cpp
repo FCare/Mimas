@@ -102,13 +102,19 @@ int main(int argc, char **argv) {
     delete t;
     return 0;
   }
-  if (argc > 3 && std::string(argv[1]) == "peri") {   // peri <ligne> <IREG1> [images] : INTBACK des périphériques seuls
+  if (argc > 3 && std::string(argv[1]) == "peri") {   // peri <ligne> <IREG1> [images] [arrêt aussitôt] : INTBACK des périphériques seuls
     const unsigned lc = std::atoi(argv[2]), i1 = std::strtoul(argv[3], 0, 16), n = argc > 4 ? std::atoi(argv[4]) : 3;
+    const int arret_tot = argc > 5 ? std::atoi(argv[5]) : 0;   // IREG0 = 40H juste après COMREG (Rayman)
     for (unsigned k = 0; k < n; k++) {
       while (lit(0x63) & 1) {}
       while (ligne() != lc) tic();
       ecrit(0x63, 1); ecrit(0x01, 0x00); ecrit(0x03, i1); ecrit(0x05, 0xF0); ecrit(0x1F, 0x10);
+      if (arret_tot) ecrit(0x01, 0x40);
       etat("INTBACK périphériques écrit");
+      if (std::getenv("SMPCJEU_SF")) {   // SF relu toutes les 25 lignes jusqu'à l'interruption
+        unsigned dl = ligne();
+        for (int i = 0; i < 9; i++) { while (ligne() != (dl + 25) % LIGNES && t->D0) tic(); if (!t->D0) break; dl = ligne(); etat("pendant l'attente"); }
+      }
       if (!attend_irq(2 * IMAGE)) { etat("pas d'interruption"); continue; }
       etat("interruption des manettes");
       ecrit(0x01, 0x40);

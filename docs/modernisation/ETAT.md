@@ -1426,35 +1426,25 @@ Issues #1159, #1111, #1503 : jeux devenus noirs après le BIOS pendant la modern
 rapport `tests/issues/RAPPORT.md`).
 
 - **Jissen Mahjong** (cassé par 163a62727, INTBACK en plusieurs paquets). Le jeu lance l'INTBACK (état
-  puis manettes, IREG1 = 08H : optimisation du temps de collecte) juste après V-BLANK-OUT et écrit la
-  suite dès l'interruption d'état. Son interruption du SMPC lit les manettes si SR bit 7 = 1. Kronos
-  rendait les manettes aussitôt la suite écrite : l'interruption d'état, servie après, voyait déjà SR =
-  C0H et prenait les données ; l'interruption des manettes les relisait, l'analyse ne trouvait plus de
-  port à traiter et bouclait, interruptions masquées. L'ancien Kronos s'en sortait par accident (l'arrêt
-  remettait SR à 0 ; MiSTer et Mednafen laissent SR tel quel, 163a62727 avait raison sur ce point).
-  Référence : le SMPC du cœur MiSTer simulé avec son programme, piloté comme le jeu
-  (`tests/materiel/modele/smpc_mister/jeu.sh`, nouveau) : interruption d'état à la ligne 4, interruption
-  des manettes à la ligne 10 la première fois puis aux lignes 205 à 207 (V-BLANK-IN à 224) avec
-  optimisation, toujours à la ligne 10 sans ; SF retombe une dizaine de lignes après l'arrêt ; durée des
-  commandes simples 126 à 132 cycles du SMPC. Mednafen fait de même (début à V-BLANK-IN moins la durée de
-  collecte et 1,25 ms). INTBACK lancé pendant le retour vertical (ligne 240) avec optimisation :
-  interruption des manettes à la ligne 206 de l'image suivante, pas à V-BLANK-OUT. Correctif
-  (`smpc.c`) : après une collecte optimisée menée à son terme, la suivante commence 19 lignes avant
-  V-BLANK-IN, celle de l'image suivante si elle est demandée pendant le retour vertical
-  (`SmpcAttenteOptimisee`, état SMPC version 2).
-  `KRONOS_SMPC_LOG=1` trace les commandes et les écritures du SMPC. Banc matériel : `INTBACK SANS OPT
-  TOT`, `INTBACK OPT PREMIERE TOT`, `INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`,
-  `INTBACK SANS OPT VBL TOT`, `INTBACK ARRET APRES FIN SR`. Partie
-  `tests/parties/jissen-mahjong-demarrage`.
-  Vu au banc et corrigé dans la foulée : une nouvelle commande abandonne une collecte optimisée en
-  attente ; une collecte commencée avant V-BLANK-IN n'est plus abandonnée par V-BLANK-IN (SMPC de MiSTer :
-  INTBACK des périphériques aux lignes 218 à 222, interruption 5 à 6 lignes plus tard, dans le retour
-  vertical ; outil `jeu.sh peri`). Références du banc réenregistrées
-  (NTSC et PAL) : en plus des nouvelles vérifications, `D COMMANDES SAUTEES`, `NMIREQ DUREE` et
-  `CDOFF DUREE` changent aussi sur `modernisation` (vérification de la file), `BRUIT TRANCHE 1 DECALEE`
-  (PAL, référence PAL pas réenregistrée depuis le 8 décembre) n'a pas été départagé.
-  Écart restant, non corrigé : MiSTer garde SF à 1 quelques lignes après l'interruption des manettes
-  (jusqu'à l'arrêt ou la fin), Kronos le baisse aussitôt.
+  puis manettes) juste après V-BLANK-OUT et écrit la suite dès l'interruption d'état. Son interruption du
+  SMPC lit les manettes si SR bit 7 = 1. Kronos faisait la collecte en 60 cycles du SMPC : l'interruption
+  d'état, servie après la suite, voyait déjà SR = C0H et prenait les données ; l'interruption des
+  manettes les relisait, l'analyse ne trouvait plus de port à traiter et bouclait, interruptions masquées.
+  L'ancien Kronos s'en sortait par accident (l'arrêt remettait SR à 0 ; MiSTer et Mednafen laissent SR
+  tel quel, 163a62727 avait raison sur ce point). Référence : le SMPC du cœur MiSTer simulé avec son
+  programme, piloté comme le jeu (`tests/materiel/modele/smpc_mister/jeu.sh`, nouveau) : interruption
+  d'état à la ligne 4, interruption des manettes à la ligne 10 (environ 1500 cycles du SMPC après la
+  suite) ; SF retombe une dizaine de lignes après l'arrêt ; commandes simples 126 à 132 cycles. Correctif
+  (`smpc.c`) : collecte de 1500 cycles du SMPC après une suite ; une collecte commencée n'est plus
+  abandonnée au V-BLANK-IN (MiSTer : INTBACK des périphériques aux lignes 218 à 222, interruption 5 à 6
+  lignes plus tard, dans le retour vertical). `KRONOS_SMPC_LOG=1` trace commandes, écritures et
+  interruptions du SMPC. Partie `tests/parties/jissen-mahjong-demarrage`.
+  À FAIRE, essayé puis retiré : l'optimisation du temps de collecte (IREG1 bit 1 = 0). MiSTer : après
+  une première collecte, la suivante finit 18 lignes avant V-BLANK-IN, même lancée pendant le retour
+  vertical ou suivie aussitôt d'un arrêt (schéma de Rayman) ; Mednafen pareil. Implantée, elle rendait
+  START inopérant dans `tests/parties/rayman-start` (les données des manettes, START compris, arrivaient
+  bien, à la ligne 238 au lieu de 5) : un autre écart de Kronos reste à trouver avant de la remettre.
+  Banc : `INTBACK OPT ENSUITE TARD` et `INTBACK OPT VBL TARD` restent des écarts connus.
 - **Hyper 3D Pinball** (cassé par cd40a416b, rapport périodique pendant une recherche) : redémarre déjà
   à 5d89457e6 (vidéos, titre, menu, chargement d'une table) ; sans le rapport périodique pendant la
   recherche, les empreintes sont identiques : le rapport n'y est plus pour rien. Course de temps réglée
@@ -1471,8 +1461,8 @@ rapport `tests/issues/RAPPORT.md`).
   suivre ainsi ; dans Kronos ils se suivent parce que le programme principal reprend la main au même
   moment. À 5d89457e6, une décompression vers la VRAM du VDP2, interruptions masquées, commencée juste
   après V-BLANK-OUT, dure 3,24 images et finit à la ligne 64 : V-BLANK-IN et V-BLANK-OUT sont alors en
-  attente ensemble ; avec la collecte optimisée du SMPC (ci-dessus) le jeu se fige plus tôt (image 801),
-  au même endroit. Essai sans effet, retiré : attente des créneaux de VRAM en écriture (affichage
+  attente ensemble (avec la collecte optimisée essayée puis retirée, il se figeait plus tôt, image 801,
+  au même endroit). Essai sans effet, retiré : attente des créneaux de VRAM en écriture (affichage
   éteint pendant la décompression). Pistes : la durée réelle de cette décompression (SH-2 et VRAM du
   VDP2 en cache traversant), la synchronisation du programme principal sur V-BLANK-OUT ; Mednafen
   instrumenté pour comparer l'ordre SSHON / SNDOFF.
