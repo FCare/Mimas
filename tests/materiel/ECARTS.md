@@ -1143,3 +1143,8 @@ Détail : `docs/RENDU_ORACLE.md`, « Cas arbitrés le 7 décembre 2026 ».
   MOTIF`, les quatre `G GRADATION`). Relevé PAL `SLEEP FRC AU REVEIL` : 3E9H au lieu de 3EAH (un tic du FRT,
   relevé sans attendu ; même valeur sur deux passes).
 
+
+Branche `trois-jeux` (9 décembre, soir) : deux vérifications ajoutées (`SF BITS 7-1`, section SMPC SF). En PAL,
+`DMAC DUREE 256 LONGS` passe à 2800 cycles pour 2898 attendus (hors des 3 % de tolérance) et `SSHON DUREE`
+redevient conforme : sensibilité à la phase du programme de test, qui a grandi (même résultat sans la règle
+d'écriture dans le code de l'autre SH-2). NTSC inchangé hors des nouvelles vérifications.
