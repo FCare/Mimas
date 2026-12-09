@@ -559,6 +559,15 @@ void SH2ItraceAhead(int keep) {   // yabause.c : avance acquise (1) ou défaite 
   itraceAheadLen = 0;
 }
 #define ITRACE(c) do { if (itraceOn) itrace(c); } while (0)
+/* Interruption devenue présente pendant la tranche du processeur lui-même (fin d'un DMA du SCU
+   rattrapée par un de ses accès au bus, écriture d'un registre...) : prise à la frontière
+   d'instruction suivante, comme sur la console (manuel SH7604, 5.4 : une interruption est acceptée
+   à la fin de l'instruction en cours, sauf après une instruction qui l'interdit), et non au début
+   de la tranche suivante, jusqu'à 128 cycles plus tard. Wipeout (portage libyaul) se figeait ainsi :
+   la fin du DMA de la liste VDP1 tombait dans une lecture-écriture non protégée de vdp1_sync_interval_set,
+   une centaine de cycles après la fin réelle du DMA. En mode exact, SH2ExactBreak a déjà fini la
+   fenêtre (test placé après) : rien ne change. */
+#define SH2_INTERRUPTION_EN_COURS(c) do { if (UNLIKELY((c)->intPriority != 0) && !(c)->doNotInterrupt) SH2HandleInterrupts(c); } while (0)
 FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
 {
   int units = 0;
@@ -573,6 +582,7 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
       context->timersEnd = context->cycles;
       units++;
     }
+    SH2_INTERRUPTION_EN_COURS(context);
     context->doNotInterrupt = 0;
     if (UNLIKELY(context->aeVec != 0)) SH2AddressErrorTake(context);   // erreur d'adresse de l'instruction précédente (ou du DMAC)
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
@@ -604,6 +614,7 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
       context->timersEnd = context->cycles;
       units++;
     }
+    SH2_INTERRUPTION_EN_COURS(context);
     const u8 dni0 = context->doNotInterrupt;   // avance privée défaite : la chaîne non interruptible reste à finir
     context->doNotInterrupt = 0;
     if (UNLIKELY(context->aeVec != 0)) SH2AddressErrorTake(context);   // voir SH2KronosInterpreterExec
