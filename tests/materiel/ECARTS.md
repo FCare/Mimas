@@ -39,6 +39,7 @@ reste à établir lequel a tort, par relecture ou par mesure sur console.
 | Mosaïque sur NBG1, NBG2, NBG3 (15 scènes) | 4.11 | le plan n'est pas affiché du tout |
 | `M N0 H02 V01` | 4.11 | conforme sauf la dernière ligne de l'écran, qui montre le fond |
 | T908 TYPE F TAMPON 16 BITS (provisoire) | ticket 908, observé sur console, absent du manuel, confirmé par le cœur MiSTer : un type de sprite 8 bits sur un tampon de 16 bits ne regarde que les 8 bits bas | une colonne sur deux en noir |
+| `DMAC DUREE 256 LONGS (CYCLES)` | SH7604 de MiSTer simulé (outils/temps-sh7604/scu, prog_dma.S, essai 55) : 2898 cycles pour 256 mots longs RAM haute -> RAM haute en vol de cycle | 2736 cycles (5,6 % trop vite). Avant le 9 décembre 2026, environ la moitié : la tranche du DMAC était doublée en adressage double (sh2core.c, DMAProc). Reste un écart du modèle par unité (dmacUnitQ) |
 
 Les deux dernières lignes ne viennent pas du manuel : elles sont à mesurer sur MiSTer ou
 console avant de toucher à l'émulateur. Les deux premières viennent du manuel, mais leur

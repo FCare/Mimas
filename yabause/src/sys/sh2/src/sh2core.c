@@ -2425,10 +2425,14 @@ int DMAProc(SH2_struct *context, int cycles ){
       return 0;
 
 
+   /* La tranche n'est plus doublée en adressage double (« Dual Chanel », reprise de Yabause) : la durée
+      d'une unité (dmacUnitQ) compte déjà la lecture et l'écriture. Doublée, le DMAC allait deux fois
+      trop vite : RAM haute (source fixe) -> VDP2, 1024 mots, 12 589 cycles sur le SH7604 de MiSTer
+      simulé (outils/temps-sh7604/scu, prog_dma.S, essai 58), environ 6 000 dans Kronos. Device Reign
+      efface ainsi la VRAM du VDP2 (512 Ko) juste après SSHON : la durée place le premier SINIT de SGL
+      avant ou après V-BLANK-IN. */
    if ( ((context->onchip.CHCR0 & 0x3)==0x01)  && ((context->onchip.CHCR1 & 0x3)==0x01) ) { // both channel wants DMA
       if (context->onchip.DMAOR & 0x8) { // round robin priority
-
-        if ((context->onchip.CHCR0 & 0x08) == 0) { cycles <<= 1; } //Dual Chanel
 
         /* les voies passent tour à tour, unité par unité (manuel 9.3.4) : la tranche est donnée par petits
            pas de 8 cycles à l'une puis à l'autre */
@@ -2445,10 +2449,8 @@ int DMAProc(SH2_struct *context, int cycles ){
       else { // channel 0 > channel 1 priority
 
          if( (context->onchip.CHCR0 & 0x03) == 0x01 ){
-           if ((context->onchip.CHCR0 & 0x08) == 0) { cycles <<= 1; } //Dual Chanel
            DMATransferCycles(context, &context->dma_ch0, cycles);
          }else if( (context->onchip.CHCR1 &0x03) == 0x01 ) {
-           if ((context->onchip.CHCR1 & 0x08) == 0) { cycles <<= 1; } //Dual Chanel
            DMATransferCycles(context, &context->dma_ch1, cycles);
          }
       }
@@ -2456,11 +2458,9 @@ int DMAProc(SH2_struct *context, int cycles ){
    else { // only one channel wants DMA
 	   if (((context->onchip.CHCR0 & 0x3) == 0x01)) { // DMA for channel 0
 
-       if ((context->onchip.CHCR0 & 0x08) == 0) { cycles <<= 1;  } //Dual Chanel
        DMATransferCycles(context, &context->dma_ch0, cycles);
        return 0;
       }else if (((context->onchip.CHCR1 & 0x3) == 0x01)) { // DMA for channel 1
-        if ((context->onchip.CHCR1 & 0x08) == 0) { cycles <<= 1; } //Dual Chanel
          DMATransferCycles(context, &context->dma_ch1, cycles);
          return 0;
       }

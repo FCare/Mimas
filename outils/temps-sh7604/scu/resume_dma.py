@@ -19,7 +19,7 @@ noms = {
   50: "DMAC RAM haute -> RAM haute, 64 longs", 51: "DMAC id., rafale",
   52: "DMAC RAM haute -> VDP2, 64 longs", 53: "DMAC VDP2 -> RAM haute, 64 longs",
   54: "DMAC RAM basse -> RAM haute, 64 longs", 55: "DMAC RAM haute -> RAM haute, 256 longs",
-  56: "DMAC RAM haute -> RAM haute, 64 mots", 57: "DMAC RAM haute -> RAM haute, 16 x 16 octets",
+  56: "DMAC RAM haute -> RAM haute, 64 mots", 57: "DMAC RAM haute -> RAM haute, 16 x 16 octets", 58: "DMAC RAM haute fixe -> VDP2 +, 1024 mots",
   60: "indirect, 1 entrée B -> C 16 octets", 61: "indirect, 2 entrées", 62: "indirect, 4 entrées"}
 debut, res, bus = {}, {}, {}
 for l in sys.stdin:

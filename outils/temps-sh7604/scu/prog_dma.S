@@ -361,6 +361,8 @@ essais:
     DMAC    55, 0x26040000, 0x26050000, 256, 0x5A01
     DMAC    56, 0x26040000, 0x26050000, 64, 0x5601
     DMAC    57, 0x26040000, 0x26050000, 16, 0x5E01
+    ! le cas de Device Reign (SGL, effacement de la VRAM du VDP2) : source fixe, destination +, mots
+    DMAC    58, 0x26040000, 0x25E00000, 1024, 0x4601
     INDIR   60, 1
     INDIR   61, 2
     INDIR   62, 4

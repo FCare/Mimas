@@ -1657,6 +1657,23 @@ donc antérieur (état de la RAM ou des registres déjà différent avant l'imag
 place la file et la table au même endroit, ou le chemin qui relance l'esclave après la remise à zéro du
 bloc CD).
 
+Comparaison avec Mednafen (9 décembre, fin d'après-midi ; Mednafen compilé en version de développement,
+`outils/mednafen-ak/construire.sh --dev`, avec un relevé de la RAM haute et des registres au n-ième
+MINIT/SINIT, retouche locale non gardée) : Mednafen démarre Device Reign (logos MEDIAWORKS, CRI, intro).
+Au premier SINIT, la RAM haute et les registres des deux SH-2 sont identiques dans Kronos et dans Mednafen
+(12 octets de copie de l'état du CD près) : l'écart n'est donc pas dans l'état, mais dans l'instant. Chez
+Mednafen ce SINIT tombe à la ligne 224 de l'image du SSHON, juste avant V-BLANK-IN : le gestionnaire de
+V-BLANK-IN du maître retarde les travaux de `slSynch` et l'esclave écrit la première rangée du plan 2
+de sa table avant eux (file intacte). Chez Kronos il tombait à la ligne 188 trois images plus tard, sans
+interruption entre les deux. Entre SSHON et ce SINIT, le maître efface la VRAM du VDP2 par le DMAC du
+SH-2 : 262 144 mots, source fixe en RAM haute (CHCR 4601H), et attend TE. Durée sur le SH7604 de MiSTer
+simulé (`prog_dma.S`, essai 58, 1024 mots) : 12,3 cycles par mot, soit 6,7 images ; Kronos allait deux
+fois plus vite (tranche du DMAC doublée en adressage double, reprise de Yabause : retirée, banc matériel
+`DMAC DUREE 256 LONGS`), Mednafen bien plus vite encore (moins d'une image). Avec la durée de MiSTer, le
+SINIT tombe à la ligne 0 de l'image 770 : toujours pas d'interruption dans la fenêtre, le jeu reste noir.
+À poursuivre : ce qui, sur console, retarde le maître ou place ce SINIT avant V-BLANK-IN (attentes de la
+VRAM du VDP2 pendant l'affichage, vol de cycle par les gestionnaires d'interruption pendant le DMA).
+
 ## Jeux qui bouclent sur 00H / 48H / 51H : relevé (9 décembre 2026)
 
 Relevé sur `modernisation` après la fusion des chantiers SMPC et bloc CD (4204de65a), 3000 images :
