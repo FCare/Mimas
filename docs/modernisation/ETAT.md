@@ -1610,3 +1610,19 @@ gestionnaire de V-BLANK-IN en 0606A994H ; la branche dépend du bit 20H de GBR +
 pour toujours dans `slSynch` (0605E86EH), écran noir. À poursuivre : qui pose le bit 20H de 060FFCA9H et
 quand, comparé à l'ordre attendu des SINIT ; l'arbitrage du bus entre les deux SH-2 (écart connu de
 `sh2core.c` : MiSTer laisse le bus à l'esclave qui enchaîne des accès) est un suspect.
+
+## Jeux qui bouclent sur 00H / 48H / 51H : relevé (9 décembre 2026)
+
+Relevé sur `modernisation` après la fusion des chantiers SMPC et bloc CD (4204de65a), 3000 images :
+- **Ginga Eiyuu Densetsu Plus** démarre désormais (logos, intro) : réglé par le WAIT de 61H-63H.
+- **Discworld (Japon)** : le maître boucle en 06013F2CH sur `tst r0,r0 ; bt` sans relire IST : le jeu
+  masque VBLANK-OUT (fonction du BIOS 06000344H, IMS |= 83H) puis lit deux fois IST bit 1 et compte
+  qu'il soit déjà levé (attente compilée sans `volatile`). Course entre la prise de l'interruption
+  VBLANK-OUT (le bit retombe quand la SCU la présente, MiSTer SCU.sv et Mednafen) et ce masquage ; sur
+  console le bit est donc levé à cet endroit. Même famille que Greatest Nine '97 : chronologie de Kronos.
+- **Shichuu Suimei Pitagraph**, **Fully Cowled Mini Yonku**, **Tunnel B1** : dernières commandes Reset
+  Selector (48H) puis 00H, puis plus rien ; **GunBlaze-S** : 00H seul à chaque image (état PAUSE).
+  Pas encore étudiés.
+- Vu en passant (À FAIRE, non corrigé) : après une transition BUSY -> PAUSE, `_periodictiming` reste à 0
+  dans `Cs2Exec_unit` (les cas PAUSE et BUSY ne le reposent pas) : le rapport périodique et SCDQ partent à
+  chaque pas de `Cs2Exec` au lieu de toutes les 16,7 ms (Mednafen : PeriodicIdleCounter).
