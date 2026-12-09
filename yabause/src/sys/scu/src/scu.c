@@ -320,7 +320,9 @@ static u32 ScuDmaQpb(u32 ra, u32 wa, int write_add) {
 #define SCU_DMA_NEXT 13   // remise en route entre deux entrées du mode indirect
 static u32 ScuDmaTableQ(int bus) { return bus == 2 ? 44 : 20 + 4 * 6 * (bus == 0 ? 20 : 1); }
 
+static u32 dmaVdp1RegsN;       // écritures du DMA en cours tombées de suite dans les registres du VDP1 (ScuDmaWriteWordB)
 static int ScuDmaBegin(scudmastate_struct *d, u32 ra, u32 wa, u32 bc) {
+  dmaVdp1RegsN = 0;   // Mednafen : remis à 0 au départ de chaque transfert (StartDMATransfer)
   const int rb = ScuDmaBus(ra), wb = ScuDmaBus(wa);
   if (rb < 0 || wb < 0 || rb == wb) return 0;
   d->qpb = ScuDmaQpb(ra, wa, d->write_add);
@@ -394,15 +396,35 @@ static INLINE u32 ScuDmaTake(scudmastate_struct *d, const u32 n) {
   return (shift > 0) ? (u32)(d->buffer >> shift) : (u32)(d->buffer << -shift);
 }
 
+/* Écriture d'un mot de 16 bits du DMA sur le bus B. Registres du VDP1 (05D00000H-05D7FFFFH) : la SCU
+   n'y écrit qu'en continuant une rafale, alors que le manuel n'autorise que des accès mot à ces
+   registres (ST-210, précautions de la SCU, n° 03 et 04 : accès mot long interdits). Mednafen
+   (scu.inc, SCU_DMA_VDP1WriteIgnoreKludge, « pour approcher ce que fait une Saturn », ChangeLog : corrige
+   GunBlaze-S) ne garde que la première écriture d'une suite qui commence en 05D00000H (TVMR) et ignore
+   les autres ; GunBlaze-S lance un DMA de 1 Mo (compte 0) vers la VRAM du VDP1 en 05C20620H, qui
+   déborde sur les registres : PTMR et FBCR remis à 0, plus aucun tracé, le jeu attend CEF sans fin.
+   MiSTer (VDP1.sv) écrit tous les registres, mais personne n'a vérifié ce cas sur lui.
+   PROVISOIRE : règle de Mednafen, non vérifiée sur console. */
+static INLINE void ScuDmaWriteWordB(u32 a, u16 v) {
+  if (a >= 0x05C00000 && a <= 0x05D7FFFF) {
+    if (a >= 0x05D00000) {
+      const int ignore = (a >= 0x05D00004 && dmaVdp1RegsN > 0) || (dmaVdp1RegsN & 1);
+      dmaVdp1RegsN++;
+      if (ignore) return;
+    } else dmaVdp1RegsN = 0;
+  }
+  DMAMappedMemoryWriteWord(a, v);
+}
+
 static INLINE void ScuDmaPut(scudmastate_struct *d, const u32 n, const u32 db) {
   const u32 a = d->write_addr & ~(n - 1);
   // La donnée est sur ses voies de bus : l'octet d'adresse a est en bits 31-24 pour a & 3 = 0.
   const u32 v = db >> (((a & 3) ^ (4 - n)) << 3);
   if (n == 4) {
-    if (d->write_bus == 1) { DMAMappedMemoryWriteWord(a, (u16)(db >> 16)); DMAMappedMemoryWriteWord(a | 2, (u16)db); }
+    if (d->write_bus == 1) { ScuDmaWriteWordB(a, (u16)(db >> 16)); ScuDmaWriteWordB(a | 2, (u16)db); }
     else DMAMappedMemoryWriteLong(a, db);
   }
-  else if (n == 2) DMAMappedMemoryWriteWord(a, (u16)v);
+  else if (n == 2) { if (d->write_bus == 1) ScuDmaWriteWordB(a, (u16)v); else DMAMappedMemoryWriteWord(a, (u16)v); }
   else DMAMappedMemoryWriteByte(a, (u8)v);
   d->count -= n;
 }
@@ -1388,6 +1410,8 @@ void ScuStateSync(StateIO *io)
       ST32(io, dmaTq); ST32(io, dmaStartT); ST32(io, dmaEnd); ST8(io, dmaCbus);
       ST32(io, scuEvalAt);   // réévaluation des interruptions en attente (ScuCpuEvaluate)
       ST8(io, dmaBk);        // niveaux interrompus
+      if (io->version >= 3) ST32(io, dmaVdp1RegsN);   // écritures de suite dans les registres du VDP1
+      else if (io->loading) dmaVdp1RegsN = 0;
    } else if (io->loading) {
       // ancienne sauvegarde : niveaux actifs repris tels quels, le premier devient le niveau en cours
       dmaLevel = -1; dmaPend = 0;

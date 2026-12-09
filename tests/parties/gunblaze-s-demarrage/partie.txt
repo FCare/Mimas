@@ -1,0 +1,16 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+# GunBlaze-S restait noir à l'image 1094 : un DMA de la SCU de 1 Mo (compte 0) vers la VRAM du VDP1 en
+# 05C20620H déborde sur les registres du VDP1 ; PTMR et FBCR repassaient à 0 et le jeu attendait CEF
+# sans fin. Règle de Mednafen (PROVISOIRE, scu.c, ScuDmaWriteWordB) : la SCU n'écrit dans les registres
+# du VDP1 que la première écriture d'une suite commencée en 05D00000H. Part de l'allumage, va dans
+# l'intro (logo ACTIVE, Londres).
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/GunBlaze-S (Japan).zip
+depart allumage
+rtc 915148800
+port 0 pad
+port 1 pad
+images 3000
+cle 60
+capture 1200 2000 2500 3000
+appuis
+1 0 -

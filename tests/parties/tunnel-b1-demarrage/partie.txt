@@ -1,0 +1,16 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+# Tunnel B1 (USA) restait sur l'écran « ACCLAIM ENTERTAINMENT » : le jeu écrit les coefficients et les
+# adresses du DSP du SCSP par mots longs (25B00700H...) et relit chaque mot jusqu'à le retrouver. Kronos
+# rangeait les mots longs du DSP à part (relus à 0) et lisait MADRS 10H-1FH comme un miroir de 00H-0FH.
+# Bus du SCSP sur 16 bits : un mot long fait deux accès mot (Mednafen) ; 32 MADRS. Part de l'allumage,
+# va jusqu'à l'écran titre.
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Tunnel B1 (USA).zip
+depart allumage
+rtc 915148800
+port 0 pad
+port 1 pad
+images 2600
+cle 60
+capture 1200 2000 2400 2600
+appuis
+1 0 -

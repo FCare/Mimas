@@ -222,6 +222,18 @@ void tests_scsp(void) {
   bm_verifie("MIDI SORTIE VIDEE", 0x09, (SREG(0x404) >> 8) & 0x1F);
   bm_ref("SCSP ST-077");
   tranche();
+  // registres du DSP (COEF 100700H, MADRS 100780H) en mots longs : bus du SCSP sur 16 bits, un mot long
+  // fait deux accès mot (Mednafen, scsp.inc ; MiSTer SCSP.sv). 32 MADRS jusqu'à 1007BEH (MASA sur 5 bits),
+  // pas de miroir en 1007A0H. Tunnel B1 écrit ces registres par mots longs et les relit.
+  REG32(0x25B00700) = 0x7FF84000u;
+  bm_verifie("DSP COEF EN MOT LONG", 0x7FF84000u, REG32(0x25B00700));
+  bm_verifie("DSP COEF MOT LU EN MOT", 0x4000, REG16(0x25B00702));
+  REG16(0x25B00780) = 0x1234; REG16(0x25B007A0) = 0x5678;
+  bm_verifie("DSP MADRS 00 ET 10 DISTINCTS", 0x12345678u, ((u32)REG16(0x25B00780) << 16) | REG16(0x25B007A0));
+  REG32(0x25B007BC) = 0x9ABCDEF0u;
+  bm_verifie("DSP MADRS 1E-1F EN MOT LONG", 0x9ABCDEF0u, REG32(0x25B007BC));
+  bm_verifie("DSP MADRS OCTET", 0xDE, REG8(0x25B007BE));
+  REG32(0x25B00700) = 0; REG32(0x25B00780) = 0; REG16(0x25B007A0) = 0; REG32(0x25B007BC) = 0;
   dma();
   it_68000();
   tests_scsp_tranches();

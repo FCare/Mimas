@@ -1666,12 +1666,27 @@ Relevé sur `modernisation` après la fusion des chantiers SMPC et bloc CD (4204
   qu'il soit déjà levé (attente compilée sans `volatile`). Course entre la prise de l'interruption
   VBLANK-OUT (le bit retombe quand la SCU la présente, MiSTer SCU.sv et Mednafen) et ce masquage ; sur
   console le bit est donc levé à cet endroit. Même famille que Greatest Nine '97 : chronologie de Kronos.
-- **Shichuu Suimei Pitagraph**, **Fully Cowled Mini Yonku**, **Tunnel B1** : dernières commandes Reset
-  Selector (48H) puis 00H, puis plus rien ; **GunBlaze-S** : 00H seul à chaque image (état PAUSE).
-  Pas encore étudiés.
-- Vu en passant (À FAIRE, non corrigé) : après une transition BUSY -> PAUSE, `_periodictiming` reste à 0
-  dans `Cs2Exec_unit` (les cas PAUSE et BUSY ne le reposent pas) : le rapport périodique et SCDQ partent à
-  chaque pas de `Cs2Exec` au lieu de toutes les 16,7 ms (Mednafen : PeriodicIdleCounter).
+- **Shichuu Suimei Pitagraph** et **Fully Cowled Mini Yonku** : réglés. Après Reset Selector, Seek pause
+  (11H, FFFFFFH) et Reset Selector, le jeu attend que l'état quitte PAUSE. En pause, `_periodictiming`
+  restait à 0 dans `Cs2Exec_unit` (les cas PAUSE et BUSY ne le reposaient pas) : le rapport périodique et
+  SCDQ partaient à chaque pas de `Cs2Exec` et l'état BUSY du Seek pause ne durait rien. Il part maintenant
+  toutes les 16,7 ms (Mednafen : PeriodicIdleCounter ; trace CDB d'un Mednafen compilé en version de
+  développement, `-ss.dbg_mask cdb` : BUSY tenu jusqu'au rapport suivant). Banc matériel : CD PAUSE SCDQ,
+  CD SEEK PAUSE (BUSY : PROVISOIRE, Mednafen). Partie `pitagraph-demarrage`.
+- **Tunnel B1** : réglé. Le jeu écrit COEF et MADRS du DSP du SCSP par mots longs (25B00700H...) et relit
+  chaque mot jusqu'à le retrouver. `scsp_w_d` rangeait les mots longs de 700H-EE3H dans un tableau à part
+  et `scsp_r_d` les relisait à 0 ; `scsp_r_w` lisait MADRS 10H-1FH (7A0H-7BEH) comme un miroir de 00H-0FH.
+  Bus du SCSP sur 16 bits : un mot long au-delà de 600H fait deux accès mot (Mednafen, scsp.inc) ; 32 MADRS
+  (MASA sur 5 bits) ; lecture d'octet de COEF, MADRS et MPRO. Banc matériel : DSP COEF / MADRS. Partie
+  `tunnel-b1-demarrage`.
+- **GunBlaze-S** : réglé. À l'image 1094, un DMA de la SCU de 1 Mo (D0C = 0) vers la VRAM du VDP1 en
+  05C20620H déborde sur les registres du VDP1 ; PTMR et FBCR repassaient à 0 et le gestionnaire de
+  V-BLANK attendait CEF sans fin. Mednafen (scu.inc, `SCU_DMA_VDP1WriteIgnoreKludge`, « pour approcher ce
+  que fait une Saturn », ChangeLog : corrige GunBlaze-S) ne garde que la première écriture d'une suite qui
+  commence en 05D00000H ; le manuel interdit les accès mot long aux registres du VDP1 (ST-210, n° 03 et 04)
+  sans dire ce qu'il advient ; MiSTer (VDP1.sv) écrit tous les registres, cas non vérifié sur lui.
+  PROVISOIRE : règle de Mednafen (`ScuDmaWriteWordB`, scu.c ; compteur dans la section SCU, version 3).
+  Partie `gunblaze-s-demarrage`.
 
 Partie `hyper-3d-pinball-demarrage` raccourcie à 5400 images : vers l'image 5524 (menu, après Start), la
 mémoire diffère de quelques octets d'une passe à l'autre avec les mêmes binaires (vu par la file de

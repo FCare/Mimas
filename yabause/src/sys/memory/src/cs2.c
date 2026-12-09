@@ -953,6 +953,9 @@ static void Cs2Exec_unit(u32 timing) {
       switch (Cs2Area->status & 0xF) {
          case CDB_STAT_PAUSE:
          {
+             /* en pause, rapport périodique toutes les 16,7 ms (Mednafen : PeriodicIdleCounter) ;
+                à 0, il partait à chaque pas de Cs2Exec et un état BUSY (Seek pause) ne durait rien */
+             Cs2SetTiming(0);
              break;
          }
          case CDB_STAT_PLAY:
@@ -1081,6 +1084,7 @@ static void Cs2Exec_unit(u32 timing) {
          case CDB_STAT_BUSY:
             setStatus(Cs2Area->nextStatus);
             Cs2Area->nextStatus = 0xFF;
+            Cs2SetTiming(0);
             Cs2Area->status &= ~CDB_STAT_PERI;
             // doCDReport(Cs2Area->status);
             break;
