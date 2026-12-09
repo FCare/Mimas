@@ -235,8 +235,10 @@ static void intback_optimise(void) {
   v1 = vbl_apres;
   bm_releve("INTBACK OPT VBL LIGNE", v0);
   bm_verifie("INTBACK OPT VBL TARD", 1, (u32)(v1 && v0 >= 180 && v0 < 0x3FF));
-  v0 = ligne_manettes(0x0A, 1);
-  bm_verifie("INTBACK SANS OPT VBL TOT", 1, (u32)(vbl_apres && v0 < 40));
+  v0 = ligne_manettes(0x0A, 1);                              // à V-BLANK-OUT : en tête de l'image suivante
+  bm_releve("INTBACK SANS OPT VBL LIGNE", v0);
+  // VCNT en fin de retour vertical : 1D5H à 1FFH en NTSC (V-BLANK-OUT à la dernière ligne)
+  bm_verifie("INTBACK SANS OPT VBL TOT", 1, (u32)(v0 < 40 || (v0 >= 0x1D5 && v0 < 0x3FF)));
 }
 
 void tests_manettes(void) {

@@ -565,6 +565,18 @@ encore la manette que la simulation lui présente (ports lus F0H, aucun périph�
   SNDON) à 1080 (INTBACK, état seul). Les durées sont marquées `~` (Kronos varie d'un ou deux cycles).
 Conformes : SETSMEM et sa relecture, RESENAB/RESDISA (bit RESD), OREG31 de SETSMEM, SNDON, SNDOFF, INTBACK.
 
+## SMPC : moment de la collecte des manettes (9 décembre, Jissen Mahjong)
+
+Référence : le SMPC du cœur MiSTer piloté comme un jeu (`modele/smpc_mister/jeu.sh`). Avec optimisation
+du temps de collecte (IREG1 bit 1 = 0), après une première collecte la suivante finit 18 lignes avant
+V-BLANK-IN, y compris quand l'INTBACK est lancé pendant le retour vertical (pour l'image suivante) :
+Kronos conforme (`INTBACK OPT ...`). Sans optimisation, un INTBACK des périphériques lancé moins de
+300 µs avant V-BLANK-IN attend V-BLANK-OUT (ST-169) : Kronos conforme depuis ce jour (il lançait la
+collecte, que V-BLANK-IN abandonnait). Écart restant, toléré par les vérifications : Kronos rend les
+données des manettes au moment même où la collecte commence (V-BLANK-OUT : VCNT 1FFH), MiSTer six lignes
+plus tard (interruption à la ligne 10) ; SF reste à 1 chez MiSTer quelques lignes après l'interruption.
+Après l'arrêt (IREG0 C0H) écrit une fois les données rendues, SR reste C0H (MiSTer, Mednafen) : conforme.
+
 ## Reprise de `modernisation` (b6fd2a833) : NBG calculés ligne par ligne (6 décembre)
 
 Le rendu Vulkan calcule maintenant les NBG ligne par ligne sur le GPU (fil « Passer au rendu Vulkan

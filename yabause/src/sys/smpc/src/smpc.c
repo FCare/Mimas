@@ -760,7 +760,8 @@ void SmpcExec(s32 t) {
 
 
 void SmpcINTBACKEnd(void) {
-  if ((SmpcRegs->COMREG == 0x10) && ((SmpcRegs->SF != 0) || (SmpcInternalVars->timing>0))) {
+  // collecte attendue à V-BLANK-OUT (intback_wait_for_vblankout = 1) : rien à abandonner
+  if ((SmpcRegs->COMREG == 0x10) && intback_wait_for_vblankout != 1 && ((SmpcRegs->SF != 0) || (SmpcInternalVars->timing>0))) {
       SMPCLOG("Intback Abort %d\n", SmpcInternalVars->timing);
       SmpcRegs->SF = 0; //End command without interrupt - not enough time
       SmpcInternalVars->timing = -1;
@@ -903,7 +904,10 @@ static void SmpcSetTiming(void) {
                //In case of Vblank - wait for Vblankout
                if (SmpcAttenteOptimisee()) {
                }
-               else if (yabsys.LineCount >= yabsys.VBlankLineCount) {
+               // ST-169 (collecte non optimisée) : un INTBACK lancé moins de 300 µs avant V-BLANK-IN (5 lignes)
+               // ou pendant le retour vertical commence la collecte à V-BLANK-OUT ; avant, Kronos la lançait et
+               // V-BLANK-IN l'abandonnait (SmpcINTBACKEnd)
+               else if (yabsys.LineCount >= yabsys.VBlankLineCount - 5) {
                  SMPCLOG("Peripheral only - wait for vblankout\n");
                  SmpcInternalVars->timing = 0;
                  intback_wait_for_vblankout = 1;
@@ -1010,6 +1014,7 @@ void FASTCALL SmpcWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
       case 0x1F:
          if ((val & 0x1F) == 0x10)
             SmpcInternalVars->firstPeri = 0;   // nouvel INTBACK : la collecte précédente est abandonnée
+         if (intback_wait_for_vblankout >= 2) intback_wait_for_vblankout = 0;   // nouvelle commande : collecte optimisée en attente abandonnée
          SmpcSetTiming();
          return;
       case 0x63:
