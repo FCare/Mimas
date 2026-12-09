@@ -1149,6 +1149,105 @@ static void changement(void) {
   bm_verifie("IST FIN DE TRACE EFFACEE ENSUITE", 0, (REG32(0x25FE00A4) >> 13) & 1);
 }
 
+// Listes sans limite de longueur (manuel VDP1 corrigé 3.1 et 4.6) : le VDP1 suit la liste jusqu'à la
+// commande de fin, quel que soit le nombre de commandes ; une liste sans commande de fin atteignable
+// tourne jusqu'à ce qu'un tracé ou un changement de tampon l'interrompe, et CEF reste à 0. MiSTer
+// (VDP1.sv, CMDS_END) et Mednafen (vdp1.cpp, DoDrawing) n'ont pas de plafond non plus. Les commandes
+// sont rangées à partir de 40000H, hors des textures et des tables (et hors de ce que relit trace.c).
+#define LISTE_LOIN 0x40000
+static void saut_loin(void) {
+  volatile u16 *c = commande(0x1000 | 0x4000);   // JP = 101B : saut, table sautée (3.2, 7.1)
+  c[LINK] = LISTE_LOIN / 8;
+  n_cmd = LISTE_LOIN / 32;
+}
+static void listes_sans_fin(void) {
+  int i;
+  u16 a, b;
+  volatile u16 *c;
+  // (dans la section « VDP1 CHANGEMENT ET ARRET » : une section de plus renumérote toutes les suivantes
+  // dans les références enregistrées)
+
+  // 3000 commandes de tracé (au-delà des 2048 où Kronos s'arrêtait) : 2999 carrés de 2 points, puis un
+  // carré sur la sonde ; la commande de fin est lue (CEF = 1) et le carré est tracé
+  bm_ref("VDP1 4.6");
+  carre(RVB(0, 0, 0));
+  n_cmd = 0;
+  decoupe_systeme(319, 223);
+  decoupe_utilisateur(0, 0, 319, 223);
+  coordonnees_locales(0, 0);
+  saut_loin();
+  for (i = 0; i < 2999; i++) {
+    int x = 10 + (i % 150) * 2, y = 150 + (i / 150) * 2;
+    rectangle(ECD | SPD, RVB(i & 31, 4, 4), x, y, x + 1, y + 1);
+  }
+  rectangle(ECD | SPD, RVB(7, 21, 3), 90, 90, 110, 110);
+  commande(FIN);
+  PTMR = 1;
+  for (i = 0; i < 4000000; i++) if (EDSR & 2) break;
+  bm_verifie("CEF APRES 3000 COMMANDES", 1, (u32)((EDSR >> 1) & 1));
+  bm_verifie("3000 COMMANDES TRACEES", RVB(7, 21, 3), sonde());
+  bm_verifie("CARRE 2999 TRACE", RVB(2998 & 31, 4, 4),
+             REG16(TAMPON + ((150 + (2998 / 150) * 2) * 512 + 10 + (2998 % 150) * 2) * 2));
+  PTMR = 0;
+
+  // liste qui boucle sur une commande de tracé (saut vers elle-même) : pas de commande de fin, CEF
+  // reste à 0 ; le carré qui suit n'est jamais atteint
+  carre(RVB(0, 0, 0));
+  n_cmd = 0;
+  decoupe_systeme(319, 223);
+  decoupe_utilisateur(0, 0, 319, 223);
+  coordonnees_locales(0, 0);
+  saut_loin();
+  c = rectangle(ECD | SPD, RVB(31, 31, 0), 200, 20, 201, 21);
+  c[CTRL] |= 0x1000;                              // JP = 001B : saut vers CMDLINK
+  c[LINK] = LISTE_LOIN / 8;
+  rectangle(ECD | SPD, RVB(1, 30, 1), 90, 90, 110, 110);
+  commande(FIN);
+  PTMR = 1;
+  attente_vblank();
+  attente_vblank();
+  attente_vblank();
+  bm_verifie("BOUCLE DE TRACE SANS CEF", 0, (u32)((EDSR >> 1) & 1));
+  bm_verifie("BOUCLE DE TRACE SANS SUITE", 1, (u32)(sonde() != RVB(1, 30, 1)));
+  bm_ref("VDP1 4.8");
+  a = COPR;
+  bm_verifie("COPR DANS BOUCLE DE TRACE", LISTE_LOIN / 8, a);
+  // un nouveau tracé (PTMR = 1, 4.3) repart du début de la VRAM : la boucle est abandonnée
+  bm_ref("VDP1 4.3");
+  carre(RVB(9, 9, 27));
+  bm_verifie("TRACE APRES UNE BOUCLE", RVB(9, 9, 27), sonde());
+  bm_verifie("CEF APRES UNE BOUCLE", 1, (u32)((EDSR >> 1) & 1));
+
+  // deux tables sautées qui se renvoient l'une à l'autre : rien n'est tracé, le VDP1 ne fait que lire
+  // des tables, CEF reste à 0 ; au changement de tampon BEF prend CEF, donc 0 (4.6)
+  bm_ref("VDP1 4.6");
+  n_cmd = 0;
+  saut_loin();
+  c = commande(0x5000);                           // JP = 101B : saut, table sautée
+  c[LINK] = (LISTE_LOIN + 32) / 8;
+  c = commande(0x5000);
+  c[LINK] = LISTE_LOIN / 8;
+  PTMR = 1;
+  attente_vblank();
+  attente_vblank();
+  bm_verifie("BOUCLE DE SAUTS SANS CEF", 0, (u32)((EDSR >> 1) & 1));
+  bm_ref("VDP1 4.8");
+  a = COPR;
+  b = (u16)(a == LISTE_LOIN / 8 || a == (LISTE_LOIN + 32) / 8);
+  bm_verifie("COPR DANS BOUCLE DE SAUTS", 1, b);
+  bm_ref("VDP1 4.6");
+  fbcr(3);
+  bm_verifie("BEF APRES BOUCLE DE SAUTS", 0, EDSR & 1);
+  bm_ref("VDP1 4.3");
+  carre(RVB(27, 9, 9));
+  bm_verifie("TRACE APRES BOUCLE SAUTS", RVB(27, 9, 9), sonde());
+  PTMR = 0;
+  fbcr(3);
+  fbcr(3);
+  REG16(VRAM1 + LISTE_LOIN) = FIN;
+  REG16(VRAM1 + LISTE_LOIN + 32) = FIN;
+}
+
 void tests_vdp1(void) {
   // Mise en place : TV normale, mode manuel avec un changement de tampon (4.2), puis le
   // tampon de tracé ne bouge plus.
@@ -1172,6 +1271,7 @@ void tests_vdp1(void) {
   limites();
   tickets();
   changement();
+  listes_sans_fin();
 
   bm_section("VDP1 FIN DE TRACE");
   bm_ref("VDP1 4.6");
