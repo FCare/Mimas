@@ -71,7 +71,7 @@ static const char *smpcfilename = NULL;
 
 // #define SMPCLOG printf
 /* KRONOS_SMPC_LOG=1 : commandes, écritures des registres et déroulement des INTBACK sur la sortie d'erreur
-   (image, ligne). Les lectures ne sont pas traçées (SMPCLOG_LECT). */
+   (image, ligne). KRONOS_SMPC_LOG=2 : aussi les lectures (SMPCLOG_LECT). */
 #include <stdarg.h>
 #include <stdio.h>
 static int smpc_log_actif = -1;
