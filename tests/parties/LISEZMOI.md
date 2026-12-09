@@ -73,6 +73,10 @@ Antiques MSX Collection Ultra Pack (Japon), cadre jaune descendu ligne à ligne 
 manette. Le film est un sprite VDP1 dont le SH-2 réécrit la texture pendant le tracé : déchiré (bande de
 l'image suivante en haut) tant qu'un accès du processeur n'arrêtait pas le tracé (vdp1.c,
 `Vdp1AccesProcesseur`). Images 1311 à 1337 : vol au-dessus des montagnes, à comparer à Mednafen.
+`burning-rangers` (programmée, 9 décembre 2026, demande de Francois) : allumage, film, puis Start et A
+en alternance jusqu'à l'entraînement (images 12000 et 15000 en jeu) ; le jeu boucle sa liste du VDP1 par un
+saut vers l'adresse 0 (`CmdListInLoop`, vdp1.c). Attendus pris avant le retrait du plafond de 2048
+commandes (4cda44a8a).
 Elles seront remplacées par de vraies parties.
 
 **Attention** : un KSS de départ dépend du format de sauvegarde. Si une section change de version
