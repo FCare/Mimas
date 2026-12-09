@@ -45,15 +45,30 @@ def lire(chemin):
 
 
 def lire_ppm(chemin):
+    """(largeur, hauteur, points) d'un PPM binaire ; ValueError s'il est vide ou tronqué (un fichier
+    vide faisait tourner la lecture de l'en-tête sans fin : 9 décembre 2026)."""
     d = open(chemin, "rb").read()
     champs, pos = [], 0
     while len(champs) < 4:
         fin = pos
-        while d[fin:fin + 1] not in (b" ", b"\n"):
+        while fin < len(d) and d[fin:fin + 1] not in (b" ", b"\n"):
             fin += 1
+        if fin >= len(d):
+            raise ValueError("PPM vide ou tronqué : %s (%d octets)" % (chemin, len(d)))
         champs.append(d[pos:fin])
         pos = fin + 1
-    return int(champs[1]), int(champs[2]), d[pos:]
+    l, h = int(champs[1]), int(champs[2])
+    if len(d) - pos < 3 * l * h:
+        raise ValueError("PPM tronqué : %s" % chemin)
+    return l, h, d[pos:]
+
+
+def ppm_valide(chemin):
+    try:
+        lire_ppm(chemin)
+        return True
+    except (OSError, ValueError):
+        return False
 
 
 _empreintes = {}
@@ -73,10 +88,13 @@ def lance_modele(prog, etat, sortie):
     # cache commun à toutes les copies du dépôt (les clés sont des empreintes de contenu)
     cache = os.environ.get("BANC_CACHE") or os.path.expanduser("~/.cache/kronos-banc-attendus")
     ppm, txt = os.path.join(cache, cle + ".ppm"), os.path.join(cache, cle + ".txt")
-    if os.path.exists(ppm) and os.path.exists(txt):
+    # une entrée vide ou tronquée (écriture interrompue) est refaite, jamais reprise
+    if os.path.exists(ppm) and os.path.exists(txt) and ppm_valide(ppm):
         shutil.copyfile(ppm, sortie)
         return 0, open(txt).read(), ""
     m = subprocess.run([prog, etat, sortie], capture_output=True, text=True)
+    if m.returncode == 0 and not ppm_valide(sortie):
+        return 1, m.stdout, "le modèle n'a pas écrit d'image complète (%s)" % sortie
     if m.returncode == 0:
         os.makedirs(cache, exist_ok=True)
         tmp = "%s.%d" % (ppm, os.getpid())
@@ -89,7 +107,15 @@ def lance_modele(prog, etat, sortie):
 
 
 def comparer_une_scene(prefixe, modele, n):
-    """Compare une scène capturée à son attendu ; rend son dictionnaire de résultat."""
+    """Compare une scène capturée à son attendu ; rend son dictionnaire de résultat. Une image illisible
+    (vide, tronquée) donne un écart avec sa raison, sans arrêter le rapport."""
+    try:
+        return _comparer_une_scene(prefixe, modele, n)
+    except ValueError as e:
+        return dict(n=n, nom="scène %d" % n, ref="", aux="", provisoire=False, ecarts=-1, detail=str(e))
+
+
+def _comparer_une_scene(prefixe, modele, n):
     import os
     import subprocess
     base = "%s.scene-%d" % (prefixe, n)
