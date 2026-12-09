@@ -121,6 +121,87 @@ void SH2KronosDelaySlotExecNoFetch(SH2_struct * sh, u32 addr, u32 op)
    sh->isDelayed = 0;
 }
 
+/* Registres lus par chaque instruction, pour l'attente d'une lecture mémoire (sh2int_kronos.h,
+   manuel de programmation SH-1/SH-2, 7.5). Zéro pour une lecture mémoire et pour MAC. */
+u32 sh2LoadUse[0x10000];
+
+static u32 loadUseOf(u32 op)
+{
+   const u32 n = (op >> 8) & 15, m = (op >> 4) & 15;
+   const u32 N = 1u << n, M = 1u << m, R0 = 1u, R15 = 1u << 15;
+   const u32 SR = 1u << SH2LU_SR, GBR = 1u << SH2LU_GBR, VBR = 1u << SH2LU_VBR, PR = 1u << SH2LU_PR;
+   switch (op >> 12) {
+   case 0x0:
+      switch (op & 0xF) {
+      case 0x2: return m == 0 ? SR : m == 1 ? GBR : m == 2 ? VBR : 0;        /* STC SR/GBR/VBR,Rn */
+      case 0x3: return (m == 0 || m == 2) ? N : 0;                           /* BSRF, BRAF */
+      case 0x4: case 0x5: case 0x6: return N | M | R0;                       /* MOV Rm,@(R0,Rn) */
+      case 0x7: return N | M;                                                /* MUL.L */
+      case 0x9: return (op & 0xFF) == 0x29 ? SR : 0;                         /* MOVT */
+      case 0xA: return m == 2 ? PR : 0;                                      /* STS PR,Rn */
+      case 0xB: return op == 0x000B ? PR : op == 0x002B ? R15 : 0;           /* RTS, RTE */
+      case 0xC: case 0xD: case 0xE: return 0;                                /* MOV @(R0,Rm),Rn : lecture */
+      case 0xF: return 0;                                                    /* MAC.L */
+      default: return 0;
+      }
+   case 0x1: return N | M;                                                   /* MOV.L Rm,@(disp,Rn) */
+   case 0x2: return N | M;                                                   /* écritures, DIV0S, TST, AND... MULS.W */
+   case 0x3:
+      switch (op & 0xF) {
+      case 0x4: case 0xA: case 0xE: return N | M | SR;                       /* DIV1, SUBC, ADDC */
+      default: return N | M;
+      }
+   case 0x4:
+      switch (op & 0xFF) {
+      case 0x24: case 0x25: return N | SR;                                   /* ROTCL, ROTCR */
+      case 0x02: case 0x12: return N;                                        /* STS.L MACH/MACL,@-Rn */
+      case 0x22: return N | PR;                                              /* STS.L PR,@-Rn */
+      case 0x03: return N | SR;                                              /* STC.L SR,@-Rn */
+      case 0x13: return N | GBR;
+      case 0x23: return N | VBR;
+      case 0x06: case 0x16: case 0x26: case 0x07: case 0x17: case 0x27: return 0;   /* LDS.L / LDC.L : lectures */
+      default:
+         if ((op & 0xF) == 0xF) return 0;                                    /* MAC.W */
+         return N;                                                           /* décalages, DT, CMP/PZ/PL, LDS/LDC Rm, JSR, JMP, TAS */
+      }
+   case 0x5: return 0;                                                       /* MOV.L @(disp,Rm),Rn : lecture */
+   case 0x6:
+      switch (op & 0xF) {
+      case 0x0: case 0x1: case 0x2: case 0x4: case 0x5: case 0x6: return 0;  /* lectures */
+      case 0xA: return M | SR;                                               /* NEGC */
+      default: return M;
+      }
+   case 0x7: return N;                                                       /* ADD #imm,Rn */
+   case 0x8:
+      switch (n) {
+      case 0x0: case 0x1: return R0 | M;                                     /* MOV.B/W R0,@(disp,Rn) */
+      case 0x4: case 0x5: return 0;                                          /* lectures */
+      case 0x8: return R0;                                                   /* CMP/EQ #imm,R0 */
+      case 0x9: case 0xB: case 0xD: case 0xF: return SR;                     /* BT, BF, BT/S, BF/S */
+      default: return 0;
+      }
+   case 0x9: return 0;                                                       /* MOV.W @(disp,PC),Rn : lecture */
+   case 0xA: case 0xB: return 0;                                             /* BRA, BSR */
+   case 0xC:
+      switch (n) {
+      case 0x0: case 0x1: case 0x2: return R0 | GBR;                         /* MOV R0,@(disp,GBR) */
+      case 0x3: return R15 | SR | VBR;                                       /* TRAPA */
+      case 0x4: case 0x5: case 0x6: return 0;                                /* lectures */
+      case 0x7: return 0;                                                    /* MOVA */
+      case 0x8: case 0x9: case 0xA: case 0xB: return R0;                     /* TST, AND, XOR, OR #imm,R0 */
+      default: return R0 | GBR;                                              /* TST.B, AND.B, XOR.B, OR.B @(R0,GBR) */
+      }
+   case 0xD: return 0;                                                       /* MOV.L @(disp,PC),Rn : lecture */
+   default: return 0;                                                        /* MOV #imm,Rn, codes illégaux */
+   }
+}
+
+void SH2LoadUseInit(void)
+{
+   u32 op;
+   for (op = 0; op < 0x10000; op++) sh2LoadUse[op] = loadUseOf(op);
+}
+
 static void SH2next(SH2_struct * sh)
 {
    sh->doNotInterrupt = 1;
@@ -837,6 +918,7 @@ static void SH2ldcmgbr(SH2_struct * sh, u32 m)
    sh->regs.R[m] += 4;
    sh->regs.PC += 2;
    sh->cycles += 3;
+   SH2_LOAD_USE(sh, SH2LU_GBR);
    SH2next(sh);
 }
 
@@ -849,6 +931,7 @@ static void SH2ldcmsr(SH2_struct * sh, u32 m)
    sh->regs.R[m] += 4;
    sh->regs.PC += 2;
    sh->cycles += 3;
+   SH2_LOAD_USE(sh, SH2LU_SR);
    SH2next(sh);
    SH2EvaluateInterrupt(sh);
 }
@@ -862,6 +945,7 @@ static void SH2ldcmvbr(SH2_struct * sh, u32 m)
    sh->regs.R[m] += 4;
    sh->regs.PC += 2;
    sh->cycles += 3;
+   SH2_LOAD_USE(sh, SH2LU_VBR);
    SH2next(sh);
 }
 
@@ -949,6 +1033,7 @@ static void SH2ldsmpr(SH2_struct * sh, u32 m)
    sh->regs.R[m] += 4;
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, SH2LU_PR);
    SH2next(sh);
 }
 
@@ -1162,6 +1247,7 @@ static void SH2movbl(SH2_struct * sh, u32 n, u32 m)
    sh->regs.R[n] = (s32)(s8)SH2MappedMemoryReadByte(sh, sh->regs.R[m]);
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1172,6 +1258,7 @@ static void SH2movbl0(SH2_struct * sh, u32 n, u32 m)
    sh->regs.R[n] = (s32)(s8)SH2MappedMemoryReadByte(sh, sh->regs.R[m] + sh->regs.R[0]);
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1182,6 +1269,7 @@ static void SH2movbl4(SH2_struct * sh, u32 m, u32 disp)
    sh->regs.R[0] = (s32)(s8)SH2MappedMemoryReadByte(sh, sh->regs.R[m] + disp);
    sh->regs.PC+=2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, 0);
 }
 
 
@@ -1192,6 +1280,7 @@ static void SH2movblg(SH2_struct * sh, u32 disp)
    sh->regs.R[0] = (s32)(s8)SH2MappedMemoryReadByte(sh, sh->regs.GBR + disp);
    sh->regs.PC+=2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, 0);
 }
 
 
@@ -1215,6 +1304,7 @@ static void SH2movbp(SH2_struct * sh, u32 n, u32 m)
      sh->regs.R[m] += 1;
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1276,6 +1366,7 @@ static void SH2movli(SH2_struct * sh, u32 n, u32 disp)
    sh->regs.R[n] = SH2MappedMemoryReadLong(sh, ((sh->regs.PC + 4) & 0xFFFFFFFC) + (disp << 2));
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1286,6 +1377,7 @@ static void SH2movll(SH2_struct * sh, u32 n, u32 m)
    sh->regs.R[n] = SH2MappedMemoryReadLong(sh, sh->regs.R[m]);
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1296,6 +1388,7 @@ static void SH2movll0(SH2_struct * sh, u32 n, u32 m)
    sh->regs.R[n] = SH2MappedMemoryReadLong(sh, sh->regs.R[m] + sh->regs.R[0]);
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1306,6 +1399,7 @@ static void SH2movll4(SH2_struct * sh, u32 n, u32 m, u32 disp)
    sh->regs.R[n] = SH2MappedMemoryReadLong(sh, sh->regs.R[m] + (disp << 2));
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1316,6 +1410,7 @@ static void SH2movllg(SH2_struct * sh, u32 disp)
    sh->regs.R[0] = SH2MappedMemoryReadLong(sh, sh->regs.GBR + (disp << 2));
    sh->regs.PC+=2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, 0);
 }
 
 
@@ -1338,6 +1433,7 @@ static void SH2movlp(SH2_struct * sh, u32 n, u32 m)
    if (n != m) sh->regs.R[m] += 4;
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1399,6 +1495,7 @@ static void SH2movwi(SH2_struct * sh, u32 n, u32 disp)
    sh->regs.R[n] = (s32)(s16)SH2MappedMemoryReadWord(sh, sh->regs.PC + (disp<<1) + 4);
    sh->regs.PC+=2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1409,6 +1506,7 @@ static void SH2movwl(SH2_struct * sh, u32 n, u32 m)
    sh->regs.R[n] = (s32)(s16)SH2MappedMemoryReadWord(sh, sh->regs.R[m]);
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1419,6 +1517,7 @@ static void SH2movwl0(SH2_struct * sh, u32 n, u32 m)
    sh->regs.R[n] = (s32)(s16)SH2MappedMemoryReadWord(sh, sh->regs.R[m]+sh->regs.R[0]);
    sh->regs.PC+=2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1429,6 +1528,7 @@ static void SH2movwl4(SH2_struct * sh, u32 m, u32 disp)
    sh->regs.R[0] = (s32)(s16)SH2MappedMemoryReadWord(sh, sh->regs.R[m]+(disp<<1));
    sh->regs.PC+=2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, 0);
 }
 
 
@@ -1439,6 +1539,7 @@ static void SH2movwlg(SH2_struct * sh, u32 disp)
    sh->regs.R[0] = (s32)(s16)SH2MappedMemoryReadWord(sh, sh->regs.GBR+(disp<<1));
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, 0);
 }
 
 
@@ -1462,6 +1563,7 @@ static void SH2movwp(SH2_struct * sh, u32 n, u32 m)
       sh->regs.R[m] += 2;
    sh->regs.PC += 2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
 }
 
 
@@ -1960,6 +2062,7 @@ static void SH2stsmach(SH2_struct * sh, u32 n)
    sh->regs.R[n]=sh->regs.MACH;
    sh->regs.PC+=2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
    SH2next(sh);
 }
 
@@ -1970,6 +2073,7 @@ static void SH2stsmacl(SH2_struct * sh, u32 n)
    sh->regs.R[n]=sh->regs.MACL;
    sh->regs.PC+=2;
    sh->cycles++;
+   SH2_LOAD_USE(sh, n);
    SH2next(sh);
 }
 

@@ -9,15 +9,25 @@
 # L'emplacement 0 est l'ancien ~/.cache/kronos-campagne.lock : les scripts qui font encore
 # « flock ~/.cache/kronos-campagne.lock » occupent donc l'emplacement 0 et le total reste borné.
 #
-# Partage entre fils (règle de Francois) : un fil peut prendre les N emplacements si personne
-# d'autre n'en veut ; quand plusieurs fils attendent, chaque emplacement libéré va au fil
-# qui en tient le moins (à égalité, à celui qui attend depuis le plus longtemps) : tourniquet.
+# Quota par projet (consigne de Francois, 8 décembre 2026) : un projet ne tient jamais plus de Q
+# emplacements à la fois, même s'il en reste de libres. Projet = KRONOS_PROJET, sinon le dépôt git
+# (nom du dossier qui contient le .git commun : tous les worktrees d'un dépôt sont le même projet)
+# du dossier courant, sinon du script appelant, sinon d'un fichier de la commande, sinon le nom du
+# dossier courant. Un fil qui lance kronos depuis un dossier hors git exporte KRONOS_PROJET. Quotas dans QUOTAS ci-dessous (versionnés),
+# KRONOS_QUOTA pour essayer une autre valeur. Le total reste borné par N.
+#
+# Partage (règle de Francois) : quand plusieurs demandes attendent, chaque emplacement libéré va
+# au projet qui en tient le moins, puis, dans ce projet, au fil qui en tient le moins (à égalité,
+# à celui qui attend depuis le plus longtemps) : tourniquet. Un projet à son quota (ou un fil à son
+# plafond KRONOS_MAX_FIL, facultatif) ne bloque pas les autres.
 # Un fil = KRONOS_FIL, sinon le worktree git du dossier courant, sinon le dossier courant.
 # Rien n'est préempté : un kronos en cours garde son emplacement jusqu'à la fin.
+# --tout ignore quotas et plafonds (mesure machine calme : il attend que tout soit libre).
 #
 # Chaque commande tourne dans un scope systemd plafonné en mémoire (un kronos emballé a déjà
 # pris 58 Go et fait planter la machine) : au-delà de KRONOS_MEM, seul ce kronos est tué.
-# Réglages : KRONOS_EMPLACEMENTS (défaut 16), KRONOS_MEM (défaut 6G), KRONOS_FIL.
+# Réglages : KRONOS_EMPLACEMENTS (défaut 16), KRONOS_MEM (défaut 6G), KRONOS_FIL, KRONOS_PROJET,
+# KRONOS_QUOTA, KRONOS_MAX_FIL.
 #
 # Ne pas réécrire ce fichier en place pendant qu'une instance attend (bash relit le script) :
 # écrire un fichier neuf puis mv.
@@ -30,33 +40,72 @@ D="$HOME/.cache"
 A="$D/kronos-campagne.attente"
 mkdir -p "$A"
 FIL=${KRONOS_FIL:-$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)}
+# Quotas par projet : « <projet> <emplacements> », le premier qui correspond (motif du shell).
+QUOTAS="
+kronos-claude 4
+* 2
+"
+depot_de() {  # <dossier> -> nom du dépôt git (dossier qui contient le .git commun)
+  local c; c=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && basename "$(dirname "$c")"
+}
+projet() {
+  local a
+  # 1. dossier courant ; 2. script appelant (un script du dépôt lancé depuis un dossier hors git) ;
+  # 3. fichiers de la commande (kronos-run d'un worktree) ; 4. nom du dossier courant.
+  depot_de . && return
+  while IFS= read -r -d '' a; do [ -f "$a" ] && depot_de "$(dirname "$a")" && return; done < /proc/$PPID/cmdline 2>/dev/null
+  for a in "$@"; do [ -f "$a" ] && depot_de "$(dirname "$a")" && return; done
+  basename "$(pwd -P)"
+}
+PROJET=${KRONOS_PROJET:-$(projet "$@")}
+quota() {  # <projet> -> quota
+  local motif q
+  while read -r motif q; do
+    [ -z "$motif" ] && continue
+    # shellcheck disable=SC2053
+    [[ "$1" == $motif ]] && { echo "$q"; return; }
+  done <<< "$QUOTAS"
+  echo "$N"
+}
+QP=${KRONOS_QUOTA:-$(quota "$PROJET")}
+MAXF=${KRONOS_MAX_FIL:-}
 fichier() { [ "$1" -eq 0 ] && echo "$D/kronos-campagne.lock" || echo "$D/kronos-campagne.$1.lock"; }
 
-# Compte des emplacements occupés par fil (d'après les noms notés dans <lock>.qui).
-declare -A TENUS
+# Compte des emplacements occupés par fil et par projet (d'après <lock>.qui : fil, puis projet).
+declare -A TENUS PTENUS
 compte() {
-  local i f q
-  TENUS=()
+  local i f q p
+  TENUS=(); PTENUS=()
   for i in $(seq 0 $((N-1))); do
     f=$(fichier "$i")
     flock -n "$f" true 2>/dev/null && continue
-    q=$(cat "$f.qui" 2>/dev/null) || continue
+    { read -r q; read -r p || p=""; } < "$f.qui" 2>/dev/null || continue
+    # .qui d'une ancienne version (fil seul) : projet inconnu ; un indice vide est refusé par bash
+    [ -n "$q" ] || q="?"; [ -n "$p" ] || p="?"
     TENUS[$q]=$(( ${TENUS[$q]:-0} + 1 ))
+    PTENUS[$p]=$(( ${PTENUS[$p]:-0} + 1 ))
   done
 }
+# Vrai si (projet, fil) peut prendre un emplacement de plus.
+admis() {  # <fil> <projet> <quota> <plafond du fil>
+  set -- "${1:-?}" "${2:-?}" "${3:-$N}" "${4:-}"
+  [ "${PTENUS[$2]:-0}" -lt "$3" ] && { [ -z "$4" ] || [ "${TENUS[$1]:-0}" -lt "$4" ]; }
+}
 
-# Vrai si un autre fil en attente passe avant nous : un --tout (le plus ancien s'il y en a
-# plusieurs), sinon celui qui tient moins d'emplacements, ou autant mais attend depuis plus longtemps.
+# Vrai si une autre demande en attente passe avant nous : un --tout (le plus ancien s'il y en a
+# plusieurs), sinon une demande admise dont le projet tient moins d'emplacements, ou autant et dont
+# le fil en tient moins, ou autant et qui attend depuis plus longtemps.
 cede() {
-  local moi_n w pid t fil n tout
+  local moi_n moi_p w pid t fil n tout proj qw maxw np
   compte
-  moi_n=${TENUS[$FIL]:-0}
+  moi_n=${TENUS[$FIL]:-0}; moi_p=${PTENUS[$PROJET]:-0}
   for w in "$A"/*; do
     [ -f "$w" ] || continue
     pid=${w##*/}
     [ "$pid" = "$$" ] && continue
     kill -0 "$pid" 2>/dev/null || { rm -f "$w"; continue; }
-    { read -r t; read -r fil; read -r tout || tout=0; } < "$w" 2>/dev/null || continue
+    { read -r t; read -r fil; read -r tout || tout=0; read -r proj || proj=""; read -r qw || qw=$N; read -r maxw || maxw=""; } < "$w" 2>/dev/null || continue
+    [ -n "$fil" ] || fil="?"; [ -n "$proj" ] || proj="?"   # attente d'une ancienne version
     if [ "${tout:-0}" = 1 ]; then
       [ $TOUT -eq 0 ] && return 0
       [ "$t" -lt "$DEBUT" ] && return 0
@@ -64,14 +113,17 @@ cede() {
     fi
     [ $TOUT -eq 1 ] && continue
     [ "$fil" = "$FIL" ] && continue
-    n=${TENUS[$fil]:-0}
+    admis "$fil" "$proj" "${qw:-$N}" "$maxw" || continue   # à son quota : ne prendrait rien
+    n=${TENUS[$fil]:-0}; np=${PTENUS[$proj]:-0}
+    [ "$np" -lt "$moi_p" ] && return 0
+    [ "$np" -gt "$moi_p" ] && continue
     if [ "$n" -lt "$moi_n" ] || { [ "$n" -eq "$moi_n" ] && [ "$t" -lt "$DEBUT" ]; }; then return 0; fi
   done
   return 1
 }
 
 DEBUT=$(date +%s%N)
-printf '%s\n%s\n%s\n' "$DEBUT" "$FIL" "$TOUT" > "$A/$$"
+printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$DEBUT" "$FIL" "$TOUT" "$PROJET" "$QP" "$MAXF" > "$A/$$"
 trap 'rm -f "$A/$$"' EXIT
 attente=0
 
@@ -87,7 +139,7 @@ if [ $TOUT -eq 1 ]; then
         [ -n "${FD[$i]:-}" ] && continue
         f=$(fichier "$i")
         exec {fd}>>"$f"
-        if flock -n $fd; then FD[$i]=$fd; PRIS=$((PRIS+1)); echo "$FIL" > "$f.qui"; else exec {fd}>&-; fi
+        if flock -n $fd; then FD[$i]=$fd; PRIS=$((PRIS+1)); printf '%s\n%s\n' "$FIL" "$PROJET" > "$f.qui"; else exec {fd}>&-; fi
       done
     fi
     exec 8>&-
@@ -100,12 +152,12 @@ fi
 while :; do
   exec 8>>"$D/kronos-campagne.choix.lock"
   flock 8     # choix sérialisé, pour que les comptes restent justes
-  if ! cede; then
+  if ! cede && admis "$FIL" "$PROJET" "$QP" "$MAXF"; then
     for i in $(seq 0 $((N-1))); do
       f=$(fichier "$i")
       exec 9>>"$f"
       if flock -n 9; then
-        echo "$FIL" > "$f.qui"
+        printf '%s\n%s\n' "$FIL" "$PROJET" > "$f.qui"
         rm -f "$A/$$"; trap - EXIT
         exec 8>&-
         [ $attente -eq 1 ] && echo "kronos-verrou : emplacement $i obtenu" >&2
@@ -116,6 +168,6 @@ while :; do
     done
   fi
   exec 8>&-
-  [ $attente -eq 0 ] && { echo "kronos-verrou : pas d'emplacement pour l'instant, j'attends" >&2; attente=1; }
+  [ $attente -eq 0 ] && { echo "kronos-verrou : pas d'emplacement pour l'instant (projet $PROJET : ${PTENUS[$PROJET]:-0} sur $QP), j'attends" >&2; attente=1; }
   sleep 1
 done

@@ -86,6 +86,137 @@ static void it_minuterie0(void) {
   bm_verifie("IT MINUTERIE 0 T0C 60 LIGNE 58", 58, (t0_ligne + 1 >= 58 && t0_ligne <= 59) ? 58 : t0_ligne);   // T0C - 2, comme T0 A LA LIGNE n   // à une ligne près, comme T0 A LA LIGNE n
 }
 
+// DMA lancé par un facteur (ST-097 2.4, exemple du niveau 0 à V-Blank-IN) : « After DMA has ended, DMA
+// is activated each time the start factor set in step 5) occurs ». DxEN reste donc à 1 et le DMA repart à
+// chaque V-Blank-IN, sans rien récrire, jusqu'à ce que le programme remette DxEN à 0 (SCU de MiSTer et
+// Mednafen pareil). World Heroes Perfect règle ainsi une seule fois l'envoi de sa liste VDP1.
+// Niveau 0, 16 octets de la RAM haute vers la VRAM du VDP2, adresses non mises à jour (D0MD = 0) ;
+// la source change entre deux V-Blank-IN : la VRAM doit suivre, puis plus rien une fois D0EN à 0.
+static void dma_facteur_repete(volatile u32 *src) {
+  volatile u32 *dst = (volatile u32 *)0x25E72000;
+  u32 i, fins = 0, suit = 0, arret;
+  for (i = 0; i < 4; i++) { src[i] = 0x11110000u + i; dst[i] = 0; }
+  DMA(0, 0x00) = (u32)src; DMA(0, 0x04) = (u32)dst; DMA(0, 0x08) = 16;
+  DMA(0, 0x0C) = 0x101;
+  DMA(0, 0x14) = 0;                           // facteur 0 : V-Blank-IN, ni RUP ni WUP
+  attente_vblank();                           // partir juste après un V-Blank-IN
+  IST = ~0x800u;
+  DMA(0, 0x10) = 0x100;                       // validation seule
+  for (i = 1; i <= 3; i++) {
+    fins += dma_attend(0);                    // fin du DMA de ce V-Blank-IN
+    IST = ~0x800u;
+    suit += dst[0] == 0x11110000u * i;
+    src[0] = 0x11110000u * (i + 1);           // le suivant doit recopier la nouvelle valeur
+    attente_vblank();
+  }
+  DMA(0, 0x10) = 0;
+  attente_vblank(); attente_vblank();
+  arret = dst[0] == 0x11110000u * 4 || dst[0] == 0x11110000u * 3;   // au plus celui en cours, puis rien
+  src[0] = 0x55555555u;
+  attente_vblank(); attente_vblank();
+  arret = arret && dst[0] != 0x55555555u;
+  IST = ~0x800u;
+  bm_verifie("DMA 0 V-BLANK-IN TROIS FINS", 3, fins);
+  bm_verifie("DMA 0 V-BLANK-IN RECOPIE CHAQUE IMAGE", 3, suit);
+  bm_verifie("DMA 0 ARRETE PAR D0EN A 0", 1, arret);
+}
+
+
+// Prise de l'interruption de fin de DMA (SH7604 5.4 : une interruption est acceptée à la fin de
+// l'instruction en cours ; ST-097 : fin du niveau 0 = IST bit 11, niveau 5, vecteur 4BH). Le niveau 0
+// envoie 256 octets de la RAM haute (zone sans cache) vers la VRAM du VDP2 ; douze instructions plus
+// loin, le processeur écrit sur le bus B, ce qui l'arrête jusqu'à la fin du DMA (la SCU tient le bus C).
+// Cache allumé, la suite est d'abord passée une fois sans DMA pour être dans le cache (sinon la lecture
+// d'une instruction attend déjà le bus et l'interruption tombe juste après le départ).
+// L'interruption doit tomber dans les quelques instructions qui suivent cette écriture : le gestionnaire
+// relève le PC empilé. Kronos la prenait au début de sa tranche suivante, jusqu'à 128 cycles plus tard :
+// le portage de Wipeout (libyaul) se figeait, la fin du DMA de la liste VDP1 tombant au milieu d'une
+// lecture-écriture non protégée faite une centaine de cycles après la fin réelle.
+static volatile u32 it_dma_pc;
+void dma_it_suite(volatile u32 *d0en, volatile u32 *busb);
+extern char dma_it_apres[] __asm__("_dma_it_apres");
+extern char dma_it_fin[] __asm__("_dma_it_fin");
+void gest_dma_pc(void);
+__asm__(
+  ".text\n"
+  ".balign 4\n"
+  ".global _gest_dma_pc\n"
+  "_gest_dma_pc:\n"
+  "  mov.l r0,@-r15\n"
+  "  mov.l r1,@-r15\n"
+  "  mov.l @(8,r15),r0\n"      // PC empilé par l'interruption
+  "  mov.l 1f,r1\n"
+  "  mov.l r0,@r1\n"
+  "  mov.l 2f,r1\n"
+  "  mov.l 3f,r0\n"
+  "  mov.l r0,@r1\n"           // IMS : une interruption prise le remet à BFFFH, on le récrit
+  "  mov.l @r15+,r1\n"
+  "  mov.l @r15+,r0\n"
+  "  rte\n"
+  "  nop\n"
+  ".balign 4\n"
+  "1: .long _it_dma_pc\n"
+  "2: .long 0x25FE00A0\n"
+  "3: .long 0x0000B7FF\n"
+  ".balign 4\n"
+  ".global _dma_it_suite\n"
+  "_dma_it_suite:\n"
+  "  mov.w 4f,r0\n"
+  "  mov.l r0,@r4\n"           // D0EN = 101H : départ
+  "  nop\n nop\n nop\n nop\n nop\n nop\n nop\n nop\n nop\n nop\n nop\n nop\n"
+  "  mov.l r0,@r5\n"           // bus B : attend la fin du DMA
+  ".global _dma_it_apres\n"
+  "_dma_it_apres:\n"
+  ".rept 96\n nop\n.endr\n"
+  ".global _dma_it_fin\n"
+  "_dma_it_fin:\n"
+  "  rts\n"
+  "  nop\n"
+  "4: .word 0x0101\n"
+  ".balign 4\n");
+static void __attribute__((interrupt_handler)) gest_dma_autre(void) { IMS = 0xB7FF; }
+static void it_fin_dma(volatile u32 *src) {
+  volatile u32 *vbr;
+  u32 anc[14], sr, i;
+  s32 n;
+  __asm__ volatile("stc vbr,%0" : "=r"(vbr));
+  __asm__ volatile("stc sr,%0" : "=r"(sr));
+  bm_ref("SH7604 5.4 / SCU ST-097 IT");
+  // une interruption déjà présentée pendant que le SR la masquait part la première quand il baisse
+  // (comme it_minuterie0) : vecteurs 40H à 4DH vers un gestionnaire qui récrit IMS, puis une attente
+  for (i = 0; i < 14; i++) { anc[i] = vbr[0x40 + i]; vbr[0x40 + i] = (u32)gest_dma_autre; }
+  vbr[0x4B] = (u32)gest_dma_pc;
+  it_dma_pc = 0;
+  for (i = 0; i < 64; i++) src[i] = 0xD11A0000u | i;
+  IST = ~0x800u;
+  DMA(0, 0x00) = 0x20000000u | (u32)src; DMA(0, 0x04) = 0x25E73000; DMA(0, 0x08) = 256;
+  DMA(0, 0x0C) = 0x101; DMA(0, 0x14) = 7;
+  IMS = 0xB7FF;                                   // seule la fin du niveau 0
+  __asm__ volatile("ldc %0,sr" : : "r"(sr & ~0xF0u));
+  {
+    // cache allumé (le banc tourne cache éteint), vidé d'abord ; un premier passage sans DMA met la
+    // suite dans le cache : seule l'écriture sur le bus B attend
+    static volatile u32 leurre[2];
+    REG8(0xFFFFFE92) = 0x10; REG8(0xFFFFFE92) = 0x01;
+    dma_it_suite(&leurre[0], &leurre[1]);
+  }
+  for (i = 0; i < 2000; i++) __asm__ volatile("nop");
+  dma_it_suite(&DMA(0, 0x10), (volatile u32 *)0x25E73400);
+  for (i = 0; i < 2000; i++) __asm__ volatile("nop");
+  REG8(0xFFFFFE92) = 0x00; REG8(0xFFFFFE92) = 0x10;   // cache éteint et vidé, comme avant
+  __asm__ volatile("ldc %0,sr" : : "r"(sr | 0xF0u));
+  DMA(0, 0x10) = 0;
+  IMS = 0xBFFF;                                   // dma_scu remet ensuite son masque
+  for (i = 0; i < 14; i++) vbr[0x40 + i] = anc[i];
+  __asm__ volatile("ldc %0,sr" : : "r"(sr));
+  IST = ~0x800u;
+  n = it_dma_pc ? (s32)(it_dma_pc - (u32)dma_it_apres) / 2 : -1;   // instructions faites après l'écriture
+  bm_releve("IT FIN DMA 0 INSTRUCTIONS APRES", (u32)n);
+  bm_verifie("IT FIN DMA 0 PRISE", 1, it_dma_pc != 0);
+  bm_verifie("IT FIN DMA 0 TOUT DE SUITE", 1, n >= 0 && n <= 4);
+  (void)dma_it_fin;
+}
+
 static void dma_scu(void) {
   volatile u32 *src = (volatile u32 *)0x060F0000;
   volatile u32 *tab = (volatile u32 *)0x060F1000;
@@ -126,6 +257,8 @@ static void dma_scu(void) {
   for (i = 0; i < 8; i++) ok += REG32(0x25E71100 + i * 4) == src[32 + i];
   bm_verifie("DMA 2 INDIRECT DEUX BLOCS", 24, ok);
   DMA(2, 0x10) = 0;
+  dma_facteur_repete(src);
+  it_fin_dma(src);
   IST = ~0xE00u;
   IMS = ims;
 }

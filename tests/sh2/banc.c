@@ -252,6 +252,42 @@ typedef struct {
   int first_log_n, first_min, first_max;
 } Result;
 
+/* Attente d'une lecture mémoire (manuel de programmation SH-1/SH-2, 7.5 et table 7.2) : la
+   donnée n'arrive dans le registre qu'à l'étage WB, et l'instruction qui suit immédiatement et
+   lit ce registre attend un état. ref_load_dest : registre général chargé par une lecture
+   (MOV.B/W/L de la mémoire, adresses PC et GBR comprises, et STS MACH/MACL,Rn), -1 sinon.
+   ref_reads : l'instruction lit-elle Rd ? Seules les instructions que le banc place après le
+   code testé sont décodées (ADD #imm,Rn, NOP) ; le décodage complet est celui de Kronos
+   (sh2LoadUse, sh2_opcodes.c), vérifié par les jeux et par MiSTer (outils/temps-sh7604/scu,
+   prog_charge.S). */
+static int ref_load_dest(uint16_t op) {
+  const int n = (op >> 8) & 15;
+  switch (op >> 12) {
+    case 0x0: if ((op & 0xF) >= 0xC && (op & 0xF) <= 0xE) return n;            /* MOV @(R0,Rm),Rn */
+              if ((op & 0xEF) == 0x0A) return n;                                 /* STS MACH/MACL,Rn */
+              return -1;
+    case 0x5: case 0x9: case 0xD: return n;                                    /* @(disp,Rm), @(disp,PC) */
+    case 0x6: return ((op & 0xF) <= 2 || ((op & 0xF) >= 4 && (op & 0xF) <= 6)) ? n : -1;
+    case 0x8: return (n == 4 || n == 5) ? 0 : -1;                              /* MOV @(disp,Rm),R0 */
+    case 0xC: return (n >= 4 && n <= 6) ? 0 : -1;                              /* MOV @(disp,GBR),R0 */
+    default: return -1;
+  }
+}
+static int ref_reads(uint16_t op, int d) {
+  if ((op >> 12) == 0x7) return ((op >> 8) & 15) == d;                         /* ADD #imm,Rn */
+  return 0;                                                                    /* NOP */
+}
+
+static int ref_delayed(uint16_t op) {   /* branchement à case de retard : la case est exécutée dans le même pas */
+  switch (op >> 12) {
+    case 0xA: case 0xB: return 1;                                              /* BRA, BSR */
+    case 0x8: return ((op >> 8) & 0xF) == 0xD || ((op >> 8) & 0xF) == 0xF;     /* BT/S, BF/S */
+    case 0x0: return (op & 0xFF) == 0x03 || (op & 0xFF) == 0x23 || op == 0x000B || op == 0x002B;   /* BSRF, BRAF, RTS, RTE */
+    case 0x4: return (op & 0xFF) == 0x0B || (op & 0xFF) == 0x2B;               /* JSR, JMP */
+    default: return 0;
+  }
+}
+
 static void run_ref(const Case *t, Result *res) {
   Sh2Ref c;
   int steps = 0, cmin = 0, cmax = 0;
@@ -267,8 +303,10 @@ static void run_ref(const Case *t, Result *res) {
   /* Une instruction qui retient les interruptions est indivisible de la suivante : le
      processeur ne peut pas s'arrêter entre les deux, l'interpréteur testé non plus. */
   do {
+    const uint16_t op0 = tm_fetch(c.g.pc), op = ref_delayed(op0) ? tm_fetch(c.g.pc + 2) : op0;
     sh2ref_step(&c);
     if (c.cycles_min < 0 || cmin < 0) cmin = cmax = -1; else { cmin += c.cycles_min; cmax += c.cycles_max; }
+    if (cmin >= 0 && c.event == SH2REF_EV_NONE && ref_load_dest(op) >= 0 && ref_reads(tm_fetch(c.g.pc), ref_load_dest(op))) { cmin++; cmax++; }
     if (c.ambiguous) res->ambiguous = 1;
     if (c.event != SH2REF_EV_NONE) res->event = c.event;
     if (steps == 0 && c.int_inhibit && c.event == SH2REF_EV_NONE) {
@@ -829,7 +867,7 @@ int main(int argc, char **argv) {
     printf("(%d sortes d'écart)\n", print_all_groups(0));
     printf("\n== Cas que le manuel ne tranche pas (MAC.L avec S = 1 et MACH hors 48 bits), non comptés comme écarts ==\n");
     printf("(%d sortes de différence)\n", print_all_groups(1));
-    printf("\n== Écarts de cycles (%d groupes ; référence = colonne « State » du manuel, sans contention) ==\n", n_cgroups);
+    printf("\n== Écarts de cycles (%d groupes ; référence = colonne « State » du manuel, plus l'attente d'une lecture (7.5), sans contention de bus) ==\n", n_cgroups);
     for (i = 0; i < n_cgroups;) {
       int j = i;
       long total = 0;

@@ -933,6 +933,25 @@ cartouche : le jeu n'est pas dans `db.c` et n'en exige pas (Mednafen : mémoire 
 La partie F9 de Francois partait d'un état déjà bloqué ; la campagne a `akumajou-demarrage`
 (allumage jusqu'à la saisie du nom, 6000 images).
 
+Die Hard Trilogy (8 décembre 2026, branche `die-hard`) : restait sur l'écran « SEGA ». Le maître
+démarre l'esclave (SSHOFF, attente, SSHON), puis, dans son traitement du VBLANK-OUT, attend un MINIT
+tant que le drapeau « esclave occupé » (2027C6F4H) est levé ; l'esclave, au démarrage, baisse ce
+drapeau et s'endort sans écrire MINIT. Si le VBLANK-OUT tombe entre SSHON et la fin du démarrage de
+l'esclave (fenêtre d'environ 8000 cycles), le maître attend pour toujours. L'endroit de SSHON dans
+l'image dépend d'une boucle de remplissage du chargeur (C non optimisé, variables dans la pile,
+4 x 128 Ko de VRAM du VDP2) : 16,5 cycles par tour dans Kronos, 18,2 sur le SH7604 de MiSTer simulé
+(`outils/temps-sh7604/scu/prog_memset.S`), 18 dans Mednafen. Il manquait l'attente d'une lecture
+mémoire (manuel de programmation SH-1/SH-2, 7.5) : l'instruction qui suit une lecture et lit le
+registre chargé attend un cycle. Ajoutée dans l'interpréteur et le dynarec (`sh2LoadUse`,
+`sh2int_kronos.h`), avec les essais MiSTer `prog_charge.S` : pas d'attente quand l'instruction
+suivante est elle-même une lecture mémoire (MiSTer et Mednafen d'accord contre la lettre du manuel),
+une écriture qui prend le registre attend (manuel et MiSTer). Le banc SH-2 compte l'attente dans sa
+référence. Mednafen ne passe ce jeu qu'en cache d'instructions complet (sa base `db.cpp` : « Fixes
+game hang »), même course. Partie `die-hard-demarrage` (allumage jusqu'à l'écran titre, sans
+cartouche : Mednafen note que le jeu plante avec une extension de RAM). Toutes les durées des jeux
+changent : attendus de campagne réacceptés. Non modélisé : le conflit IF/MA reste compté à un
+demi-cycle par lecture en cache (MiSTer : moins quand des instructions sans accès suivent).
+
 ## Aquazone, image corrompue au démarrage (branche `aquazone`, 8 décembre 2026)
 
 Écran de chargement et écran titre d'Aquazone - Desktop Life (Japon) : moitié basse de l'image en
@@ -1365,6 +1384,82 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   repliée à la taille de la VRAM), comme l'oracle (`lire_bitmap`) et Mednafen (banque sans accès :
   point à 0). Oracle et Vulkan identiques sur les 860 images de la partie (399 en écart avant).
 - Partie `tests/parties/konami-antiques-menu` ; les dix autres parties restent identiques.
+
+## DMA de la SCU relancé à chaque facteur : World Heroes Perfect (branche `world-heroes`, 8 décembre 2026)
+
+Écran de sélection de World Heroes Perfect (Japon) sans aucun personnage. Le jeu règle une seule fois,
+au démarrage, un DMA de niveau 0 (RAM haute 06004178H vers la VRAM du VDP1, 11000H octets, départ à
+VBLANK-IN, D0EN = 100H) qui recopie sa liste de commandes VDP1 à chaque image. Kronos remettait DxEN
+à 0 après le premier départ (`ScuChekIntrruptDMA`, `scu.c`) : la liste restait celle du démarrage
+(découpes et coordonnée locale, puis des zéros). Le manuel est clair (ST-097 2.4 : « After DMA has
+ended, DMA is activated each time the start factor ... occurs ») et la SCU de MiSTer (`DEN[i].EN`
+jamais remis à 0) comme Mednafen (`d.Enable` gardé) font de même : DxEN reste à 1. L'oracle rendait
+la même image que Vulkan (pas un défaut du rendu) ; Mednafen montrait les portraits.
+Partie `tests/parties/world-heroes-selection` (allumage, A, A, écran de sélection) ; banc matériel :
+3 vérifications « DMA 0 V-BLANK-IN » (trois fins, recopie à chaque image, arrêt par D0EN à 0).
+Vu en passant, non corrigé : `Vdp1DrawCommands` s'arrête à 2048 commandes par tracé
+(`CMD_QUEUE_SIZE`), sans fin de liste ni CEF ; le manuel ne fixe aucune limite. À FAIRE.
+
+## Déchirement de l'intro de YU-NO : arrêt du tracé du VDP1 par les accès du processeur (branche `yuno-dechirement`, 8 décembre 2026, fusionnée)
+
+Film de l'intro de YU-NO (Japon) déchiré : une bande de l'image suivante en haut. Émulation, pas
+Vulkan. Le film est un sprite VDP1 320 x 224 (texture 16 bits en 2D5C0H) précédé d'un fond plein
+écran (sprite 8 x 1 agrandi) ; le SH-2 réécrit la texture pendant le tracé. Kronos ne retirait que
+1 à 4 cycles au VDP1 par écriture : le sprite du film partait vers la ligne 60, texture déjà en
+partie réécrite. Manuel VDP1 corrigé (2.2) : le contrôleur système passe avant le tracé, qui attend ;
+MiSTer : DRAW_WAIT tant que CPU_VRAM_BUSY ; Mednafen applique YU-NO dans sa liste
+VDP1RWDRAWSLOWDOWN (« Reduces FMV tearing »).
+
+- `Vdp1AccesProcesseur` (vdp1.c) : arrêt de 25/22 cycles par écriture en VRAM/tampon, 41/44 par
+  lecture, borné par l'écart avec l'accès précédent. PROVISOIRE : durées de Mednafen.
+- Tracé exact : une écriture pendant le tracé de la dernière commande ne clôt plus le lot pour elle
+  (`vk1x_vram_lue(..., en_cours)`) : le VDP1 lit la texture au fil du tracé.
+- Sauvegarde d'état VDP1 version 6. Partie `tests/parties/yuno-intro` (F9 de Francois) : images
+  identiques à celles de Mednafen sur le vol au-dessus des montagnes.
+- Campagne : image et son identiques pour 7 parties ; NiGHTS et Virtual Hydlide décalent une
+  animation ; Die Hard : bas du film de l'intro à jour plus tôt (même mécanisme). Banc matériel :
+  aucun écart VDP1.
+
+## Vérification en commun et quota de kronos-verrou (8-9 décembre 2026, branche `verif-commune`)
+
+- Quota par projet dans `kronos-verrou` (4 places pour tous les fils de Kronos, 2 par autre projet),
+  installé dans `~/.local/bin` le 8 décembre au soir ; rapport du banc matériel limité à 2 processus
+  dans le verrou (il prenait tous les cœurs).
+- Résultats gardés par empreinte des binaires (campagne et banc matériel), binaires canoniques par
+  état des sources, file de fusion `outils/fusionner.sh` : `docs/modernisation/VERIFICATION.md`.
+- Essais : deux parties, 3 min 30 puis 2 s reprises du cache ; banc NTSC et PAL, 9 min 24 puis
+  0,2 s ; logique de la file (regroupement, dichotomie) sur un dépôt factice. La toute première passe
+  du banc dans une copie diffère de la référence (`BUP PERSISTANCE : PREMIER LANCEMENT`), déjà avant :
+  la file fait une passe d'amorçage.
+
+## Interruption prise à l'instruction suivante : gel du portage de Wipeout (branche `wipeout-gel-dma`, 9 décembre 2026)
+
+Le portage Saturn de Wipeout (libyaul) se figeait vers l'écran titre (image 751) : `_vdp1_sync_put`
+attendait `VDP1_FLAG_LIST_XFERRED` sans fin. Le DMA SCU niveau 0 de la liste VDP1 (96 octets vers
+la VRAM du VDP1) finissait bien et son interruption était prise ; mais Kronos, en mode quantum (par
+défaut), ne prenait une interruption présente qu'au début de la tranche suivante du SH-2 : ici une
+centaine de cycles après la fin du DMA, alors que le maître était déjà dans
+`vdp1_sync_interval_set`, au milieu d'une lecture-écriture non protégée du mot de `_state.vdp1`
+(libyaul) : le gestionnaire posait le drapeau, le programme le réécrivait aussitôt avec l'ancienne
+valeur. Sur la console, le maître est arrêté sur le bus jusqu'à la fin du DMA et l'interruption est
+acceptée à la fin de l'instruction en cours (SH7604, 5.4) : bien avant cette écriture. Le mode exact
+ne se figeait pas.
+
+- `SH2_INTERRUPTION_EN_COURS` (sh2int.c, boucles de l'interpréteur et d'ExecSave) et la boucle du
+  recompilateur (sh2dyn.c, avant la lecture du PC, sans lien vers le gestionnaire) : une interruption
+  devenue présente pendant la tranche du processeur est prise à la frontière d'instruction suivante
+  (sauf après une instruction qui l'interdit). `SH2EvaluateInterrupt` fait sortir le code natif.
+  Mode exact inchangé (la fenêtre est déjà finie par `SH2ExactBreak`).
+- Partie `tests/parties/wipeout-gel-dma` (3000 images ; disque hors des archives,
+  `~/workspace/WipeoutSaturn/build-gel`). Banc matériel : « IT FIN DMA 0 TOUT DE SUITE » (PC empilé au
+  plus 4 instructions après l'écriture sur le bus B qui attend la fin du DMA).
+- Campagne : l'état de toutes les parties diverge (instant des interruptions), attendus réacceptés.
+  Écrans (`tests/parties/comparer.py`, nouveau) : identiques pour Aquazone, Konami Antiques, Rayman,
+  World Heroes ; décalés de quelques images ailleurs (VF2 : même combat de démonstration, coups
+  décalés ; Sega Rally : même course, 3 centièmes d'écart ; Guardian Heroes, Daytona, Hydlide pareil).
+  Banc SH-2 inchangé (interpréteur et recompilateur). Banc matériel : seuls écarts instables connus
+  (CDOFF DUREE, D COMMANDES SAUTEES, taille du fichier du disque de test).
+- La lecture-écriture non protégée reste un défaut latent de libyaul (signalé pour le portage).
 
 ## VDP1 : plus de plafond de 2048 commandes par tracé (9 décembre 2026, branche `vdp1-sans-plafond`)
 
