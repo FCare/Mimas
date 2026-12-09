@@ -1522,5 +1522,8 @@ ne se figeait pas.
   nouvelle section et la taille du disque) et PAL (trois durées SMPC/SCSP sensibles à l'instant,
   `ECARTS.md`). Parties visées seulement (règle du 9 décembre, 8 h 30) : `die-hard-demarrage` (écran
   titre atteint, animation décalée) et `wipeout-gel-dma` (plus de gel, mêmes écrans finaux), attendus
-  réacceptés. Les autres parties divergent forcément dès l'image 1 (sections MSH2/SSH2 en version 4)
-  et attendent leur réacceptation.
+  réacceptés. Puis, sur accord de Francois, toutes les parties réacceptées (elles divergent dès
+  l'image 1 : sections MSH2/SSH2 en version 4). Écrans (`tests/parties/comparer.py`) : identiques
+  pour Aquazone, Konami Antiques, Rayman ; ailleurs mêmes scènes décalées de quelques images
+  (VF2 : même combat, 47"06 au lieu de 47"10 ; Sega Rally : 0'50"50 au lieu de 0'50"53 ; NiGHTS,
+  Burning Rangers, Hydlide pareil).
