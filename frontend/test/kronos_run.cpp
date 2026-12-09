@@ -102,6 +102,8 @@ void usage(const char* argv0) {
                "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
                "          [--stv-bios <stvbios.zip>]   ST-V : --disc est le zip du jeu (romset MAME)\n"
                "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--quiet] [--pace] [--reset-at N]\n"
+               "          [--reset-option clé=valeur]  option changée juste avant --reset-at (cartouche reprise au reset)\n"
+               "          [--save-dir D]       dossier des sauvegardes (défaut : dossier temporaire effacé à la fin)\n"
                "          [--fps-from N]       mesure : images par seconde de l'image N à la fin (moyenne, pire et\n"
                "                               meilleure fenêtre d'une seconde), sur la sortie d'erreur\n"
                "          [--readback]         mesure : relit l'image (read_rgb) après chaque image valide\n"
@@ -140,6 +142,8 @@ int main(int argc, char** argv) {
   unsigned frames = 600, shot_every = 0, tap_start = 0;
   bool quiet = false, son = false;
   unsigned reset_at = 0;  // --reset-at N : redémarre la machine à l'image N
+  std::vector<std::pair<std::string, std::string>> reset_options;   // --reset-option : posées juste avant
+  std::string save_dir;   // --save-dir : sauvegardes gardées hors du dossier temporaire
   unsigned fps_from = 0;  // --fps-from N : chronométrage de l'image N à la fin
   bool readback = false;  // --readback : relecture de chaque image (coût de la synchronisation GPU)
   bool pace = false;  // --pace : 60 images par seconde (comme un frontal), pour mesurer le processeur consommé au rythme réel
@@ -224,6 +228,12 @@ int main(int argc, char** argv) {
     else if (a == "--state-trace-from") state_trace_from = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--state-info") state_info = next();
     else if (a == "--reset-at") reset_at = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--reset-option") {
+      const std::string kv = next();
+      const auto eq = kv.find('=');
+      if (eq != std::string::npos) reset_options.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
+    }
+    else if (a == "--save-dir") save_dir = next();
     else if (a == "--option") {
       const std::string kv = next();
       const auto eq = kv.find('=');
@@ -311,7 +321,7 @@ int main(int argc, char** argv) {
       }
       if (fen_wav_actif) fen_wav.write(s, n);
     });
-    host.set_directories(tmp.string(), tmp.string());
+    host.set_directories(tmp.string(), save_dir.empty() ? tmp.string() : save_dir);
     for (unsigned p = 0; p < 12; ++p)
       if (manette[p] != ~0u) host.set_port_device(p, manette[p]);
     for (const auto& [k, v] : options) host.set_option(k, v);
@@ -404,7 +414,10 @@ int main(int argc, char** argv) {
         std::printf("sauvegarde d'état %s à l'image %u\n", ok ? "chargée" : "REFUSÉE", f);
         if (!ok) return 4;
       }
-      if (reset_at && f == reset_at) host.reset();
+      if (reset_at && f == reset_at) {
+        for (const auto& [k, v] : reset_options) host.set_option(k, v);
+        host.reset();
+      }
       host.run_frame();
       if (host.shutdown_requested()) {   // le cœur demande l'arrêt (opcodes invalides répétés)
         std::fprintf(stderr, "erreur : le cœur a demandé l'arrêt à l'image %u (opcodes invalides, KRONOS_ARRET_OPCODE)\n", f);

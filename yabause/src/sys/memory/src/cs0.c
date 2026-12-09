@@ -1517,8 +1517,17 @@ void CartFlush(void){
 
 //////////////////////////////////////////////////////////////////////////////
 
-void CartDeInit(void)
+/* Retire la cartouche. Normalement la RAM de sauvegarde est toujours écrite ; pour une
+   réinitialisation (CartRelease), elle ne l'est que si le jeu l'a modifiée depuis la dernière
+   écriture, pour ne pas écraser un fichier remplacé à la main entre-temps. */
+static void CartFree(int reload)
 {
+   if (CartridgeArea && reload && CartridgeArea->bupram && CartBupSize(CartridgeArea->carttype) != 0)
+   {
+      YabAutoSaveFlushChanged(&cart_autosave, CartridgeArea->bupram, CartBupSize(CartridgeArea->carttype), 1, CartridgeArea->filename);
+      T1MemoryDeInit(CartridgeArea->bupram);
+      CartridgeArea->bupram = NULL;
+   }
    if (CartridgeArea)
    {
       if (CartridgeArea->carttype == CART_PAR)
@@ -1580,6 +1589,18 @@ void CartDeInit(void)
    }
    CartridgeArea = NULL;
    YabAutoSaveFree(&cart_autosave);
+}
+
+void CartDeInit(void)
+{
+   CartFree(0);
+}
+
+// Réinitialisation : la cartouche est retirée (RAM de sauvegarde écrite seulement si le jeu
+// l'a modifiée) ; CartInit la rebranche ensuite, avec le type et le fichier choisis.
+void CartRelease(void)
+{
+   CartFree(1);
 }
 
 //////////////////////////////////////////////////////////////////////////////

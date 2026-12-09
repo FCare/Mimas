@@ -665,6 +665,37 @@ void YabAutoSaveBackups(void)
   CartAutoSave();
 }
 
+// Réinitialisation demandée par l'interface : mémoire interne et cartouche reprises comme au
+// lancement (cartouche choisie dans les options, ou imposée par le jeu ; sauvegardes relues
+// depuis leurs fichiers). En deux temps, parce que les chemins des fichiers peuvent changer
+// (cartouche partagée ou non) : YabauseReleaseBackups écrit et libère avec les anciens, puis
+// YabauseReloadBackups relit avec les nouveaux. Saturn seulement : rien ne change en ST-V.
+void YabauseReleaseBackups(void)
+{
+   if (yabsys.isSTV) return;
+   BackupRelease();
+   CartRelease();
+}
+
+int YabauseReloadBackups(yabauseinit_struct *init)
+{
+   if (yabsys.isSTV) return 0;
+   if (BackupInit(init->buppath, init->extend_backup) != 0)
+   {
+      YabSetError(YAB_ERR_CANNOTINIT, _("Backup Ram"));
+      return -1;
+   }
+   if (init->auto_cart != 0)
+      DBLookup(&init->carttype, &init->cartpath, init->supportdir);
+   if (CartInit(init->cartpath, init->carttype) != 0)
+   {
+      YabSetError(YAB_ERR_CANNOTINIT, _("Cartridge"));
+      return -1;
+   }
+   MappedMemoryInit();   // la zone CS0 et la RAM de sauvegarde pointent sur les nouvelles mémoires
+   return 0;
+}
+
 //////////////////////////////////////////////////////////////////////////////
 
 void YabauseDeInit(void) {

@@ -426,6 +426,7 @@ extern "C" {
   void BackupFlush();
   void BackupDeinit();
   void BackupAutoSave(void);
+  void BackupRelease(void);
 
   /* Écriture automatique d'une mémoire de sauvegarde (mémoire interne, cartouche) : appelée à
      intervalle régulier entre deux images, elle écrit le fichier quand le contenu a changé depuis
@@ -441,6 +442,7 @@ extern "C" {
   } YabAutoSave;
   void YabAutoSaveCheck(YabAutoSave *s, u8 *mem, u32 size, int type, const char *filename);
   void YabAutoSaveFree(YabAutoSave *s);
+  void YabAutoSaveFlushChanged(YabAutoSave *s, u8 *mem, u32 size, int type, const char *filename);
   int T123SaveAtomic(void *mem, u32 size, int type, const char *filename);
 
 #ifdef __cplusplus

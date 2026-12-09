@@ -155,6 +155,14 @@ struct App {
     return false;
   }
 
+  // Réinitialiser : le cœur rebranche la cartouche des réglages et relit les sauvegardes.
+  void reset_game() {
+    if (!host || !host->game_loaded()) return;
+    fin_enregistrement();
+    for (const auto& [k, v] : cartridge_options()) host->set_option(k, v);
+    host->reset();
+  }
+
   void stop_game() {
     fin_enregistrement();
     if (host && host->game_loaded()) host->unload_game();
@@ -506,7 +514,7 @@ struct App {
     const bool running = host && host->game_loaded();
     if (ImGui::BeginMenu("Émulation")) {
       if (ImGui::MenuItem("Pause", "Espace", &paused, running)) {}
-      if (ImGui::MenuItem("Réinitialiser", "Ctrl+R", false, running)) fin_enregistrement(), host->reset();
+      if (ImGui::MenuItem("Réinitialiser", "Ctrl+R", false, running)) reset_game();
       if (ImGui::MenuItem("Arrêter", nullptr, false, running)) {
         stop_game();
         update_title();
@@ -590,12 +598,9 @@ struct App {
     if (settings.cartridge.find("backup") != std::string::npos &&
         ImGui::Checkbox("Une seule cartouche pour tous les jeux (sinon, une par jeu)", &settings.shared_cartridge))
       settings.save();
-    ImGui::TextDisabled("Prise en compte au prochain lancement d'un disque. Les jeux qui exigent\n"
-                        "une extension RAM ou une cartouche ROM la reçoivent d'office.");
-    if (cartridge_changed() && ImGui::Button("Relancer le jeu avec cette cartouche")) {
-      const std::string path = game_path;   // start_game vide game_path
-      start_game(path);
-    }
+    ImGui::TextDisabled("Prise en compte à la prochaine réinitialisation (Ctrl+R) ou au prochain lancement.\n"
+                        "Les jeux qui exigent une extension RAM ou une cartouche ROM la reçoivent d'office.");
+    if (cartridge_changed() && ImGui::Button("Réinitialiser avec cette cartouche")) reset_game();
     const std::string saves = (fs::path(kronos::Settings::config_dir()) / "kronos" / "saturn").string();
     ImGui::TextWrapped("Sauvegardes (mémoire interne et cartouches, écrites dès que le jeu sauvegarde) : %s", saves.c_str());
     if (ImGui::Button("Ouvrir le dossier des sauvegardes")) {
@@ -704,7 +709,7 @@ struct App {
         else if (e.key.key == SDLK_SPACE && host) paused = !paused;
         else if (ctrl && e.key.key == SDLK_O) open_dialog(1);
         else if (ctrl && e.key.key == SDLK_Q) quit = true;
-        else if (ctrl && e.key.key == SDLK_R && host) fin_enregistrement(), host->reset();
+        else if (ctrl && e.key.key == SDLK_R && host) reset_game();
         else if (e.key.key == SDLK_F9) enregistre ? fin_enregistrement() : debut_enregistrement();
         else if (e.key.key == SDLK_F5) save_state(state_slot);
         else if (e.key.key == SDLK_F7) load_state(state_slot);
