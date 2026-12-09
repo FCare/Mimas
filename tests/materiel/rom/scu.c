@@ -126,6 +126,8 @@ static void dma_facteur_repete(volatile u32 *src) {
 // l'instruction en cours ; ST-097 : fin du niveau 0 = IST bit 11, niveau 5, vecteur 4BH). Le niveau 0
 // envoie 256 octets de la RAM haute (zone sans cache) vers la VRAM du VDP2 ; douze instructions plus
 // loin, le processeur écrit sur le bus B, ce qui l'arrête jusqu'à la fin du DMA (la SCU tient le bus C).
+// Cache allumé, la suite est d'abord passée une fois sans DMA pour être dans le cache (sinon la lecture
+// d'une instruction attend déjà le bus et l'interruption tombe juste après le départ).
 // L'interruption doit tomber dans les quelques instructions qui suivent cette écriture : le gestionnaire
 // relève le PC empilé. Kronos la prenait au début de sa tranche suivante, jusqu'à 128 cycles plus tard :
 // le portage de Wipeout (libyaul) se figeait, la fin du DMA de la liste VDP1 tombant au milieu d'une
@@ -172,14 +174,17 @@ __asm__(
   "  nop\n"
   "4: .word 0x0101\n"
   ".balign 4\n");
+static void __attribute__((interrupt_handler)) gest_dma_autre(void) { IMS = 0xB7FF; }
 static void it_fin_dma(volatile u32 *src) {
   volatile u32 *vbr;
-  u32 anc, sr, i;
+  u32 anc[14], sr, i;
   s32 n;
   __asm__ volatile("stc vbr,%0" : "=r"(vbr));
   __asm__ volatile("stc sr,%0" : "=r"(sr));
   bm_ref("SH7604 5.4 / SCU ST-097 IT");
-  anc = vbr[0x4B];
+  // une interruption déjà présentée pendant que le SR la masquait part la première quand il baisse
+  // (comme it_minuterie0) : vecteurs 40H à 4DH vers un gestionnaire qui récrit IMS, puis une attente
+  for (i = 0; i < 14; i++) { anc[i] = vbr[0x40 + i]; vbr[0x40 + i] = (u32)gest_dma_autre; }
   vbr[0x4B] = (u32)gest_dma_pc;
   it_dma_pc = 0;
   for (i = 0; i < 64; i++) src[i] = 0xD11A0000u | i;
@@ -188,11 +193,21 @@ static void it_fin_dma(volatile u32 *src) {
   DMA(0, 0x0C) = 0x101; DMA(0, 0x14) = 7;
   IMS = 0xB7FF;                                   // seule la fin du niveau 0
   __asm__ volatile("ldc %0,sr" : : "r"(sr & ~0xF0u));
+  {
+    // cache allumé (le banc tourne cache éteint), vidé d'abord ; un premier passage sans DMA met la
+    // suite dans le cache : seule l'écriture sur le bus B attend
+    static volatile u32 leurre[2];
+    REG8(0xFFFFFE92) = 0x10; REG8(0xFFFFFE92) = 0x01;
+    dma_it_suite(&leurre[0], &leurre[1]);
+  }
+  for (i = 0; i < 2000; i++) __asm__ volatile("nop");
   dma_it_suite(&DMA(0, 0x10), (volatile u32 *)0x25E73400);
+  for (i = 0; i < 2000; i++) __asm__ volatile("nop");
+  REG8(0xFFFFFE92) = 0x00; REG8(0xFFFFFE92) = 0x10;   // cache éteint et vidé, comme avant
   __asm__ volatile("ldc %0,sr" : : "r"(sr | 0xF0u));
   DMA(0, 0x10) = 0;
   IMS = 0xBFFF;                                   // dma_scu remet ensuite son masque
-  vbr[0x4B] = anc;
+  for (i = 0; i < 14; i++) vbr[0x40 + i] = anc[i];
   __asm__ volatile("ldc %0,sr" : : "r"(sr));
   IST = ~0x800u;
   n = it_dma_pc ? (s32)(it_dma_pc - (u32)dma_it_apres) / 2 : -1;   // instructions faites après l'écriture
