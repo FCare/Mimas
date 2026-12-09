@@ -1646,6 +1646,16 @@ après le SINIT n° 1, ses quatre effacements demandent encore 1625 cycles d'ins
 2070 cycles après ; le maître écrit les travaux de `slSynch` 2020 cycles après le SINIT n° 1). Même avec
 un esclave infiniment rapide en écriture, la file est écrasée : il faudrait un maître plus lent d'au
 moins 2000 cycles (sur 490 instructions) pour que la console s'en sorte.
+Reprise sur le banc à deux SH7604 de MiSTer (nouveau : `KRONOS_DUMP_PC` relève RAM et registres au
+passage du maître sur une adresse ; `outils/temps-sh7604/scu/lancer_jeu.sh` rejoue ce relevé sur les
+SH7604 et la SCU de MiSTer, avec MINIT/SINIT comme DCC.sv) : depuis l'état de l'image 765 (0606AECCH),
+MiSTer fait exactement comme Kronos (travaux de `slSynch` écrits au cycle 5159, table de l'esclave sur la
+file à partir de 7800, pointeur de l'esclave a8, ac, b0, b4, drapeau levé par chance au cycle 41814) ;
+depuis l'image 766 (0605E8A4H), MiSTer refait le travail 8 sur l'entrée périmée et ne lève plus le
+drapeau, comme Kronos. À partir du même état, Kronos et MiSTer s'accordent : l'écart avec la console est
+donc antérieur (état de la RAM ou des registres déjà différent avant l'image 765 : par exemple ce qui
+place la file et la table au même endroit, ou le chemin qui relance l'esclave après la remise à zéro du
+bloc CD).
 
 ## Jeux qui bouclent sur 00H / 48H / 51H : relevé (9 décembre 2026)
 
