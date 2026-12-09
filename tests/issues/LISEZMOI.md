@@ -27,7 +27,7 @@ problème propre à Windows, son à juger à l'oreille...).
 ```bash
 tests/issues/lister.py                                    # issues ouvertes contre le catalogue
 tests/issues/verifier.py [--parallele 4] [numéro...]      # toutes les vérifications ou quelques-unes
-tests/issues/verifier.py --sortie <dossier> --reanalyser  # refait planches et verdicts sans relancer
+tests/issues/verifier.py --sortie <dossier> --reanalyser  # refait planches et verdicts sans relancer (garde bin/ et les captures)
 KRONOS_BUILD=<build> tests/issues/verifier.py ...         # binaires d'un autre build (défaut build/ du dépôt)
 ```
 

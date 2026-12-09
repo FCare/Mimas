@@ -57,6 +57,7 @@ build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so -
 build/frontend/test-manettes                           # manettes de l'interface (branchement à chaud, correspondance, saisie) sur des manettes virtuelles, sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
 tests/campagne.sh [--accepter] [partie...]            # non-régression par parties rejouées (tests/parties/LISEZMOI.md) : 1 min 30, rapport HTML, code 1 si régression ; F9 dans l'interface pour enregistrer une partie
+tests/issues/verifier.py [numéro...]                 # issues GitHub ouvertes : jeu lancé sans fenêtre dans Kronos et Mednafen, planches et verdicts (tests/issues/LISEZMOI.md, RAPPORT.md)
 KRONOS_WAV=son.wav build/frontend/kronos <disque>     # enregistre la sortie son dans un WAV (aussi avec kronos-run)
 frontend/test/son-wav.sh <sortie hors dépôt> [images] [jeu...]   # WAV du SCSP exact (défaut) et de l'ancien mode horizons sur six jeux, comparaison.txt
 frontend/test/perf.sh <sortie> avant=<binaires> apres=<binaires>   # performance machine calme (prend les 8 emplacements jeu par jeu) ; synthèse : frontend/test/perf_analyse.py <sortie> avant,apres
@@ -90,6 +91,7 @@ make -C yabause/src/libretro
 | `frontend/host` | hôte libretro commun |
 | `frontend/app` | interface autonome (SDL3 + Dear ImGui) |
 | `frontend/test` | `kronos-run` et le script de non-régression |
+| `tests/issues` | issues GitHub ouvertes (lecture seule) : `catalogue.tsv` (273 issues classées), `scenarios.tsv`, `verifier.py`, `RAPPORT.md` |
 | `tests/parties` | parties rejouées de la campagne de non-régression (`tests/campagne.sh`) : `partie.txt`, état de départ, attendus ; voir `LISEZMOI.md` |
 | `tests/materiel` | banc de test matériel : programme Saturn autonome qui vérifie chaque capacité documentée (VDP1, fenêtres et sprites dans le VDP2 pour l'instant) et rend ses verdicts à `kronos-run --banc` ; voir `LISEZMOI.md`, `COUVERTURE.md` (plan) et `ECARTS.md` (écarts de Kronos) |
 | `tests/scu-dsp` | banc du DSP de la SCU (modèle de référence au cycle près, validé contre `DSP.sv` de MiSTer sous Verilator ; Mednafen en second avis), voir son `LISEZMOI.md` |
