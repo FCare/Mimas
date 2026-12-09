@@ -1453,4 +1453,10 @@ ne se figeait pas.
 - Partie `tests/parties/wipeout-gel-dma` (3000 images ; disque hors des archives,
   `~/workspace/WipeoutSaturn/build-gel`). Banc matériel : « IT FIN DMA 0 TOUT DE SUITE » (PC empilé au
   plus 4 instructions après l'écriture sur le bus B qui attend la fin du DMA).
+- Campagne : l'état de toutes les parties diverge (instant des interruptions), attendus réacceptés.
+  Écrans (`tests/parties/comparer.py`, nouveau) : identiques pour Aquazone, Konami Antiques, Rayman,
+  World Heroes ; décalés de quelques images ailleurs (VF2 : même combat de démonstration, coups
+  décalés ; Sega Rally : même course, 3 centièmes d'écart ; Guardian Heroes, Daytona, Hydlide pareil).
+  Banc SH-2 inchangé (interpréteur et recompilateur). Banc matériel : seuls écarts instables connus
+  (CDOFF DUREE, D COMMANDES SAUTEES, taille du fichier du disque de test).
 - La lecture-écriture non protégée reste un défaut latent de libyaul (signalé pour le portage).
