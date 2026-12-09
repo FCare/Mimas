@@ -1453,3 +1453,18 @@ rapport `tests/issues/RAPPORT.md`).
   recherche, les empreintes sont identiques : le rapport n'y est plus pour rien. Course de temps réglée
   en passant (probablement l'attente des lectures du SH-2, 81933c8a8). Partie
   `tests/parties/hyper-3d-pinball-demarrage` pour le garder.
+- **Greatest Nine '97** (fusion 3e2d12d88) : NON RÉSOLU. Le jeu se fige dans sa fonction d'envoi d'une
+  commande au SMPC (060050CCH) : si SF vaut 1, elle tombe dans `bt .` (060050E4H, 89FEH), boucle sans
+  relecture (attente compilée sans `volatile`) dont rien ne la sort. Elle est appelée (SNDOFF) juste après
+  que le gestionnaire de V-BLANK-OUT a écrit RESENAB puis SSHON (il attend SF = 0 entre les deux, pas
+  après) : le programme principal lit SF 390 cycles après l'écriture de SSHON, alors que le SMPC du cœur
+  MiSTer met 126 à 132 cycles du SMPC (31 à 33 µs, environ 900 cycles du SH-2) à baisser SF (le reset
+  de l'esclave est relâché au cycle 108). Sur la console, ces deux événements ne doivent donc pas se
+  suivre ainsi ; dans Kronos ils se suivent parce que le programme principal reprend la main au même
+  moment. À 5d89457e6, une décompression vers la VRAM du VDP2, interruptions masquées, commencée juste
+  après V-BLANK-OUT, dure 3,24 images et finit à la ligne 64 : V-BLANK-IN et V-BLANK-OUT sont alors en
+  attente ensemble ; avec la collecte optimisée du SMPC (ci-dessus) le jeu se fige plus tôt (image 801),
+  au même endroit. Essai sans effet, retiré : attente des créneaux de VRAM en écriture (affichage
+  éteint pendant la décompression). Pistes : la durée réelle de cette décompression (SH-2 et VRAM du
+  VDP2 en cache traversant), la synchronisation du programme principal sur V-BLANK-OUT ; Mednafen
+  instrumenté pour comparer l'ordre SSHON / SNDOFF.
