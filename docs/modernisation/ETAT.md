@@ -1621,6 +1621,13 @@ travail (4 tombe par hasard sur la liaison à l'image 765, plus à la 766) et le
 n'est plus jamais levé. Sur console, l'ordre doit être inverse (le plan 2 écrit avant les travaux de
 `slSynch`), ou le travail 8 ne doit pas être relu : question de chronologie entre les deux SH-2 au
 redémarrage de l'esclave, à départager (banc à deux SH7604 de MiSTer, `outils/temps-sh7604/scu`).
+Chiffres (image 765, cycles) : SINIT n° 1 à 321215, l'esclave prend le travail 8 à 321289, 4 effacements
+de 512 octets en 0606A47CH (3150 cycles, 6,2 cycles par écriture, proche des 5,88 de l'esclave seul sur
+MiSTer), table à partir de 324987 ; le maître écrit les travaux de `slSynch` à 322859 sans attendre
+l'esclave (aucune boucle d'attente entre SINIT n° 2 et `slSynch`). À l'image 766, le maître remet la file
+à zéro ; l'esclave traite d'abord l'entrée de son ancien pointeur (260F05B8H), qui contient un octet de
+table (08090A0BH -> travail 8) : il refait la table et efface encore la file, à chaque image. Ce qui
+départage la console reste à trouver.
 
 ## Jeux qui bouclent sur 00H / 48H / 51H : relevé (9 décembre 2026)
 
