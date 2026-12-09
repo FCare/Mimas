@@ -1640,7 +1640,12 @@ interruption, l'attente de TVSTAT bit 1 en 0605E822H passée du premier coup ; O
 entrelacement, manuel VDP2). Banc à deux SH7604 de MiSTer (`outils/temps-sh7604/scu/prog_sgl.S`,
 `PROG=prog_sgl.S RESUME=resume_sgl.py lancer_2sh.sh`) : l'effacement de 512 octets de l'esclave prend 775
 cycles (Kronos : 787), la table 25590 cycles. Les durées de l'esclave sont donc justes ; reste à mesurer
-le maître sur cette fenêtre, ou un écart ailleurs (contenu de la file à l'image 766).
+le maître sur cette fenêtre, ou un écart ailleurs (contenu de la file à l'image 766). Essai (non gardé) :
+écritures de l'esclave gratuites, mode exact : l'esclave reste derrière (le travail 8 commence 220 cycles
+après le SINIT n° 1, ses quatre effacements demandent encore 1625 cycles d'instructions, la table commence
+2070 cycles après ; le maître écrit les travaux de `slSynch` 2020 cycles après le SINIT n° 1). Même avec
+un esclave infiniment rapide en écriture, la file est écrasée : il faudrait un maître plus lent d'au
+moins 2000 cycles (sur 490 instructions) pour que la console s'en sorte.
 
 ## Jeux qui bouclent sur 00H / 48H / 51H : relevé (9 décembre 2026)
 
