@@ -576,13 +576,11 @@ struct App {
     }
     if (ImGui::BeginMenu("Son")) {
       if (ImGui::MenuItem("Couper le son", "Ctrl+M", settings.mute)) toggle_mute();
-      ImGui::SetNextItemWidth(160);
-      if (ImGui::SliderInt("Volume", &settings.volume, 0, 100, "%d %%", ImGuiSliderFlags_AlwaysClamp)) apply_volume();
-      if (ImGui::IsItemDeactivatedAfterEdit()) settings.save();
+      volume_slider(160);
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Réglages")) {
-      if (ImGui::MenuItem("BIOS et cœur...")) show_settings = true;
+      if (ImGui::MenuItem("BIOS, cœur, cartouche et son...")) show_settings = true;
       if (ImGui::MenuItem("Manettes et clavier...")) show_input = true;
       ImGui::EndMenu();
     }
@@ -594,6 +592,14 @@ struct App {
     if (!notice.empty() && SDL_GetTicksNS() < notice_until) ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1), "   %s", notice.c_str());
     if (!status.empty()) ImGui::TextColored(ImVec4(1, 0.6f, 0.3f, 1), "   %s", status.c_str());
     ImGui::EndMainMenuBar();
+  }
+
+  // Curseur du volume (menu Son et fenêtre des réglages) : gain appliqué pendant le glissement,
+  // réglage enregistré au lâcher.
+  void volume_slider(float width) {
+    ImGui::SetNextItemWidth(width);
+    if (ImGui::SliderInt("Volume", &settings.volume, 0, 100, "%d %%", ImGuiSliderFlags_AlwaysClamp)) apply_volume();
+    if (ImGui::IsItemDeactivatedAfterEdit()) settings.save();
   }
 
   // Réglages > cartouche et sauvegardes.
@@ -651,6 +657,10 @@ struct App {
         }
         ImGui::Separator();
         cartridge_settings();
+        ImGui::Separator();
+        volume_slider(240);
+        bool mute = settings.mute;
+        if (ImGui::Checkbox("Couper le son (Ctrl+M)", &mute)) toggle_mute();
         ImGui::Separator();
         ImGui::TextDisabled("Fichier de réglages : %s/kronos.ini", kronos::Settings::config_dir().c_str());
       }
