@@ -1481,3 +1481,49 @@ ne se figeait pas.
   carré final et carré 2999 tracés ; boucle sur une commande de tracé : CEF à 0, suite jamais atteinte,
   COPR ; boucle de deux tables sautées : CEF et BEF à 0, COPR ; tracé normal après chaque boucle). Toutes
   conformes en NTSC et en PAL, le reste du banc inchangé (références enregistrées complétées de ces 12 lignes).
+
+## Durées du multiplieur et du diviseur du SH-2 (9 décembre 2026, branche `sh2-durees-mul`)
+
+- Demande venue du portage Wipeout : micro-mesures à ~960 cycles par `fix16_mul` et ~1000 par
+  `fix16_div` dans Kronos. Ce n'était pas Kronos : la boucle mesurée (`banc_micro_mesures`,
+  WipeoutSaturn 9e4e927) écrit `fix16_mul(FIX16(i), FIX16(3))` ; `FIX16()` de libyaul est une macro
+  en flottant, réservée aux constantes, et avec `i` variable chaque tour appelle `__floatsisf`,
+  `__mulsf3`, `__addsf3` et `__fixsfsi` (désassemblage du binaire). Signalé au portage.
+- Vérifié quand même dans Kronos : banc matériel, section « SH7604 DUREES MULT DIVU »
+  (`tests/materiel/rom/sh2_durees.c`, suites dans `sh2_durees.inc`, 19 vérifications, cache allumé,
+  au FRT), attendus du SH7604 de MiSTer simulé sur les mêmes suites (`outils/temps-sh7604/lancer.sh`
+  avec `PROG=prog_durees.S RESUME=resume_durees.py`). `tests/materiel/durees.sh` joue la section dans
+  les quatre réglages (interpréteur ou recompilateur, ordonnancement par défaut ou exact).
+- Avant : mêmes durées dans les quatre réglages, toujours plus courtes que le matériel. Aucune
+  attente du multiplieur (STS MACL juste après une multiplication, multiplications enchaînées) ;
+  accès au diviseur comptés comme un registre : `fix16_mul` (dmuls.l, sts, sts, xtrct) 6 cycles contre
+  12 sur MiSTer, `fix16_div` de libyaul 43 contre 47, 16 DMULS.L enchaînés 32 contre 79.
+- Correctif (`sh2core.h` `SH2MultUse`, `sh2_opcodes.c`, `sh2dyn.c`) : le multiplieur calcule encore
+  mm cycles après la multiplication (4 pour MUL.L, DMULx.L, MAC.L ; 2 pour MAC.W ; 1 pour MULx.W,
+  valeurs de MULT.sv) ; une instruction qui y accède pendant ce temps (multiplication, MAC, STS, STS.L,
+  LDS, LDS.L de MACH/MACL, CLRMAC) attend la fin et un cycle (manuel de programmation 7.4 : « the MA is
+  extended until the mm ends »). Recompilateur : appel de `SH2MultUse` avant ces instructions.
+  Diviseur (`sh2core.c` `SH2DivuAccess`) : tout accès attend la division en cours (y compris
+  l'écriture qui en lance une, DVCR et VCRDIV) et coûte un cycle de plus (bus interne, manuel du
+  SH7604 7.11.2 et 10.4.1). La fin de division et celle du multiplieur passent d'une image à l'autre
+  (le diviseur repartait de zéro à chaque image). KSS : sections MSH2/SSH2 en version 4 (`multUntil`).
+- Règle des sources : MiSTer ne fait pas attendre une multiplication qui en suit une autre de près
+  (`MULT.sv` remet `MM_DONE` à 1 dès le premier opérande) ; le manuel et Mednafen (`MM_until`) la font
+  attendre. Le banc de MiSTer retire cette ligne (`MULT_MISTER=1` la garde) ; attendus alignés sur le
+  manuel pour 16 DMULS.L, MUL.L, DMULU.L, MAC.L, MAC.W.
+- Après : `fix16_mul` 10 cycles (MiSTer 12), `fix16_div` 47 (47), 16 DMULS.L 77 (79), DIVU puis
+  lecture 42 (43). Écarts restants (`tests/materiel/ECARTS.md`) : le recouvrement des étages MA et IF
+  n'est pas compté (Kronos en est à 1 à 2 cycles de moins par multiplication suivie de STS), MAC.W
+  enchaînés 4,1 cycles contre 3,2 (coût des lectures du MAC.W, d'avant), lectures du diviseur 2 cycles
+  contre 2,5. À FAIRE : le cycle ajouté aux lectures vaut pour tous les modules internes (manuel
+  7.11.2), seul le diviseur l'a.
+- Vérifié : banc SH-2 (comportement inchangé, interpréteur et recompilateur à la même empreinte ;
+  référence réenregistrée : cycles des séquences), banc matériel NTSC (rien d'autre ne bouge que la
+  nouvelle section et la taille du disque) et PAL (trois durées SMPC/SCSP sensibles à l'instant,
+  `ECARTS.md`). Parties visées seulement (règle du 9 décembre, 8 h 30) : `die-hard-demarrage` (écran
+  titre atteint, animation décalée) et `wipeout-gel-dma` (plus de gel, mêmes écrans finaux), attendus
+  réacceptés. Puis, sur accord de Francois, toutes les parties réacceptées (elles divergent dès
+  l'image 1 : sections MSH2/SSH2 en version 4). Écrans (`tests/parties/comparer.py`) : identiques
+  pour Aquazone, Konami Antiques, Rayman ; ailleurs mêmes scènes décalées de quelques images
+  (VF2 : même combat, 47"06 au lieu de 47"10 ; Sega Rally : 0'50"50 au lieu de 0'50"53 ; NiGHTS,
+  Burning Rangers, Hydlide pareil).

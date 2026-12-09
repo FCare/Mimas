@@ -517,6 +517,7 @@ typedef struct SH2_struct_s
     u32 blockingMask;
     u32 isDelayed;
     u32 divcycles;
+    u32 multUntil;   // fin de l'opération en cours dans le multiplieur (SH2MultUse), en cycles de l'image
     // Temps d'accès au bus (docs/modernisation/CACHE_SH2.md) : reste en quarts de cycle,
     // fin d'occupation du bus par la dernière écriture, défauts de cache.
     u8 busQ;
@@ -612,6 +613,21 @@ static INLINE void SH2BusQuarters(SH2_struct *sh, u32 q) {
   const u32 t = (u32)sh->busQ + q;
   sh->cycles += t >> 2;
   sh->busQ = (u8)(t & 3);
+}
+/* Multiplieur (manuel de programmation SH-1/SH-2, 7.4, figures 7.29 à 7.73 ; SH7604 de MiSTer simulé,
+   outils/temps-sh7604/prog_durees.S ; banc matériel rom/sh2_durees.c). Après le dernier accès d'une
+   multiplication au multiplieur (MA), celui-ci calcule encore pendant mm cycles : 4 pour MUL.L,
+   DMULS.L, DMULU.L et MAC.L, 2 pour MAC.W, 1 pour MULS.W et MULU.W (MULT.sv). Une instruction qui
+   accède au multiplieur pendant ce temps (autre multiplication ou MAC, STS, STS.L, LDS, LDS.L de
+   MACH/MACL, CLRMAC) voit son MA prolongé jusqu'à la fin du calcul et un cycle de plus (« the MA is
+   extended until the mm ends »). SH2MultUse(sh, c, mm) se place avant que l'instruction compte ses c
+   cycles : elle ajoute l'attente, et note la fin du calcul qu'elle lance (mm = 0 : aucun). Le
+   recouvrement des étages MA et IF (lecture des instructions) n'est pas compté, comme partout dans
+   Kronos : les suites mesurées restent un peu plus courtes que sur MiSTer (tests/materiel/ECARTS.md). */
+static INLINE void SH2MultUse(SH2_struct *sh, u32 c, u32 mm) {
+  const s32 w = (s32)(sh->multUntil + 1 - (sh->cycles + c));
+  if (w > 0) sh->cycles += (u32)w;
+  if (mm) sh->multUntil = sh->cycles + c + mm;
 }
 static INLINE void SH2BusWait(SH2_struct *sh) {   // attend la fin de l'écriture en cours
   if ((s32)(sh->busUntil - sh->cycles) > 0) sh->cycles = sh->busUntil;

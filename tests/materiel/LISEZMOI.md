@@ -15,6 +15,7 @@ tests/materiel/lancer.sh --enregistrer   # après une correction voulue de l'ém
 tests/materiel/lancer.sh --tout [--enregistrer]   # passes NTSC et PAL en parallèle (2 min 30), deux emplacements de kronos-verrou
 tests/materiel/lancer.sh <copie>         # sur une autre copie des sources (elle doit avoir kronos-run --banc)
 BANC_SANS_CACHE=1 tests/materiel/lancer.sh   # rejouer même si ces binaires ont déjà passé ce banc
+tests/materiel/durees.sh [copie]         # durées du multiplieur et du diviseur seules, dans les quatre réglages du SH-2 (passe partielle)
 ```
 
 Comme pour le banc SH-2, `lancer.sh` ne réussit pas sur « zéro écart » mais sur « rien n'a
@@ -109,6 +110,7 @@ Trois sortes de vérification :
 | `rom/plans.c` | scènes à modèle : plans NBG à contenu aléatoire, tous formats |
 | `modele/vdp2ref.c` | modèle de référence du VDP2 sur l'hôte (rend l'image attendue à partir de l'état d'une scène) |
 | `rom/scenes.c` | scènes : fenêtres du VDP2, sprites du VDP1 dans le VDP2, priorités, décalages, calcul de couleur |
+| `rom/sh2_durees.c`, `.S`, `.inc` | durées du multiplieur et du diviseur, cache allumé, au FRT ; suites partagées avec `outils/temps-sh7604/prog_durees.S` (attendus du SH7604 de MiSTer) ; section jouée en dernier |
 | `rom/crt0.s`, `rom/lien.ld` | démarrage et édition de liens (chargement en 0x06004000) |
 | `ip/ip.s` | zone système du disque |
 | `construire.sh`, `lancer.sh` | construction du disque, lancement et comparaison |
