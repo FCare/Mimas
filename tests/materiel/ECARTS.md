@@ -569,10 +569,10 @@ Conformes : SETSMEM et sa relecture, RESENAB/RESDISA (bit RESD), OREG31 de SETSM
 
 Référence : le SMPC du cœur MiSTer piloté comme un jeu (`modele/smpc_mister/jeu.sh`). Sans optimisation,
 interruption des manettes environ 6 lignes après la suite ou l'INTBACK (Kronos : 1500 cycles du SMPC,
-conforme à une ligne près ; une collecte lancée juste avant V-BLANK-IN va à son terme). Écarts connus :
-avec optimisation du temps de collecte (IREG1 bit 1 = 0), MiSTer finit la collecte 18 lignes avant
-V-BLANK-IN à partir de la deuxième (`INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`) ; Kronos ne
-l'applique pas (essayée, elle casse START dans Rayman : voir ETAT.md). SF reste à 1 chez MiSTer quelques
+conforme à une ligne près ; une collecte lancée juste avant V-BLANK-IN va à son terme). Avec
+optimisation du temps de collecte (IREG1 bit 1 = 0), MiSTer finit la collecte 18 lignes avant V-BLANK-IN
+à partir de la deuxième, Kronos aussi (`INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`). Écart restant :
+Kronos rend les données au moment même où la collecte commence. SF reste à 1 chez MiSTer quelques
 lignes après l'interruption. Après l'arrêt (IREG0 C0H) écrit une fois les données rendues, SR reste C0H
 (MiSTer, Mednafen) : conforme.
 

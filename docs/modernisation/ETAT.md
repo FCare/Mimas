@@ -1439,12 +1439,15 @@ rapport `tests/issues/RAPPORT.md`).
   abandonnée au V-BLANK-IN (MiSTer : INTBACK des périphériques aux lignes 218 à 222, interruption 5 à 6
   lignes plus tard, dans le retour vertical). `KRONOS_SMPC_LOG=1` trace commandes, écritures et
   interruptions du SMPC. Partie `tests/parties/jissen-mahjong-demarrage`.
-  À FAIRE, essayé puis retiré : l'optimisation du temps de collecte (IREG1 bit 1 = 0). MiSTer : après
-  une première collecte, la suivante finit 18 lignes avant V-BLANK-IN, même lancée pendant le retour
-  vertical ou suivie aussitôt d'un arrêt (schéma de Rayman) ; Mednafen pareil. Implantée, elle rendait
-  START inopérant dans `tests/parties/rayman-start` (les données des manettes, START compris, arrivaient
-  bien, à la ligne 238 au lieu de 5) : un autre écart de Kronos reste à trouver avant de la remettre.
-  Banc : `INTBACK OPT ENSUITE TARD` et `INTBACK OPT VBL TARD` restent des écarts connus.
+  Optimisation du temps de collecte (IREG1 bit 1 = 0), retirée un temps puis remise (branche
+  `sgl-noirs`) : MiSTer, après une première collecte, finit la suivante 18 lignes avant V-BLANK-IN, même
+  lancée pendant le retour vertical ou suivie aussitôt d'un arrêt (schéma de Rayman) ; Mednafen pareil.
+  Rayman n'était pas cassé : il lit OREG à la ligne 1, juste après avoir lancé l'INTBACK, donc les
+  données de l'image précédente, avec et sans optimisation (mêmes valeurs aux mêmes images, traces
+  `KRONOS_SMPC_LOG=2`) ; le menu « CHOOSE A GAME » arrive simplement une vingtaine d'images plus tard
+  (image 240 au lieu de 221, où s'arrêtait la partie). Partie `rayman-start` prolongée à 260 images.
+  `KRONOS_SMPC_LOG=2` trace aussi les lectures. Banc : `INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`
+  conformes.
 - **Hyper 3D Pinball** (cassé par cd40a416b, rapport périodique pendant une recherche) : redémarre déjà
   à 5d89457e6 (vidéos, titre, menu, chargement d'une table) ; sans le rapport périodique pendant la
   recherche, les empreintes sont identiques : le rapport n'y est plus pour rien. Course de temps réglée

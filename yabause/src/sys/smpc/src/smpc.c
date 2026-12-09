@@ -51,7 +51,18 @@ Smpc * SmpcRegs;
 SmpcInternal * SmpcInternalVars;
 
 static u8 * SmpcRegsT;
-static int intback_wait_for_vblankout = 0;
+static int intback_wait_for_vblankout = 0;   /* 1 : collecte au V-BLANK-OUT ; 2 : collecte optimisée, à la ligne intback_ligne_opt ;
+                                                3 : V-BLANK-OUT, puis comme 2 */
+/* Optimisation du temps de collecte (IREG1 bit 1 = 0, ST-169 « Peripheral Data Collection Time Optimization ») :
+   après une collecte optimisée menée à son terme, la suivante commence le plus tard possible avant V-BLANK-IN.
+   SMPC du cœur MiSTer simulé avec son programme (tests/materiel/modele/smpc_mister/jeu.sh) : INTBACK à la ligne 0,
+   suite aussitôt l'interruption d'état reçue (ligne 4) ; interruption des manettes à la ligne 10 la première
+   fois, puis aux lignes 205 à 207 (V-BLANK-IN à 224) ; sans optimisation, toujours à la ligne 10. Mednafen pareil
+   (smpc.cpp : début à V-BLANK-IN moins la durée de collecte et 5000 cycles du SMPC, 1,25 ms). Jissen Mahjong
+   lance l'INTBACK juste après V-BLANK-OUT et ne lit les manettes que si elles arrivent après l'interruption d'état. */
+static int intback_opt_pret = 0;     /* dernière collecte menée à son terme avec optimisation */
+static int intback_ligne_opt = 0;    /* ligne de début de la collecte optimisée en attente */
+#define INTBACK_OPT_AVANCE 19       /* lignes avant V-BLANK-IN : début de collecte (interruption 18 lignes avant, MiSTer) */
 static u16 m_pmode = 0;
 static u8 m_pdr2_readback = 0;
 static u8 m_pdr1_readback = 0;
@@ -59,21 +70,29 @@ static u8 bustmp = 0;
 static const char *smpcfilename = NULL;
 
 // #define SMPCLOG printf
-/* KRONOS_SMPC_LOG=1 : commandes, écritures des registres, interruptions et déroulement des INTBACK sur la
-   sortie d'erreur (image, ligne). Les lectures ne sont pas tracées (SMPCLOG_LECT). */
+/* KRONOS_SMPC_LOG=1 : commandes, écritures des registres et déroulement des INTBACK sur la sortie d'erreur
+   (image, ligne). Les lectures ne sont pas traçées (SMPCLOG_LECT). */
 #include <stdarg.h>
 #include <stdio.h>
 static int smpc_log_actif = -1;
 static void smpc_log(const char *f, ...) {
    va_list ap;
-   if (smpc_log_actif < 0) smpc_log_actif = getenv("KRONOS_SMPC_LOG") != NULL;
+   if (smpc_log_actif < 0) { const char *e = getenv("KRONOS_SMPC_LOG"); smpc_log_actif = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
    if (!smpc_log_actif) return;
    fprintf(stderr, "[smpc] image %u ligne %d : ", (unsigned)yabsys.frame_count, yabsys.LineCount);
    va_start(ap, f); vfprintf(stderr, f, ap); va_end(ap);
 }
 #undef SMPCLOG
 #define SMPCLOG smpc_log
-#define SMPCLOG_LECT(...)
+/* KRONOS_SMPC_LOG=2 : aussi les lectures */
+static void smpc_log_lect(const char *f, ...) {
+   va_list ap;
+   if (smpc_log_actif < 0) { const char *e = getenv("KRONOS_SMPC_LOG"); smpc_log_actif = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
+   if (smpc_log_actif < 2) return;
+   fprintf(stderr, "[smpc] image %u ligne %d : ", (unsigned)yabsys.frame_count, yabsys.LineCount);
+   va_start(ap, f); vfprintf(stderr, f, ap); va_end(ap);
+}
+#define SMPCLOG_LECT smpc_log_lect
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -481,7 +500,8 @@ static void SmpcINTBACKPeripheral(void) {
      if ((m_pmode & 0x3) == 0x3) v->port1.size = 0;
      if ((m_pmode & 0xC) == 0xC) v->port2.size = 0;
      v->port1.offset = 0;
-     v->port2.offset = v->firstPeri == 1 ? 0 : 1;   // après l'état, la première suite (bit 7 à 1) est passée
+     v->port2.offset = v->firstPeri == 1 ? 0 : 1;
+     intback_opt_pret = 0;   // après l'état, la première suite (bit 7 à 1) est passée
      LagFrameFlag=0;
   }
   lg1 = v->port1.size;
@@ -493,7 +513,8 @@ static void SmpcINTBACKPeripheral(void) {
      SmpcRegs->OREG[i] = pos < lg1 ? v->port1.data[pos] : v->port2.data[pos - lg1];
   SmpcRegs->SR = 0x80 | m_pmode | (v->port1.offset == 0 ? 0x40 : 0) | (pos < lg1 + lg2 ? 0x20 : 0);
   v->port1.offset = pos;
-  v->firstPeri = pos < lg1 + lg2 ? 2 : 0;   // 2 : collecte en cours, en attente de suite ou d'arrêt
+  v->firstPeri = pos < lg1 + lg2 ? 2 : 0;
+  if (pos >= lg1 + lg2) intback_opt_pret = !(SmpcRegs->IREG[1] & 0x2);   // collecte menée à son terme   // 2 : collecte en cours, en attente de suite ou d'arrêt
 
 /*
   Use this as a reference for implementing other peripherals
@@ -518,7 +539,7 @@ static void SmpcINTBACK(void) {
       SmpcINTBACKPeripheral();
       SmpcRegs->SF = (SmpcRegs->SR & 0x20)!=0;
       SMPCLOG("Continue on command now SF is %d\n", SmpcRegs->SF);
-      SMPCLOG("interruption SMPC (SR %02X SF %d) OREG %02X %02X %02X %02X\n", SmpcRegs->SR, SmpcRegs->SF, SmpcRegs->OREG[0], SmpcRegs->OREG[1], SmpcRegs->OREG[2], SmpcRegs->OREG[3]);
+      SMPCLOG("interruption SMPC (SR %02X SF %d)\n", SmpcRegs->SR, SmpcRegs->SF);
       ScuSendSystemManager();
       return;
   }
@@ -536,7 +557,7 @@ static void SmpcINTBACK(void) {
       SmpcINTBACKStatus();
       SmpcRegs->SR = 0x4F | (SmpcInternalVars->firstPeri << 5); // quartet bas à FH (MiSTer et Mednafen)
       SmpcRegs->SF = (SmpcRegs->IREG[1]&0x8)!=0;
-      SMPCLOG("interruption SMPC (SR %02X SF %d) OREG %02X %02X %02X %02X\n", SmpcRegs->SR, SmpcRegs->SF, SmpcRegs->OREG[0], SmpcRegs->OREG[1], SmpcRegs->OREG[2], SmpcRegs->OREG[3]);
+      SMPCLOG("interruption SMPC (SR %02X SF %d)\n", SmpcRegs->SR, SmpcRegs->SF);
       ScuSendSystemManager();
       return;
   }
@@ -546,7 +567,7 @@ static void SmpcINTBACK(void) {
       SmpcInternalVars->port2.offset = 1;
       m_pmode = (SmpcRegs->IREG[1] >> 4) & 0xF;
       SmpcINTBACKPeripheral();
-      SMPCLOG("interruption SMPC (SR %02X SF %d) OREG %02X %02X %02X %02X\n", SmpcRegs->SR, SmpcRegs->SF, SmpcRegs->OREG[0], SmpcRegs->OREG[1], SmpcRegs->OREG[2], SmpcRegs->OREG[3]);
+      SMPCLOG("interruption SMPC (SR %02X SF %d)\n", SmpcRegs->SR, SmpcRegs->SF);
       ScuSendSystemManager();
       SmpcRegs->SF = (SmpcRegs->SR & 0x20)!=0;
   }
@@ -712,15 +733,26 @@ static void processCommand(void) {
 }
 
 void SmpcExec(s32 t) {
-  if (intback_wait_for_vblankout != 0)
+  if (intback_wait_for_vblankout == 1 || intback_wait_for_vblankout == 3)
   {
     // après VBLANK-OUT, qui tombe à la déciligne 12 de la dernière ligne (yabause.c, VLINE_STEP)
     if ((yabsys.LineCount == yabsys.MaxLineCount - 1 && yabsys.DecilineCount > 12) || yabsys.LineCount == 0)
     {
+      if (intback_wait_for_vblankout == 3) {   // collecte optimisée : attend encore sa ligne
+        intback_wait_for_vblankout = 2;
+        SMPCLOG("Intback after vblank out : collecte optimisée à la ligne %d\n", intback_ligne_opt);
+        return;
+      }
       intback_wait_for_vblankout = 0;
       SmpcInternalVars->timing = 1;
       SMPCLOG("Intback after vblank out\n");
     }
+  }
+  if (intback_wait_for_vblankout == 2 && yabsys.LineCount >= intback_ligne_opt && yabsys.LineCount < yabsys.VBlankLineCount)
+  {
+    intback_wait_for_vblankout = 0;
+    SmpcInternalVars->timing = 1;
+    SMPCLOG("Intback : collecte optimisée (ligne %d)\n", intback_ligne_opt);
   }
   if (SmpcInternalVars->timing > 0) {
     SmpcInternalVars->timing -= t;
@@ -736,13 +768,14 @@ void SmpcExec(s32 t) {
 
 
 void SmpcINTBACKEnd(void) {
-  /* Collecte en cours (timing > 0) : elle va à son terme. SMPC du cœur MiSTer (modele/smpc_mister/jeu.sh
-     peri) : INTBACK des périphériques lancé aux lignes 218 à 222, interruption 5 à 6 lignes plus tard,
-     après V-BLANK-IN (ligne 224) ; Kronos l'abandonnait au V-BLANK-IN. */
-  if ((SmpcRegs->COMREG == 0x10) && SmpcInternalVars->timing <= 0 && SmpcRegs->SF != 0) {
+  /* Collecte en cours (timing > 0) ou attendue à V-BLANK-OUT : rien n'est abandonné. SMPC du cœur MiSTer
+     (modele/smpc_mister/jeu.sh peri) : INTBACK des périphériques lancé aux lignes 218 à 222, interruption
+     5 à 6 lignes plus tard, après V-BLANK-IN (ligne 224) ; Kronos l'abandonnait au V-BLANK-IN. */
+  if ((SmpcRegs->COMREG == 0x10) && intback_wait_for_vblankout != 1 && SmpcInternalVars->timing <= 0 && SmpcRegs->SF != 0) {
       SMPCLOG("Intback Abort %d\n", SmpcInternalVars->timing);
       SmpcRegs->SF = 0; //End command without interrupt - not enough time
       SmpcInternalVars->timing = -1;
+      if (intback_wait_for_vblankout >= 2) intback_wait_for_vblankout = 0;   // collecte optimisée pas commencée
       // collecte en cours : arrêtée (manuel, Mednafen). Après l'état seul (firstPeri = 1), une suite tardive
       // reste acceptée : Sega Rally répond une image plus tard et attend alors l'interruption des données des
       // périphériques (l'ancien Kronos la lui donnait par accident). PROVISOIRE : sur la console, la réponse
@@ -811,6 +844,22 @@ u32 FASTCALL SmpcReadLong(SH2_struct *context, u8* mem, USED_IF_SMPC_DEBUG u32 a
 #define SMPC_PAR_UNITE 4
 #define SMPC_DUREE(c) ((c) / SMPC_PAR_UNITE)
 
+/* Début d'une collecte des manettes : 1 si elle attend la ligne de la collecte optimisée. Demandée pendant
+   le retour vertical, la collecte optimisée part à cette ligne de l'image suivante (MiSTer : INTBACK à la
+   ligne 240, interruption des manettes à la ligne 206 de l'image d'après ; Mednafen : attente comptée depuis
+   V-BLANK-IN) ; demandée après cette ligne, elle part tout de suite. */
+static int SmpcAttenteOptimisee(void) {
+   const int l = yabsys.VBlankLineCount - INTBACK_OPT_AVANCE;
+   const int retour = yabsys.LineCount >= yabsys.VBlankLineCount;
+   if ((SmpcRegs->IREG[1] & 0x2) || !intback_opt_pret || (!retour && yabsys.LineCount >= l)) return 0;
+   intback_ligne_opt = l;
+   intback_wait_for_vblankout = retour ? 3 : 2;
+   SmpcInternalVars->timing = 0;
+   SmpcRegs->SF = 1;
+   SMPCLOG("Intback : collecte optimisée attendue à la ligne %d\n", l);
+   return 1;
+}
+
 static void SmpcSetTiming(void) {
    switch(SmpcRegs->COMREG) {
       case 0x0:
@@ -833,7 +882,9 @@ static void SmpcSetTiming(void) {
       case 0x10:
           if (SmpcInternalVars->firstPeri != 0) {
             //Continue
-            if (yabsys.LineCount >= yabsys.VBlankLineCount) {
+            if (SmpcInternalVars->firstPeri == 1 && SmpcAttenteOptimisee()) {
+            }
+            else if (yabsys.LineCount >= yabsys.VBlankLineCount) {
               SMPCLOG("Continue on read for peri 1 - wait for vblankout\n");
               SmpcInternalVars->timing = 0;
               intback_wait_for_vblankout = 1;
@@ -865,7 +916,9 @@ static void SmpcSetTiming(void) {
             {
                //peripheral only
                //In case of Vblank - wait for Vblankout
-               if (yabsys.LineCount >= yabsys.VBlankLineCount) {
+               if (SmpcAttenteOptimisee()) {
+               }
+               else if (yabsys.LineCount >= yabsys.VBlankLineCount) {
                  SMPCLOG("Peripheral only - wait for vblankout\n");
                  SmpcInternalVars->timing = 0;
                  intback_wait_for_vblankout = 1;
@@ -972,6 +1025,7 @@ void FASTCALL SmpcWriteByte(SH2_struct *context, u8* mem, u32 addr, u8 val) {
       case 0x1F:
          if ((val & 0x1F) == 0x10)
             SmpcInternalVars->firstPeri = 0;   // nouvel INTBACK : la collecte précédente est abandonnée
+         if (intback_wait_for_vblankout >= 2) intback_wait_for_vblankout = 0;   // nouvelle commande : collecte optimisée en attente abandonnée
          SmpcSetTiming();
          return;
       case 0x63:
@@ -1232,6 +1286,9 @@ void SmpcStateSync(StateIO *io)
    ST32(io, v->basetime);
 
    STS32(io, intback_wait_for_vblankout);
+   if (io->version >= 2) {   /* section SMPC version 2 : optimisation du temps de collecte */
+      STS32(io, intback_opt_pret); STS32(io, intback_ligne_opt);
+   }
    ST16(io, m_pmode);
    ST8(io, m_pdr1_readback); ST8(io, m_pdr2_readback);
 }
