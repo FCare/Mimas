@@ -1633,7 +1633,11 @@ la table de 3 x 400H recouvre la file par construction, sur console aussi. Avec 
 (proches de MiSTer pour les écritures de l'esclave), l'esclave ne peut pas finir le travail 8 avant que
 le maître écrive les travaux de `slSynch` (1640 cycles) ; il faudrait que le maître soit plus lent de
 plusieurs milliers de cycles entre l'initialisation et le premier `slSynch` (400 instructions, une
-interruption, l'attente de TVSTAT bit 1 en 0605E822H passée du premier coup).
+interruption, l'attente de TVSTAT bit 1 en 0605E822H passée du premier coup ; ODD vaut toujours 1 hors
+entrelacement, manuel VDP2). Banc à deux SH7604 de MiSTer (`outils/temps-sh7604/scu/prog_sgl.S`,
+`PROG=prog_sgl.S RESUME=resume_sgl.py lancer_2sh.sh`) : l'effacement de 512 octets de l'esclave prend 775
+cycles (Kronos : 787), la table 25590 cycles. Les durées de l'esclave sont donc justes ; reste à mesurer
+le maître sur cette fenêtre, ou un écart ailleurs (contenu de la file à l'image 766).
 
 ## Jeux qui bouclent sur 00H / 48H / 51H : relevé (9 décembre 2026)
 
