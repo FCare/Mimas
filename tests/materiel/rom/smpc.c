@@ -80,6 +80,18 @@ void tests_smpc(void) {
 #ifndef SMPC_SANS_ATTENDU
   joue();
 #endif
+  // Lecture de SF : bit 0 = SF, bits 7-1 = dernier octet écrit sur le bus du SMPC, quel que soit le
+  // registre (MiSTer SMPC.sv : {IO_BUF[7:1],SF} ; Mednafen smpc.cpp : BusBuffer | SF ; le manuel ne définit
+  // que le bit 0). Greatest Nine '97 compare l'octet entier à 1 juste après INTBACK (10H écrit) et
+  // n'attend donc pas : avec 01H, il restait dans son attente.
+  {
+    bm_ref("SMPC SF");
+    while (SMPC(0x63) & 1) {}
+    SMPC(0x0D) = 0xA5;                                   // IREG6 : aucune commande lancée
+    bm_verifie("SF BITS 7-1 DERNIER OCTET ECRIT", 0xA4, SMPC(0x63));
+    SMPC(0x0D) = 0x00;
+    bm_verifie("SF BITS 7-1 APRES 00H", 0x00, SMPC(0x63));
+  }
   // INTBACK des périphériques seuls (IREG1 = 0AH : PEN, OPE, ports en mode 15 octets). Attendu tiré du
   // manuel (ST-169, données des périphériques) pour une manette numérique au repos sur chaque port, ce que
   // kronos-run branche : état du port F1H (direct, un périphérique), identifiant 02H (manette numérique,

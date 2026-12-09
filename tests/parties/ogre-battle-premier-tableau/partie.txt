@@ -1,0 +1,37 @@
+# partie Kronos 1 (format : frontend/host/partie.h)
+# Densetsu no Ogre Battle : le premier tableau (Warren devant son feu, texte) ne montrait plus que le
+# dégradé bleu depuis 48f0323f9 (rapport périodique du bloc CD en pause). Vers l'image 3100, le maître
+# recopie un module par-dessus la boucle d'attente de l'esclave (06041FD6H) ; sur la console et dans
+# Mednafen, l'esclave exécute l'instruction illégale 0B91H en 06041FDAH et reste dans le piège du BIOS,
+# le jeu continue sans lui. Avec des tranches de 128 cycles, la copie passait d'un coup et l'esclave,
+# selon l'endroit où il s'était arrêté, repartait dans le module neuf et gâchait le tableau. Règle
+# (sh2core.c, SH2CodeOfOther) : une écriture d'un SH-2 près du PC de l'autre coupe sa tranche et
+# passe au quantum fin. Part de l'allumage, Start toutes les 300 images à partir de l'image 1500.
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Densetsu no Ogre Battle (Japan).zip
+depart allumage
+rtc 915148800
+port 0 pad
+port 1 pad
+images 4200
+cle 60
+capture 1800 3000 3900 4200
+appuis
+1 0 -
+1500 0 start
+1504 0 -
+1800 0 start
+1804 0 -
+2100 0 start
+2104 0 -
+2400 0 start
+2404 0 -
+2700 0 start
+2704 0 -
+3000 0 start
+3004 0 -
+3300 0 start
+3304 0 -
+3600 0 start
+3604 0 -
+3900 0 start
+3904 0 -

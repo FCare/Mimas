@@ -940,7 +940,30 @@ void SH2SetRegisters(SH2_struct *context, sh2regs_struct * r)
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Écriture d'un SH-2 dans le code que l'autre est en train d'exécuter (moins de 64 octets de part et
+   d'autre de son PC). Sur la console, les deux processeurs tournent ensemble : l'autre voit le code
+   changé mot après mot, au fil de la copie. Avec des tranches de 128 cycles, la copie entière passait
+   d'un coup et l'issue dépendait de l'endroit où l'autre s'était arrêté. Ogre Battle (image 3100)
+   recopie un module par-dessus la boucle d'attente de l'esclave (06041FD6H) : Mednafen (et Kronos
+   avec KRONOS_STEP=4 ou 16) exécute l'instruction illégale 0B91H en 06041FDAH, l'esclave reste dans
+   le piège du BIOS (0600094EH) et le jeu continue sans lui ; avec la copie d'un coup, l'esclave
+   repartait dans le module neuf et le premier tableau perdait son personnage et son texte.
+   La tranche de celui qui écrit s'arrête après l'instruction, et le quantum fin des échanges
+   entre SH-2 (g_sh2_signal, yabause.c) prend le relais. Hors mode exact, qui entrelace déjà au cycle. */
+extern int g_sh2_signal;   // memory.c
+static INLINE void SH2CodeOfOther(SH2_struct *context, u32 addr) {
+   SH2_struct *other;
+   if (context == NULL || g_exact_mode || !yabsys.IsSSH2Running) return;
+   other = (context == MSH2) ? SSH2 : MSH2;
+   if (((addr & 0x07FFFFFF) - (other->regs.PC & 0x07FFFFFF) + 64u) < 128u) {
+      g_sh2_signal = 1;
+      if (context->target_cycles > context->cycles) context->target_cycles = context->cycles;
+      if (SH2CacheStateHook) SH2CacheStateHook(context);   // recompilateur : le code natif sort après l'instruction
+   }
+}
+
 void SH2WriteNotify(SH2_struct *context, u32 start, u32 length) {
+   SH2CodeOfOther(context, start);
    if (SH2Core->WriteNotify) {
      // un seul appel : le cœur invalide le code décodé des deux processeurs
      SH2Core->WriteNotify(context, start, length);

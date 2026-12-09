@@ -1708,3 +1708,61 @@ Relevé sur `modernisation` après la fusion des chantiers SMPC et bloc CD (4204
 Partie `hyper-3d-pinball-demarrage` raccourcie à 5400 images : vers l'image 5524 (menu, après Start), la
 mémoire diffère de quelques octets d'une passe à l'autre avec les mêmes binaires (vu par la file de
 fusion le 9 décembre, puis deux passes de 4204de65a). Non-déterminisme de Kronos, cause non établie : À FAIRE.
+
+## Ogre Battle : code recopié sous les pieds de l'esclave (branche `trois-jeux`, 9 décembre 2026)
+
+- **Densetsu no Ogre Battle** (#1039) : depuis 48f0323f9 (rapport périodique du bloc CD en pause toutes les
+  16,7 ms), le premier tableau (Warren devant son feu, texte) ne montrait plus que le dégradé bleu. Bissection
+  sur les fusions puis sur les commits de `sgl-noirs`, puis interrupteurs : la partie bloc CD seule. Ce n'est
+  pas le bloc CD : les commandes sont les mêmes, seule la réponse de l'image 3086 arrive 7 lignes plus tard.
+  À l'image 3100, le maître recopie (copie par mots longs en 06012D28H) un module par-dessus la boucle
+  d'attente de l'esclave (06041FD6H-06042006H : attente de ICF, travail lu en 26053E98H). Mednafen (version
+  de développement, `-ss.dbg_mask sh2_except`) : l'esclave exécute l'instruction illégale 0B91H en 06041FDAH,
+  saute au piège du BIOS (0600094EH : SR = F0H, `bf .`) et y reste ; le jeu continue sans lui. Kronos coupait
+  le temps en tranches de 128 cycles : la copie de la boucle passait entière dans une tranche du maître, et
+  l'esclave reprenait là où il s'était arrêté ; selon cet endroit il tombait sur 0B91H (avant 48f0323f9) ou
+  repartait dans le module neuf (après), et le tableau perdait son personnage. Avec `KRONOS_STEP=4` ou `16`,
+  l'esclave plante comme dans Mednafen. Règle (sh2core.c, `SH2CodeOfOther`) : une écriture d'un SH-2 à moins
+  de 64 octets du PC de l'autre arrête sa tranche après l'instruction et ouvre la fenêtre de quantum fin des
+  échanges entre SH-2 (`g_sh2_signal`, 16 cycles pendant 1024) ; hors mode exact. Partie
+  `ogre-battle-premier-tableau` (allumage, Start toutes les 300 images, image 3900 : Warren et son texte).
+  Parties `pitagraph-demarrage`, `tunnel-b1-demarrage`, `gunblaze-s-demarrage`, `die-hard-demarrage`
+  identiques. PROVISOIRE : la fenêtre de 64 octets est un choix (boucle d'attente et sa réserve de
+  constantes), pas une mesure.
+
+## Greatest Nine '97 : bits 7-1 de SF (branche `trois-jeux`, 9 décembre 2026)
+
+- **Pro Yakyuu Greatest Nine '97** (#1503) : RÉSOLU. L'analyse précédente (attente « compilée sans
+  `volatile` », chronologie SSHON / SNDOFF) était à côté. La fonction d'envoi (060050CCH) lit SF
+  (20100063H), compare l'**octet entier** à 1, relit une fois, puis tombe dans `bt .` si c'est encore 1.
+  Elle est appelée (SNDOFF) pendant qu'un INTBACK optimisé est encore en cours (SF = 1), juste après
+  l'écriture de 10H dans COMREG. MiSTer (SMPC.sv : `DBO <= {IO_BUF[7:1],SF}`) et Mednafen (smpc.cpp :
+  `BusBuffer | SF`) rendent dans les bits 7-1 le dernier octet écrit sur le bus du SMPC, quel que soit le
+  registre : 11H, le jeu n'attend pas (Mednafen : « Command port written with 0x07 while command 0x10 is
+  still executing ») ; Kronos rendait les bits 7-1 de la dernière écriture dans SF (01H). Manuel : seul le
+  bit 0 est défini. Corrigé dans `SmpcReadByte` (`bustmp`, déjà tenu à jour à chaque écriture). Banc
+  matériel : `SF BITS 7-1 DERNIER OCTET ECRIT`, `SF BITS 7-1 APRES 00H`. Partie `greatest-nine-titre`
+  (écran titre puis écran des licences, comme Mednafen). À FAIRE : `bustmp` n'est pas sauvé dans l'état
+  (une nouvelle version de la section SMPC change l'empreinte d'état de toutes les parties) ; il repart à 0
+  après un chargement, jusqu'à la première écriture dans le SMPC.
+- Discworld (Japon) et TNN Motor Sports HardCore 4X4 (USA) : inchangés par ces deux corrections (Discworld
+  noir, TNN figé sur sa première image) ; pas la même cause.
+- Banc matériel : en PAL, `DMAC DUREE 256 LONGS` passe à 2800 cycles (AF0H, hors des 3 %) et `SSHON DUREE`
+  redevient conforme. Même sensibilité à la phase que celle notée le 9 décembre (`ECARTS.md`) : le
+  programme de test a grandi ; avec la règle d'Ogre Battle coupée (essai), même résultat. Références NTSC et
+  PAL réenregistrées.
+
+## Dix jeux SGL noirs après 06H / 75H / 04H : suite (branche `trois-jeux`, 9 décembre 2026, NON RÉSOLU)
+
+- `slSynch` (Device Reign, 0605E820H) commence par attendre TVSTAT bit 1 (ODD) = 1, puis met ses travaux
+  dans la file et envoie le SINIT. Hors entrelacement, ODD vaut toujours 1 pour le manuel, Mednafen et Ymir ;
+  le VDP2 de MiSTer le fait tomber à 0 de la ligne de saut (236 en NTSC 224) à l'avant-dernière ligne.
+  Essai (non gardé, `ESSAI_ODD`) : ODD = 0 sur ces lignes, aucun des dix jeux ne démarre. Règle : manuel,
+  Mednafen et Ymir l'emportent ; rien de changé.
+- Mednafen (version de développement, `-ss.dbg_mask smpc,sh2`) sur Device Reign : SSHOFF ligne 3AH, SSHON
+  ligne 42H, puis les trois SINIT à la ligne E0H-E2H de la même image ; le troisième trouve ICF encore levé
+  (« FTI Input capture interrupt while software not ready »), comme dans Kronos. L'écart reste l'instant du
+  premier SINIT (fin de l'effacement de la VRAM du VDP2 par le DMAC : Mednafen moins d'une image, MiSTer
+  6,7 images).
+- Sans effet sur les dix jeux : quantum de 4 ou 16 cycles (`KRONOS_STEP`), mode exact
+  (`KRONOS_SCHED=exact`), règle d'Ogre Battle, lecture de SF corrigée.
