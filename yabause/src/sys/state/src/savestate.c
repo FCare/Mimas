@@ -68,7 +68,7 @@ static const Unit units[] = {
   {"SSH2", 4, ssh2_sync, 1},
   {"SCSP", 2, SoundStateSync, 1},   /* 2 : SCSP au cycle (son-68k) */
   {"SCU ", 3, ScuStateSync, 1},   /* 2 : moteur de DMA daté (bus-cycle-exact) ; 3 : DMA vers les registres du VDP1 */
-  {"SMPC", 2, SmpcStateSync, 1},   /* 2 : optimisation du temps de collecte des manettes */
+  {"SMPC", 3, SmpcStateSync, 1},   /* 2 : optimisation du temps de collecte des manettes ; 3 : dernier octet écrit (SF) */
   {"VDP1", 6, Vdp1StateSync, 1},
   {"VDP2", 1, Vdp2StateSync, 1},
   {"AFFI", 1, DisplayStateSync, 0},

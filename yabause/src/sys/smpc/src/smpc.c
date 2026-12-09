@@ -790,10 +790,15 @@ void SmpcINTBACKEnd(void) {
 u8 FASTCALL SmpcReadByte(SH2_struct *context, u8* mem, u32 addr) {
    addr &= 0x7F;
    if (addr == 0x063) {
-     bustmp = SmpcRegsT[addr >> 1] & 0xFE;
-     bustmp |= SmpcRegs->SF;
-     SMPCLOG_LECT("Read SMPC[0x63] 0x%x %d\n", bustmp, yabsys.LineCount);
-     return bustmp;
+     /* SF en bit 0, bits 7-1 : dernier octet écrit sur le bus du SMPC, quel que soit le registre
+        (MiSTer SMPC.sv : DBO <= {IO_BUF[7:1],SF} ; Mednafen smpc.cpp : BusBuffer | SF). Avant, les bits
+        7-1 venaient de la dernière écriture dans SF. Greatest Nine '97 lit SF juste après avoir lancé
+        INTBACK (dernier octet écrit : 10H) et compare l'octet entier à 1 : sur la console il lit 11H,
+        n'attend pas et envoie SNDOFF ; Kronos rendait 01H et le jeu tombait dans son attente `bt .`
+        (060050E4H), qui ne relit jamais SF. */
+     const u8 v = (u8)((bustmp & 0xFE) | (SmpcRegs->SF & 1));
+     SMPCLOG_LECT("Read SMPC[0x63] 0x%x %d\n", v, yabsys.LineCount);
+     return v;
    }
    if (addr == 0x77){
      //PDR2
@@ -1291,6 +1296,8 @@ void SmpcStateSync(StateIO *io)
    }
    ST16(io, m_pmode);
    ST8(io, m_pdr1_readback); ST8(io, m_pdr2_readback);
+   if (io->version >= 3) ST8(io, bustmp);   /* section SMPC version 3 : dernier octet écrit (lecture de SF) */
+   else if (io->loading) bustmp = 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
