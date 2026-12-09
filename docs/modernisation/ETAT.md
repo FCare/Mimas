@@ -1708,3 +1708,24 @@ Relevé sur `modernisation` après la fusion des chantiers SMPC et bloc CD (4204
 Partie `hyper-3d-pinball-demarrage` raccourcie à 5400 images : vers l'image 5524 (menu, après Start), la
 mémoire diffère de quelques octets d'une passe à l'autre avec les mêmes binaires (vu par la file de
 fusion le 9 décembre, puis deux passes de 4204de65a). Non-déterminisme de Kronos, cause non établie : À FAIRE.
+
+## Ogre Battle : code recopié sous les pieds de l'esclave (branche `trois-jeux`, 9 décembre 2026)
+
+- **Densetsu no Ogre Battle** (#1039) : depuis 48f0323f9 (rapport périodique du bloc CD en pause toutes les
+  16,7 ms), le premier tableau (Warren devant son feu, texte) ne montrait plus que le dégradé bleu. Bissection
+  sur les fusions puis sur les commits de `sgl-noirs`, puis interrupteurs : la partie bloc CD seule. Ce n'est
+  pas le bloc CD : les commandes sont les mêmes, seule la réponse de l'image 3086 arrive 7 lignes plus tard.
+  À l'image 3100, le maître recopie (copie par mots longs en 06012D28H) un module par-dessus la boucle
+  d'attente de l'esclave (06041FD6H-06042006H : attente de ICF, travail lu en 26053E98H). Mednafen (version
+  de développement, `-ss.dbg_mask sh2_except`) : l'esclave exécute l'instruction illégale 0B91H en 06041FDAH,
+  saute au piège du BIOS (0600094EH : SR = F0H, `bf .`) et y reste ; le jeu continue sans lui. Kronos coupait
+  le temps en tranches de 128 cycles : la copie de la boucle passait entière dans une tranche du maître, et
+  l'esclave reprenait là où il s'était arrêté ; selon cet endroit il tombait sur 0B91H (avant 48f0323f9) ou
+  repartait dans le module neuf (après), et le tableau perdait son personnage. Avec `KRONOS_STEP=4` ou `16`,
+  l'esclave plante comme dans Mednafen. Règle (sh2core.c, `SH2CodeOfOther`) : une écriture d'un SH-2 à moins
+  de 64 octets du PC de l'autre arrête sa tranche après l'instruction et ouvre la fenêtre de quantum fin des
+  échanges entre SH-2 (`g_sh2_signal`, 16 cycles pendant 1024) ; hors mode exact. Partie
+  `ogre-battle-premier-tableau` (allumage, Start toutes les 300 images, image 3900 : Warren et son texte).
+  Parties `pitagraph-demarrage`, `tunnel-b1-demarrage`, `gunblaze-s-demarrage`, `die-hard-demarrage`
+  identiques. PROVISOIRE : la fenêtre de 64 octets est un choix (boucle d'attente et sa réserve de
+  constantes), pas une mesure.
