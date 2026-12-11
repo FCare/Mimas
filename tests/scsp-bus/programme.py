@@ -117,11 +117,51 @@ def scenario(nom):
         struct.pack_into(">H", img, i, i & 0xFFFF)
     return bytes(img)
 
+# --- programmes de débit : boucle sans fin qui compte ses tours en 1000H (banc matériel) ---
+MOTIFS_DEBIT = {
+    "lw8": ["lw"] * 8,                      # lectures de la mémoire
+    "ew8": ["ew"] * 8,                      # écritures postées
+    "rw8": ["rw"] * 8,                      # lectures de registre
+    "cw4": ["cw"] * 4,                      # lecture puis écriture
+}
+
+def programme_debit(nom):
+    """nom : <voix>-<dsp>-<motif de débit>. Rend les mots du programme (chargé en 400H)."""
+    v, d, m = nom.split("-")
+    p = Prog()
+    p.attente(300)
+    slots = list(range(int(v))) if not v.startswith("s") else [int(x) for x in v[1:].split("+")]
+    voix(p, slots)
+    if d.startswith("mrd"):
+        k = int(d[3:]); dsp(p, lectures=range(1, 2 * k, 2))
+    p.movea_l_imm(0, 0x10000); p.movea_l_imm(1, 0x10100); p.movea_l_imm(2, REG + 0x408)
+    p.movea_l_imm(4, 0x1000)
+    p.w(0x4294)                                    # CLR.L (A4)
+    boucle = len(p.mots)
+    for x in MOTIFS_DEBIT[m]:
+        {"lw": lambda: p.lit_w(0), "ew": lambda: p.ecrit_w(1), "rw": lambda: p.lit_w(2), "cw": lambda: p.copie_w(0, 1)}[x]()
+    p.w(0x5294)                                    # ADDQ.L #1,(A4)
+    dep = (boucle - len(p.mots) - 1) * 2
+    p.w(0x6000 | (dep & 0xFF))                     # BRA.S boucle
+    return p.mots
+
+def image_debit(nom):
+    img = bytearray(0x10800)
+    struct.pack_into(">II", img, 0, 0x7F000, 0x400)
+    for i, m in enumerate(programme_debit(nom)):
+        struct.pack_into(">H", img, 0x400 + 2 * i, m)
+    for i in range(0x10000, 0x10800, 2):
+        struct.pack_into(">H", img, i, i & 0xFFFF)
+    return bytes(img)
+
 if __name__ == "__main__":
     if sys.argv[1] == "--liste":
         print("voix (nombre, ou s<n>+<n>...) - dsp (0, mrd<k>, mwt<k>, pas<n>) - dma (mots, r<mots>) - motif (" + ", ".join(MOTIFS) + ")")
         sys.exit(0)
-    open(sys.argv[2], "wb").write(scenario(sys.argv[1]))
+    if sys.argv[1].count("-") == 2:
+        open(sys.argv[2], "wb").write(image_debit(sys.argv[1]))
+    else:
+        open(sys.argv[2], "wb").write(scenario(sys.argv[1]))
 
 
 def occupation_prevue(nom):

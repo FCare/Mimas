@@ -52,5 +52,8 @@ for sc in "${SCENARIOS[@]}"; do
   [ "$(cat "code-$sc.txt")" = 0 ] || echec=1
   rm -f "res-$sc.txt" "code-$sc.txt"
 done
+# débits du 68000 (attendus du banc matériel) : MiSTer, et le 68000 et l'arbitre de Kronos seuls
+"$depot/tests/m68k/construire_moira.sh" "$racine" "$sortie/moira-$(basename "$racine")" >/dev/null || exit 2
+python3 -I "$ici/debit.py" "$sortie/bussim" "$sortie/moira-$(basename "$racine")/debit_kronos" "$racine/tests/materiel/rom/scsp_debit.h" --verifier || echec=1
 if [ $echec -eq 0 ]; then echo "Bus du son : tous les scénarios identiques à MiSTer."; else echo "BUS DU SON : ÉCARTS (traces dans $sortie/t-*.txt)"; fi
 exit $echec

@@ -22,6 +22,8 @@ entetes=$(cat "$M"/*.h "$M"/*/*.h | md5sum | cut -c1-12)
 sources=("$M"/*.cpp "$M"/Cache/*.cpp "$M"/FPU/*.cpp "$M"/MMU/*.cpp "$m68k/m68kbus.cpp")
 objs=()
 for f in "${sources[@]}"; do objs+=("$sortie/$(basename "$f" .cpp)-$entetes.o"); done
+# objets compilés avec d'autres en-têtes : périmés
+for o in "$sortie"/*-*.o; do [ -e "$o" ] || continue; case "$o" in *-"$entetes".o) ;; *) rm -f "$o" ;; esac; done
 for f in "${sources[@]}"; do
   o="$sortie/$(basename "$f" .cpp)-$entetes.o"
   [ -f "$o" ] && [ "$o" -nt "$f" ] && continue
@@ -29,6 +31,11 @@ for f in "${sources[@]}"; do
 done | xargs -P "${TRAVAUX:-8}" -I{} sh -c '{}'
 "$CXX" "${OPT[@]}" -Wall -I"$m68k" -c "$ici/bus_banc.cpp" -o "$sortie/bus_banc.o"
 "$CXX" -o "$sortie/bus_banc" "$sortie/bus_banc.o" "${objs[@]}"
+# Débit du 68000 sur le bus du son avec les pièces de Kronos seules (tests/scsp-bus/debit_kronos.cpp)
+scsp="$racine/yabause/src/sys/scsp"
+gcc -O2 -Wall -I"$scsp/include" -c "$scsp/src/scspbus.c" -o "$sortie/scspbus.o"
+"$CXX" "${OPT[@]}" -Wall -I"$m68k" -I"$scsp/include" -c "$ici/../scsp-bus/debit_kronos.cpp" -o "$sortie/debit_kronos.o"
+"$CXX" -o "$sortie/debit_kronos" "$sortie/debit_kronos.o" "$sortie/scspbus.o" "${objs[@]}"
 if [ -f "$ici/irq_moira.cpp" ]; then
   "$CXX" "${OPT[@]}" -Wall -I"$m68k" -c "$ici/irq_moira.cpp" -o "$sortie/irq_moira.o"
   "$CXX" -o "$sortie/irq_moira" "$sortie/irq_moira.o" "${objs[@]}"

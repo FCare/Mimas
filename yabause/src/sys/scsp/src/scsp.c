@@ -1830,7 +1830,10 @@ scsp_set_b (u32 a, u8 d)
       //SCSPLOG("scsp : reg %.2X = %.2X\n", a & 0x3F, d);
     }
 
-  scsp_ccr[a ^ 3] = d;
+  /* registres communs relus par scsp_get_b/w à l'adresse masquée (0x00-0x3F) : l'écriture était
+     rangée à l'adresse entière (0x400-0x43F, donc hors de scsp_ccr, dans la zone de MPRO) et
+     DEXE, RBL/RBP, DMEA... ne se relisaient pas (le DMA instantané le cachait) */
+  scsp_ccr[(a & 0x3F) ^ 3] = d;
 
   switch (a & 0x3F)
     {
@@ -2000,7 +2003,7 @@ scsp_set_w (u32 a, u16 d)
 
   //SCSPLOG("SCSP REG WRITE WORD: addr=%08X, val = %04X\n",a,d);
 
-  *(u16 *)&scsp_ccr[a ^ 2] = d;
+  *(u16 *)&scsp_ccr[(a & 0x3E) ^ 2] = d;   /* voir scsp_set_b */
 
   switch (a & 0x3E)
     {
@@ -3076,6 +3079,7 @@ void new_scsp_run_sample(void);
    multiples de 256 cycles de son horloge. KRONOS_SCSP_BUS=0 : pas d'attente (mesures). */
 static ScspBus snd_bus;
 static int snd_bus_actif = 1;
+static int snd_refresh = 1;
 
 /* Cycles de la mémoire pris dans l'échantillon qui commence à h : voix s aux cycles 4 (s + 2) + 1
    et + 3 (modulo 128) tant que son enveloppe est sous 3C0H (MiSTer, Mednafen ; le manuel dit 3FFH) ;
@@ -3438,8 +3442,10 @@ ScspInit (int coreid)
   M68kBusSetNow(0);
   snd_prochain = 256; snd_cible = 0; snd_evt = -1; snd_dma_fin = -1;
   { const char *e = getenv("KRONOS_SCSP_BUS"); snd_bus_actif = !(e && e[0] == '0'); }
-  /* rafraîchissement du manuel (2 cycles par échantillon) ; PROVISOIRE : leur place */
-  ScspBusInit(&snd_bus, 0, snd_occupation, 1);
+  { const char *e = getenv("KRONOS_SCSP_REFRESH"); snd_refresh = !(e && e[0] == '0'); }
+  /* rafraîchissement du manuel (2 cycles par échantillon) ; PROVISOIRE : leur place ;
+     KRONOS_SCSP_REFRESH=0 : sans, comme MiSTer (comparaisons) */
+  ScspBusInit(&snd_bus, 0, snd_occupation, snd_refresh);
   M68kBusSetHook(snd_bus_68k);
   snd_programme();
 
@@ -4540,7 +4546,7 @@ void SoundStateSync(StateIO *io)
   }
   if (io->loading && io->version < 3) {
     /* arbitre du bus du son : repart de la grille des échantillons (aucun accès en cours) */
-    ScspBusInit(&snd_bus, 0, snd_occupation, 1);
+    ScspBusInit(&snd_bus, 0, snd_occupation, snd_refresh);
     snd_dma_fin = -1;
   }
   if (io->loading && io->version < 3) {
