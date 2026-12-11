@@ -3079,6 +3079,7 @@ void new_scsp_run_sample(void);
    multiples de 256 cycles de son horloge. KRONOS_SCSP_BUS=0 : pas d'attente (mesures). */
 static ScspBus snd_bus;
 static int snd_bus_actif = 1;
+static void snd_bus_scu_dma(int ecriture, int n);
 static int snd_refresh = 1;
 
 /* Cycles de la mémoire pris dans l'échantillon qui commence à h : voix s aux cycles 4 (s + 2) + 1
@@ -3216,6 +3217,7 @@ u8 FASTCALL
 SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(0, 1);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0x7FFFF;
@@ -3239,6 +3241,7 @@ void FASTCALL
 SoundRamWriteByte (SH2_struct *context, u8* mem, u32 addr, u8 val)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(1, 1);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0x7FFFF;
@@ -3281,6 +3284,7 @@ u16 FASTCALL
 SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(0, 1);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -3312,6 +3316,7 @@ void FASTCALL
 SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(1, 1);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -3341,6 +3346,7 @@ u32 FASTCALL
 SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(0, 2);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -3376,6 +3382,7 @@ void FASTCALL
 SoundRamWriteLong (SH2_struct *context, u8* mem, u32 addr, u32 val)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(1, 2);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -3994,6 +4001,18 @@ static INLINE void ScspExactSync(SH2_struct *context)
   }
 }
 
+/* Accès sans SH-2 à la mémoire du son, hors du son (DMA de la SCU sur le bus B) : en mode exact, le
+   son vient d'être rattrapé (ScspExactSync) ; l'accès prend son cycle dans l'arbitre (n accès de
+   16 bits) pour que le 68000 le voie. La durée du DMA de la SCU reste la sienne (scu.c). */
+static void snd_bus_scu_dma(int ecriture, int n)
+{
+  int64_t h;
+  if (!g_scsp_exact || !snd_bus_actif || ex_in_sound) return;
+  h = 2 * M68kBusNow();
+  ScspBusAvance(&snd_bus, h - 1);
+  while (n--) h = ScspBusScu(&snd_bus, h, ecriture, 0);
+}
+
 /* Accès d'un SH-2 à la mémoire ou aux registres du SCSP par la SCU (bus B), demande arrivée au
    SCSP à la date t (cycles SH-2 de l'image) : cycles SH-2 jusqu'à la fin de l'accès, d'après
    l'arbitre (le créneau que la voix, le DSP, le rafraîchissement et le DMA laissent ; voir
@@ -4545,11 +4564,6 @@ void SoundStateSync(StateIO *io)
     ST64(io, ex_frame); ST64(io, ex_sh2_frame);
   }
   if (io->loading && io->version < 3) {
-    /* arbitre du bus du son : repart de la grille des échantillons (aucun accès en cours) */
-    ScspBusInit(&snd_bus, 0, snd_occupation, snd_refresh);
-    snd_dma_fin = -1;
-  }
-  if (io->loading && io->version < 3) {
     /* 68000 de Musashi : converti ; l'horloge reprend au temps du son dans l'image, 68000
        compris (il était en avance de -savedcycles cycles) ; origine de l'horloge E inconnue */
     AncienMusashiVersMoira(&ancien);
@@ -4557,6 +4571,9 @@ void SoundStateSync(StateIO *io)
     M68kBusSetNow((s64)ancien_ex_now + (ancien_retard < 0 ? -ancien_retard : 0));
     snd_prochain = (s64)(ancien_ex_now / 256 + 1) * 256;
     snd_cible = (s64)ancien_ex_now;
+    /* arbitre du bus du son : repart de la grille des échantillons (aucun accès en cours) */
+    ScspBusInit(&snd_bus, 0, snd_occupation, snd_refresh);
+    snd_dma_fin = -1;
   }
   if (io->loading) snd_programme();
 
