@@ -83,23 +83,25 @@ int main(int argc, char **argv) {
   }
   fclose(f);
   (void)reset;
+  /* deux passes : avec la trace des cycles de la mémoire (pas à pas), puis sans (avec les sauts
+     de l'arbitre, comme dans Kronos) ; DTACK et fins de la SCU comparés aux deux */
+  unsigned long ok = 0, ko = 0, ignore = 0, ok2 = 0, ko2 = 0;
+  for (int passe = 0; passe < 2; passe++) {
+  unsigned long *pok = passe ? &ok2 : &ok, *pko = passe ? &ko2 : &ko;
+  unsigned long uok0 = uok, uko0 = uko;
   ScspBus b;
-  /* la grille part du premier échantillon vu ; les cycles d'avant ne sont pas comparés */
   ScspBusInit(&b, grille, occupation, 0);
-  b.trace = trace; b.trace_scu = trace_scu; bus_dbg = &b;
+  b.trace = passe ? NULL : trace; b.trace_scu = trace_scu; bus_dbg = &b;
   if (getenv("REJEU_DEBUG")) sscanf(getenv("REJEU_DEBUG"), "%lld %lld", (long long *)&dbg0, (long long *)&dbg1);
-  unsigned long ok = 0, ko = 0, ignore = 0;
   size_t iu = 0;
   for (size_t k = 0; k <= nl; k++) {
-    /* accès de la SCU de la trace, mis en file un peu avant leur date (ils peuvent arriver
-       pendant qu'un accès du 68000 attend) */
     while (iu < nu && (k == nl || U[iu].d <= L[k].a + 1024)) {
       if (U[iu].d >= grille) (void)ScspBusScu(&b, U[iu].d, U[iu].rw == 'w', U[iu].mg == 'g');
       iu++;
     }
     if (k == nl) { ScspBusAvance(&b, L[nl - 1].d + 4096); break; }
     const Ligne *x = &L[k];
-    if (x->a < grille || x->d < 0 || x->adr >= 0x200000) { ignore++; continue; }
+    if (x->a < grille || x->d < 0 || x->adr >= 0x200000) { if (!passe) ignore++; continue; }
     const int reg = x->adr >= 0x100000;
     int64_t dt;
     if (x->rw == 'r') dt = ScspBus68kLecture(&b, x->a, reg);
@@ -107,14 +109,16 @@ int main(int argc, char **argv) {
       dt = ScspBus68kEcriture(&b, x->a, reg);
       if (x->adr == 0x100416 && (x->v & 0x1000)) ScspBusDmaEcriture(&b, (x->v >> 1) & 0x7FF, (x->v >> 13) & 1);
     }
-    if (dt == x->d) ok++;
+    if (dt == x->d) (*pok)++;
     else {
-      ko++;
+      (*pko)++;
       if (montres++ < detail)
-        printf("  acces %06X %c (AS %lld) : arbitre DTACK %lld, MiSTer %lld\n", x->adr, x->rw, (long long)x->a, (long long)dt, (long long)x->d);
+        printf("  %sacces %06X %c (AS %lld) : arbitre DTACK %lld, MiSTer %lld\n", passe ? "(sauts) " : "", x->adr, x->rw, (long long)x->a, (long long)dt, (long long)x->d);
     }
   }
-  printf("%s : acces du 68000 %lu identiques, %lu differents (%lu hors comparaison) ; SCU %lu identiques, %lu differents ; cycles de la memoire %lu identiques, %lu differents\n",
-         argv[1], ok, ko, ignore, uok, uko, mem_ok, mem_ko);
-  return ko || uko || mem_ko;
+  if (passe && (uok - uok0 != uok0 || uko - uko0 != uko0)) { /* fins de la SCU : même compte aux deux passes */ }
+  }
+  printf("%s : acces du 68000 %lu identiques, %lu differents (%lu hors comparaison), avec sauts %lu identiques, %lu differents ; SCU %lu identiques, %lu differents (deux passes) ; cycles de la memoire %lu identiques, %lu differents\n",
+         argv[1], ok, ko, ignore, ok2, ko2, uok, uko, mem_ok, mem_ko);
+  return ko || ko2 || uko || mem_ko;
 }

@@ -113,6 +113,7 @@ extern int g_scsp_exact;
 void ScspExactFrameBegin(u64 sh2_frame_cycles);
 void ScspExactSyncTo(u32 sh2_cycles);
 u32 ScspExactNextEvent(u32 sh2_now);
+u32 ScspBusSh2Attente(u32 t, int ecriture, int reg);   /* accès par la SCU : attente d'après l'arbitre du bus du son */
 void ScspExactFrameEnd(void);
 void ScspReceiveCDDA(const u8 *sector);
 void ScspReceiveMpeg(const s16 *pcm, u32 n);

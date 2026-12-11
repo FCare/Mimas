@@ -50,6 +50,7 @@ set(SOURCES
   ${SRC}/core/peripheral/common/peripheral.c
   ${SRC}/sys/scsp/src/scspdsp.c
   ${SRC}/sys/scsp/src/scsp.c
+  ${SRC}/sys/scsp/src/scspbus.c
   ${SRC}/sys/scu/src/scu.c
   ${SRC}/sys/scu/src/scudsp.c
   ${SRC}/sys/sh2/src/sh2core.c

@@ -665,6 +665,7 @@ void SH2BusRead(SH2_struct *sh, int kind, int size);   // lecture qui sort sur l
 void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr);   // id., adresse connue (attentes de la VRAM du VDP2)
 extern u32 (*SH2VramWaitHook)(u32 t, u32 addr);   // attente de la VRAM du VDP2 (vdp2.c), NULL sans VDP2
 void SH2BusWrite(SH2_struct *sh, int kind, int size);  // écriture (toujours sur le bus)
+void SH2BusWriteA(SH2_struct *sh, int kind, int size, u32 addr);  // idem, avec l'adresse (SCSP : mémoire ou registres)
 void SH2BusHit(SH2_struct *sh);                         // lecture servie par le cache
 void SH2BusSetASR0(u32 asr0);                           // attentes du bus A (registre ASR0 de la SCU)
 /* Accès qui sort du processeur pendant un DMA du SCU (scu.c, g_scu_dma_busy) : attend que le

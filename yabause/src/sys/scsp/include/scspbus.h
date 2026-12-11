@@ -28,9 +28,9 @@ typedef struct {
   int64_t n;              /* cycle de la mémoire en cours de décision (numéro depuis la grille) */
   int demi;               /* 0 : décision de la mémoire (front g) ; 1 : du port des registres (g + 2) */
   ScspBusMasque pcm, dsp; /* occupation de l'échantillon en cours */
+  ScspBusMasque libre;    /* cycles laissés au DMA, à la SCU et au 68000 (ni voix, ni DSP, ni rafraîchissement) */
   int64_t ech;            /* numéro de l'échantillon dont l'occupation est chargée */
   int refresh;            /* rafraîchissement du manuel : 2 cycles réservés par échantillon */
-  int refresh_pris;       /* cycles de rafraîchissement déjà pris dans l'échantillon */
   /* 68000 */
   int64_t lect_h;         /* lecture en attente : date de la chute de AS ; -1 aucune */
   int lect_reg;
@@ -70,6 +70,8 @@ void ScspBusDma(ScspBus *b, int64_t h, uint32_t mots, int dir);
 /* L'écriture du 68000 qui vient d'être passée (ScspBus68kEcriture) met DEXE à 1 : le DMA part
    quand elle est faite */
 void ScspBusDmaEcriture(ScspBus *b, uint32_t mots, int dir);
+/* Date (h) de la fin du DMA en cours ou demandé */
+int64_t ScspBusDmaFin(const ScspBus *b);
 /* Accès de la SCU (bus B) à la date h : rend la date où il est fait */
 int64_t ScspBusScu(ScspBus *b, int64_t h, int ecriture, int reg);
 /* Avance l'arbitrage jusqu'à la date h (cycles décidés avant h) */
