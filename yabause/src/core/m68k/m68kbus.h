@@ -32,6 +32,8 @@ typedef struct {
   uint32_t usp, ssp;
   uint32_t pc;          /* adresse de l'instruction suivante (celle de ird) */
   uint16_t sr, ird, irc;
+  uint8_t stopped;      /* arrêté par STOP (SetState : pris en compte) */
+  uint8_t ipl;          /* niveau vu sur IPL0-2 (SetState : posé tout de suite, sans retard) */
 } M68kBusState;
 
 void M68kBusInit(M68kBusRead rd8, M68kBusRead rd16, M68kBusWrite wr8, M68kBusWrite wr16);
@@ -51,7 +53,9 @@ int M68kBusStopped(void);            /* arrêté par STOP */
 int M68kBusHalted(void);             /* double faute */
 void M68kBusGetState(M68kBusState *s);
 void M68kBusSetState(const M68kBusState *s);
-/* Sauvegarde de tout l'état du cœur (registres, file de préchargement, horloge, IPL...) */
+/* Sauvegarde de tout l'état du cœur (registres, file de préchargement, horloge, IPL, niveaux
+   IPL en route, origine de l'horloge E). La date de l'événement n'en fait pas partie : l'hôte
+   la repose (M68kBusSetEvent) après le chargement. */
 uint32_t M68kBusStateSize(void);
 void M68kBusSave(uint8_t *dst);      /* M68kBusStateSize() octets */
 int M68kBusLoad(const uint8_t *src, uint32_t n);

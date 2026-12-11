@@ -10,18 +10,22 @@ set(CHDR ${SRC}/tools/libchdr)
 set(LZMA ${CHDR}/deps/lzma-16.04)
 set(FLAC ${CHDR}/deps/flac-1.3.2)
 set(ZLIB ${CHDR}/deps/zlib-1.2.11)
-set(MUSASHI ${SRC}/core/m68k/musashi)
+set(MOIRA ${SRC}/core/m68k/moira)
 
-# Génération des gestionnaires d'instructions du 68000 (Musashi).
-set(MUSASHI_GEN ${CMAKE_CURRENT_BINARY_DIR}/musashi)
-add_executable(m68kmake ${MUSASHI}/m68kmake.c)
-set(MUSASHI_OUT ${MUSASHI_GEN}/m68kops.h ${MUSASHI_GEN}/m68kops.c ${MUSASHI_GEN}/m68kopac.c
-                ${MUSASHI_GEN}/m68kopdm.c ${MUSASHI_GEN}/m68kopnz.c)
-add_custom_command(OUTPUT ${MUSASHI_OUT}
-  COMMAND ${CMAKE_COMMAND} -E make_directory ${MUSASHI_GEN}
-  COMMAND m68kmake ${MUSASHI_GEN}/ ${MUSASHI}/m68k_in.c
-  DEPENDS m68kmake ${MUSASHI}/m68k_in.c
-  COMMENT "Génération du 68000 Musashi")
+# 68000 du son : Moira (Dirk W. Hoffmann, licence MIT, core/m68k/MOIRA.txt), en mode précis :
+# exact au cycle de bus (tests/m68k). Bibliothèque à part : ses propres réglages (les mêmes que
+# tests/m68k/construire_moira.sh) et pas de -ffast-math.
+add_library(moira STATIC
+  ${MOIRA}/Moira.cpp ${MOIRA}/MoiraCore68000.cpp ${MOIRA}/MoiraCore68010.cpp ${MOIRA}/MoiraCore68020.cpp
+  ${MOIRA}/MoiraDebugger.cpp ${MOIRA}/Cache/Cache.cpp
+  ${MOIRA}/FPU/MFloat80.cpp ${MOIRA}/FPU/FpuEnv.cpp ${MOIRA}/FPU/FpuEnvMath.cpp ${MOIRA}/FPU/FpuFormats.cpp ${MOIRA}/FPU/FPU.cpp
+  ${MOIRA}/MMU/MMU030.cpp ${MOIRA}/MMU/MMU040.cpp
+  ${SRC}/core/m68k/m68kbus.cpp)
+set_target_properties(moira PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_compile_definitions(moira PRIVATE MOIRA_PRECISE_TIMING=true MOIRA_EMULATE_ADDRESS_ERROR=true
+  MOIRA_VIRTUAL_API=true MOIRA_ENABLE_DASM=false)
+target_include_directories(moira PRIVATE ${MOIRA} ${SRC}/core/m68k)
+target_compile_options(moira PRIVATE -O2 -w)
 
 set(SOURCES
   ${SRC}/core/osd/src/osdcore.c
@@ -60,10 +64,8 @@ set(SOURCES
   ${SRC}/sys/vdp1/src/vdp1_exact.c
   ${SRC}/sys/vdp2/src/vdp2.c
   ${SRC}/ctrl/src/yabause.c
-  ${SRC}/core/m68k/musashi/m68kcpu.c
-  ${SRC}/core/m68k/m68kmusashi.c
+  ${SRC}/core/m68k/m68kmoira.c
   ${SRC}/ctrl/threads/thr-linux.c
-  ${MUSASHI_OUT}
   ${RETRO}/compat/compat_posix_string.c
   ${RETRO}/compat/compat_strl.c
   ${RETRO}/compat/fopen_utf8.c
@@ -153,16 +155,16 @@ add_custom_target(kronos_git_info ALL
 
 add_library(kronos_libretro MODULE ${SOURCES})
 add_dependencies(kronos_libretro kronos_git_info)
-target_link_libraries(kronos_libretro PRIVATE volk glslang glslang-default-resource-limits)
+target_link_libraries(kronos_libretro PRIVATE moira volk glslang glslang-default-resource-limits)
 set_target_properties(kronos_libretro PROPERTIES PREFIX "" OUTPUT_NAME kronos_libretro)
 target_include_directories(kronos_libretro PRIVATE
-  ${MUSASHI_GEN} ${CMAKE_CURRENT_SOURCE_DIR} ${SRC}
+  ${CMAKE_CURRENT_SOURCE_DIR} ${SRC}
   ${SRC}/sys/bios/include ${SRC}/sys/vdp1/include ${SRC}/sys/vdp2/include ${SRC}/sys/sh2/include
   ${SRC}/sys/memory/include ${SRC}/sys/state/include ${KRONOS_GIT_INFO_DIR} ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
   ${SRC}/core/sh2/sh2_kronos/include ${SRC}/core/video ${SRC}/core/video/vulkan
   ${SRC}/core/peripheral/common ${SRC}/core/m68k ${SRC}/core/osd/include
   ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads
-  ${RETRO}/include ${MUSASHI} ${CHDR}/src ${LZMA}/C ${CHDR}/deps/crypto ${FLAC}/include ${FLAC}/src/libFLAC/include ${ZLIB})
+  ${RETRO}/include ${CHDR}/src ${LZMA}/C ${CHDR}/deps/crypto ${FLAC}/include ${FLAC}/src/libFLAC/include ${ZLIB})
 
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
                 OUTPUT_VARIABLE KRONOS_GIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

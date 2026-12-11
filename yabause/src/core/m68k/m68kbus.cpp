@@ -92,12 +92,22 @@ public:
     setPC0(s->pc);
     queue.ird = s->ird;
     queue.irc = s->irc;
+    g_ipl_date[0] = g_ipl_date[1] = INT64_MAX;
+    setIPL(s->ipl);
+    reg.ipl = s->ipl;
+    if (s->stopped) flags |= State::STOPPED; else flags &= ~State::STOPPED;
+  }
+  template <class A> void serializeAll(A &ar) {
+    serialize(ar);
+    ar << g_e0 << g_ipl_date[0] << g_ipl_date[1] << g_ipl_niv[0] << g_ipl_niv[1];
+    g_prochain = g_event_date < g_ipl_date[0] ? g_event_date : g_ipl_date[0];
   }
   void getState(M68kBusState *s) const {
     for (int i = 0; i < 8; i++) s->d[i] = getD(i);
     for (int i = 0; i < 7; i++) s->a[i] = getA(i);
     s->usp = getUSP(); s->ssp = getISP(); s->sr = getSR(); s->pc = getPC();
     s->ird = queue.ird; s->irc = queue.irc;
+    s->stopped = isStopped(); s->ipl = getIPL();
   }
 };
 
@@ -145,13 +155,13 @@ int M68kBusStopped(void) { return g_cpu->isStopped(); }
 int M68kBusHalted(void) { return g_cpu->isHalted(); }
 void M68kBusGetState(M68kBusState *s) { g_cpu->getState(s); }
 void M68kBusSetState(const M68kBusState *s) { g_cpu->setState(s); }
-uint32_t M68kBusStateSize(void) { ByteWriter w; g_cpu->serialize(w); return (uint32_t)w.size(); }
+uint32_t M68kBusStateSize(void) { ByteWriter w; g_cpu->serializeAll(w); return (uint32_t)w.size(); }
 void M68kBusSave(uint8_t *dst) {
-  ByteWriter w; g_cpu->serialize(w);
+  ByteWriter w; g_cpu->serializeAll(w);
   memcpy(dst, w.data().data(), w.size());
 }
 int M68kBusLoad(const uint8_t *src, uint32_t n) {
-  try { ByteReader r(src, n); g_cpu->serialize(r); return 0; } catch (...) { return -1; }
+  try { ByteReader r(src, n); g_cpu->serializeAll(r); return r.consumed() == n ? 0 : -1; } catch (...) { return -1; }
 }
 uint64_t M68kBusChecksum(void) { return g_cpu->checksum(); }
 
