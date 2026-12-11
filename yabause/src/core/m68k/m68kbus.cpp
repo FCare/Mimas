@@ -28,58 +28,92 @@ int g_ipl_niv[2];
 int64_t g_prochain = INT64_MAX;   /* min(g_event_date, g_ipl_date[0]) */
 int64_t g_e0;                      /* horloge à la remise à zéro : origine de l'horloge E */
 
+/* Interface de Moira compilée sans fonctions virtuelles (MOIRA_VIRTUAL_API=false) : chaque
+   fonction est définie ici, pour le seul cœur du programme. */
+inline int debut(const Moira *m, u32 a, int ecr, int taille, bool rmw) {
+  if (!g_hook) return 0;
+  /* TAS : l'écriture fait partie du même cycle de bus que la lecture (AS tenu) ; DTACK,
+     déjà donné, reste présent (FX68K, SCSP de MiSTer) : pas d'attente. */
+  if (ecr && rmw) { g_hook(a, ecr, taille | M68KBUS_SUITE_RMW, m->getFC()); return 0; }
+  return g_hook(a, ecr, taille, m->getFC());
+}
+
+}  // namespace
+
+namespace moira {
+
+/* Le temps passe : avant chaque cycle de bus (2 cycles d'adresse) et pendant les opérations
+   internes. Un événement daté (échantillon du SCSP...) tombe ici, à sa date. */
+void Moira::sync(int cycles) {
+  clock += cycles;
+  while (clock >= g_prochain) {
+    if (clock >= g_ipl_date[0]) {
+      setIPL((u8)g_ipl_niv[0]);
+      g_ipl_date[0] = g_ipl_date[1]; g_ipl_niv[0] = g_ipl_niv[1]; g_ipl_date[1] = INT64_MAX;
+    } else {
+      const int64_t d = g_event_date;
+      g_event_date = INT64_MAX;
+      g_event(d);
+    }
+    g_prochain = g_event_date < g_ipl_date[0] ? g_event_date : g_ipl_date[0];
+  }
+}
+#define ATTENDRE(w) do { if ((w) > 0) const_cast<Moira *>(this)->sync(w); } while (0)
+u8 Moira::read8(u32 a) const { const int w = debut(this, a, 0, 1, rmwCycle); const u8 v = (u8)g_rd8(a); ATTENDRE(w); return v; }
+u16 Moira::read16(u32 a) const { const int w = debut(this, a, 0, 2, rmwCycle); const u16 v = (u16)g_rd16(a); ATTENDRE(w); return v; }
+u32 Moira::read32(u32 a) const { return (u32)read16(a) << 16 | read16(a + 2); }
+u16 Moira::read16OnReset(u32 a) const { return (u16)g_rd16(a); }
+u16 Moira::read16Dasm(u32 a) const { return (u16)g_rd16(a); }
+void Moira::write8(u32 a, u8 v) const { const int w = debut(this, a, 1, 1, rmwCycle); g_wr8(a, v); ATTENDRE(w); }
+void Moira::write16(u32 a, u16 v) const { const int w = debut(this, a, 1, 2, rmwCycle); g_wr16(a, v); ATTENDRE(w); }
+void Moira::write32(u32 a, u32 v) const { write16(a, (u16)(v >> 16)); write16(a + 2, (u16)v); }
+u8 Moira::dsack(u32) const { return DSACK_16; }
+bool Moira::ciin(u32) const { return false; }
+bool Moira::acceptsTasWrite(u32) const { return true; }
+bool Moira::handleIllegal(u16, u32 &) { return false; }
+bool Moira::handleTrap(u8, u32 &) { return false; }
+/* Saturn : le SCSP répond à tout acquittement d'interruption par VPA (autovecteur, MiSTer
+   SCAVEC_N = FC2 & FC1 & FC0). Le 68000 cale ce cycle sur son horloge E (une période de 10
+   cycles, comptée depuis sa remise à zéro). Durée relevée sur FX68K (tests/m68k/irq_moira,
+   12 720 essais) : 5 à 14 cycles de plus que ce que Moira compte, selon la phase de E. */
+IrqMode Moira::readIrqVector(u8 niveau, u8 *) const {
+  const int phase = (int)((clock - g_e0) % 10);
+  int w = 5 + ((6 - phase) % 10 + 10) % 10;
+  if (g_iack) w += g_iack(clock, niveau);
+  ATTENDRE(w);
+  return IrqMode::AUTO;
+}
+void Moira::didResetCPU() { }
+void Moira::didHaltCPU() { }
+void Moira::didEnableMMU() { }
+void Moira::didDisableMMU() { }
+void Moira::willExecute(const char *, Instr, Mode, Size, u16) { }
+void Moira::willAccessBus(u32, Size, bool) { }
+void Moira::didExecute(const char *, Instr, Mode, Size, u16) { }
+void Moira::willExecute(M68kException, u16) { }
+void Moira::didExecute(M68kException, u16) { }
+void Moira::willInterrupt(u8) { }
+void Moira::didJumpToVector(int, u32) { }
+void Moira::didChangePC(u32) { }
+void Moira::willExecute(CpuSpaceType, u8) { }
+void Moira::didExecute(CpuSpaceType, u8) { }
+void Moira::didChangeCACR(u32) { }
+void Moira::didChangeCAAR(u32) { }
+void Moira::didReachSoftstop(u32) { }
+void Moira::didReachBreakpoint(u32) { }
+void Moira::didReachWatchpoint(u32) { }
+void Moira::didReachCatchpoint(u8) { }
+void Moira::didReachSoftwareTrap(u32) { }
+void Moira::didLogInstruction(const Registers &) { }
+
+}  // namespace moira
+
+namespace {
+
 class Saturn68k : public Moira {
 public:
   Saturn68k() { setModel(CPUModel::M68000); }
-
-  /* Le temps passe : avant chaque cycle de bus (2 cycles d'adresse) et pendant les
-     opérations internes. Un événement daté (échantillon du SCSP...) tombe ici, à sa date. */
-  void sync(int cycles) override {
-    clock += cycles;
-    while (clock >= g_prochain) {
-      if (clock >= g_ipl_date[0]) {
-        setIPL((u8)g_ipl_niv[0]);
-        g_ipl_date[0] = g_ipl_date[1]; g_ipl_niv[0] = g_ipl_niv[1]; g_ipl_date[1] = INT64_MAX;
-      } else {
-        const int64_t d = g_event_date;
-        g_event_date = INT64_MAX;
-        g_event(d);
-      }
-      g_prochain = g_event_date < g_ipl_date[0] ? g_event_date : g_ipl_date[0];
-    }
-  }
   void wait(int cycles) { sync(cycles); }
-
-  int debut(u32 a, int ecr, int taille) const {
-    if (!g_hook) return 0;
-    /* TAS : l'écriture fait partie du même cycle de bus que la lecture (AS tenu) ; DTACK,
-       déjà donné, reste présent (FX68K, SCSP de MiSTer) : pas d'attente. */
-    if (ecr && rmwCycle) { g_hook(a, ecr, taille | M68KBUS_SUITE_RMW, getFC()); return 0; }
-    return g_hook(a, ecr, taille, getFC());
-  }
-  void attendre(int w) const { if (w > 0) const_cast<Saturn68k *>(this)->wait(w); }
-
-  u8 read8(u32 a) const override { const int w = debut(a, 0, 1); const u8 v = (u8)g_rd8(a); attendre(w); return v; }
-  u16 read16(u32 a) const override { const int w = debut(a, 0, 2); const u16 v = (u16)g_rd16(a); attendre(w); return v; }
-  u32 read32(u32 a) const override { return (u32)read16(a) << 16 | read16(a + 2); }
-  u16 read16OnReset(u32 a) const override { return (u16)g_rd16(a); }
-  u16 read16Dasm(u32 a) const override { return (u16)g_rd16(a); }
-  void write8(u32 a, u8 v) const override { const int w = debut(a, 1, 1); g_wr8(a, v); attendre(w); }
-  void write16(u32 a, u16 v) const override { const int w = debut(a, 1, 2); g_wr16(a, v); attendre(w); }
-  void write32(u32 a, u32 v) const override { write16(a, (u16)(v >> 16)); write16(a + 2, (u16)v); }
-
-  /* Saturn : le SCSP répond à tout acquittement d'interruption par VPA (autovecteur, MiSTer
-     SCAVEC_N = FC2 & FC1 & FC0). */
-  IrqMode readIrqVector(u8 niveau, u8 *) const override {
-    /* Cycle d'acquittement par VPA : le 68000 le cale sur son horloge E (une période de 10
-       cycles, comptée depuis sa remise à zéro). Durée relevée sur FX68K (tests/m68k/irq_moira,
-       12 720 essais) : 5 à 14 cycles de plus que ce que Moira compte, selon la phase de E. */
-    const int phase = (int)((clock - g_e0) % 10);
-    int w = 5 + ((6 - phase) % 10 + 10) % 10;
-    if (g_iack) w += g_iack(clock, niveau);
-    attendre(w);
-    return IrqMode::AUTO;
-  }
 
   void setState(const M68kBusState *s) {
     setSR(s->sr | 0x2000);

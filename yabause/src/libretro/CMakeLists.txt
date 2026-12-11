@@ -23,9 +23,10 @@ add_library(moira STATIC
   ${SRC}/core/m68k/m68kbus.cpp)
 set_target_properties(moira PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_compile_definitions(moira PRIVATE MOIRA_PRECISE_TIMING=true MOIRA_EMULATE_ADDRESS_ERROR=true
-  MOIRA_VIRTUAL_API=true MOIRA_ENABLE_DASM=false)
+  MOIRA_VIRTUAL_API=false MOIRA_ENABLE_DASM=false)
 target_include_directories(moira PRIVATE ${MOIRA} ${SRC}/core/m68k)
-target_compile_options(moira PRIVATE -O2 -w)
+target_compile_options(moira PRIVATE -O3 -w -flto=auto)
+target_link_options(moira INTERFACE -flto=auto)
 
 set(SOURCES
   ${SRC}/core/osd/src/osdcore.c

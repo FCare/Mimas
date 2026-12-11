@@ -16,9 +16,9 @@ m68k="$racine/yabause/src/core/m68k"
 M="$m68k/moira"
 CXX="${CXX:-g++}"
 # Mêmes réglages que yabause/src/libretro/CMakeLists.txt (MOIRA_DEFS)
-DEFS=(-DMOIRA_PRECISE_TIMING=true -DMOIRA_EMULATE_ADDRESS_ERROR=true -DMOIRA_VIRTUAL_API=true -DMOIRA_ENABLE_DASM=false)
+DEFS=(-DMOIRA_PRECISE_TIMING=true -DMOIRA_EMULATE_ADDRESS_ERROR=true -DMOIRA_VIRTUAL_API=false -DMOIRA_ENABLE_DASM=false)
 OPT=(-std=c++20 -O2)
-entetes=$(cat "$M"/*.h "$M"/*/*.h | md5sum | cut -c1-12)
+entetes=$( (cat "$M"/*.h "$M"/*/*.h; echo "${DEFS[*]}") | md5sum | cut -c1-12)
 sources=("$M"/*.cpp "$M"/Cache/*.cpp "$M"/FPU/*.cpp "$M"/MMU/*.cpp "$m68k/m68kbus.cpp")
 objs=()
 for f in "${sources[@]}"; do objs+=("$sortie/$(basename "$f" .cpp)-$entetes.o"); done
