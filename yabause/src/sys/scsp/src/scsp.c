@@ -97,6 +97,8 @@
 #include "error.h"
 #include "memory.h"
 #include "m68kcore.h"
+#include "m68kbus.h"
+#include "scspbus.h"
 #include "scu.h"
 #include "yabause.h"
 #include "yui.h"
@@ -1743,8 +1745,22 @@ void scsp_sound_interrupt (u32 id)
 // 100412h	DMEA[15:1] -
 // 100414h	DMEA[19:16]	DRGA[11:1] -
 // 100416h - GA	DI	EX	DTLG[11:1]
+static void scsp_dma_transfert(void);
+static void snd_dma_lance(void);
+static s64 snd_dma_fin = -1;    /* DMA du SCSP en cours : date de sa fin (horloge du 68000) ; -1 aucun */
+
 static void
 scsp_dma (void)
+{
+  if (snd_dma_fin >= 0) return;   /* SCSP.sv : CR7 ne s'écrit pas pendant un DMA */
+  snd_dma_lance();
+}
+
+/* Le transfert, fait d'un coup à la fin du DMA (PROVISOIRE : SCSP.sv le fait mot à mot aux cycles
+   de la mémoire que l'arbitre lui donne ; ni le 68000 ni la SCU ne touchent d'ordinaire la zone
+   pendant le DMA), puis DEXE retombe et l'interruption de fin part. */
+static void
+scsp_dma_transfert (void)
 {
   if (scsp.dmfl & 0x20)
     {
@@ -1814,7 +1830,10 @@ scsp_set_b (u32 a, u8 d)
       //SCSPLOG("scsp : reg %.2X = %.2X\n", a & 0x3F, d);
     }
 
-  scsp_ccr[a ^ 3] = d;
+  /* registres communs relus par scsp_get_b/w à l'adresse masquée (0x00-0x3F) : l'écriture était
+     rangée à l'adresse entière (0x400-0x43F, donc hors de scsp_ccr, dans la zone de MPRO) et
+     DEXE, RBL/RBP, DMEA... ne se relisaient pas (le DMA instantané le cachait) */
+  scsp_ccr[(a & 0x3F) ^ 3] = d;
 
   switch (a & 0x3F)
     {
@@ -1984,7 +2003,7 @@ scsp_set_w (u32 a, u16 d)
 
   //SCSPLOG("SCSP REG WRITE WORD: addr=%08X, val = %04X\n",a,d);
 
-  *(u16 *)&scsp_ccr[a ^ 2] = d;
+  *(u16 *)&scsp_ccr[(a & 0x3E) ^ 2] = d;   /* voir scsp_set_b */
 
   switch (a & 0x3E)
     {
@@ -3043,8 +3062,66 @@ scsp_alloc_bufs (void)
 }
 
 static u8 IsM68KRunning;
-static s32 FASTCALL (*m68kexecptr)(s32 cycles);  // M68K->Exec or M68KExecBP
-static s32 savedcycles;  // Cycles left over from the last M68KExec() call
+
+/* Horloge du son : celle du 68000 (m68kbus.h, cycles à 11,2896 MHz), qui avance aussi quand le
+   68000 est arrêté. Le 68000 exécute des instructions entières et chaque accès au bus a sa
+   date ; un échantillon (256 cycles) est produit à sa date, au milieu d'une instruction s'il
+   le faut (événement de m68kbus) : ses minuteries et ses interruptions tombent au cycle près. */
+static s64 snd_prochain = 256;  /* date du prochain échantillon */
+static s64 snd_evt = -1;        /* date de l'échantillon en cours de production ; -1 en dehors */
+static s64 snd_cible = 0;       /* modes fil et synchrone : date visée, cumulée */
+static void snd_programme(void);
+void new_scsp_run_sample(void);
+
+/* Bus de la mémoire du son (scspbus.c, portage de l'arbitrage de SCSP.sv validé par
+   tests/scsp-bus) : chaque accès du 68000 y prend ses états d'attente, la SCU (SH-2) son
+   créneau, le DMA les siens. Temps : demi-cycles du 68000 ; les échantillons commencent aux
+   multiples de 256 cycles de son horloge. KRONOS_SCSP_BUS=0 : pas d'attente (mesures). */
+static ScspBus snd_bus;
+static int snd_bus_actif = 1;
+static void snd_bus_scu_dma(int ecriture, int n);
+static int snd_refresh = 1;
+
+/* Cycles de la mémoire pris dans l'échantillon qui commence à h : voix s aux cycles 4 (s + 2) + 1
+   et + 3 (modulo 128) tant que son enveloppe est sous 3C0H (MiSTer, Mednafen ; le manuel dit 3FFH) ;
+   pas impair k du DSP qui lit ou écrit (et dont l'instruction est armée) au cycle k + 25. */
+static void snd_occupation(int64_t h, ScspBusMasque *pcm, ScspBusMasque *dsp)
+{
+  int k;
+  (void)h;
+  memset(pcm, 0, sizeof *pcm);
+  memset(dsp, 0, sizeof *dsp);
+  for (k = 0; k < 32; k++)
+    if (new_scsp.slots[k].state.attenuation < 0x3C0) {
+      const unsigned i = (unsigned)(4 * (k + 2) + 1) & 127, j = (i + 2) & 127;
+      pcm->m[i >> 5] |= 1u << (i & 31);
+      pcm->m[j >> 5] |= 1u << (j & 31);
+    }
+  for (k = 1; k < 128; k += 2) {
+    union ScspDspInstruction inst;
+    inst.all = scsp_dsp.mpro[k];
+    if (scsp_dsp.mpro_set[k] && (inst.part.mrd || inst.part.mwt)) {
+      const unsigned i = (unsigned)(k + 25) & 127;
+      dsp->m[i >> 5] |= 1u << (i & 31);
+    }
+  }
+}
+
+/* Début d'un cycle de bus du 68000 (m68kbus : appelé 2 cycles après son début, avant l'accès) :
+   états d'attente donnés par l'arbitre. AS tombe un demi-cycle après le début du cycle. */
+static int snd_acces_68k;     /* l'accès en cours vient du 68000 (écriture de DEXE) */
+static int snd_bus_68k(uint32_t adr, int ecriture, int taille, int fc)
+{
+  int64_t a, dt;
+  int reg;
+  (void)fc;
+  if (!snd_bus_actif || (taille & M68KBUS_SUITE_RMW)) return 0;
+  a = 2 * (M68kBusNow() - 2) + 1;
+  reg = ((adr >> 20) & 0xF) != 0;   /* SCSP.sv : 000000H-0FFFFFH mémoire, au-delà registres */
+  dt = ecriture ? ScspBus68kEcriture(&snd_bus, a, reg) : ScspBus68kLecture(&snd_bus, a, reg);
+  return dt > a + 1 ? (int)((dt - a - 1) / 2) : 0;
+}
+static void snd_run_to(s64 t);
 
 //////////////////////////////////////////////////////////////////////////////
 
@@ -3067,6 +3144,7 @@ c68k_byte_read (const u32 adr)
 static void FASTCALL
 c68k_byte_write (const u32 adr, u32 data)
 {
+  snd_acces_68k = 1;
   if (adr < 0x100000){
 	 if (adr < 0x80000) {
 	    SoundRamWriteByte(NULL, SoundRam, adr, data);
@@ -3075,6 +3153,7 @@ c68k_byte_write (const u32 adr, u32 data)
   else{
     scsp_w_b(NULL, NULL, adr, data);
   }
+  snd_acces_68k = 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -3099,6 +3178,7 @@ c68k_word_read (const u32 adr)
 static void FASTCALL
 c68k_word_write (const u32 adr, u32 data)
 {
+  snd_acces_68k = 1;
   if (adr < 0x100000){
 	if (adr < 0x80000) {
 	    SoundRamWriteWord(NULL, SoundRam, adr, data);
@@ -3107,18 +3187,18 @@ c68k_word_write (const u32 adr, u32 data)
   else{
     scsp_w_w(NULL, NULL, adr, data);
   }
+  snd_acces_68k = 0;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-extern void M68KMusashiSetIRQAgo(s32 level, s32 ago);   /* m68kmusashi.c */
 static void
 c68k_interrupt_handler (u32 level)
 {
-  /* Niveau vers le 68000. Le 68000 a pu dépasser de -savedcycles cycles la date du son en
-     finissant sa dernière instruction : le niveau est apparu ce nombre de cycles plus tôt
-     (règle de prise : m68kcpu.c). */
-  M68KMusashiSetIRQAgo((s32)level, savedcycles < 0 ? -savedcycles : 0);
+  /* Niveau présenté sur IPL0-2, à sa date : celle de l'échantillon en cours (minuteries), sinon
+     l'horloge du 68000 (accès du 68000 lui-même, ou d'un SH-2 après rattrapage du son). Le
+     68000 le voit 4 cycles plus tard (m68kbus.cpp, d'après FX68K). */
+  M68kBusSetIPLAt((int)level, snd_evt >= 0 ? snd_evt : M68kBusNow());
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -3137,6 +3217,7 @@ u8 FASTCALL
 SoundRamReadByte (SH2_struct *context, u8* mem, u32 addr)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(0, 1);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0x7FFFF;
@@ -3160,6 +3241,7 @@ void FASTCALL
 SoundRamWriteByte (SH2_struct *context, u8* mem, u32 addr, u8 val)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(1, 1);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0x7FFFF;
@@ -3202,6 +3284,7 @@ u16 FASTCALL
 SoundRamReadWord (SH2_struct *context, u8* mem, u32 addr)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(0, 1);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -3233,6 +3316,7 @@ void FASTCALL
 SoundRamWriteWord (SH2_struct *context, u8* mem, u32 addr, u16 val)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(1, 1);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -3262,6 +3346,7 @@ u32 FASTCALL
 SoundRamReadLong (SH2_struct *context, u8* mem, u32 addr)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(0, 2);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_r++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -3297,6 +3382,7 @@ void FASTCALL
 SoundRamWriteLong (SH2_struct *context, u8* mem, u32 addr, u32 val)
 {
   ScspExactSync(context);
+  if (!context) snd_bus_scu_dma(1, 2);   /* DMA de la SCU : cycles de la mémoire pris */
   if (context) g_sh2_sound_access.ram_w++;
   if (hz_sh2_side()) {
     addr &= 0xFFFFF;
@@ -3360,7 +3446,15 @@ ScspInit (int coreid)
   ScspInternalVars->BreakpointCallBack = NULL;
   ScspInternalVars->inbreakpoint = 0;
 
-  m68kexecptr = M68K->Exec;
+  M68kBusSetNow(0);
+  snd_prochain = 256; snd_cible = 0; snd_evt = -1; snd_dma_fin = -1;
+  { const char *e = getenv("KRONOS_SCSP_BUS"); snd_bus_actif = !(e && e[0] == '0'); }
+  { const char *e = getenv("KRONOS_SCSP_REFRESH"); snd_refresh = !(e && e[0] == '0'); }
+  /* rafraîchissement du manuel (2 cycles par échantillon) ; PROVISOIRE : leur place ;
+     KRONOS_SCSP_REFRESH=0 : sans, comme MiSTer (comparaisons) */
+  ScspBusInit(&snd_bus, 0, snd_occupation, snd_refresh);
+  M68kBusSetHook(snd_bus_68k);
+  snd_programme();
 
   // Allocate enough memory for each channel buffer(may have to change)
   scspsoundlen = 44100 / fps;
@@ -3488,7 +3582,6 @@ M68KStart (void)
   if (IsM68KRunning == 0) {
     M68K->Reset ();
     //ScspReset();
-    savedcycles = 0;
     IsM68KRunning = 1;
   }
 }
@@ -3544,22 +3637,59 @@ ScspChangeVideoFormat (int type)
 
 //////////////////////////////////////////////////////////////////////////////
 
-/* Process breakpoints in a separate function to avoid unnecessary register
- * spillage on the fast path (and to avoid too much block nesting) */
-#ifdef __GNUC__
-__attribute__((noinline))
-#endif
-
-void MM68KExec(s32 cycles)
+/* Événements datés du son : échantillons (tous les 256 cycles) et fin du DMA. */
+static void snd_evenement(int64_t d);
+static void snd_programme(void)
 {
-  if (LIKELY(IsM68KRunning))
-    {
-      savedcycles += cycles;
-      if (LIKELY((savedcycles) > 0))
-        {
-          savedcycles = savedcycles - (*m68kexecptr)(savedcycles);
-        }
-    }
+  M68kBusSetEvent(snd_dma_fin >= 0 && snd_dma_fin < snd_prochain ? snd_dma_fin : snd_prochain, snd_evenement);
+}
+static void snd_evenement(int64_t d)
+{
+  snd_evt = d;
+  if (snd_dma_fin >= 0 && d >= snd_dma_fin) {
+    snd_dma_fin = -1;
+    scsp_dma_transfert();
+  }
+  if (d >= snd_prochain) {
+    new_scsp_run_sample();
+    snd_prochain += 256;
+  }
+  snd_evt = -1;
+  snd_programme();
+}
+
+/* DEXE vient d'être écrit : le DMA prend ses cycles dans l'arbitre ; sa fin est calculée sur une
+   copie de l'arbitre (le DMA passe avant la SCU et le 68000 : seuls la voix et le DSP le
+   retardent), le transfert et l'interruption tombent à cette date. */
+static void snd_dma_lance(void)
+{
+  const uint32_t mots = scsp.dmlen >> 1;
+  const int dir = (scsp.dmfl & 0x20) != 0;
+  int64_t fin;
+  if (!snd_bus_actif || mots == 0) { scsp_dma_transfert(); return; }
+  if (snd_acces_68k) ScspBusDmaEcriture(&snd_bus, mots, dir);
+  else ScspBusDma(&snd_bus, 2 * M68kBusNow() + 2, mots, dir);
+  fin = ScspBusDmaFin(&snd_bus);
+  snd_dma_fin = (fin + 1) / 2;
+  if (snd_dma_fin <= M68kBusNow()) snd_dma_fin = M68kBusNow() + 1;
+  snd_programme();
+}
+
+/* Fait avancer le son jusqu'à la date t : le 68000 s'il tourne (il peut la dépasser de la fin
+   d'une instruction), et les échantillons à leur date. */
+static void snd_run_to(s64 t)
+{
+  if (LIKELY(IsM68KRunning)) {
+    if (M68kBusNow() < t) M68kBusRunUntil(t);
+    return;
+  }
+  for (;;) {
+    const s64 e = snd_dma_fin >= 0 && snd_dma_fin < snd_prochain ? snd_dma_fin : snd_prochain;
+    if (e > t) break;
+    M68kBusSetNow(e);
+    snd_evenement(e);
+  }
+  if (M68kBusNow() < t) M68kBusSetNow(t);
 }
 
 void new_scsp_run_sample()
@@ -3599,16 +3729,6 @@ void new_scsp_run_sample()
    new_scsp_outbuf_pos++;
 }
 
-void new_scsp_exec(s32 cycles)
-{
-   s32 cycles_temp = new_scsp_cycles - cycles;
-   if (cycles_temp < 0)
-   {
-      new_scsp_run_sample();
-      cycles_temp += 512;
-   }
-   new_scsp_cycles = cycles_temp;
-}
 
 //----------------------------------------------------------------------------
 
@@ -3731,8 +3851,8 @@ void* ScspAsynMainCpu( void * p ){
     while (m68k_inc >= samplecnt)
     {
       m68k_inc = m68k_inc - samplecnt;
-      MM68KExec(samplecnt);
-      new_scsp_exec((samplecnt << 1));
+      snd_cible += samplecnt;
+      snd_run_to(snd_cible);
 
       frame += samplecnt;
       if (frame >= framecnt)
@@ -3797,8 +3917,8 @@ u64 ScspSyncRun(u64 max_cycles)
     sync_budget -= samplecnt;
     max_cycles -= samplecnt;
     done += samplecnt;
-    MM68KExec(samplecnt);
-    new_scsp_exec((samplecnt << 1));
+    snd_cible += samplecnt;
+    snd_run_to(snd_cible);
     sync_frame += samplecnt;
     if (sync_frame >= framecnt)
     {
@@ -3825,15 +3945,16 @@ u64 ScspSyncRun(u64 max_cycles)
    l'image. Date d'un SH-2 : ses cycles depuis le début de l'image (SH2_struct.cycles),
    convertis au prorata des durées de l'image (SH-2 : somme de la table des décilignes,
    donnée par ScspExactFrameBegin ; son : 44100 x 256 / fps). Le 68000 exécute des
-   instructions entières : il peut dépasser la cible de quelques cycles, reportés
-   (savedcycles < 0). L'échantillon k est produit à la date 256 (k + 1) ; ses minuteries
-   peuvent interrompre le 68000, qui prend l'interruption à sa prochaine instruction.
+   instructions entières : il peut dépasser la cible de quelques cycles (son horloge est
+   absolue : rien n'est perdu). L'échantillon k de l'image est produit à la date 256 (k + 1),
+   au milieu d'une instruction s'il le faut ; le 68000 voit le niveau IPL qui en résulte
+   4 cycles plus tard (m68kbus.cpp).
    Limite connue : les deux SH-2 s'exécutent l'un après l'autre sur une tranche ; un accès de
    l'esclave daté avant la fin de la tranche du maître voit le son à la date déjà atteinte
    (jamais de retour en arrière). */
 int g_scsp_exact = 0;
 static int ex_in_sound = 0;     /* rattrapage en cours : les accès viennent du 68000 ou du SCSP */
-static u64 ex_now = 0;          /* temps du son atteint dans l'image (cycles du 68000) */
+static s64 ex_origine = 0;      /* horloge du son au début de l'image */
 static u64 ex_frame = 188160;   /* durée de l'image du son */
 static u64 ex_sh2_frame = 1;    /* durée de l'image des SH-2 */
 unsigned long long g_scsp_exact_syncs = 0;  /* mesure : rattrapages qui ont fait avancer le son */
@@ -3848,17 +3969,10 @@ static u64 ex_sh2_to_snd(u32 sh2_cycles)
 static void ex_run_to(u64 target)
 {
   if (target > ex_frame) target = ex_frame;
-  if (target <= ex_now) return;
+  if (ex_origine + (s64)target <= M68kBusNow()) return;
   g_scsp_exact_syncs++;
   ex_in_sound = 1;
-  while (ex_now < target)
-  {
-    const u64 next_sample = (ex_now / 256 + 1) * 256;
-    const u64 stop = target < next_sample ? target : next_sample;
-    MM68KExec((s32)(stop - ex_now));
-    ex_now = stop;
-    if (ex_now == next_sample) new_scsp_exec(512);
-  }
+  snd_run_to(ex_origine + (s64)target);
   ex_in_sound = 0;
 }
 
@@ -3866,7 +3980,6 @@ void ScspExactFrameBegin(u64 sh2_frame_cycles)
 {
   ex_sh2_frame = sh2_frame_cycles ? sh2_frame_cycles : 1;
   ex_frame = (u64)(44100 * 256) / (u64)fps;
-  ex_now = 0;
 }
 
 void ScspExactSyncTo(u32 sh2_cycles)
@@ -3886,6 +3999,41 @@ static INLINE void ScspExactSync(SH2_struct *context)
     const SH2_struct *c = context ? context : MSH2;
     ex_run_to(ex_sh2_to_snd(c->cycles + (u32)c->frameOff));
   }
+}
+
+/* Accès sans SH-2 à la mémoire du son, hors du son (DMA de la SCU sur le bus B) : en mode exact, le
+   son vient d'être rattrapé (ScspExactSync) ; l'accès prend son cycle dans l'arbitre (n accès de
+   16 bits) pour que le 68000 le voie. La durée du DMA de la SCU reste la sienne (scu.c). */
+static void snd_bus_scu_dma(int ecriture, int n)
+{
+  int64_t h;
+  if (!g_scsp_exact || !snd_bus_actif || ex_in_sound) return;
+  h = 2 * M68kBusNow();
+  ScspBusAvance(&snd_bus, h - 1);
+  while (n--) h = ScspBusScu(&snd_bus, h, ecriture, 0);
+}
+
+/* Accès d'un SH-2 à la mémoire ou aux registres du SCSP par la SCU (bus B), demande arrivée au
+   SCSP à la date t (cycles SH-2 de l'image) : cycles SH-2 jusqu'à la fin de l'accès, d'après
+   l'arbitre (le créneau que la voix, le DSP, le rafraîchissement et le DMA laissent ; voir
+   scspbus.c). Rend (u32)-1 hors du mode exact : l'appelant compte alors les créneaux seuls. */
+u32 ScspBusSh2Attente(u32 t, int ecriture, int reg)
+{
+  u64 h, d;
+  s64 fin;
+  if (!g_scsp_exact || !snd_bus_actif || ex_in_sound) return (u32)-1;
+  ScspExactSyncTo(t);
+  {
+    const u64 c = t < ex_sh2_frame ? t : ex_sh2_frame;
+    h = (u64)(2 * ex_origine) + (2 * ex_frame * c + ex_sh2_frame - 1) / ex_sh2_frame;
+  }
+  /* le son est à la date de la demande : les cycles d'avant sont décidés pour de bon (sinon la
+     copie de l'arbitre que fait ScspBusScu les referait à chaque accès) */
+  ScspBusAvance(&snd_bus, (int64_t)h - 1);
+  fin = ScspBusScu(&snd_bus, (int64_t)h, ecriture, reg);
+  d = fin > 2 * ex_origine ? (u64)(fin - 2 * ex_origine) : 0;
+  d = (d * ex_sh2_frame + 2 * ex_frame - 1) / (2 * ex_frame);   /* cycles SH-2 de l'image */
+  return d > t ? (u32)(d - t) : 0;
 }
 
 /* Cycles SH-2 entre sh2_now et la prochaine interruption prévisible du SCSP vers la SCU
@@ -3911,8 +4059,9 @@ u32 ScspExactNextEvent(u32 sh2_now)
   }
   if (best == (u64)-1) return 0x7FFFFFFF;
   {
-    /* l'échantillon n (1 = le prochain) est produit à la date (ex_now / 256 + n) x 256 */
-    const u64 t = (ex_now / 256 + best) * 256;
+    /* l'échantillon n (1 = le prochain) est produit à la date snd_prochain + (n - 1) x 256 */
+    const s64 tp = snd_prochain - ex_origine + (s64)(best - 1) * 256;
+    const u64 t = tp > 0 ? (u64)tp : 0;
     const u64 sh2 = (t * ex_sh2_frame + ex_frame - 1) / ex_frame;
     if (sh2 <= sh2_now) return 1;
     return sh2 - sh2_now > 0x7FFFFFFF ? 0x7FFFFFFF : (u32)(sh2 - sh2_now);
@@ -3927,7 +4076,7 @@ void ScspExactFrameEnd(void)
   ScspInternalVars->scsptiming2 = 0;
   ScspInternalVars->scsptiming1 = scsplines;
   ScspExecAsync();
-  ex_now = 0;
+  ex_origine += (s64)ex_frame;
 }
 
 /* --- Fil son par horizons --- */
@@ -4198,7 +4347,74 @@ ScspUnMuteAudio (int flags)
    Au chargement, rien n'est rejoué : l'ancien code réécrivait les registres des voix pour
    reconstruire l'ancien moteur de voix (scsp.slot[], qui ne produit plus de son), ce qui
    repassait par le journal du fil son et retouchait l'état après coup. */
-extern void M68KMusashiStateSync(StateIO *io);   /* m68kmusashi.c */
+/* Sauvegardes d'avant la version 3 : 68000 Musashi, champ par champ ; converti en état de
+   Moira à la fin de la section (il faut la mémoire son pour la file de préchargement). */
+typedef struct {
+  u32 dar[16], ppc, pc, sp[7], vbr, sfc, dfc, cacr, caar, ir;
+  u32 t1, t0, s, m, x, n, not_z, v, c, int_mask, int_level, int_cycles, stopped;
+  u32 pref_addr, pref_data, instr_mode, run_mode;
+  u64 clock;
+} AncienMusashi;
+
+static void AncienMusashiSync(StateIO *io, AncienMusashi *m)
+{
+  int i;
+  for (i = 0; i < 16; i++) ST32(io, m->dar[i]);
+  ST32(io, m->ppc); ST32(io, m->pc);
+  for (i = 0; i < 7; i++) ST32(io, m->sp[i]);
+  ST32(io, m->vbr); ST32(io, m->sfc); ST32(io, m->dfc);
+  ST32(io, m->cacr); ST32(io, m->caar); ST32(io, m->ir);
+  ST32(io, m->t1); ST32(io, m->t0); ST32(io, m->s); ST32(io, m->m);
+  ST32(io, m->x); ST32(io, m->n); ST32(io, m->not_z); ST32(io, m->v); ST32(io, m->c);
+  ST32(io, m->int_mask); ST32(io, m->int_level); ST32(io, m->int_cycles);
+  ST32(io, m->stopped);
+  ST32(io, m->pref_addr); ST32(io, m->pref_data);
+  ST32(io, m->instr_mode); ST32(io, m->run_mode);
+  if (io->version >= 2) {
+    u64 x64; s64 xs64; s32 x32; u32 xu;
+    ST64(io, m->clock);
+    STS64(io, xs64); STS32(io, x32); STS32(io, x32);   /* ipl_time, irq_check, nmi */
+    ST64(io, x64); STS32(io, x32); ST64(io, x64); ST32(io, xu);   /* stop_clock, last_ir, last_start, irq_delay */
+  }
+}
+
+static void AncienMusashiVersMoira(const AncienMusashi *m)
+{
+  M68kBusState st;
+  int i;
+  const int sup = m->s != 0;
+  memset(&st, 0, sizeof st);
+  for (i = 0; i < 8; i++) st.d[i] = m->dar[i];
+  for (i = 0; i < 7; i++) st.a[i] = m->dar[8 + i];
+  st.usp = sup ? m->sp[0] : m->dar[15];
+  st.ssp = sup ? m->dar[15] : m->sp[4];
+  st.sr = (u16)((m->t1 & 0x8000) | (sup ? 0x2000 : 0) | (m->int_mask & 0x0700) | ((m->x >> 4) & 0x10) |
+                ((m->n >> 4) & 8) | (m->not_z ? 0 : 4) | ((m->v >> 6) & 2) | ((m->c >> 8) & 1));
+  st.pc = m->pc & 0xFFFFFF;
+  st.ird = (u16)c68k_word_read(st.pc & 0xFFFFFE);
+  st.irc = (u16)c68k_word_read((st.pc + 2) & 0xFFFFFE);
+  st.stopped = (m->stopped & 1) != 0;
+  st.ipl = (u8)((m->int_level >> 8) & 7);
+  M68kBusSetState(&st);
+}
+
+/* Arbitre du bus du son (scspbus.h) : tout son état, champ par champ */
+static void ScspBusStateSync(ScspBus *b, StateIO *io)
+{
+  int i;
+  STS64(io, b->grille); STS64(io, b->n); STS32(io, b->demi);
+  STA32(io, b->pcm.m, 4); STA32(io, b->dsp.m, 4);
+  STS64(io, b->ech); STS32(io, b->refresh); STA32(io, b->libre.m, 4);
+  STS64(io, b->lect_h); STS32(io, b->lect_reg); STS64(io, b->lect_dtack);
+  STS64(io, b->ecr_h); STS32(io, b->ecr_reg); STS64(io, b->ecr_fin);
+  ST32(io, b->ecr_dma_mots); STS32(io, b->ecr_dma_dir);
+  STS32(io, b->dma_exec); STS32(io, b->dma_wr); STS32(io, b->dma_dir); ST32(io, b->dma_len);
+  STS64(io, b->dma_debut); STS64(io, b->dma_fin);
+  STS32(io, b->nscu);
+  for (i = 0; i < (int)(sizeof b->scu / sizeof b->scu[0]); i++) { STS64(io, b->scu[i].h); ST8(io, b->scu[i].ecr); ST8(io, b->scu[i].reg); }
+  STS32(io, b->scu_latch); STS64(io, b->scu_fin);
+  STS32(io, b->mem_dev_latch); STS32(io, b->reg_dma); STS32(io, b->reg_scpu); ST8(io, b->proprio);
+}
 
 static void ScspSlotStateSync(struct Slot *slot, StateIO *io)
 {
@@ -4272,16 +4488,40 @@ void SoundStateSync(StateIO *io)
   ScspHorizonIdle();
 
   // 68000
+  AncienMusashi ancien;
+  s32 ancien_retard = 0;
+  u64 ancien_ex_now = 0;
   ST8(io, IsM68KRunning);
-  STS32(io, savedcycles);
-  ST32(io, m68kcycle);
-  M68KMusashiStateSync(io);
+  if (io->version >= 3) {
+    /* Version 3 : 68000 exact au cycle de bus (Moira, m68kbus) et horloge du son */
+    u32 taille = io->loading ? 0 : M68kBusStateSize();
+    ST32(io, taille);
+    if (io->loading) {
+      u8 *b = (u8 *)malloc(taille ? taille : 1);
+      STBYTES(io, b, taille);
+      if (M68kBusLoad(b, taille) != 0) YabSetError(YAB_ERR_OTHER, "sauvegarde : état du 68000 illisible");
+      free(b);
+    } else {
+      u8 *b = (u8 *)malloc(taille);
+      M68kBusSave(b);
+      STBYTES(io, b, taille);
+      free(b);
+    }
+    STS64(io, snd_prochain); STS64(io, snd_cible); STS64(io, ex_origine);
+    STS64(io, snd_dma_fin);
+    ScspBusStateSync(&snd_bus, io);
+  } else {
+    memset(&ancien, 0, sizeof ancien);
+    STS32(io, ancien_retard);           /* savedcycles : cycles d'avance du 68000 (négatif) */
+    { u32 x; ST32(io, x); }             /* m68kcycle */
+    AncienMusashiSync(io, &ancien);
+  }
 
   // SCSP : sortie en cours, voix, registres
+  if (io->version < 3) { s32 x; STS32(io, x); }   /* new_scsp_cycles (supprimé : un appel = un échantillon) */
   STS32(io, new_scsp_outbuf_pos);
   STA32(io, new_scsp_outbuf_l, 900);
   STA32(io, new_scsp_outbuf_r, 900);
-  STS32(io, new_scsp_cycles);
   STA16(io, new_scsp.sound_stack, 64);
   for (i = 0; i < 32; i++) ScspSlotStateSync(&new_scsp.slots[i], io);
   STBYTES(io, scsp_reg, 0x1000);   // disposition mémoire de Kronos (comme les RAM)
@@ -4317,12 +4557,25 @@ void SoundStateSync(StateIO *io)
   ST64(io, hz_frame_add);
   STS32(io, hz_pending_irq);
   if (io->version >= 2) {
-    /* Version 2 (décembre 2026) : son au cycle près (mode exact) et lignes d'interruption ;
-       l'état ajouté au 68000 est écrit avec lui (M68KMusashiStateSync). */
+    /* Version 2 (décembre 2026) : son au cycle près (mode exact) et lignes d'interruption */
     ST32(io, scsp_irq_level);
     STS32(io, scsp_main_line);
-    ST64(io, ex_now); ST64(io, ex_frame); ST64(io, ex_sh2_frame);
+    if (io->version < 3) ST64(io, ancien_ex_now);   /* temps du son dans l'image */
+    ST64(io, ex_frame); ST64(io, ex_sh2_frame);
   }
+  if (io->loading && io->version < 3) {
+    /* 68000 de Musashi : converti ; l'horloge reprend au temps du son dans l'image, 68000
+       compris (il était en avance de -savedcycles cycles) ; origine de l'horloge E inconnue */
+    AncienMusashiVersMoira(&ancien);
+    ex_origine = 0;
+    M68kBusSetNow((s64)ancien_ex_now + (ancien_retard < 0 ? -ancien_retard : 0));
+    snd_prochain = (s64)(ancien_ex_now / 256 + 1) * 256;
+    snd_cible = (s64)ancien_ex_now;
+    /* arbitre du bus du son : repart de la grille des échantillons (aucun accès en cours) */
+    ScspBusInit(&snd_bus, 0, snd_occupation, snd_refresh);
+    snd_dma_fin = -1;
+  }
+  if (io->loading) snd_programme();
 
   if (io->loading && io->version < 2) {
     /* ancienne sauvegarde : lignes d'interruption déduites des registres */

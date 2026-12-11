@@ -964,7 +964,7 @@ void FASTCALL SH2MappedMemoryWriteByte(SH2_struct *context, u32 addr, u8 val)
    int id = addr >> 29;
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 1);
-   if (context && (id == 0 || id == 1)) { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) SH2BusWrite(context, k_, 1); }
+   if (context && (id == 0 || id == 1)) { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) SH2BusWriteA(context, k_, 1, addr); }
    switch (id)
    {
       case 0x1:
@@ -1039,7 +1039,7 @@ void FASTCALL SH2MappedMemoryWriteWord(SH2_struct *context, u32 addr, u16 val)
    int id = addr >> 29;
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 2);
-   if (context && (id == 0 || id == 1)) { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) SH2BusWrite(context, k_, 2); }
+   if (context && (id == 0 || id == 1)) { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) SH2BusWriteA(context, k_, 2, addr); }
    switch (id)
    {
       case 0x1:
@@ -1116,7 +1116,7 @@ void FASTCALL SH2MappedMemoryWriteLong(SH2_struct *context, u32 addr, u32 val)
    if ((g_watch_addr != 0) && ((addr & 0x1FFFFFFC) == g_watch_addr)) watch_hit(context, addr, val);
    if (context == NULL) id =1;
    SH2WriteNotify(context, addr, 4);
-   if (context && (id == 0 || id == 1)) { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) SH2BusWrite(context, k_, 4); }
+   if (context && (id == 0 || id == 1)) { const u8 k_ = sh2MemKind[(addr >> 16) & 0xFFF]; if (k_) SH2BusWriteA(context, k_, 4, addr); }
    switch (id)
    {
       case 0x1:

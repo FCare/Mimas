@@ -647,8 +647,7 @@ SoundInterface_struct SNDLIBRETRO = {
 };
 
 M68K_struct *M68KCoreList[] = {
-    &M68KDummy,
-    &M68KMusashi,
+    &M68KMoira,
     NULL
 };
 
@@ -1641,7 +1640,7 @@ bool retro_load_game_common()
    yinit.sh2coretype = SH2CORE_KRONOS_DYNAREC;
    if (getenv("KRONOS_SH2") && !strcmp(getenv("KRONOS_SH2"), "interp")) yinit.sh2coretype = SH2CORE_KRONOS_INTERPRETER;
    yinit.sndcoretype             = SNDCORE_LIBRETRO;
-   yinit.m68kcoretype            = M68KCORE_MUSASHI;
+   yinit.m68kcoretype            = M68KCORE_MOIRA;
    yinit.regionid                = REGION_AUTODETECT;
    yinit.languageid              = language_id;
    /* ROM de la carte MPEG (lecteur Video CD intégré) : mpeg_card.bin dans le dossier système */

@@ -27,10 +27,7 @@ extern "C" {
 #include "core.h"
 
 #define M68KCORE_DEFAULT -1
-#define M68KCORE_DUMMY    0
-#define M68KCORE_C68K     1
-#define M68KCORE_Q68      2
-#define M68KCORE_MUSASHI  3
+#define M68KCORE_MOIRA    3   /* 68000 exact au cycle de bus (Moira), seul cœur */
 
 typedef u32 FASTCALL M68K_READ(const u32 adr);
 typedef void FASTCALL M68K_WRITE(const u32 adr, u32 data);
@@ -74,8 +71,7 @@ extern M68K_struct * M68K;
 
 int M68KInit(int coreid);
 
-extern M68K_struct M68KDummy;
-extern M68K_struct M68KMusashi;
+extern M68K_struct M68KMoira;
 
 #ifdef __cplusplus
 }

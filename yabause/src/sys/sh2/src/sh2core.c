@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include "savestate.h"
 #include "sh2core.h"
+#include "scsp.h"
 #include "debug.h"
 #include "memory.h"
 #include "yabause.h"
@@ -669,6 +670,14 @@ static u32 scspSlotWait(u32 t, u32 extra_ce) {
   const u64 when = ((slot + extra_ce) * f + 22579199u) / 22579200u;
   return (u32)(when - abs_t);
 }
+/* Accès au SCSP par la SCU, demande arrivée à t : en mode exact, l'arbitre du bus du son
+   (scspbus.c : voix, DSP, rafraîchissement et DMA qui prennent des créneaux, fin de l'accès comme
+   SCSP.sv : lecture 6 fronts après le début de son créneau, écriture 4 fronts après celui qui
+   suit sa prise, registres par le port des registres) ; sinon le prochain créneau seul. */
+static u32 scspAttente(u32 t, int ecriture, u32 addr, u32 extra_ce) {
+  const u32 w = ScspBusSh2Attente(t, ecriture, (addr & 0x00100000) != 0);
+  return w != (u32)-1 ? w : scspSlotWait(t, extra_ce);
+}
 u64 *SH2BusFrameBase(void) { return &busFrameBase; }
 void SH2BusFrameStart(u32 frame_cycles) {
   busFrameBase += frame_cycles;
@@ -699,10 +708,10 @@ void SH2BusReadA(SH2_struct *sh, int kind, int size, u32 addr) {
       if (size == 4) w += SH2VramWaitHook(t + w + 2, (addr & 0x7FFFF) | 2);
       q += 4 * w;
     }
-    if (kind == 10) {   // SCSP : créneau de sa mémoire (scspSlotWait)
+    if (kind == 10) {   // SCSP : créneau de sa mémoire (scspAttente)
       const u32 t = sh->cycles + (u32)sh->frameOff + ((sh->busQ + 3) >> 2) + 4;   // quatre mots d'adresse de 8 bits (BBUS_ADDR8_*)
-      u32 w = scspSlotWait(t, 6);
-      if (size == 4) w += scspSlotWait(t + w + 4, 6);
+      u32 w = scspAttente(t, 0, addr, 6);
+      if (size == 4) w += scspAttente(t + w + 4, 0, addr | 2, 6);
       q += 4 * w;
     }
     if (g_bus_arb) SH2BusClaim(sh, q);   // le bus est tenu pendant toute la lecture
@@ -714,7 +723,8 @@ void SH2BusHit(SH2_struct *sh) { SH2BusQuarters(sh, BUS_HIT); }
 
 // Cache allumé, l'écriture occupe le bus quelques cycles pendant que le processeur continue ;
 // l'accès au bus suivant l'attend. Cache éteint, coût direct.
-void SH2BusWrite(SH2_struct *sh, int kind, int size) {
+void SH2BusWrite(SH2_struct *sh, int kind, int size) { SH2BusWriteA(sh, kind, size, 0); }
+void SH2BusWriteA(SH2_struct *sh, int kind, int size, u32 addr) {
   const u32 sq = sh->isslave ? SLAVE_WRITE_Q : 0;
   if (kind >= 4) {   // tampon d'écriture du SCU
     /* mode exact : une écriture derrière le SCU peut lancer un DMA, changer une interruption ou
@@ -726,10 +736,10 @@ void SH2BusWrite(SH2_struct *sh, int kind, int size) {
       u32 extra = 0;
       {
         if (g_bus_arb) SH2BusClaim(sh, 12 + sq);
-        if (kind == 10) {   // SCSP : écriture faite au créneau suivant (scspSlotWait) ; mot long : deux
+        if (kind == 10) {   // SCSP : écriture faite par l'arbitre (scspAttente) ; mot long : deux
           const u32 t = sh->cycles + (u32)sh->frameOff + 6;
-          extra = scspSlotWait(t, 4);
-          if (size == 4) extra += scspSlotWait(t + extra + 2, 4);
+          extra = scspAttente(t, 1, addr, 4);
+          if (size == 4) extra += scspAttente(t + extra + 2, 1, addr | 2, 4);
         }
       }
       sh->scuUntil = sh->cycles + (size == 4 ? scuWriteL[kind - 4] : scuWriteW[kind - 4]) + ((sq + 3) >> 2) + extra;

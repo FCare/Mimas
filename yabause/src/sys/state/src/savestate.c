@@ -66,7 +66,7 @@ static const Unit units[] = {
   {"MPEG", 2, MpegCarteStateSync, 1},   /* 2 : copies A7H-AAH et tampon de secteurs MPEG */
   {"MSH2", 4, msh2_sync, 1},   /* 3 : erreur d'adresse en attente ; 4 : multiplieur occupé */
   {"SSH2", 4, ssh2_sync, 1},
-  {"SCSP", 2, SoundStateSync, 1},   /* 2 : SCSP au cycle (son-68k) */
+  {"SCSP", 3, SoundStateSync, 1},   /* 2 : SCSP au cycle (son-68k) ; 3 : 68000 exact au cycle de bus (Moira) */
   {"SCU ", 3, ScuStateSync, 1},   /* 2 : moteur de DMA daté (bus-cycle-exact) ; 3 : DMA vers les registres du VDP1 */
   {"SMPC", 2, SmpcStateSync, 1},   /* 2 : optimisation du temps de collecte des manettes */
   {"VDP1", 6, Vdp1StateSync, 1},

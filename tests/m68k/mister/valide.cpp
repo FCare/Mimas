@@ -44,6 +44,14 @@ static const uint8_t *lire(const uint8_t *p, Test *t) {
   return p;
 }
 
+// La suite attend-elle une erreur d'adresse (pile de 14 octets, ou PC final = vecteur 3) ?
+static int erreur_adresse(const Test *t) {
+  uint32_t vec = 0; int trouve = 0;
+  if (t->dep[R_SSP] - t->arr[R_SSP] == 14) return 1;
+  for (int i = 0; i < t->ndep; i++) if (t->mdep[i].adr >= 12 && t->mdep[i].adr < 16) { vec |= (uint32_t)t->mdep[i].val << ((15 - t->mdep[i].adr) * 8); trouve++; }
+  return trouve == 4 && t->arr[R_PC] == vec;
+}
+
 static Vfx68k *top;
 #define R (top->rootp)
 static uint8_t *ram, *ombre;          // mémoire du test ; mémoire du programme de chargement
@@ -63,12 +71,37 @@ static uint32_t derniere_lecture; static int nouvelle_lecture, ir_vers_ird, debu
 static int as_fin;
 static long as_debut = -1;   // début (chute de AS) du dernier cycle de bus
 static int point = 1;   // où relever l'état après le passage à l'instruction suivante
+// Trace des cycles de bus de l'instruction testée (fichier .bus) et attentes (FX_ATTENTE=N :
+// DTACK retardé de 0 à N cycles, tiré de (numéro du test, rang de l'accès) par attente_de).
+struct Acces { long debut, fin; uint32_t adr; uint8_t sorte; };
+static std::vector<Acces> acces;
+static int dans_test, attente_max, attente_cour;
+static long attente_k, demi_debut;
+static long demis;   // demi-cycles depuis la remise à zéro
+int attente_de(long k, int j, int nmax) {   // la même formule dans banc.c
+  uint64_t h = (uint64_t)k * 0x9E3779B97F4A7C15ull + (uint64_t)j * 0xBF58476D1CE4E5B9ull;
+  h ^= h >> 31; h *= 0x94D049BB133111EBull; h ^= h >> 29;
+  return (int)(h % (uint64_t)(nmax + 1));
+}
 static void demi(void) {
   top->enPhi1 = phase == 0; top->enPhi2 = phase == 1;
   top->clk = 0; top->eval();
   {
     const uint32_t a = ((uint32_t)top->eab << 1) & 0xFFFFFF;
-    top->DTACKn = top->ASn;
+    if (as_avant && !top->ASn) {   // début d'un cycle de bus
+      demi_debut = demis;
+      attente_cour = 0;
+      if (dans_test) {
+        // rang de l'accès : les cycles précédents qui ont vraiment accédé (UDS ou LDS) ; le cycle
+        // d'une erreur d'adresse (AS sans UDS ni LDS) ne compte pas : le cœur ne le voit pas.
+        if (attente_max) { int j = 0; for (const Acces &y : acces) if (y.sorte & 6) j++; attente_cour = attente_de(attente_k, j, attente_max); }
+        Acces x; x.debut = cycles; x.fin = -1; x.adr = a;
+        x.sorte = (uint8_t)((top->eRWn ? 0 : 1) | (top->FC0 | top->FC1 << 1 | top->FC2 << 2) << 3);
+        acces.push_back(x);
+      }
+    }
+    if (dans_test && !top->ASn && !acces.empty()) { if (!top->UDSn) acces.back().sorte |= 2; if (!top->LDSn) acces.back().sorte |= 4; }
+    top->DTACKn = top->ASn ? 1 : (demis >= demi_debut + 2 * attente_cour ? 0 : 1);
     top->iEdb = (uint16_t)(mem[a] << 8 | mem[(a + 1) & 0xFFFFFF]);
     if (!top->ASn && !top->eRWn) {
       if (!top->UDSn) { if (mem == ram) { ecrits.push_back(a); sale_ram.push_back(a); } else sale_ombre.push_back(a); mem[a] = top->oEdb >> 8; }
@@ -78,6 +111,7 @@ static void demi(void) {
     if (as_avant && !top->ASn && top->eRWn) { derniere_lecture = a; nouvelle_lecture = 1; }
     if (trace && as_avant && !top->ASn) fprintf(stderr, "  cycle %ld : %s %06X %04X (%s)\n", cycles, top->eRWn ? "lit" : "ecrit", a, top->eRWn ? top->iEdb : top->oEdb, mem == ram ? "test" : "chargement");
     as_fin = !as_avant && top->ASn;
+    if (as_fin && dans_test && !acces.empty() && acces.back().fin < 0) acces.back().fin = cycles;
     if (as_avant && !top->ASn) as_debut = cycles;
     as_avant = top->ASn;
   }
@@ -93,6 +127,7 @@ static void demi(void) {
   if (trace && as_fin) fprintf(stderr, "  cycle %ld phase %d : fin du cycle de bus\n", cycles, phase);
   if (phase == 1) cycles++;
   phase ^= 1;
+  demis++;
 }
 
 static int decalage_pc = 2;   // à la frontière, le PC du 68000 est en avance d'un mot sur l'adresse de l'instruction suivante
@@ -110,6 +145,7 @@ int main(int argc, char **argv) {
   if (getenv("FX_PC")) decalage_pc = atoi(getenv("FX_PC"));
   trace = getenv("FX_TRACE") != nullptr;
   if (getenv("FX_POINT")) point = atoi(getenv("FX_POINT"));
+  if (getenv("FX_ATTENTE")) attente_max = atoi(getenv("FX_ATTENTE"));
   Verilated::commandArgs(argc, argv);
   top = new Vfx68k;
   ram = (uint8_t *)calloc(1, 0x1000000); ombre = (uint8_t *)calloc(1, 0x1000000);
@@ -129,6 +165,9 @@ int main(int argc, char **argv) {
     std::vector<uint8_t> buf((size_t)taille); if (fread(buf.data(), 1, (size_t)taille, f) != (size_t)taille) { fclose(f); continue; } fclose(f);
     FILE *res = trace ? nullptr : fopen((std::string(sortie) + "/" + nom + ".fx").c_str(), "wb");   // pas de résultats partiels en mode trace
     FILE *dernier = trace ? nullptr : fopen((std::string(sortie) + "/" + nom + ".dernier").c_str(), "wb");
+    // .bus : par test, le nombre d'accès (octet), puis pour chacun début et fin (cycles depuis le
+    // début de l'instruction, int16), sorte (bit 0 écriture, 1 UDS, 2 LDS, 3-5 FC), adresse (u32).
+    FILE *fbus = trace ? nullptr : fopen((std::string(sortie) + "/" + nom + ".bus").c_str(), "wb");
     uint32_t n; memcpy(&n, buf.data(), 4);
     const uint8_t *p = buf.data() + 4;
     unsigned long c[4] = { 0 }; int montres = 0;
@@ -158,7 +197,8 @@ int main(int argc, char **argv) {
         for (int j = 0; j < t.ndep; j++) pose(ram, sale_ram, t.mdep[j].adr, t.mdep[j].val);
         pose16(ram, sale_ram, t.dep[R_PC], t.pre[0]); pose16(ram, sale_ram, t.dep[R_PC] + 2, t.pre[1]);
         // remise à zéro
-        mem = ombre; phase = 0; cycles = 0; as_avant = 1;
+        mem = ombre; phase = 0; cycles = 0; as_avant = 1; demis = 0;
+        dans_test = 0; acces.clear(); attente_k = k;
         top->extReset = 1; top->pwrUp = 1;
         for (int j = 0; j < 8; j++) demi();
         top->extReset = 0; top->pwrUp = 0;
@@ -174,6 +214,9 @@ int main(int argc, char **argv) {
         //           deux cycles après D.
         // Les registres sont relevés au chargement du micro-mot qui suit D : le dernier micro-mot
         // de l'instruction a alors tout écrit, et la suivante n'a encore rien fait.
+        const int suite_ae = erreur_adresse(&t);
+        const uint32_t trame = t.arr[R_SSP] & 0xFFFFFF;
+        auto trame_ecrite = [&]() { int nb = 0; for (const Acces &x : acces) if ((x.sorte & 1) && x.adr >= trame && x.adr < trame + 14) nb++; return nb; };
         int lus = 0, etape = 0, releve = 0, attend_bus = 0; long t0 = -1, td = -1, tfin = -1, dernier_bus = -1;
         const uint32_t pc2 = (t.dep[R_PC] + 2) & 0xFFFFFF;
         uint32_t adr_bus = 0xFFFFFFFF;
@@ -187,9 +230,14 @@ int main(int argc, char **argv) {
             continue;
           }
           if (etape == 1) {          // attend S
-            if (as_fin && adr_bus == pc2) { t0 = cycles; etape = 2; }
+            if (as_fin && adr_bus == pc2) { t0 = cycles; etape = 2; dans_test = 1; }
             continue;
           }
+          // Erreur d'adresse sur la dernière écriture (MOVE vers -(An)...) : le microprogramme
+          // passe déjà à l'instruction suivante avant la faute. Quand la suite attend une erreur
+          // d'adresse, on attend que la trame de 14 octets soit écrite (7 mots sous la pile
+          // d'arrivée) : la fin est alors le passage à la première instruction du gestionnaire.
+          if (etape == 2 && ir_vers_ird && suite_ae && trame_ecrite() < 7) continue;
           if (etape == 2 && ir_vers_ird) {
             td = cycles; etape = 3;
             if (!top->ASn && !as_fin) attend_bus = 1;                 // cycle de bus en cours : il appartient à l'instruction
@@ -208,7 +256,17 @@ int main(int argc, char **argv) {
           if (etape == 3 && releve == 1 && tfin >= 0 && cycles >= tfin) { duree = tfin - t0; etape = 4; }
         }
         if (etape == 4) { ok = 1; debut_dernier = dernier_bus >= t0 ? dernier_bus - t0 : -1; }
-      }
+        dans_test = 0;
+        if (fbus) {
+          uint8_t nb = 0;
+          for (const Acces &x : acces) if (ok && x.fin >= 0 && x.fin <= tfin) nb++;
+          fwrite(&nb, 1, 1, fbus);
+          for (const Acces &x : acces) if (ok && x.fin >= 0 && x.fin <= tfin) {
+            const int16_t d = (int16_t)(x.debut - t0), e = (int16_t)(x.fin - t0);
+            fwrite(&d, 2, 1, fbus); fwrite(&e, 2, 1, fbus); fwrite(&x.sorte, 1, 1, fbus); fwrite(&x.adr, 4, 1, fbus);
+          }
+        }
+      } else if (fbus) { const uint8_t nb = 0; fwrite(&nb, 1, 1, fbus); }
       // comparaison à la suite
       unsigned m = 0;
       if (ok) {
@@ -240,6 +298,7 @@ int main(int argc, char **argv) {
     }
     if (res) fclose(res);
     if (dernier) fclose(dernier);
+    if (fbus) fclose(fbus);
     printf("%-12s %7u %8lu %8lu %8lu %8lu\n", nom.c_str(), n, c[0], c[1], c[2], c[3]);
     fflush(stdout);
     tot[4] += n; for (int j = 0; j < 4; j++) tot[j] += c[j];

@@ -73,3 +73,16 @@ groupe de 8 points les attributs de la 2e, probablement une erreur de `VDP2.sv` 
 
 - **Manuel** : code de cartouche. **Implémenté** : 1, valeur du SMPC du cœur MiSTer simulé
   (Mednafen rend 0 avec un « TODO ») : MiSTer prime.
+
+## SCSP : bus de la mémoire du son (branche `m68k-bus`, décembre 2026)
+
+- **Fin des lectures du générateur** : le manuel (ST-077-R2, 3.2) dit que le générateur ne lit plus
+  la mémoire quand l'enveloppe est à l'atténuation maximale (3FFH). MiSTer (SCSP.sv, `ALLOW`) et
+  Mednafen (scsp.inc, `WFAllowAccess`) arrêtent dès 3C0H : d'accord entre eux contre le manuel,
+  ils font foi. Code : `snd_occupation` (scsp.c).
+- **Rafraîchissement** : le manuel demande deux cycles libres par échantillon (126 cycles laissés
+  aux autres) ; MiSTer n'en réserve pas, Mednafen ne modélise pas la mémoire : le manuel fait foi.
+  Leur place n'est pas documentée : les deux premiers cycles libres de chaque échantillon
+  (PROVISOIRE). Code : `charge` (scspbus.c).
+- **Lecture du 68000 reprise après un cycle du port des registres** : comportement de SCSP.sv
+  seul (le manuel ne décrit pas les cycles du 68000) ; suivi. Code : `decide_memoire` (scspbus.c).

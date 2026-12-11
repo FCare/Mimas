@@ -1,0 +1,17 @@
+Moira (Dirk W. Hoffmann, licence MIT, LICENSE.txt), dossier Moira/ de
+https://github.com/dirkwhoffmann/Moira, commit 8668f3d831be3c7c23f50ccbc20e929adcc9eadd (9 décembre 2026),
+copié tel quel. Réglages de Kronos : m68kbus.cpp (définitions avant Moira.h).
+
+Modifications de Kronos dans Moira (repérées par « KRONOS » dans le code), toutes d'après FX68K
+(68000 du cœur MiSTer, tiré du microcode du vrai 68000), mesurées par tests/m68k/bus_banc et
+tests/m68k/irq_moira :
+- MoiraExec_cpp.h, MOVEM.l mémoire vers registres : pas de lecture anticipée ; le mot de trop
+  est lu à la fin (comme MAME).
+- MoiraExec_cpp.h, TAS : la lecture et l'écriture sont signalées comme un seul cycle de bus
+  (rmwCycle), pour que l'hôte n'y mette pas d'états d'attente deux fois.
+- MoiraExec_cpp.h, CMPM.l : erreur d'adresse sur la source : le registre source reste intact.
+- MoiraExec_cpp.h, MOVE vers -(An), erreur d'adresse sur l'écriture finale : bit I/N du mot
+  d'état pris de l'instruction suivante (déjà dans IRD).
+- Moira.cpp, 68000 arrêté par STOP : regarde IPL tous les 4 cycles, au milieu de la période.
+Dans m68kbus.cpp (hors de Moira) : retard de 4 cycles de la broche IPL, cycle d'acquittement
+calé sur l'horloge E.

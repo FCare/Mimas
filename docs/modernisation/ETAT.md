@@ -1785,3 +1785,51 @@ fusion le 9 décembre, puis deux passes de 4204de65a). Non-déterminisme de Kron
   6,7 images).
 - Sans effet sur les dix jeux : quantum de 4 ou 16 cycles (`KRONOS_STEP`), mode exact
   (`KRONOS_SCHED=exact`), règle d'Ogre Battle, lecture de SF corrigée.
+
+## 68000 exact au cycle de bus et bus du son (branche `m68k-bus`, 11 décembre 2026)
+
+Demande de Francois : la meilleure émulation possible du 68000, au cycle de bus, cohérente avec
+le bus partagé du SCSP ; pas de dynarec. Référence 68000 : FX68K (MiSTer) ; référence SCSP :
+manuel ST-077-R2, puis SCSP.sv (MiSTer).
+
+- **Choix : Moira remplace Musashi.** Musashi compte une durée par instruction et n'a pas de
+  préchargement : pas réparable au cycle de bus. Mednafen fait les accès dans un autre ordre
+  (le préchargement en tête de l'instruction suivante, après le calcul d'un MULU). Moira (Dirk W.
+  Hoffmann, licence MIT) en mode « précis » date chaque cycle de bus et rendait d'emblée 999 987
+  tests sur 1 000 460 au cycle près contre FX68K ; cinq corrections (`core/m68k/MOIRA.txt`)
+  et le reste passe : état, durée et chaque cycle de bus des 1 000 460 tests, avec et sans
+  états d'attente (DTACK retardé au hasard), erreurs d'adresse comprises ; 12 720 scénarios
+  d'interruption et de STOP (IPL vu 4 cycles après son apparition, acquittement calé sur
+  l'horloge E). Banc `tests/m68k`. Musashi, son générateur et ses tables sont retirés.
+- **Horloge du son = horloge du 68000** (`m68kbus`, `scsp.c`) : les échantillons tombent à leur
+  date au milieu d'une instruction (événement de `m68kbus`), le niveau IPL est daté ; le
+  68000 ne dépasse plus une date qu'au sein d'une instruction, sans rien perdre (horloge
+  absolue). Fin du DMA du SCSP : même mécanisme.
+- **Arbitre de la mémoire du son** (`sys/scsp/src/scspbus.c`), portage de l'arbitrage de
+  SCSP.sv : générateur (2 cycles par voix qui lit), DSP (pas impairs qui lisent ou écrivent),
+  rafraîchissement (manuel : 2 cycles par échantillon, les deux premiers libres ; MiSTer ne les
+  réserve pas ; PROVISOIRE : leur place), DMA, SCU, 68000 ; port des registres à part. Validé
+  contre SCSP.sv et FX68K simulés ensemble (`tests/scsp-bus`, 30 scénarios avec accès de la SCU
+  injectés : chaque DTACK, chaque cycle de la mémoire, chaque fin d'accès de la SCU identiques).
+  Ce qu'on y a appris : au repos, une lecture de la mémoire par le 68000 coûte 2 états
+  d'attente (3 selon l'alignement), une lecture de registre 0 ou 1, une écriture 0 (postée) ;
+  le DSP n'accède à la mémoire qu'aux pas impairs ; SCSP.sv efface la lecture en attente du
+  68000 à la fin d'un cycle du port des registres qui lui est servi (MiSTer seul, manuel muet).
+- **Branché partout** : chaque accès du 68000 prend ses états d'attente (crochet de `m68kbus`) ;
+  en mode exact, un accès d'un SH-2 au SCSP par la SCU prend le créneau que l'arbitre lui
+  laisse (`scspAttente` remplace `scspSlotWait`, dont le commentaire notait À FAIRE « voix et
+  DSP qui prennent des créneaux ») ; le DMA du SCSP dure ce qu'il dure (transfert d'un coup à
+  la fin : PROVISOIRE, SCSP.sv le fait mot à mot). `KRONOS_SCSP_BUS=0` : sans attente ;
+  `KRONOS_SCSP_REFRESH=0` : sans la réserve du manuel (comme MiSTer).
+- **Correction en passant** : `scsp_set_b`/`scsp_set_w` rangeaient les registres communs
+  (100400H-10043FH) hors de `scsp_ccr` : DEXE, RBL/RBP, DMEA... ne se relisaient pas.
+- **Banc matériel** : section « SCSP 68000 DUREES », 8 débits du 68000 (lectures, écritures,
+  registres ; avec 16 à 32 voix et le DSP) comparés à MiSTer plus le rafraîchissement du manuel
+  (`tests/scsp-bus/debit.py`) ; section SCSP 212 / 212 conforme. Musashi donnait 94 cycles là
+  où MiSTer en compte 136.
+- **Coût** : chemins directs exacts dans l'arbitre (sauts des cycles sans effet, accès courants
+  calculés sur les masques d'occupation ; rejeu en deux passes) ; dans le bruit de mesure sur
+  NiGHTS (voir la mesure de fin de fil).
+- **Sauvegardes** : section SCSP version 3 ; les sauvegardes Musashi (v1, v2) se chargent.
+- **Limites** : un accès de la SCU arrivé pendant qu'un accès du 68000 attend n'est vu qu'après
+  lui (ordre des rattrapages) ; occupation par les voix et le DSP prise à l'échantillon.

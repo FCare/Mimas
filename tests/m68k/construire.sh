@@ -1,48 +1,43 @@
 #!/bin/bash
-# Construit le banc du 68000 contre une copie des sources de Kronos.
+# Construit les bancs du 68000 de Kronos (Moira, réglé comme dans l'émulateur) :
+#   bus_banc (cycles de bus contre FX68K) et irq_moira (interruptions et STOP contre FX68K).
 #
 #   tests/m68k/construire.sh [racine des sources] [dossier de sortie]
 #
-# Musashi est compilé avec le m68kconf.h de Kronos ; ses fichiers d'instructions sont
-# produits par m68kmake, comme dans le build de l'émulateur. Les tests SingleStepTests
-# (M68K_TESTS, fichiers .json.gz) sont convertis une fois dans <sortie>/../sst2.
+# Les unités de Moira ne sont recompilées que si leurs sources ont changé.
 set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
 racine="$(cd "${1:-$depot}" && pwd)"
 sortie="${2:-$depot/banc-m68k-build/$(basename "$racine")}"
-mus="$racine/yabause/src/core/m68k/musashi"
-M68K_TESTS="${M68K_TESTS:-$HOME/workspace/saturnVulkan-refs/m68k-tests}"
-mkdir -p "$sortie/gen"
+mkdir -p "$sortie"
 sortie="$(cd "$sortie" && pwd)"
-CC="${CC:-gcc}"
-read -ra OPT <<< "${OPT:--O2}"
-"$CC" -O1 -w -o "$sortie/m68kmake" "$mus/m68kmake.c"
-( cd "$sortie/gen" && "$sortie/m68kmake" . "$mus/m68k_in.c" > /dev/null )
-objs=()
-for f in "$mus/m68kcpu.c" "$sortie"/gen/m68kop*.c; do
-  o="$sortie/$(basename "$f" .c).o"
-  "$CC" "${OPT[@]}" -w -I"$mus" -I"$sortie/gen" -c "$f" -o "$o"
-  objs+=("$o")
-done
-# Le 68000 de Mednafen (MEDNAFEN_M68K : src/hw_cpu/m68k de sa copie locale), s'il est là.
-MEDNAFEN_M68K="${MEDNAFEN_M68K:-$HOME/workspace/mednafen-git/src/hw_cpu/m68k}"
+m68k="$racine/yabause/src/core/m68k"
+M="$m68k/moira"
 CXX="${CXX:-g++}"
-defs=()
-if [ -f "$MEDNAFEN_M68K/m68k.cpp" ]; then
-  defs+=(-DAVEC_MEDNAFEN)
-  [ "$sortie/mdfn_m68k.o" -nt "$MEDNAFEN_M68K/m68k.cpp" ] || \
-    "$CXX" -O2 -w -fpermissive -I"$ici/mednafen" -I"$MEDNAFEN_M68K" -c "$MEDNAFEN_M68K/m68k.cpp" -o "$sortie/mdfn_m68k.o"
-  "$CXX" -O2 -w -fpermissive -I"$ici/mednafen" -I"$MEDNAFEN_M68K" -c "$ici/mednafen/colle.cpp" -o "$sortie/mdfn_colle.o"
-  objs+=("$sortie/mdfn_m68k.o" "$sortie/mdfn_colle.o")
-else
-  echo "Mednafen absent ($MEDNAFEN_M68K) : banc construit sans lui."
+# Mêmes réglages que yabause/src/libretro/CMakeLists.txt (MOIRA_DEFS)
+DEFS=(-DMOIRA_PRECISE_TIMING=true -DMOIRA_EMULATE_ADDRESS_ERROR=true -DMOIRA_VIRTUAL_API=false -DMOIRA_ENABLE_DASM=false)
+OPT=(-std=c++20 -O2)
+entetes=$( (cat "$M"/*.h "$M"/*/*.h; echo "${DEFS[*]}") | md5sum | cut -c1-12)
+sources=("$M"/*.cpp "$M"/Cache/*.cpp "$M"/FPU/*.cpp "$M"/MMU/*.cpp "$m68k/m68kbus.cpp")
+objs=()
+for f in "${sources[@]}"; do objs+=("$sortie/$(basename "$f" .cpp)-$entetes.o"); done
+# objets compilés avec d'autres en-têtes : périmés
+for o in "$sortie"/*-*.o; do [ -e "$o" ] || continue; case "$o" in *-"$entetes".o) ;; *) rm -f "$o" ;; esac; done
+for f in "${sources[@]}"; do
+  o="$sortie/$(basename "$f" .cpp)-$entetes.o"
+  [ -f "$o" ] && [ "$o" -nt "$f" ] && continue
+  echo "$CXX ${OPT[*]} -w ${DEFS[*]} -I$M -I$m68k -c $f -o $o"
+done | xargs -P "${TRAVAUX:-8}" -I{} sh -c '{}'
+"$CXX" "${OPT[@]}" -Wall -I"$m68k" -c "$ici/bus_banc.cpp" -o "$sortie/bus_banc.o"
+"$CXX" -o "$sortie/bus_banc" "$sortie/bus_banc.o" "${objs[@]}"
+# Débit du 68000 sur le bus du son avec les pièces de Kronos seules (tests/scsp-bus/debit_kronos.cpp)
+scsp="$racine/yabause/src/sys/scsp"
+gcc -O2 -Wall -I"$scsp/include" -c "$scsp/src/scspbus.c" -o "$sortie/scspbus.o"
+"$CXX" "${OPT[@]}" -Wall -I"$m68k" -I"$scsp/include" -c "$ici/../scsp-bus/debit_kronos.cpp" -o "$sortie/debit_kronos.o"
+"$CXX" -o "$sortie/debit_kronos" "$sortie/debit_kronos.o" "$sortie/scspbus.o" "${objs[@]}"
+if [ -f "$ici/irq_moira.cpp" ]; then
+  "$CXX" "${OPT[@]}" -Wall -I"$m68k" -c "$ici/irq_moira.cpp" -o "$sortie/irq_moira.o"
+  "$CXX" -o "$sortie/irq_moira" "$sortie/irq_moira.o" "${objs[@]}"
 fi
-"$CC" "${OPT[@]}" -Wall -Wextra "${defs[@]}" -I"$mus" -I"$sortie/gen" -c "$ici/banc.c" -o "$sortie/banc.o"
-"$CXX" ${LDFLAGS:-} -rdynamic -o "$sortie/banc" "$sortie/banc.o" "${objs[@]}" -lm -ldl
-# Interruptions et STOP contre FX68K (mister/irq.cpp) : Musashi seul.
-mus_objs=("$sortie/m68kcpu.o" "$sortie"/m68kop*.o)
-"$CC" "${OPT[@]}" -Wall -I"$mus" -I"$sortie/gen" -c "$ici/irq_banc.c" -o "$sortie/irq_banc.o"
-"$CC" -o "$sortie/irq_banc" "$sortie/irq_banc.o" "${mus_objs[@]}" -lm
-python3 -I "$ici/convertir.py" "$M68K_TESTS" "$depot/banc-m68k-build/sst2"
 echo "construit dans $sortie"

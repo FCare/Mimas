@@ -3,6 +3,7 @@
 // Mednafen comptent un cycle de plus (chargement de TIM au premier cycle, drapeau à FFH), ils font foi :
 // (100H - TIM) x cycle, cycle = 22,6757 µs x 2^TxCTL (table 4.36). Le 68000 est arrêté (SMPC, SNDOFF) pendant ces essais.
 #include "banc.h"
+#include "scsp_debit.h"
 
 #define SON(a)   REG32(0x25A00000 + (a))
 #define SREG(a)  REG16(0x25B00000 + (a))
@@ -146,6 +147,53 @@ static void it_68000(void) {
   SREG(0x426) = 0; SREG(0x428) = 0;
 }
 
+// Débit du 68000 sur le bus du son : un programme du 68000 (scsp_debit.h, écrit par tests/scsp-bus/debit.py)
+// règle des voix qui lisent la mémoire et un programme du DSP qui y lit, puis tourne sans fin sur une
+// suite d'accès (lectures ou écritures de la mémoire, lectures de registre) et compte ses tours en 1000H.
+// Le SH-2 compte les tours faits en 20 ms (FRT) : cycles du 68000 (11,2896 MHz) par tour. Attendu :
+// SCSP.sv et FX68K du cœur MiSTer simulés (le manuel, ST-077-R2 3.2, donne l'ordre de priorité du
+// générateur, du DSP, du DMA, du processeur principal et du 68000, pas la durée des accès), plus les deux
+// cycles de rafraîchissement par échantillon du manuel, que MiSTer ne réserve pas (calculé par le 68000 et
+// l'arbitre de Kronos seuls, égaux à MiSTer sans cette réserve ; voir tests/scsp-bus/debit.py).
+// Marge : 1 % (horloge du son rapportée à celle du SH-2).
+static void debit_68000(const DebitSon *d) {
+  volatile u16 *t = (volatile u16 *)0x25B00000;
+  u32 i, c1, c2, t1 = 0, dt = 0;
+  u16 av, tt;
+  unsigned long long cyc;
+  smpc_cmd(0x07);                                              // SNDOFF
+  // départ propre : programme du DSP effacé (le pilote du son du BIOS en laisse un qui lit la mémoire),
+  // voix relâchées au plus vite (RR = 31) et éteintes
+  for (i = 0; i < 128 * 4; i++) REG16(0x25B00800 + i * 2) = 0;
+  SREG(0x402) = 0;
+  for (i = 0; i < 32; i++) { t[i * 16 + 5] = 0x001F; t[i * 16] = 0; }
+  t[0] = 0x1000;
+  attend_us(5000);
+  for (i = 0; i < 0x2000; i += 4) REG32(0x25A00000 + i) = 0;
+  for (i = 0; i < 0x800; i += 2) REG16(0x25A10000 + i) = (u16)i;
+  REG32(0x25A00000) = 0x0007F000;                              // SSP
+  REG32(0x25A00004) = 0x00000400;                              // PC
+  for (i = 0; i < d->mots; i++) REG16(0x25A00400 + i * 2) = d->prog[i];
+  smpc_cmd(0x06);                                              // SNDON
+  attend_us(30000);                                            // voix, DSP et boucle lancés
+  c1 = REG32(0x25A01000);
+  av = frc();
+  while (bm_tics_vers_reels(dt) < (u32)(20000ull * bm_phi_hz() / 8000000ull)) { tt = frc(); dt += (u16)(tt - av); av = tt; }
+  (void)t1;
+  c2 = REG32(0x25A01000);
+  smpc_cmd(0x07);                                              // SNDOFF
+  cyc = (unsigned long long)bm_tics_vers_reels(dt) * 8ull * 11289600ull / bm_phi_hz();
+  {
+    const u32 n = c2 - c1, mes = n ? (u32)(cyc * 1000ull / n) : 0, marge = d->cycles_x1000 / 100;
+    bm_verifie(d->nom, d->cycles_x1000, (mes + marge >= d->cycles_x1000 && mes <= d->cycles_x1000 + marge) ? d->cycles_x1000 : mes);
+  }
+  // voix au repos (KYONB = 0, KYONEX), programme du DSP effacé, tampon du DSP en 0
+  for (i = 0; i < 32; i++) t[i * 16] = 0;
+  t[0] = 0x1000;
+  for (i = 0; i < 128 * 4; i++) REG16(0x25B00800 + i * 2) = 0;
+  SREG(0x402) = 0;
+}
+
 void tests_scsp(void) {
   static const u32 adr[4] = {0x00000, 0x12344, 0x40000, 0x7FFFC};
   u32 i;
@@ -236,5 +284,7 @@ void tests_scsp(void) {
   REG32(0x25B00700) = 0; REG32(0x25B00780) = 0; REG16(0x25B007A0) = 0; REG32(0x25B007BC) = 0;
   dma();
   it_68000();
+  bm_ref("SCSP 68000 DUREES");
+  for (i = 0; i < sizeof debits_son / sizeof debits_son[0]; i++) debit_68000(&debits_son[i]);
   tests_scsp_tranches();
 }

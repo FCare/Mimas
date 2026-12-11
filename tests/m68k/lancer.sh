@@ -1,19 +1,15 @@
 #!/bin/bash
-# Construit et lance le banc du 68000.
+# Banc du 68000 de Kronos (Moira, m68kbus) contre FX68K, le 68000 du cœur MiSTer simulé.
 #
 #   tests/m68k/lancer.sh [--enregistrer] [--mister] [racine des sources]
 #
-# La référence est le 68000 du cœur MiSTer (FX68K) simulé par Verilator : ses résultats sur
-# le million de tests de la suite SingleStepTests/680x0, plus les essais ajoutés
-# (essais_perso.py), sont calculés une fois dans banc-m68k-build/fx (deux à trois minutes,
-# Docker et copie locale du cœur MiSTer) et refaits avec --mister. Sans eux et sans Docker,
-# le banc se rabat sur l'état d'arrivée donné par la suite, qui a des erreurs connues.
+# Références (calculées une fois dans banc-m68k-build/fx, refaites avec --mister ; Docker et copie
+# locale du cœur MiSTer, quatre à huit minutes) : FX68K simulé sur le million de tests de la suite
+# SingleStepTests/680x0 plus les essais ajoutés (essais_perso.py), état d'arrivée, durée et chaque
+# cycle de bus (res), la même chose avec DTACK retardé au hasard (res-att, FX_ATTENTE=3), et les
+# scénarios d'interruption et de STOP (irq.txt).
 #
-# Puis Musashi, tel que Kronos le compile, et le 68000 de Mednafen s'il est là, passent les
-# mêmes tests (une seconde).
-#
-# Réussit si Musashi n'a aucun écart (résultat ou durée), erreurs d'adresse comprises, si les
-# scénarios d'interruption et de STOP donnent les mêmes dates que FX68K (irq_banc) et si
+# Réussit si le cœur rend exactement tout cela (bus_banc, avec et sans attente ; irq_moira) et si
 # l'empreinte de ses résultats est celle de reference/empreinte.txt.
 set -uo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
@@ -29,46 +25,30 @@ done
 racine="$(cd "${1:-$depot}" && pwd)"
 base="$depot/banc-m68k-build"
 sortie="$base/$(basename "$racine")"
-"$ici/construire.sh" "$racine" "$sortie" || exit 2
-python3 -I "$ici/essais_perso.py" "$base/sst2" || exit 2
+M68K_TESTS="${M68K_TESTS:-$HOME/workspace/saturnVulkan-refs/m68k-tests}"
+python3 -I "$ici/convertir.py" "$M68K_TESTS" "$base/sst2" >/dev/null || exit 2
+python3 -I "$ici/essais_perso.py" "$base/sst2" >/dev/null || exit 2
+"$ici/construire.sh" "$racine" "$sortie" >/dev/null || exit 2
 
-fx=()
-if [ $mister -eq 1 ] || [ ! -f "$base/fx/res/DIV0.fx" ]; then
-  if "$ici/mister/construire.sh" "$base/fx"; then
-    mkdir -p "$base/fx/res"
-    ( cd "$base/fx" && ls ../sst2 | sed 's/\.bin$//' | xargs -P 12 -I{} sh -c './valide ../sst2 res --fichier "{}" --detail 3 > "res/{}.txt" 2>&1' )
-    cat "$base"/fx/res/*.txt | grep -v '^instruction\|^TOTAL\|^  ' | awk '{c+=$3; d+=$4; e+=$5; n+=$6; t+=$2} END {printf "FX68K (MiSTer) simulé sur %d tests ; par rapport à l\x27état d\x27arrivée de la suite : %d identiques, %d de durée différente, %d différents (erreurs d\x27adresse surtout).\n", t, c, d, e}'
-  else
-    echo "FX68K non simulé (Docker ou copie du cœur MiSTer absents) : référence = la suite."
-  fi
-fi
-[ -f "$base/fx/res/DIV0.fx" ] && fx=(--fx "$base/fx/res")
-# Interruptions et STOP : scénarios joués sur FX68K (mister/irq.cpp), une fois, refaits avec --mister.
-if [ $mister -eq 1 ] || [ ! -s "$base/fx/irq.txt" ]; then
-  if "$ici/mister/construire_irq.sh" "$base/fx" >/dev/null; then
-    ( cd "$base/fx" && ./irq > irq.txt )
-  else
-    echo "FX68K non simulé pour les interruptions (Docker ou copie du cœur MiSTer absents)."
-  fi
+if [ $mister -eq 1 ] || [ ! -f "$base/fx/res/DIV0.bus" ] || [ ! -f "$base/fx/res-att/DIV0.bus" ] || [ ! -s "$base/fx/irq.txt" ]; then
+  "$ici/mister/construire.sh" "$base/fx" >/dev/null || { echo "FX68K non simulé (Docker ou copie du cœur MiSTer absents)"; exit 2; }
+  "$ici/mister/construire_irq.sh" "$base/fx" >/dev/null || exit 2
+  rm -rf "$base/fx/res" "$base/fx/res-att"; mkdir -p "$base/fx/res" "$base/fx/res-att"
+  ( cd "$base/fx" && ls ../sst2 | sed 's/\.bin$//' | xargs -d '\n' -P "${TRAVAUX:-8}" -I{} sh -c './valide ../sst2 res --fichier "{}" --detail 3 > "res/{}.txt" 2>&1' )
+  ( cd "$base/fx" && ls ../sst2 | sed 's/\.bin$//' | FX_ATTENTE=3 xargs -d '\n' -P "${TRAVAUX:-8}" -I{} sh -c './valide ../sst2 res-att --fichier "{}" --detail 0 > "res-att/{}.txt" 2>&1' )
+  ( cd "$base/fx" && ./irq > irq.txt )
 fi
 
-"$sortie/banc" "$base/sst2" "${fx[@]}" --detail 300 --durees --resume "$sortie/ecarts.tsv" > "$sortie/rapport.txt"
-grep -B3 '^instruction' "$sortie/rapport.txt" | head -n 6
-grep '^TOTAL' "$sortie/rapport.txt"
-echo "Rapport complet : $sortie/rapport.txt"
-empreinte="$(tail -n 1 "$sortie/rapport.txt")"
 echec=0
-read -r _ _ _ _ duree ecart _ <<< "$(grep '^TOTAL' "$sortie/rapport.txt")"
-grep '^ERREURS' "$sortie/rapport.txt"
-read -r _ _ _ _ _ _ ae_duree _ _ _ ae_ecart _ <<< "$(grep '^ERREURS' "$sortie/rapport.txt")"
-if [ "$duree" != "0" ] || [ "$ecart" != "0" ] || [ "${ae_duree:-0}" != "0" ] || [ "${ae_ecart:-0}" != "0" ]; then
-  echec=1
-  echo "MUSASHI A DES ÉCARTS :"
-  sed -n '/^=== Sortes/,/^$/p' "$sortie/rapport.txt" | head -n 14 | cut -c1-220
-fi
-if [ -s "$base/fx/irq.txt" ]; then
-  "$sortie/irq_banc" "$base/fx/irq.txt" --detail 5 || echec=1
-fi
+"$sortie/bus_banc" "$base/sst2" "$base/fx/res" --detail 20 > "$sortie/rapport.txt"
+"$sortie/bus_banc" "$base/sst2" "$base/fx/res-att" --attente 3 --detail 20 > "$sortie/rapport-attente.txt"
+for r in rapport rapport-attente; do
+  read -r _ n ok etat duree bus ae <<< "$(grep '^TOTAL' "$sortie/$r.txt")"
+  echo "$r : $n tests, $ok identiques à FX68K (état $etat, durée $duree, bus $bus différents ; dont $ae erreurs d'adresse)"
+  [ "$n" = "$ok" ] || echec=1
+done
+"$sortie/irq_moira" "$base/fx/irq.txt" --detail 5 || echec=1
+empreinte="$(tail -n 1 "$sortie/rapport.txt") $(tail -n 1 "$sortie/rapport-attente.txt")"
 if [ $enregistrer -eq 1 ]; then
   mkdir -p "$ici/reference"
   echo "$empreinte" > "$ici/reference/empreinte.txt"
@@ -79,4 +59,5 @@ else
   echec=1
   echo "EMPREINTE DIFFÉRENTE de la référence enregistrée : le comportement a changé."
 fi
+[ $echec -eq 0 ] && echo "68000 : identique à FX68K." || echo "68000 : ÉCARTS (rapports dans $sortie)"
 exit $echec
