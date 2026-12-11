@@ -81,9 +81,10 @@ tests/sh2/arm64.sh                                    # le banc sur ARM64, sous 
 tests/scu-dsp/lancer.sh [--mister] [copie]           # banc du DSP de la SCU (3 min) : Kronos contre un modèle validé sur le DSP de MiSTer simulé ; à relancer après tout changement de scudsp.c
 tests/scu/lancer.sh [--mister] [copie]               # banc de la SCU (2 s) : registres, interruptions, minuteries, DMA contre la SCU de MiSTer simulée ; à relancer après tout changement de scu.c
 tests/scsp-dsp/lancer.sh [--essais N] [copie]        # banc du DSP du SCSP (2 min 30) : Kronos contre SCSP.sv de MiSTer simulé (Verilator), Mednafen en second avis
-tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 s, 3 min la première fois) : Musashi contre FX68K de MiSTer simulé, erreurs d'adresse, interruptions et STOP compris ; à relancer après tout changement de Musashi
+tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 min, 8 min la première fois) : Moira contre FX68K de MiSTer simulé, chaque cycle de bus, avec et sans états d'attente, erreurs d'adresse, interruptions et STOP ; à relancer après tout changement de Moira ou de m68kbus.cpp
+tests/scsp-bus/lancer.sh [copie]                      # banc du bus du son (15 s) : arbitre de la mémoire du SCSP (scspbus.c) contre SCSP.sv et FX68K simulés ensemble (voix, DSP, DMA, SCU, 68000) ; à relancer après tout changement de scspbus.c
 tests/vdp1/lancer.sh [n] [graine] [famille]          # tracé exact du VDP1 (1 min pour 1000 états) : port C de l'automate contre le VDP1 de MiSTer simulé, écriture par écriture ; à relancer après tout changement de vdp1_exact.c (pour le shader vdp1x_glsl.h : banc matériel et jeux)
-tests/console.sh [copie]                              # toute la console en un appel : bancs SH-2, SCU, DSP de la SCU, DSP du SCSP, 68000 et banc matériel, avec un résumé
+tests/console.sh [copie]                              # toute la console en un appel : bancs SH-2, SCU, DSP de la SCU, DSP du SCSP, 68000, bus du son et banc matériel, avec un résumé
 tests/materiel/lancer.sh [--pal] [copie]              # banc matériel (5 min, --tout pour NTSC et PAL) : disque de test qui vérifie toute la console vue du SH-2 contre la doc Sega ; à relancer après tout changement du matériel émulé
 ORACLE=1 tests/materiel/lancer.sh                    # idem, chaque image aussi rendue par l'oracle logiciel et comparée au point près à Vulkan (docs/RENDU_ORACLE.md)
 tests/oracle/jeux.sh <sortie> [images] [pas] -- "<jeu>"...  # oracle contre Vulkan sur des jeux ; tests/oracle/lancer.sh : oracle contre MiSTer simulé sur les scènes du banc
@@ -98,7 +99,7 @@ make -C yabause/src/libretro
 | Dossier | Contenu |
 |---|---|
 | `yabause/src/sys` | matériel émulé : SH-2, SCU, SCSP, SMPC, VDP1, VDP2, mémoire, BIOS |
-| `yabause/src/core` | cœurs interchangeables (SH-2 Kronos, 68000 Musashi, rendu Vulkan, CD libretro) |
+| `yabause/src/core` | cœurs interchangeables (SH-2 Kronos, 68000 Moira exact au cycle de bus (`core/m68k`, `MOIRA.txt`), rendu Vulkan, CD libretro) |
 | `yabause/src/ctrl` | boucle de la machine (`yabause.c`), ST-V, fils d'exécution |
 | `yabause/src/core/video/vulkan` | tout le rendu : plans NBG et RBG calculés par le GPU ligne par ligne (`vk_nbg.c`), relevés par ligne et aiguillage du VDP1 (`vidcs.c`, `vdp1_compute.c`, `ygl_state.c`), socle Vulkan (`vk_backend.c`, `vk_vdp1.c`), fils VDP1 et VDP2 (`vk_vdp1_fil.c`, `vk_vdp2_snap.c`), texte GLSL (`*_glsl.c`, `*_shader.h`) ; voir `docs/modernisation/VULKAN.md` |
 | `yabause/src/libretro` | interface libretro (`libretro.c`), build CMake et Makefile |
@@ -111,6 +112,7 @@ make -C yabause/src/libretro
 | `tests/scu-dsp` | banc du DSP de la SCU (modèle de référence au cycle près, validé contre `DSP.sv` de MiSTer sous Verilator ; Mednafen en second avis), voir son `LISEZMOI.md` |
 | `tests/scu` | banc de la SCU hors DSP : scripts joués sur le SH7604 et la SCU de MiSTer simulés et sur Kronos ; moteur de DMA de Mednafen en second avis, voir son `LISEZMOI.md` |
 | `tests/scsp-dsp` | banc du DSP du SCSP contre `SCSP.sv` de MiSTer simulé par Verilator (Mednafen en second avis), voir son `LISEZMOI.md` |
-| `tests/m68k` | banc du 68000 : Musashi contre FX68K de MiSTer simulé, sur SingleStepTests/680x0, voir son `LISEZMOI.md` |
+| `tests/m68k` | banc du 68000 : Moira contre FX68K de MiSTer simulé, cycle de bus par cycle de bus, sur SingleStepTests/680x0, voir son `LISEZMOI.md` |
+| `tests/scsp-bus` | banc du bus du son : arbitre de la mémoire du SCSP contre SCSP.sv et FX68K simulés ensemble, voir son `LISEZMOI.md` |
 | `tests/vdp1` | banc du tracé exact du VDP1 (port C de l'automate de MiSTer contre MiSTer simulé), voir son `LISEZMOI.md` et `docs/modernisation/VDP1_EXACT.md` |
 | `tests/sh2` | banc de test du jeu d'instructions SH-2 (modèle de référence, programme à part, voir son `LISEZMOI.md`) |
