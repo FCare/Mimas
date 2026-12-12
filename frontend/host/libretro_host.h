@@ -55,6 +55,15 @@ class LibretroHost {
   void run_frame();
   void reset();
 
+  // Lecteur de CD (interface de contrôle des disques du cœur) : ouvrir le couvercle (le BIOS
+  // reprend la main : menu, gestionnaire de mémoire), le refermer, ou changer de disque (jeux sur
+  // plusieurs disques : la sauvegarde reste celle du jeu lancé). Faux si le cœur ne l'offre pas.
+  bool disc_control() const { return disk_.set_eject_state != nullptr; }
+  bool tray_open() const { return disk_.get_eject_state && disk_.get_eject_state(); }
+  bool set_tray_open(bool open);
+  // Ouvre le couvercle, met `path` à la place du disque courant et referme.
+  bool change_disc(const std::string& path);
+
   // Taille utile de l'image produite par la dernière image (si `frame_valid`) ; l'image
   // elle-même est vk_image().
   bool frame_valid() const { return frame_valid_; }
@@ -153,6 +162,7 @@ class LibretroHost {
   std::function<void()> input_poll_;
   WavWriter wav_;   // KRONOS_WAV=fichier.wav : copie de toute la sortie son
   std::map<std::string, std::string> options_;
+  retro_disk_control_ext_callback disk_{};
 
   VulkanSetup vk_setup_;
   VkDevice vk_device_ = VK_NULL_HANDLE;

@@ -1146,6 +1146,8 @@ static void FASTCALL ROMSTVCs1WriteLong(SH2_struct *context, UNUSED u8* memory, 
 // General Cart functions
 //////////////////////////////////////////////////////////////////////////////
 
+void CartAutoSave(void);
+
 int CartInit(const char * filename, int type)
 {
    if ((CartridgeArea = (cartridge_struct *)calloc(1, sizeof(cartridge_struct))) == NULL)
@@ -1440,6 +1442,7 @@ int CartInit(const char * filename, int type)
       }
    }
 
+   CartAutoSave();   // relevé du contenu lu : une écriture du jeu dès les premières images sera vue
    return 0;
 }
 
@@ -1635,7 +1638,10 @@ void CartStateSync(StateIO *io)
    }
    if (romsize && CartridgeArea->rom) STBYTES(io, CartridgeArea->rom, romsize);
    if (dramsize && CartridgeArea->dram) STBYTES(io, CartridgeArea->dram, dramsize);
-   if (bupsize && CartridgeArea->bupram) STBYTES(io, CartridgeArea->bupram, bupsize);
+   if (bupsize && CartridgeArea->bupram) {
+      if (io->loading) YabStateLoadBackup(io, CartridgeArea->bupram, bupsize, CartridgeArea->filename);
+      else STBYTES(io, CartridgeArea->bupram, bupsize);
+   }
    ST8(io, decryptOn);
    // Flash de l'Action Replay
    ST8(io, flreg0); ST8(io, flreg1);

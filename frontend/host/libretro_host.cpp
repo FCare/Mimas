@@ -183,6 +183,25 @@ void LibretroHost::run_frame() {
 
 void LibretroHost::reset() { api_->reset(); }
 
+bool LibretroHost::set_tray_open(bool open) {
+  if (!game_loaded_ || !disk_.set_eject_state) return false;
+  return disk_.set_eject_state(open);
+}
+
+bool LibretroHost::change_disc(const std::string& path) {
+  if (!game_loaded_ || !disk_.set_eject_state || !disk_.add_image_index || !disk_.replace_image_index ||
+      !disk_.set_image_index || !disk_.get_num_images)
+    return false;
+  if (!disk_.get_eject_state() && !disk_.set_eject_state(true)) return false;
+  retro_game_info info{};
+  info.path = path.c_str();
+  // un nouvel emplacement à la fin, choisi puis inséré (le cœur garde les disques déjà vus)
+  if (!disk_.add_image_index()) return false;
+  const unsigned index = disk_.get_num_images() - 1;
+  if (!disk_.replace_image_index(index, &info) || !disk_.set_image_index(index)) return false;
+  return disk_.set_eject_state(false);
+}
+
 std::vector<uint8_t> LibretroHost::save_state() {
   std::vector<uint8_t> out;
   if (!game_loaded_) return out;
@@ -287,9 +306,18 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
     case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
     case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
     case RETRO_ENVIRONMENT_SET_ROTATION:
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
-    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
     case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
+      return true;
+    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE:
+      // version courte : les premiers membres sont les mêmes que ceux de la version étendue
+      std::memset(&h.disk_, 0, sizeof h.disk_);
+      std::memcpy(&h.disk_, data, sizeof(retro_disk_control_callback));
+      return true;
+    case RETRO_ENVIRONMENT_SET_DISK_CONTROL_EXT_INTERFACE:
+      h.disk_ = *static_cast<const retro_disk_control_ext_callback*>(data);
+      return true;
+    case RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION:
+      *static_cast<unsigned*>(data) = 1;
       return true;
     default:
       return false;

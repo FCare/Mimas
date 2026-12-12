@@ -1833,3 +1833,27 @@ manuel ST-077-R2, puis SCSP.sv (MiSTer).
 - **Sauvegardes** : section SCSP version 3 ; les sauvegardes Musashi (v1, v2) se chargent.
 - **Limites** : un accès de la SCU arrivé pendant qu'un accès du 68000 attend n'est vu qu'après
   lui (ordre des rattrapages) ; occupation par les voix et le DSP prise à l'échantillon.
+
+## Sauvegardes des jeux vérifiées de bout en bout (branche `sauvegardes`, 12 décembre 2026)
+
+- **Vérifié** (`tests/sauvegardes/lancer.sh`, Yu-No disques A et B, 2 min) : le jeu crée ses
+  fichiers et l'écriture automatique les porte sur disque avant un arrêt brutal (kronos-run
+  `--sortie-brutale`) ; relancé, il les retrouve ; couvercle ouvert, le BIOS montre son menu et
+  son gestionnaire de mémoire, qui liste les fichiers et les copie vers la cartouche de 512 Ko ;
+  changer de disque garde la mémoire du jeu lancé (aucun fichier pour le disque B). Vu aussi à la
+  main : Rayman retrouve la sauvegarde de Francois (« CHOOSE A GAME », la partie se charge).
+- **Ajouté** : contrôle du lecteur dans l'hôte libretro (`set_tray_open`, `change_disc`), menu
+  Émulation de l'interface « Couvercle ouvert (menu du BIOS, sauvegardes) » et « Changer de
+  disque... » (l'interface ne pouvait ni changer de disque ni atteindre le gestionnaire de mémoire,
+  le cœur refusant de démarrer sans disque) ; kronos-run `--couvercle ouvrir|fermer:N`,
+  `--changer-disque <image>:N`, `--sortie-brutale` ; `outils/bup.py` (liste, extrait, compare les
+  fichiers d'une mémoire de sauvegarde de Kronos ou de Beetle).
+- **Corrigé** : le relevé de l'écriture automatique se faisait au premier contrôle (image 60) : une
+  sauvegarde écrite par le jeu avant n'était portée sur disque qu'à l'arrêt ; relevé fait à la
+  lecture du fichier (mémoire interne et cartouche). Charger un état (F7) reprend la mémoire de
+  sauvegarde de l'état (décision du 6 décembre) et l'écrit sur disque : les sauvegardes faites
+  depuis, et avec la cartouche partagée celles des autres jeux, étaient perdues. La mémoire d'avant
+  est désormais copiée dans `<fichier>.avant-etat` quand le contenu change.
+- **Reste à décider** : une mémoire interne par disque (`<disque>.ram`) : un jeu sur plusieurs
+  disques lancé directement sur le disque 2 ne voit pas la sauvegarde faite sur le disque 1 (passer
+  par « Changer de disque » ou un `.m3u`). Pas de démarrage du BIOS seul (sans disque).

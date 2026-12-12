@@ -70,7 +70,7 @@ struct App {
   // Dialogue de fichier : le résultat arrive sur un autre fil, il est repris ici.
   SDL_Mutex* dialog_mutex = nullptr;
   std::string dialog_result;
-  int dialog_kind = 0;  // 1 disque, 2 BIOS, 3 cœur
+  int dialog_kind = 0;  // 1 disque, 2 BIOS, 3 cœur, 4 ROM MPEG, 5 disque suivant (changement)
 
   // Enregistrement d'une partie (F9) pour la campagne de non-régression (tests/parties/LISEZMOI.md) :
   // état de départ (KSS) au début, puis appuis des deux ports image par image.
@@ -339,7 +339,7 @@ struct App {
     static const SDL_DialogFileFilter core_filters[] = {{"Cœur libretro", "so"}};
     dialog_kind = kind;
     const char* start = settings.last_dir.empty() ? nullptr : settings.last_dir.c_str();
-    if (kind == 1) SDL_ShowOpenFileDialog(dialog_cb, this, window, disc_filters, 2, start, false);
+    if (kind == 1 || kind == 5) SDL_ShowOpenFileDialog(dialog_cb, this, window, disc_filters, 2, start, false);
     else if (kind == 2) SDL_ShowOpenFileDialog(dialog_cb, this, window, bios_filters, 2, start, false);
     else if (kind == 4) SDL_ShowOpenFileDialog(dialog_cb, this, window, bios_filters, 2, start, false);
     else SDL_ShowOpenFileDialog(dialog_cb, this, window, core_filters, 1, nullptr, false);
@@ -355,6 +355,31 @@ struct App {
     else if (dialog_kind == 2) settings.bios_path = r, settings.save();
     else if (dialog_kind == 3) settings.core_path = r, settings.save();
     else if (dialog_kind == 4) settings.mpeg_rom_path = r, settings.save();
+    else if (dialog_kind == 5) change_disc(r);
+  }
+
+  // Lecteur de CD. Couvercle ouvert, le BIOS reprend la main (lecteur de CD, gestionnaire de mémoire :
+  // copier une sauvegarde vers la cartouche, en supprimer). Changer de disque garde la mémoire de
+  // sauvegarde du jeu lancé : c'est ainsi qu'un jeu sur plusieurs disques retrouve sa sauvegarde.
+  // Une partie enregistrée (F9) ne note pas le lecteur : l'enregistrement s'arrête.
+  void toggle_tray() {
+    if (!host || !host->game_loaded() || !host->disc_control()) return;
+    fin_enregistrement();
+    const bool open = !host->tray_open();
+    if (!host->set_tray_open(open)) show_notice("Le cœur refuse d'ouvrir ou de fermer le lecteur");
+    else show_notice(open ? "Couvercle ouvert : menu du BIOS (gestionnaire de mémoire)" : "Couvercle fermé");
+  }
+
+  void change_disc(const std::string& path) {
+    if (!host || !host->game_loaded()) return;
+    fin_enregistrement();
+    if (!host->change_disc(path)) {
+      show_notice("Changement de disque refusé par le cœur : " + path);
+      return;
+    }
+    settings.last_dir = fs::path(path).parent_path().string();
+    settings.save();
+    show_notice("Disque changé : " + fs::path(path).stem().string());
   }
 
   // Périphériques Saturn des deux ports, d'après les réglages (peut changer en cours de jeu).
@@ -527,6 +552,10 @@ struct App {
     if (ImGui::BeginMenu("Émulation")) {
       if (ImGui::MenuItem("Pause", "Espace", &paused, running)) {}
       if (ImGui::MenuItem("Réinitialiser", "Ctrl+R", false, running)) reset_game();
+      const bool lecteur = running && host->disc_control();
+      if (ImGui::MenuItem("Couvercle ouvert (menu du BIOS, sauvegardes)", nullptr, lecteur && host->tray_open(), lecteur))
+        toggle_tray();
+      if (ImGui::MenuItem("Changer de disque...", nullptr, false, lecteur)) open_dialog(5);
       if (ImGui::MenuItem("Arrêter", nullptr, false, running)) {
         stop_game();
         update_title();
