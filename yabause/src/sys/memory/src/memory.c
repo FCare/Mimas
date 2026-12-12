@@ -1200,6 +1200,8 @@ int BackupHandled(SH2_struct * sh, u32 addr) {
    return 0;
 }
 
+static YabAutoSave bup_autosave;
+
 int BackupInit(const char* path, int extended) {
   int currentSaveSize = TSize(path);
   int forceFormat = 0;
@@ -1234,10 +1236,9 @@ int BackupInit(const char* path, int extended) {
        FormatBackupRam(BupRam, backup_file_size);
   BupRamWritten = 0;
   bupfilename = path;
+  BackupAutoSave();   // relevé du contenu lu : une écriture du jeu dès les premières images sera vue
   return 0;
 }
-
-static YabAutoSave bup_autosave;
 
 void BackupFlush() {
   if (BupRam)
@@ -1346,6 +1347,27 @@ void YabAutoSaveFlushChanged(YabAutoSave *s, u8 *mem, u32 size, int type, const 
       YabSetError(YAB_ERR_FILEWRITE, (void *)filename);
 }
 
+/* Chargement d'une sauvegarde d'état : la mémoire de sauvegarde (interne ou cartouche) reprend le
+   contenu du fichier d'état, puis l'écriture automatique le porte sur disque (décision de Francois :
+   déterminisme d'abord). Un état ancien effacerait ainsi les sauvegardes faites depuis, et avec la
+   cartouche partagée celles des autres jeux : quand le contenu change, la mémoire d'avant est d'abord
+   copiée dans <fichier>.avant-etat (une seule copie, remplacée au chargement suivant). */
+void YabStateLoadBackup(StateIO *io, u8 *mem, u32 size, const char *filename)
+{
+   u8 *tmp = (u8 *)malloc(size);
+   if (tmp == NULL) { STBYTES(io, mem, size); return; }
+   STBYTES(io, tmp, size);
+   if (!io->error && memcmp(tmp, mem, size) != 0) {
+      if (filename && filename[0]) {
+         char copie[4096];
+         if (snprintf(copie, sizeof(copie), "%s.avant-etat", filename) < (int)sizeof(copie))
+            T123SaveAtomic(mem, size, 1, copie);
+      }
+      memcpy(mem, tmp, size);
+   }
+   free(tmp);
+}
+
 //////////////////////////////////////////////////////////////////////////////
 
 int LoadBios(const char *filename)
@@ -1416,7 +1438,8 @@ void MemoryStateSync(StateIO *io)
    STBYTES(io, LowWram, 0x100000);
    ST32(io, bupsize);
    if (bupsize == backup_file_size && BupRam != NULL) {
-      STBYTES(io, BupRam, bupsize);
+      if (io->loading) YabStateLoadBackup(io, BupRam, bupsize, bupfilename);
+      else STBYTES(io, BupRam, bupsize);
       if (io->loading) BupRamWritten = 1;
    } else if (io->loading) {
       YuiMsg("Sauvegarde d'état : mémoire de sauvegarde de taille différente (%u octets, ici %u), laissée telle quelle\n", bupsize, backup_file_size);

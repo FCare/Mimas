@@ -103,6 +103,11 @@ void usage(const char* argv0) {
                "          [--stv-bios <stvbios.zip>]   ST-V : --disc est le zip du jeu (romset MAME)\n"
                "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--quiet] [--pace] [--reset-at N]\n"
                "          [--reset-option clé=valeur]  option changée juste avant --reset-at (cartouche reprise au reset)\n"
+               "          [--couvercle ouvrir|fermer:N]   ouvre ou referme le lecteur de CD avant l'image N (le BIOS\n"
+               "                               reprend la main : menu, gestionnaire de mémoire)\n"
+               "          [--changer-disque <image>:N]   met un autre disque dans le lecteur avant l'image N\n"
+               "          [--sortie-brutale]   fin comme un plantage : rien n'est écrit à l'arrêt (sauvegardes :\n"
+               "                               seule l'écriture automatique du cœur compte)\n"
                "          [--save-dir D]       dossier des sauvegardes (défaut : dossier temporaire effacé à la fin)\n"
                "          [--fps-from N]       mesure : images par seconde de l'image N à la fin (moyenne, pire et\n"
                "                               meilleure fenêtre d'une seconde), sur la sortie d'erreur\n"
@@ -141,7 +146,11 @@ int main(int argc, char** argv) {
   std::vector<Tap> taps;
   unsigned frames = 600, shot_every = 0, tap_start = 0;
   bool quiet = false, son = false;
+  bool sortie_brutale = false;   // --sortie-brutale : fin sans décharger le jeu (écriture automatique seule)
   unsigned reset_at = 0;  // --reset-at N : redémarre la machine à l'image N
+  // --couvercle / --changer-disque : actions sur le lecteur de CD, par image (chemin vide : couvercle seul)
+  struct ActionLecteur { unsigned image; int ouvrir; std::string disque; };
+  std::vector<ActionLecteur> actions_cd;
   std::vector<std::pair<std::string, std::string>> reset_options;   // --reset-option : posées juste avant
   std::string save_dir;   // --save-dir : sauvegardes gardées hors du dossier temporaire
   unsigned fps_from = 0;  // --fps-from N : chronométrage de l'image N à la fin
@@ -217,6 +226,7 @@ int main(int argc, char** argv) {
     else if (a == "--son") son = true;
     else if (a == "--vulkan") {}  // ancien choix du rendu : Vulkan est le seul
     else if (a == "--pace") pace = true;
+    else if (a == "--sortie-brutale") sortie_brutale = true;
     else if (a == "--fps-from") fps_from = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--readback") readback = true;
     else if (a == "--state-save") state_save = next();
@@ -228,6 +238,16 @@ int main(int argc, char** argv) {
     else if (a == "--state-trace-from") state_trace_from = static_cast<unsigned>(std::atoi(next()));
     else if (a == "--state-info") state_info = next();
     else if (a == "--reset-at") reset_at = static_cast<unsigned>(std::atoi(next()));
+    else if (a == "--couvercle" || a == "--changer-disque") {
+      const std::string v = next();
+      const size_t p = v.rfind(':');
+      if (p == std::string::npos) { usage(argv[0]); return 2; }
+      ActionLecteur act{static_cast<unsigned>(std::atoi(v.c_str() + p + 1)), 0, ""};
+      if (a == "--changer-disque") act.disque = v.substr(0, p);
+      else if (v.substr(0, p) == "ouvrir") act.ouvrir = 1;
+      else if (v.substr(0, p) != "fermer") { usage(argv[0]); return 2; }
+      actions_cd.push_back(act);
+    }
     else if (a == "--reset-option") {
       const std::string kv = next();
       const auto eq = kv.find('=');
@@ -418,6 +438,13 @@ int main(int argc, char** argv) {
         for (const auto& [k, v] : reset_options) host.set_option(k, v);
         host.reset();
       }
+      for (const ActionLecteur& act : actions_cd) {
+        if (act.image != f) continue;
+        const bool ok = act.disque.empty() ? host.set_tray_open(act.ouvrir) : host.change_disc(act.disque);
+        std::fprintf(stderr, "image %u : %s %s\n", f,
+                     act.disque.empty() ? (act.ouvrir ? "couvercle ouvert" : "couvercle fermé") : "disque changé",
+                     ok ? "" : "(REFUSÉ)");
+      }
       host.run_frame();
       if (host.shutdown_requested()) {   // le cœur demande l'arrêt (opcodes invalides répétés)
         std::fprintf(stderr, "erreur : le cœur a demandé l'arrêt à l'image %u (opcodes invalides, KRONOS_ARRET_OPCODE)\n", f);
@@ -583,6 +610,11 @@ int main(int argc, char** argv) {
                 host.frame_height(), static_cast<unsigned long long>(audio_frames), static_cast<unsigned long long>(fnv(last)));
     if (son) std::printf(" ; empreinte du son %016llX", static_cast<unsigned long long>(audio_hash));
     std::printf("\n");
+  }
+  if (sortie_brutale) {   // comme un plantage : ni déchargement du jeu ni écriture des sauvegardes
+    std::fflush(stdout);
+    std::fflush(stderr);
+    std::_Exit(0);
   }
   std::error_code ec;
   if (!sauvegardes.empty()) {

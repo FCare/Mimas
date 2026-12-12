@@ -442,6 +442,8 @@ extern "C" {
   } YabAutoSave;
   void YabAutoSaveCheck(YabAutoSave *s, u8 *mem, u32 size, int type, const char *filename);
   void YabAutoSaveFree(YabAutoSave *s);
+  struct StateIO;
+  void YabStateLoadBackup(struct StateIO *io, u8 *mem, u32 size, const char *filename);
   void YabAutoSaveFlushChanged(YabAutoSave *s, u8 *mem, u32 size, int type, const char *filename);
   int T123SaveAtomic(void *mem, u32 size, int type, const char *filename);
 
