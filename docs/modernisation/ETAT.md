@@ -1880,6 +1880,12 @@ Banc matériel : 15 vérifications (`rom/cd.c`, « CD VRAI FFH »), conformes en
 banc a grandi : avec le binaire d'avant comme avec le nouveau, quelques relevés de durée bougent
 (HCNT, INTBACK, SLEEP) et, en PAL, `BRUIT TRANCHE 1 DECALEE` passe en écart et `NMIREQ DUREE` en
 conforme : sensibles à la place du programme, pas au bloc CD. Références réenregistrées.
+La vérification commune, avec les mêmes sources, a rendu l'autre valeur sur INTBACK SANS OPT LIGNE,
+INTBACK OPT LIGNE 1, SLEEP FRC AU REVEIL (relevés), DMAC DUREE 256 LONGS, BRUIT TRANCHE 1 DECALEE et
+NMIREQ DUREE (verdicts) : instables d'un lancement à l'autre depuis que le disque a grandi (DMAC
+bascule aussi avec le binaire d'avant). Marquées `~` (relevés) et `~*` (verdicts) dans les deux
+références. À FAIRE : trouver ce qui les rend instables (persistance BUP au premier lancement ou non,
+fils d'exécution) et leur rendre un attendu fixe.
 
 À FAIRE : lecteur débranché (30H FFH) pendant une lecture : Kronos s'arrête sur le secteur (retour -1
 de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le jettent et lèvent CSCT.
