@@ -398,6 +398,64 @@ void tests_cd(void) {
     bm_releve("CD DEBIT : IMAGES", tous - premier);
     commande(0x48FC, 0, 0, 0);
   }
+  // sortie « vrai » d'un filtre débranchée (FFH) : chaque secteur qui passe le filtre est jeté, sans
+  // erreur. Manuel (ST-038, CSCT : un secteur lu « rangé dans une partition ou effacé ») ; micrologiciel
+  // du bloc CD, que MiSTer exécute (sector_route : sans destination le secteur retourne au pool, dernière
+  // destination FFH, CSCT écrit quand même) ; Mednafen (cdb.cpp, FilterBuf). Kronos plantait
+  // (partition[0xFF]).
+  {
+    u32 k, p0, p1, libres;
+    u16 h;
+    bm_ref("CD ST-038 46");
+    commande(0x48FC, 0, 0, 0);
+    commande(0x3000, 0, 0x0000, 0);                            // le CD vers le filtre 0
+    commande(0x4603, 0xFFFF, 0x0000, 0);                       // filtre 0 : vrai et faux débranchés
+    commande(0x4700, 0, 0x0000, 0);
+    bm_verifie("CD VRAI FFH : CONNEXIONS RELUES", 0xFFFF, r[1]);
+    HIRQ = (u16)~(0x0004 | 0x0010);                            // CSCT et PEND effacés
+    commande((u16)(0x1080 | (PISTE2 >> 16)), (u16)PISTE2, 0x0080, 0x0008);
+    for (k = 0; k < 600; k++) { if (HIRQ & 0x0010) break; attente_vblank(); }
+    h = HIRQ;
+    bm_verifie("CD VRAI FFH : LECTURE FINIE (PEND)", 0x0010, h & 0x0010);
+    bm_verifie("CD VRAI FFH : CSCT LEVE", 0x0004, h & 0x0004);
+    commande(0x5100, 0, 0x0000, 0);
+    bm_verifie("CD VRAI FFH : PARTITION 0 VIDE", 0, r[3]);
+    commande(0x5000, 0, 0, 0);
+    bm_verifie("CD VRAI FFH : 200 BLOCS LIBRES", 200, r[1]);
+    commande(0x3200, 0, 0, 0);
+    bm_verifie("CD VRAI FFH : DERNIERE DESTINATION FF", 0xFF00, r[2] & 0xFF00);
+    commande(0x0000, 0, 0, 0);
+    bm_verifie("CD VRAI FFH : ETAT PAUSE", 0x01, (r[0] >> 8) & 0x0F);
+    // chaînage : filtre 0 « fichier = 1 », vrai débranché, faux vers le filtre 1 (sans condition, vers la
+    // partition 1) : les 4 secteurs du fichier 1 sont jetés, les 4 du fichier 2 rangés en partition 1
+    commande(0x48FC, 0, 0, 0);
+    commande(0x3000, 0, 0x0000, 0);
+    commande(0x4200, 0x0000, 0x0001, 0x0000);
+    commande(0x4401, 0, 0x0000, 0);
+    commande(0x4603, 0xFF01, 0x0000, 0);
+    HIRQ = (u16)~0x0010;
+    commande((u16)(0x1080 | (PISTE2 >> 16)), (u16)PISTE2, 0x0080, 0x0008);
+    for (k = 0; k < 600; k++) { if (HIRQ & 0x0010) break; attente_vblank(); }
+    commande(0x5100, 0, 0x0000, 0); p0 = r[3];
+    commande(0x5100, 0, 0x0100, 0); p1 = r[3];
+    commande(0x5000, 0, 0, 0); libres = r[1];
+    bm_verifie("CD VRAI FFH CHAINE : PARTITION 0", 0, p0);
+    bm_verifie("CD VRAI FFH CHAINE : FAUX EN PARTITION 1", 4, p1);
+    bm_verifie("CD VRAI FFH CHAINE : BLOCS LIBRES", 196, libres);
+    // numéros hors des 24 filtres ou partitions : commande rejetée (état FFH, Mednafen)
+    commande(0x4601, 0x1800, 0x0000, 0);
+    bm_verifie("CD CONNEXION VRAI 18H : REJET", 0xFF, (r[0] >> 8) & 0xFF);
+    commande(0x4603, 0x00FF, 0x1800, 0);
+    bm_verifie("CD CONNEXION FILTRE 18H : REJET", 0xFF, (r[0] >> 8) & 0xFF);
+    commande(0x4700, 0, 0x1800, 0);
+    bm_verifie("CD LIRE CONNEXION FILTRE 18H : REJET", 0xFF, (r[0] >> 8) & 0xFF);
+    commande(0x4700, 0, 0x0000, 0);
+    bm_verifie("CD CONNEXIONS GARDEES APRES REJET", 0xFF01, r[1]);
+    // le bloc CD continue normalement
+    bm_verifie("CD APRES VRAI FFH : LECTURE FAD 150", 1, (u32)lit_secteur(150));
+    bm_ref("CD ST-038");
+    commande(0x48FC, 0, 0, 0);
+  }
   // temps de recherche, départ du FAD 150
   {
     static const struct { const char *nom; u32 de, vers; } c[] = {

@@ -1857,3 +1857,29 @@ manuel ST-077-R2, puis SCSP.sv (MiSTer).
 - **Reste à décider** : une mémoire interne par disque (`<disque>.ram`) : un jeu sur plusieurs
   disques lancé directement sur le disque 2 ne voit pas la sauvegarde faite sur le disque 1 (passer
   par « Changer de disque » ou un `.m3u`). Pas de démarrage du BIOS seul (sans disque).
+
+## Filtre du bloc CD à sortie « vrai » débranchée (branche `filtre-cd-ffh`, 13 décembre 2026)
+
+Un filtre dont la sortie « vrai » vaut FFH (Set Filter Connection 46H) faisait écrire Kronos dans
+`partition[0xFF]`, hors du tableau (Cs2FilterData, aussi Cs2GetPartition) : plantage selon la mémoire
+voisine, ou blocs perdus (le banc, avec le binaire d'avant, finit à C0H blocs libres au lieu de C8H).
+
+Comportement retenu (manuel ST-038 : CSCT = un secteur lu « rangé dans une partition ou effacé » ;
+micrologiciel du bloc CD que MiSTer exécute, d'après la rétro-ingénierie `sector_route`/`sector_complete` ;
+Mednafen `FilterBuf` : les trois d'accord) : le secteur qui sort par une sortie débranchée, vraie ou
+fausse, est jeté sans erreur, la dernière destination (32H) vaut FFH, CSCT est levé quand même (aussi
+pour un secteur rejeté par la fin d'une chaîne de sorties « faux » : Kronos ne le levait pas).
+Autour : 46H, 47H, 30H, 70H, 71H et 74H rejettent un filtre ou une partition hors des 24 (Mednafen ;
+30H, 70H et 71H acceptaient jusqu'à 23H) ; brancher une sortie « faux » ou le lecteur sur un filtre
+débranche l'entrée qu'il avait (une seule entrée par filtre : micrologiciel, Mednafen), ce qui interdit
+les boucles ; les lectures du système de fichiers (70H, 71H, 74H) remettent la sortie « vrai » du filtre f
+sur la partition f et débranchent sa sortie « faux » (micrologiciel, Mednafen). Aucun état nouveau :
+rien à ajouter au KSS.
+
+Banc matériel : 15 vérifications (`rom/cd.c`, « CD VRAI FFH »), conformes en NTSC et PAL. Le disque du
+banc a grandi : avec le binaire d'avant comme avec le nouveau, quelques relevés de durée bougent
+(HCNT, INTBACK, SLEEP) et, en PAL, `BRUIT TRANCHE 1 DECALEE` passe en écart et `NMIREQ DUREE` en
+conforme : sensibles à la place du programme, pas au bloc CD. Références réenregistrées.
+
+À FAIRE : lecteur débranché (30H FFH) pendant une lecture : Kronos s'arrête sur le secteur (retour -1
+de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le jettent et lèvent CSCT.

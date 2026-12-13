@@ -1021,6 +1021,10 @@ static void Cs2Exec_unit(u32 timing) {
                   else
                   {
                      CDLOG("Sector filtered out\n");
+                     /* secteur de données jeté par les filtres : CSCT quand même (manuel, MiSTer, Mednafen) ;
+                        pas pour un secteur audio, qui ne passe pas par le tampon */
+                     if (!Cs2Area->isaudio)
+                        Cs2SetIRQ(CDB_HIRQ_CSCT);
                      if (Cs2Area->FAD >= Cs2Area->playendFAD) {
                         // Make sure we don't have to do a repeat
                         if (Cs2Area->repcnt >= Cs2Area->maxrepeat) {
@@ -2015,15 +2019,60 @@ void Cs2GetSubcodeQRW(void) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* Entrée unique d'un filtre : brancher une source sur le filtre f débranche celle qu'il avait,
+   lecteur CD ou sortie « faux » d'un autre filtre (micrologiciel du bloc CD, connection_pair 0x5510,
+   que MiSTer exécute ; Mednafen cdb.cpp SetCDDeviceConn / Filter_DisconnectInput). C'est ce qui
+   empêche une boucle de sorties « faux » d'être parcourue. */
+static void Cs2DebrancheEntreesFaux(u8 f)
+{
+  int i;
+  for (i = 0; i < MAX_SELECTORS; i++)
+     if (Cs2Area->filter[i].condfalse == f)
+        Cs2Area->filter[i].condfalse = 0xFF;
+}
+
+static void Cs2DebrancheEntreeFiltre(u8 f)
+{
+  if (Cs2Area->outconcddev == Cs2Area->filter + f)
+  {
+     Cs2Area->outconcddev = NULL;
+     Cs2Area->outconcddevnum = 0xFF;
+  }
+  Cs2DebrancheEntreesFaux(f);
+}
+
+/* Lecture de fichier (Read File, Change/Read Directory) : le lecteur alimente le filtre f, sa
+   sortie « vrai » la partition f, sa sortie « faux » est débranchée (micrologiciel :
+   task7_file_request 0x8362 ; Mednafen : même chose ; bibliothèque GFS de Sega) */
+static void Cs2BrancheFiltreFichier(u8 f)
+{
+  Cs2DebrancheEntreesFaux(f);
+  Cs2Area->outconcddev = Cs2Area->filter + f;
+  Cs2Area->outconcddevnum = f;
+  Cs2Area->filter[f].condtrue = f;
+  Cs2Area->filter[f].condfalse = 0xFF;
+}
+
 void Cs2SetCDDeviceConnection(void) {
   u32 scdcfilternum;
 
   scdcfilternum = (Cs2Area->reg.CR3 >> 8);
 
+  if (scdcfilternum != 0xFF && scdcfilternum >= MAX_SELECTORS)
+  {
+     /* 24 filtres seulement : l'ancien test (< 0x24) laissait déborder le tableau (Mednafen rejette) */
+     doCDReport(CDB_STAT_REJECT);
+     Cs2SetIRQ(CDB_HIRQ_CMOK);
+     return;
+  }
+
   if (scdcfilternum == 0xFF)
      Cs2Area->outconcddev = NULL;
-  else if (scdcfilternum < 0x24)
+  else
+  {
+     Cs2DebrancheEntreesFaux((u8)scdcfilternum);
      Cs2Area->outconcddev = Cs2Area->filter + scdcfilternum;
+  }
 
   Cs2Area->outconcddevnum = (u8)scdcfilternum;
 
@@ -2159,18 +2208,32 @@ void Cs2GetFilterMode(void) {
 void Cs2SetFilterConnection(void) {
   u8 sfcfilternum;
 
+  u8 vrai = Cs2Area->reg.CR2 >> 8, faux = Cs2Area->reg.CR2 & 0xFF;
+
   sfcfilternum = Cs2Area->reg.CR3 >> 8;
+
+  /* filtre, partition ou filtre suivant hors des 24 : rejet (Mednafen) ; FFH = débranché */
+  if (sfcfilternum >= MAX_SELECTORS ||
+      ((Cs2Area->reg.CR1 & 0x1) && vrai >= MAX_SELECTORS && vrai != 0xFF) ||
+      ((Cs2Area->reg.CR1 & 0x2) && faux >= MAX_SELECTORS && faux != 0xFF))
+  {
+     doCDReport(CDB_STAT_REJECT);
+     Cs2SetIRQ(CDB_HIRQ_CMOK);
+     return;
+  }
 
   if (Cs2Area->reg.CR1 & 0x1)
   {
-     // Set connection for true condition
-     Cs2Area->filter[sfcfilternum].condtrue = Cs2Area->reg.CR2 >> 8;
+     // Set connection for true condition (FFH : sortie débranchée, le secteur qui passe est jeté)
+     Cs2Area->filter[sfcfilternum].condtrue = vrai;
   }
 
   if (Cs2Area->reg.CR1 & 0x2)
   {
-     // Set connection for false condition
-     Cs2Area->filter[sfcfilternum].condfalse = Cs2Area->reg.CR2 & 0xFF;
+     // Set connection for false condition ; le filtre visé perd son entrée précédente
+     if (faux != 0xFF)
+        Cs2DebrancheEntreeFiltre(faux);
+     Cs2Area->filter[sfcfilternum].condfalse = faux;
   }
 
   doCDReport(Cs2Area->status);
@@ -2183,6 +2246,13 @@ void Cs2GetFilterConnection(void) {
    u8 sfcfilternum;
 
    sfcfilternum = Cs2Area->reg.CR3 >> 8;
+
+   if (sfcfilternum >= MAX_SELECTORS)
+   {
+      doCDReport(CDB_STAT_REJECT);
+      Cs2SetIRQ(CDB_HIRQ_CMOK);
+      return;
+   }
 
    Cs2Area->reg.CR1 = (Cs2Area->status << 8);
    Cs2Area->reg.CR2 = (Cs2Area->filter[sfcfilternum].condtrue << 8) | Cs2Area->filter[sfcfilternum].condfalse;
@@ -2797,13 +2867,13 @@ void Cs2ChangeDirectory(void) {
 
   cdfilternum = (Cs2Area->reg.CR3 >> 8);
 
-  if (cdfilternum == 0xFF)
+  if (cdfilternum >= MAX_SELECTORS)   // FFH ou hors des 24 filtres (l'ancien test < 0x24 débordait)
   {
      doCDReport(CDB_STAT_REJECT);
      Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_EFLS);
      return;
   }
-  else if (cdfilternum < 0x24)
+  else
   {
      if (Cs2ReadFileSystem(Cs2Area->filter + cdfilternum, ((Cs2Area->reg.CR3 & 0xFF) << 16) | Cs2Area->reg.CR4, 0) != 0)
      {
@@ -2825,13 +2895,13 @@ void Cs2ReadDirectory(void) {
 
   rdfilternum = (Cs2Area->reg.CR3 >> 8);
 
-  if (rdfilternum == 0xFF)
+  if (rdfilternum >= MAX_SELECTORS)   // FFH ou hors des 24 filtres (l'ancien test < 0x24 débordait)
   {
      doCDReport(CDB_STAT_REJECT);
      Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_EFLS);
      return;
   }
-  else if (rdfilternum < 0x24)
+  else
   {
      if (Cs2ReadFileSystem(Cs2Area->filter + rdfilternum, ((Cs2Area->reg.CR3 & 0xFF) << 8) | Cs2Area->reg.CR4, 1) != 0)
      {
@@ -2899,6 +2969,13 @@ void Cs2ReadFile(void) {
   rfoffset = ((Cs2Area->reg.CR1 & 0xFF) << 8) | Cs2Area->reg.CR2;
   rffilternum = Cs2Area->reg.CR3 >> 8;
   rffid = ((Cs2Area->reg.CR3 & 0xFF) << 8) | Cs2Area->reg.CR4;
+  if (rffilternum >= MAX_SELECTORS)
+  {
+     doCDReport(CDB_STAT_REJECT);   // Mednafen : filtre hors des 24 rejeté
+     Cs2SetIRQ(CDB_HIRQ_CMOK);
+     return;
+  }
+
   rfsize = ((Cs2Area->fileinfo[rffid].size + Cs2Area->getsectsize - 1) /
            Cs2Area->getsectsize) - rfoffset;
 
@@ -2912,7 +2989,7 @@ void Cs2ReadFile(void) {
 
   // Cs2SetTiming(1);
 
-  Cs2Area->outconcddev = Cs2Area->filter + rffilternum;
+  Cs2BrancheFiltreFichier((u8)rffilternum);
 
   setStatus(CDB_STAT_PLAY);
   Cs2Area->_periodiccycles = 0;
@@ -3439,6 +3516,8 @@ partition_struct * Cs2GetPartition(filter_struct * curfilter)
 {
   // go through various filter conditions here(fix me)
 
+  if (curfilter == NULL || curfilter->condtrue >= MAX_SELECTORS)
+     return NULL;   // sortie « vrai » débranchée (FFH) : rien n'est rangé
   return &Cs2Area->partition[curfilter->condtrue];
 }
 
@@ -3447,10 +3526,22 @@ partition_struct * Cs2GetPartition(filter_struct * curfilter)
 partition_struct * Cs2FilterData(filter_struct * curfilter, int isaudio)
 {
   int condresults;
+  int etapes;
   partition_struct * fltpartition = NULL;
 
-  for (;;)
+  /* Une sortie débranchée (FFH) jette le secteur : il retourne au pool, la dernière destination
+     vaut FFH, et CSCT est levé quand même par l'appelant (micrologiciel sector_route 0x5264 et
+     sector_complete 0x4c52, exécuté par MiSTer ; Mednafen FilterBuf ; manuel : CSCT = un secteur
+     « rangé dans une partition ou effacé »). Le nombre d'étapes est borné par sécurité : le
+     branchement à entrée unique interdit déjà les boucles. */
+  for (etapes = 0; ; etapes++)
   {
+     if (etapes >= MAX_SELECTORS)
+     {
+        Cs2Area->lastbuffer = 0xFF;
+        return NULL;
+     }
+
      // reset result
      condresults = 1;
      // detect which type of sector we're dealing with
@@ -3507,16 +3598,23 @@ partition_struct * Cs2FilterData(filter_struct * curfilter, int isaudio)
 
      if (condresults == 1)
      {
+        if (curfilter->condtrue >= MAX_SELECTORS)
+        {
+           // sortie « vrai » débranchée : partition[0xFF] faisait planter l'émulateur
+           Cs2Area->lastbuffer = 0xFF;
+           return NULL;
+        }
         Cs2Area->lastbuffer = curfilter->condtrue;
         fltpartition = &Cs2Area->partition[curfilter->condtrue];
         break;
      }
      else
      {
-        Cs2Area->lastbuffer = curfilter->condfalse;
-
-        if (curfilter->condfalse == 0xFF)
+        if (curfilter->condfalse >= MAX_SELECTORS)
+        {
+           Cs2Area->lastbuffer = 0xFF;
            return NULL;
+        }
         // loop and try filter that was connected to the false connector
         curfilter = &Cs2Area->filter[curfilter->condfalse];
      }
@@ -3691,7 +3789,7 @@ int Cs2ReadFileSystem(filter_struct * curfilter, u32 fid, int isoffset)
    partition_struct * rfspartition;
    u32 blocksectsize = Cs2Area->getsectsize;
 
-   Cs2Area->outconcddev = curfilter;
+   Cs2BrancheFiltreFichier((u8)(curfilter - Cs2Area->filter));
 
    if (isoffset)
    {
