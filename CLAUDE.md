@@ -90,6 +90,7 @@ tests/materiel/lancer.sh [--pal] [copie]              # banc matériel (5 min, -
 ORACLE=1 tests/materiel/lancer.sh                    # idem, chaque image aussi rendue par l'oracle logiciel et comparée au point près à Vulkan (docs/RENDU_ORACLE.md)
 tests/oracle/jeux.sh <sortie> [images] [pas] -- "<jeu>"...  # oracle contre Vulkan sur des jeux ; tests/oracle/lancer.sh : oracle contre MiSTer simulé sur les scènes du banc
 outils/code-mort/analyse.sh <sortie hors dépôt>          # code mort : -Wunused*, gc-sections, sources jamais compilées, cppcheck, clang-tidy (docs/modernisation/CODE_MORT.md)
+outils/paquet/deb.sh [--sortie <dossier>]              # paquet .deb Ubuntu (interface, cœur, kronos-run, menu, icône ; sans BIOS ni jeux), version tirée de git ; dans ~/.cache/kronos-paquet (outils/paquet/LISEZMOI.md)
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
 make -C yabause/src/libretro
