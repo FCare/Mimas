@@ -1,0 +1,142 @@
+#!/bin/bash
+# Construit un paquet Debian/Ubuntu (.deb) de Kronos à partir de l'arbre git courant :
+# interface autonome (kronos), cœur libretro (kronos_libretro.so), kronos-run, entrée de menu
+# et icône. Ni BIOS ni jeux : l'utilisateur les fournit (Réglages de l'interface).
+#
+#   outils/paquet/deb.sh [--build <dossier>] [--sortie <dossier>] [--propre]
+#
+#   --build   dossier de compilation (défaut ~/.cache/kronos-paquet/build, réutilisé d'un appel
+#             à l'autre ; --propre le vide d'abord)
+#   --sortie  où écrire le .deb (défaut ~/.cache/kronos-paquet)
+#
+# Version : tirée de git describe (dernière étiquette *_official_release), par exemple
+# 2.7.0+git748.ef2190746 ; « +sale<empreinte> » si yabause/, frontend/ ou CMakeLists.txt ont
+# des modifications non commitées. Dépendances : dpkg-shlibdeps pour les bibliothèques liées
+# (libvulkan, libstdc++…) ; SDL3 est lié en statique et ouvre lui-même X11, Wayland, PipeWire,
+# PulseAudio, ALSA… à l'exécution : ces bibliothèques sont déclarées en Recommends.
+#
+# Disposition :
+#   /usr/lib/kronos/{kronos,kronos-run,kronos_libretro.so}   (l'interface trouve le cœur à côté d'elle)
+#   /usr/bin/kronos, /usr/bin/kronos-run                     (liens symboliques)
+#   /usr/share/applications/kronos.desktop, /usr/share/icons/hicolor/scalable/apps/kronos.svg
+#   /usr/share/doc/kronos/copyright
+set -euo pipefail
+
+ici=$(cd "$(dirname "$0")" && pwd)
+racine=$(cd "$ici/../.." && pwd)
+build="$HOME/.cache/kronos-paquet/build"
+sortie="$HOME/.cache/kronos-paquet"
+propre=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --build) build="$2"; shift 2 ;;
+    --sortie) sortie="$2"; shift 2 ;;
+    --propre) propre=1; shift ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    *) echo "argument inconnu : $1" >&2; exit 2 ;;
+  esac
+done
+
+for outil in cmake ninja dpkg-deb dpkg-shlibdeps fakeroot git; do
+  command -v "$outil" >/dev/null || { echo "outil manquant : $outil" >&2; exit 1; }
+done
+
+# --- version -----------------------------------------------------------------------------
+cd "$racine"
+desc=$(git describe --tags --match '*_official_release' --long 2>/dev/null || true)
+if [ -n "$desc" ]; then
+  # 2.7.0_official_release-748-gef2190746 -> 2.7.0+git748.ef2190746
+  base=${desc%%_official_release-*}
+  reste=${desc#*_official_release-}
+  n=${reste%%-g*}
+  h=${reste##*-g}
+  version="${base}+git${n}.${h}"
+else
+  version="0.0.0+git$(git rev-parse --short HEAD)"
+fi
+champ="yabause frontend CMakeLists.txt"
+if [ -n "$(git status --porcelain -- $champ)" ]; then
+  sale=$( { git diff HEAD -- $champ; git ls-files --others --exclude-standard -- $champ; } | git hash-object --stdin | cut -c1-8)
+  version="${version}+sale${sale}"
+  echo "attention : sources modifiées non commitées, version $version" >&2
+fi
+arch=$(dpkg --print-architecture)
+nom="kronos_${version}_${arch}"
+echo "== Kronos $version ($arch)"
+
+# --- compilation -------------------------------------------------------------------------
+[ "$propre" = 1 ] && rm -rf "$build"
+mkdir -p "$build" "$sortie"
+cmake -S "$racine" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo >/dev/null
+cmake --build "$build" --target kronos kronos-run kronos_libretro
+
+app="$build/frontend/kronos"
+run="$build/frontend/kronos-run"
+so="$build/yabause/src/libretro/kronos_libretro.so"
+for f in "$app" "$run" "$so"; do [ -f "$f" ] || { echo "manquant après compilation : $f" >&2; exit 1; }; done
+
+# --- arborescence du paquet --------------------------------------------------------------
+travail=$(mktemp -d "$sortie/.paquet.XXXXXX")
+trap 'rm -rf "$travail"' EXIT
+pk="$travail/$nom"
+install -d "$pk/DEBIAN" "$pk/usr/lib/kronos" "$pk/usr/bin" "$pk/usr/share/applications" \
+           "$pk/usr/share/icons/hicolor/scalable/apps" "$pk/usr/share/doc/kronos"
+install -m 755 "$app" "$run" "$pk/usr/lib/kronos/"
+install -m 644 "$so" "$pk/usr/lib/kronos/"
+strip --strip-unneeded "$pk/usr/lib/kronos/kronos" "$pk/usr/lib/kronos/kronos-run" "$pk/usr/lib/kronos/kronos_libretro.so"
+ln -s ../lib/kronos/kronos "$pk/usr/bin/kronos"
+ln -s ../lib/kronos/kronos-run "$pk/usr/bin/kronos-run"
+install -m 644 "$ici/kronos.desktop" "$pk/usr/share/applications/kronos.desktop"
+install -m 644 "$ici/kronos.svg" "$pk/usr/share/icons/hicolor/scalable/apps/kronos.svg"
+{
+  echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
+  echo "Upstream-Name: Kronos"
+  echo "Source: https://github.com/FCare/Kronos"
+  echo
+  echo "Files: *"
+  echo "License: GPL-2+"
+  echo " Kronos est dérivé de Yabause. Texte complet de la licence :"
+  echo " /usr/share/common-licenses/GPL-2"
+  echo
+  echo "Files: moira (68000)"
+  echo "License: MIT"
+  sed 's/^/ /; s/^ $/ ./' "$racine/yabause/src/core/m68k/moira/LICENSE.txt"
+} > "$pk/usr/share/doc/kronos/copyright"
+chmod 644 "$pk/usr/share/doc/kronos/copyright"
+find "$pk" -type d -exec chmod 755 {} +   # mktemp et l'umask laissent 775 ou 700
+
+# --- dépendances -------------------------------------------------------------------------
+# dpkg-shlibdeps veut un debian/control : on lui en donne un minimal, à côté.
+mkdir -p "$travail/debian"
+printf 'Source: kronos\n\nPackage: kronos\nArchitecture: any\n' > "$travail/debian/control"
+deps=$(cd "$travail" && dpkg-shlibdeps -O -e"$pk/usr/lib/kronos/kronos" -e"$pk/usr/lib/kronos/kronos-run" \
+         -e"$pk/usr/lib/kronos/kronos_libretro.so" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')
+[ -n "$deps" ] || { echo "dpkg-shlibdeps n'a rien rendu" >&2; exit 1; }
+# Pilote Vulkan : sans lui, libvulkan1 ne trouve aucun GPU.
+deps="$deps, mesa-vulkan-drivers | vulkan-icd"
+taille=$(du -sk "$pk/usr" | cut -f1)
+
+cat > "$pk/DEBIAN/control" <<FIN
+Package: kronos
+Version: $version
+Architecture: $arch
+Maintainer: FCare <FCare@users.noreply.github.com>
+Installed-Size: $taille
+Depends: $deps
+Recommends: libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libdecor-0-0,
+ libx11-6, libxext6, libxcursor1, libxi6, libxrandr2, libxfixes3, libxss1,
+ libpipewire-0.3-0t64 | libpulse0 | libasound2t64, libudev1, libdbus-1-3
+Section: games
+Priority: optional
+Homepage: https://github.com/FCare/Kronos
+Description: émulateur Sega Saturn et ST-V (Vulkan)
+ Kronos émule la Sega Saturn et le ST-V. Ce paquet contient l'interface
+ autonome (SDL3 et Dear ImGui), le cœur libretro kronos_libretro.so et
+ l'outil sans fenêtre kronos-run. Le rendu passe par Vulkan.
+ .
+ Aucun BIOS ni jeu n'est fourni : choisir le BIOS dans les Réglages.
+FIN
+
+# --- paquet ------------------------------------------------------------------------------
+fakeroot dpkg-deb --build --root-owner-group -Zxz "$pk" "$sortie/$nom.deb" >/dev/null
+echo "== $sortie/$nom.deb"
