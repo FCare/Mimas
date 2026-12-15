@@ -9,8 +9,8 @@
 #             à l'autre ; --propre le vide d'abord)
 #   --sortie  où écrire le .deb (défaut ~/.cache/kronos-paquet)
 #
-# Version : tirée de git describe (dernière étiquette *_official_release), par exemple
-# 2.7.0+git748.ef2190746 ; « +sale<empreinte> » si yabause/, frontend/ ou CMakeLists.txt ont
+# Version : tirée de git describe (dernière étiquette *_official_release) et de l'Ubuntu de
+# construction, par exemple 2.7.0+git748.ef2190746~ubuntu26.04 ; « +sale<empreinte> » si yabause/, frontend/ ou CMakeLists.txt ont
 # des modifications non commitées. Dépendances : dpkg-shlibdeps pour les bibliothèques liées
 # (libvulkan, libstdc++…) ; SDL3 est lié en statique et ouvre lui-même X11, Wayland, PipeWire,
 # PulseAudio, ALSA… à l'exécution : ces bibliothèques sont déclarées en Recommends.
@@ -60,6 +60,10 @@ if [ -n "$(git status --porcelain -- $champ)" ]; then
   version="${version}+sale${sale}"
   echo "attention : sources modifiées non commitées, version $version" >&2
 fi
+# Ubuntu de construction : le paquet exige sa libc ou plus récente (outils/paquet/conteneur.sh
+# construit sur des Ubuntu plus anciennes). « ~ » : 26.04 > 24.04 > 22.04 à commit égal.
+distro=$( . /etc/os-release && echo "${ID:-linux}${VERSION_ID:-}" )
+version="${version}~${distro}"
 arch=$(dpkg --print-architecture)
 nom="kronos_${version}_${arch}"
 echo "== Kronos $version ($arch)"
@@ -125,7 +129,7 @@ Installed-Size: $taille
 Depends: $deps
 Recommends: libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libdecor-0-0,
  libx11-6, libxext6, libxcursor1, libxi6, libxrandr2, libxfixes3, libxss1,
- libpipewire-0.3-0t64 | libpulse0 | libasound2t64, libudev1, libdbus-1-3
+ libpipewire-0.3-0t64 | libpipewire-0.3-0 | libpulse0 | libasound2t64 | libasound2, libudev1, libdbus-1-3
 Section: games
 Priority: optional
 Homepage: https://github.com/FCare/Kronos
