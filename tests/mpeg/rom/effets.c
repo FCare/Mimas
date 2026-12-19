@@ -54,7 +54,7 @@ static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
     for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
     r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
     if (i >= 4000000) return 0;
-    if ((r[0] >> 8) != 0x80) return 1;
+    if ((r[0] >> 8) == 0xFF || !(r[0] & 0x8000)) return 1;   // WAIT : bit 7 du statut (80H + état du lecteur)
     attente_vblank();
   }
   return 1;
