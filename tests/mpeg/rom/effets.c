@@ -349,6 +349,14 @@ static void suivi(void) {
   ecrit_hex(4, 27, 3, drapeaux91, 6); ecrit_hex(14, 27, 3, n4, 4); ecrit_hex(22, 27, 3, n6, 4);
 }
 
+// Réponse de A5H (Get Image : mots à lire par MPEGRGB en CR1 bas:CR2, largeur et hauteur de la fenêtre
+// en CR3 et CR4 sur la carte), affichée ligne 3 pendant les parties qui lisent l'image rendue.
+static void montre_a5(void) {
+  const u16 a = r[0], b = r[1], c = r[2], d = r[3];
+  ecrit(1, 3, 3, "A5                                      ");
+  ecrit_hex(4, 3, 3, a, 4); ecrit_hex(9, 3, 3, b, 4); ecrit_hex(14, 3, 3, c, 4); ecrit_hex(19, 3, 3, d, 4);
+}
+
 static void carte_demarre(u32 nsect) {
   // Séquence du lecteur Video CD de la MK-80310 (carte PAL), relevée dans Kronos sur un vrai Video CD
   // PAL (docs/modernisation/MPEG_LOGICIELS.md, § 5), précédée de la mise en route des jeux :
@@ -676,7 +684,7 @@ void principal(void) {
           }
         }
         liste_fin();
-        if (tour == 0) commande(0xA500, 0, 0, 0);
+        if (tour == 0) { commande(0xA500, 0, 0, 0); montre_a5(); }
         pieces_textures(tour * PNY * CEL / 3, (tour + 1) * PNY * CEL / 3);
         continue;
       }
@@ -739,12 +747,12 @@ void principal(void) {
     liste_fin();
     // drapeau : image rendue lue en deux images (moitié haute puis basse)
     if (seg == 5) {
-      if (!(t & 1)) { if (commande(0xA500, 0, 0, 0)) drapeau_textures(0, DNY * 8); }
+      if (!(t & 1)) { if (commande(0xA500, 0, 0, 0)) { montre_a5(); drapeau_textures(0, DNY * 8); } }
       else drapeau_textures(DNY * 8, DNY * 16);
     }
     // cube vidéo : image rendue par la carte, une image sur deux, 128 x 88 points en couleurs directes
     // (après la liste : la copie déborde du retour vertical)
-    if (seg == 4 && !(t & 1) && commande(0xA500, 0, 0, 0))
+    if (seg == 4 && !(t & 1) && commande(0xA500, 0, 0, 0) && (montre_a5(), 1))
       for (i = 0; i < TW * TH; i++) REG16(VRAM1 + TEX + i * 2) = (u16)(MPEGRGB | 0x8000);
   }
   copies();
