@@ -4,20 +4,31 @@
   vcd.py <flux.mpg> <sortie sans extension>
 
 Le flux doit venir de ffmpeg -target ntsc-vcd (ou pal-vcd) : paquets de 2324 octets.
-Disposition (norme Video CD 2.0, « White Book », dans ses grandes lignes) :
+Disposition (norme Video CD 2.0, « White Book ») :
   piste 1 (mode 2, 2352 octets) : système de fichiers ISO 9660 en forme 1, avec VCD/INFO.VCD et
-           VCD/ENTRIES.VCD, complété jusqu'à 300 secteurs ;
+           VCD/ENTRIES.VCD, complété jusqu'à 300 secteurs ; le PVD porte la signature CD-ROM XA
+           « CD-XA001 » (offset 1024), présente sur tout vrai Video CD et que xorriso ne sait pas
+           écrire ; le disque fait main sans elle a été refusé sur console (« unrecognized CD-ROM
+           header ») ;
   piste 2 (mode 2, 2352 octets) : 150 secteurs vides (prégap), puis un secteur forme 2 par paquet,
-           sous-mode vidéo (62H) ou son (64H), dernier secteur marqué EOR et EOF.
+           sous-mode vidéo (62H) ou son (64H) selon le paquet, dernier secteur marqué EOR et EOF.
+  Les secteurs portent l'EDC et, en forme 1, les ECC P et Q comme un vrai Video CD (ode.py).
 ENTRIES.VCD donne un point d'entrée : le début des données de la piste 2.
-Les répertoires MPEGAV, CDI, EXT, SEGMENT ne sont pas écrits (à ajouter si un lecteur les exige).
+MPEGAV/AVSEQ01.DAT est écrit, son entrée de répertoire pointant sur la piste 2 ; les répertoires
+CDI, EXT et SEGMENT ne le sont pas (à ajouter si un lecteur les exige).
+
+INFO.VCD suit la disposition du White Book, vérifiée sur un vrai Video CD : version (octets 8-9,
+0200H en BCD), identifiant d'album (10-25, 16 octets), nombre de volumes (26-27), numéro de volume
+(28-29) et drapeaux (30-31, bit 0100H = PAL). Le lecteur officiel relit la version mot par mot
+((o8 << 8) + o9) et n'accepte que 0200H ou 0101H (version 1.1) : avec 0002H, il referme le disque
+et reste au menu.
 """
 import os
 import subprocess
 import sys
 import tempfile
 
-SYNC = b"\x00" + b"\xff" * 10 + b"\x00"
+import ode
 
 
 def bcd(v):
@@ -29,15 +40,10 @@ def msf(fad):
 
 
 def secteur(fad, sous_entete, donnees, forme2):
-    s = bytearray(2352)
-    s[0:12] = SYNC
-    m, se, f = msf(fad)
-    s[12:16] = bytes([bcd(m), bcd(se), bcd(f), 2])
-    s[16:20] = sous_entete
-    s[20:24] = sous_entete
-    n = 2324 if forme2 else 2048
-    s[24:24 + len(donnees[:n])] = donnees[:n]
-    return bytes(s)
+    # EDC et, en forme 1, ECC P et Q comme sur un vrai Video CD (ode.py)
+    if forme2:
+        return ode.secteur_mode2_forme2(fad - 150, sous_entete, donnees)
+    return ode.secteur_mode2_forme1(fad - 150, sous_entete, donnees)
 
 
 def main():
@@ -51,15 +57,14 @@ def main():
     debut2 = 150 + PISTE1             # FAD du prégap de la piste 2
     donnees2 = debut2 + 150           # FAD des données de la piste 2
 
-    # INFO.VCD
+    # INFO.VCD (disposition du White Book, relevée sur un vrai Video CD)
     info = bytearray(2048)
     info[0:8] = b"VIDEO_CD"
-    info[8:10] = (2).to_bytes(2, "big")       # version 2.0
-    info[10] = 0                               # profil
-    info[11:27] = b"KRONOS".ljust(16)          # identifiant d'album
-    info[27:29] = (1).to_bytes(2, "big")       # volumes
-    info[29:31] = (1).to_bytes(2, "big")       # numéro de volume
-    info[31:44] = bytes([0x80 if pal else 0]) + bytes(12)   # pistes PAL (bit de la piste 2)
+    info[8:10] = (0x0200).to_bytes(2, "big")   # version 2.0 en BCD (le lecteur officiel l'exige)
+    info[10:26] = b"KRONOS".ljust(16)           # identifiant d'album
+    info[26:28] = (1).to_bytes(2, "big")        # volumes
+    info[28:30] = (1).to_bytes(2, "big")        # numéro de volume
+    info[30:32] = (0x0100 if pal else 0).to_bytes(2, "big")  # drapeaux : bit 0100H = PAL
     # ENTRIES.VCD
     ent = bytearray(2048)
     ent[0:8] = b"ENTRYVCD"
@@ -84,6 +89,8 @@ def main():
         p1 = open(iso, "rb").read()
     assert len(p1) <= PISTE1 * 2048
     p1 = bytearray(p1.ljust(PISTE1 * 2048, b"\0"))
+    # PVD : signature CD-ROM XA attendue par le lecteur de la carte (offset 1024 du descripteur)
+    p1[16 * 2048 + 1024:16 * 2048 + 1032] = b"CD-XA001"
     # entrée AVSEQ01.DAT : étendue = premier secteur de données de la piste 2 (LBA = FAD - 150),
     # taille = secteurs x 2048, comme vcdimager
     nom = b"AVSEQ01.DAT;1"
@@ -105,19 +112,22 @@ def main():
     out = bytearray()
     for i in range(150):
         out += secteur(debut2 + i, bytes([0, 0, 0x20, 0]), b"", True)
-    der_v = max(i for i, p in enumerate(paquets) if b"\x00\x00\x01\xe0" in p)
-    der_a = max(i for i, p in enumerate(paquets) if b"\x00\x00\x01\xc0" in p)
+
+    def genre(i):
+        # Un paquet de bourrage (ni vidéo ni son) prend le genre du prochain paquet de données,
+        # comme le fait vcdimager.
+        for j in range(i, len(paquets)):
+            p = paquets[j]
+            if b"\x00\x00\x01\xc0" in p:
+                return "son"
+            if b"\x00\x00\x01\xe0" in p:
+                return "video"
+        return "video"
+
     for i, p in enumerate(paquets):
-        if b"\x00\x00\x01\xe0" in p:
-            sm, ci = 0x62, 0x0F
-        elif b"\x00\x00\x01\xc0" in p:
-            sm, ci = 0x64, 0x7F
-        else:
-            sm, ci = 0x60, 0x00
-        if i in (der_v, der_a):
-            sm |= 0x01
+        sm, ci = (0x64, 0x7F) if genre(i) == "son" else (0x62, 0x0F)
         if i == len(paquets) - 1:
-            sm |= 0x80
+            sm |= 0x81                      # fin d'enregistrement (EOR) et de fichier (EOF)
         out += secteur(donnees2 + i, bytes([1, 1, sm, ci]), p, True)
     open(base + ".piste2.bin", "wb").write(out)
     nom = os.path.basename(base)

@@ -1,6 +1,6 @@
 # État de la modernisation
 
-Dernière mise à jour : 4 décembre 2026.
+Dernière mise à jour : 17 décembre 2026.
 
 ## Fait
 
@@ -876,7 +876,80 @@ commandes 90H-AFH et E0H-E2H, décodeurs MPEG-1 (pl_mpeg), écran externe EXBG d
 Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauvegardes d'état, option
 `kronos_mpeg_card` (`KRONOS_MPEG_CARTE=1`). Détail et PROVISOIRE : `docs/modernisation/CARTE_MPEG.md`.
 - Lunar MPEG-ban, Gungriffon (Japon), Moon Cradle, Vatlva : vidéos jouées.
-- Homebrew `tests/mpeg/lancer.sh` : 19 vérifications conformes ; oracle = Vulkan (démo, intro de Lunar).
+- Homebrew `tests/mpeg/lancer.sh` : 66 vérifications conformes (plus 32 relevés) ; oracle = Vulkan
+  (démo, intro de Lunar). La mise en route suit la bibliothèque officielle (04H, 01H, SYS_CHKMPEG
+  par 0x06000274), comme le lecteur de la ROM.
+- Console, Video CD Card européenne Sega MK-80310 (17 décembre). Disque NTSC : 18 conformes,
+  34 écarts. Disque PAL (`REGION=pal`, 352 × 288 à 25 images/s, `94H CR3 = 0200H`) : 52
+  vérifications, 19 conformes, 33 écarts. Disque PAL v3 (relectures des filtres, réessais WAIT,
+  31H/32H, 51H) : **62 vérifications, 22 conformes, 40 écarts**, relevé complet des sept photos
+  dans `CARTE_MPEG.md`, « Relevé sur console du disque v3 ». Disque v5 : 63 vérifications,
+  30 conformes, 33 écarts. **Aucune image ne s'affiche** dans les quatre cas.
+  Ce qui marche : la carte répond **version 2** (l'émulation pose 1, PROVISOIRE) ; 93H avec MPED ;
+  94H PAL accepté (état 0x2A : les deux parties en préparation 1, décodage arrêté) ; connexions,
+  flux et tailles de données gardés (9BH/9EH relus) ; bloc CD : 30H accepté (état 1), 10H accepté
+  (BUSY), CSCT pour chaque secteur et PEND en fin de plage dans HIRQ (0x1FD5, sans DRDY ni BFUL).
+  Ce qui casse : aucun secteur dans les partitions 0 et 1 (0 aux images 60 et 120) ; la partie
+  vidéo ne dépasse jamais la préparation 1 (état 2, jamais 4) ; aucun drapeau de 91H (VSRDY…),
+  9FH à 0 et aucun code temporel. Le balayage de 94H était donc une condition nécessaire mais pas
+  la cause de l'absence d'image.
+- Filtres : relevé v3 sur console — 42H/44H/46H/48H répondent CMOK, mais les relectures 43H/45H
+  rendent 0 et 47H rend l'état par défaut de 48H (filtre 0 : 0x00FF, filtre 1 : 0x01FF) ; aucun
+  réessai WAIT, donc pas de commande refusée par un statut WAIT. 31H = FF (aucun filtre relié au
+  lecteur) et 32H = FF (aucun secteur distribué) ; le bloc CD termine pourtant des secteurs (HIRQ
+  0x1FD5 : CSCT, PEND, MPED). La carte et le lecteur tournent, mais les réglages ne prennent pas et
+  les secteurs n'ont pas de route. Le lecteur officiel règle au contraire 44H mode 1 (égalité du
+  canal), 42H à zéro et 46H sortie fausse déconnectée (0xFF), sans les extras de la démo
+  (9AH/9DH, 95H, 96H, A0H-A3H).
+- Copies manuelles A7H-AAH (PROVISOIRE) : ACK mais jamais de fin ; trois dépôts 64H ne rangent
+  qu'un secteur, et le travail A8 resté en cours fait rejeter tous les travaux suivants. À revoir
+  après la vidéo (protocole de transfert : attendre DRDY avant chaque mot, compter les mots).
+- Disque de diagnostic v5 construit et vérifié en émulation (17 décembre) : écran condensé à une
+  entrée par ligne, 24 entrées par page ; réglages dans l'ordre du lecteur officiel (48H, filtres,
+  puis 30H) ; statuts de réponse des réglages relevés ; attente de l'ESEL de fin de tâche après
+  chaque réglage (compteur des manques) ; résultat du contrôle du disque (E1 sous-code 0, CR2) ;
+  31H vérifié à 0 juste après 30H.
+- Disque v6 (17 décembre) : deux secteurs du flux (0, en-tête de pack, et 2, paquet son) étaient
+  classés 0x60, sans bit vidéo ni son, et le filtre du lecteur les jetait ; chaque secteur prend
+  maintenant le genre du prochain paquet de données. Émulation : 63 conformes sur 63.
+- Disque v7 (17 décembre, 64 vérifications) : ajoute une phase témoin qui rejoue la configuration
+  du lecteur officiel (un filtre sans condition, tout vers la partition 0, 30H, lecture) avant les
+  vérifications détaillées ; la vidéo y est seule connectée (son débranché) et le transfert
+  automatique de la vidéo est activé, pour que l'image soit propre. Émulation : 64 vérifications,
+  64 conformes, 0 écart, 32 relevés ; mire visible dès le début du test. La phase témoin ne reprend
+  pas le contrôle du numéro de fichier du lecteur (44H `4401`, fid 0), qui jetterait tous les
+  secteurs (fichier 1 sur la piste 2) et ne peut donc pas être strict sur un vrai Video CD.
+- Disque v8 (17 décembre) : le relevé console du v7 (30 conformes, 34 écarts, aucune image) a mené à
+  l'image gravée. Elle est maintenant bâtie comme une image de jeu : piste 1 brute MODE1/2352
+  (synchro, en-tête, EDC et ECC, identique octet pour octet à WipEout par `ode.py`), EDC des
+  secteurs forme 2, et prégap de 2 s déclarée avant la piste 2, qui commence à la FAD 4396
+  (`PISTE2`). Sans prégap déclarée, le graveur place de toute façon ses deux secondes et le
+  programme lisait 150 secteurs trop tôt — cohérent avec l'absence de secteurs et de vidéo sur
+  console. `lancer.sh` construit en PAL par défaut (zone des consoles de test) et la référence
+  `tests/mpeg/reference/resultats.tsv` est PAL ; émulation : 64 conformes sur 64, mire à l'image
+  900 (compteur 5). Disques prêts à graver : `~/.cache/kronos-mpeg/gravure-banc-pal/mpeg-pal.cue`
+  et, comme témoin Video CD seul, `~/.cache/kronos-mpeg/vcd-pal/vcd-pal.cue` (un .bin vcdimager,
+  cue sans `FLAGS DCP`). Détail : `CARTE_MPEG.md`, « Disques v6 à v8 » ; relevés attendus :
+  `tests/mpeg/LISEZMOI.md`.
+- PROVISOIRE : la carte émulée répond toujours version 1 et ignore le balayage de 94H ; savoir si
+  elle doit répondre 2 et refuser le balayage NTSC (option ou détection de région) est à trancher
+  avec Francois.
+- Séquence du lecteur officiel relevée sur la ROM de la carte (Hitachi v1.011, Video CD de
+  `tests/mpeg`, 17 décembre) : 93H CR2 = 1, 94H (balayage seul, le reste par défaut), relectures
+  90H/9BH/9EH à chaque image, et lancement par le bloc CD (30H puis 10H Play Disc) ; ni 9AH/9DH,
+  ni 95H, ni 92H, ni A0H-A3H. Détail dans `CARTE_MPEG.md`, « Séquence du lecteur officiel ».
+- Voie du BIOS vérifiée de bout en bout dans Kronos (17 décembre), BIOS multinorm v1.01 et EU v1.01a
+  M6, ROM Hitachi v1.011, `vcd-pal.cue` : E0/E1, E2 pages 0-1 puis 2-3, module qui reconnaît le
+  Video CD (type 5), `SYS_GETMPEGROM(4, 64, 0x00204000)`, lecteur de la carte (écran bleu Victor/
+  Sega/Hitachi), puis lecture de la piste 2 après un appui sur **C** (94H, 96H, 95H, 9AH ; mires et
+  décompte affichés). Le module ne peut pas être appelé au démarrage d'un jeu : c'est un greffon du
+  lecteur CD du BIOS (sa fonction 0 appelle 0x0602603C), le banc se limite donc à `SYS_GETMPEGROM`
+  (66 conformes). Détail dans `CARTE_MPEG.md`, « Voie du BIOS vérifiée de bout en bout ».
+- Les cinq ROM de cartes disponibles jouent le VCD PAL de la même façon dans Kronos (17 décembre,
+  BIOS EU v1.01a, appui sur C) : Hitachi one-dots v1.009, Hitachi two-dots v1.011, JVC RG-VC20 v3,
+  Victor RG-VC2 v2.000 et v2.001 ; chacune émet 9AH ×1, 94H, 95H puis affiche les mires. La v3 a
+  sa propre interface. Les v2 étant celles de la MK-80310, l'écart console est en amont (secteurs
+  du bloc CD jamais déposés dans la carte), pas dans le lecteur ni dans le disque.
 - Sauvegarde en pleine vidéo : aller-retour identique, 300 images identiques après chargement.
 - Sans carte : 8 jeux de référence identiques (image et son).
 - Lecteur Video CD de la ROM (E2H, `KRONOS_MPEG_ROM`) : joue le VCD de `tests/mpeg/vcd.py` seul
@@ -885,6 +958,11 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   recherche, comme Mednafen ; section `CS2` version 2). Sans carte : 6 jeux de référence identiques,
   NiGHTS et Virtua Fighter 2 décalés dans le temps (temps des chargements), même niveau ; banc
   matériel sans écart nouveau ; sauvegarde prise pendant une recherche : 600 images identiques.
+  Version d'INFO.VCD corrigée le 17 décembre : le lecteur n'accepte que 0200H ou 0101H en BCD ;
+  `vcd.py` écrivait 0002H, d'où un disque refermé au menu (détail dans `CARTE_MPEG.md`).
+  Le disque PAL fait main donnait « unrecognized CD-ROM header » sur console : il manquait la
+  signature CD-XA001 du PVD, la disposition d'INFO.VCD et la classification des secteurs MPEG ;
+  `vcd.py` est corrigé et un disque conforme (vcdimager) attend la gravure.
 - Lecteur Video CD de Kronos (branche `lecteur-vcd`, 7 décembre) : ROM libre servie sans ROM de
   carte (`lecteur-vcd/`) ; le BIOS la lance sur un Video CD (lecture, pause, pistes, arrêt, liste)
   ou un Photo CD (photos une à une, diaporama ; Kodak Photo Sampler et un Portfolio vérifiés) ;

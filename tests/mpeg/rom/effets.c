@@ -31,9 +31,11 @@
 #define MPEGRGB REG16(0x2589002A)
 #define CMOK   0x0001
 #define MPED   0x0800
+#define MPCM   0x1000
+#define ESEL   0x0040
 #define DRDY   0x0002
 #define DONNEE16 REG16(0x25890000)
-#define PISTE2 (150u + 4096u)
+#define PISTE2 (150u + 4096u + 150u)   // piste 1, puis prégap de 2 s (ode.py)
 #define TVSTAT REG16(0x25F80004)
 #define VRAM1  0x25C00000
 #define VRAM2  0x25E00000
@@ -44,12 +46,17 @@
 
 static u16 r[4];
 static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
-  u32 i;
-  HIRQ = (u16)~CMOK;
-  CR1 = c1; CR2 = c2; CR3 = c3; CR4 = c4;
-  for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
-  r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
-  return i < 4000000;
+  u32 i, essai;
+  for (essai = 0; essai < 60; essai++) {               // réponse WAIT (80H) : commande non exécutée, on la renvoie
+    HIRQ = (u16)~CMOK;
+    CR1 = c1; CR2 = c2; CR3 = c3; CR4 = c4;
+    for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
+    r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
+    if (i >= 4000000) return 0;
+    if ((r[0] >> 8) != 0x80) return 1;
+    attente_vblank();
+  }
+  return 1;
 }
 static void attend_hirq(u16 bit, u32 n) {
   u32 k;
@@ -300,33 +307,97 @@ static void rbg0_angle(int a, int zoom) {
 }
 
 // ---- carte MPEG : mise en route et lecture de la piste 2 ------------------------------------------------
+// Réglage du bloc CD exécuté par une tâche du firmware (40H-48H par la tâche 4, 30H par la tâche 5) :
+// la réponse arrive tout de suite, le réglage plus tard, signalé par ESEL. On attend ESEL avant la
+// commande suivante, sinon un 48H encore en cours peut défaire les réglages qui suivent ou
+// débrancher le lecteur choisi par 30H (RE sector-buffer.md, « Task 4 » ; host-commands.md, ESEL).
+static void reglage(u16 c1, u16 c2, u16 c3, u16 c4) {
+  HIRQ = (u16)~ESEL;
+  commande(c1, c2, c3, c4);
+  attend_hirq(ESEL, 30);
+}
+
+// Diagnostic affiché sur les lignes 26 et 27 (photo de l'écran si la vidéo ne démarre pas sur console) :
+// statut de 93H et de 94H (01 accepté, FF rejeté), filtre relié au lecteur (31H, FF = aucun),
+// secteurs des partitions 0 et 1 après 20 images, statut de 9AH, état de la carte (90H) après 10 images.
+static u16 diag[8];
+
+// EXTEN bit 1 (EXSYEN, synchronisation externe) : le lecteur Video CD de la MK-80310 l'allume avec
+// l'écran externe (EXTEN = 0003H, écran 640 x 512 entrelacé) ; les jeux NTSC (Lunar) se contentent
+// d'EXBGEN (0001H). Allumé en PAL, comme ce lecteur, sauf si compilé avec -DEXSYNC_PAL=0.
+#ifndef EXSYNC_PAL
+#define EXSYNC_PAL 1
+#endif
+static u16 exsync;
+
 static void carte_demarre(u32 nsect) {
-  commande(0xE000, 0x0001, 0, 0);
+  // Séquence du lecteur Video CD de la MK-80310 (carte PAL), relevée dans Kronos sur un vrai Video CD
+  // PAL (docs/modernisation/MPEG_LOGICIELS.md, § 5), précédée de la mise en route des jeux :
+  // remise à zéro logicielle du bloc CD, contrôle de la carte par le BIOS (SYS_CHKMPEG), 93H, puis
+  // attente de MPED et de trois VSYNC.
+  const int pal = TVSTAT & 1;
+  int (*chkmpeg)(int) = *(int (**)(int))0x06000274;
+  u32 k;
+  commande(0x0401, 0xFFFF, 0x0000, 0xFFFF);            // CDC_CdInit : remise à zéro logicielle
+  attend_hirq(ESEL, 120);
+  commande(0x0100, 0, 0, 0);                           // Get Hardware Info
+  if (chkmpeg(0) != 0) chkmpeg(0);                     // la bibliothèque Sega le tente deux fois
+  HIRQ = (u16)~(MPED | MPCM);
+  commande(0x9300, 0x0001, 0, 0);                      // CDC_MpInit(ON)
+  diag[0] = r[0] >> 8;
   attend_hirq(MPED, 120);
-  commande(0x9300, 0x0001, 0, 0);
-  attend_hirq(MPED, 120);
+  attente_vblank(); attente_vblank(); attente_vblank();
   commande(0x92FF, 0xFFFF, 0, 0);
   commande(0x9100, 0, 0, 0);
-  commande(0x9400, 0x0000, 0x0100, 0);                // film, VSYNC, sortie VDP2
+  // Balayage seul, comme MPG_Init : la carte PAL (MK-80310, code SH-1 version 2) rejette un balayage
+  // NTSC, les cartes NTSC (version 1) rejettent le PAL. Lecteur de la MK-80310 : 03H.
+  commande(0x94FF, 0xFFFF, pal ? 0x0300 : 0x0100, 0);
+  diag[1] = r[0] >> 8;
+  // Filtres et lecteur, valeurs et ordre du lecteur de la MK-80310 : filtre 0 = vidéo (sous-mode
+  // 02H, canal 1) vers la partition 0, faux vers le filtre 1 = son (sous-mode 04H) vers la partition 1,
+  // plage de FAD de la piste 2 ; puis le lecteur sur le filtre 0, et chaque réglage attend ESEL.
+  reglage(0x48FC, 0, 0, 0);
+  reglage(0x4401, 0, 0x0000, 0);
+  reglage(0x4200, 0x0000, 0x00FF, 0x0000);
+  reglage(0x4603, 0x00FF, 0x0000, 0);
+  reglage(0x4446, 0, 0x0000, 0);
+  reglage(0x4201, 0x02FF, 0x00FF, 0x02FF);
+  reglage((u16)(0x4000 | ((PISTE2 >> 16) & 0xFF)), (u16)PISTE2, (u16)(0x0000 | ((nsect >> 16) & 0xFF)), (u16)nsect);
+  reglage(0x4603, 0x00FF, 0x0000, 0);
+  reglage(0x4401, 0, 0x0100, 0);
+  reglage(0x4200, 0x0000, 0x01FF, 0x0000);
+  reglage(0x4603, 0x01FF, 0x0100, 0);
+  reglage(0x4446, 0, 0x0100, 0);
+  reglage(0x4201, 0x04FF, 0x01FF, 0x04FF);
+  reglage((u16)(0x4000 | ((PISTE2 >> 16) & 0xFF)), (u16)PISTE2, (u16)(0x0100 | ((nsect >> 16) & 0xFF)), (u16)nsect);
+  reglage(0x4603, 0x01FF, 0x0100, 0);
+  reglage(0x4603, 0x0001, 0x0000, 0);
+  reglage(0x3000, 0, 0x0000, 0);
+  commande(0x3100, 0, 0, 0);
+  diag[2] = r[2] >> 8;
+  commande((u16)(0x1080 | ((PISTE2 >> 16) & 0x7F)), (u16)PISTE2, (u16)(0x0080 | ((nsect >> 16) & 0x7F)), (u16)nsect);
+  // Le lecteur laisse la lecture démarrer (une vingtaine d'images) avant de régler le décodage
+  for (k = 0; k < 20; k++) attente_vblank();
+  commande(0x5100, 0, 0x0000, 0); diag[3] = r[3];
+  commande(0x5100, 0, 0x0100, 0); diag[4] = r[3];
   commande(0xA100, 0x0001, 0, 0);
   commande(0xA101, 0x0001, 1, 1);
   commande(0xA102, 0x0001, 16, 8);
   commande(0xA103, 0x0001, 320, 224);
   commande(0xA200, 0x0000, 0, 0);
+  commande(0x9400, 0x0000, 0xFF00, 0);                 // film, VSYNC, sortie VDP2, balayage inchangé
   commande(0x9604, 0x0001, 0, 0x0001);
-  commande(0x9500, 0x0000, 0, 0x00FF);
-  commande(0x9D00, 0x0000, 0x0000, 0x0000);
-  commande(0x48FC, 0, 0, 0);
-  commande(0x3000, 0, 0x0000, 0);
-  commande(0x4200, 0x0200, 0x0000, 0x0200);
-  commande(0x4404, 0, 0x0000, 0);
-  commande(0x4603, 0x0001, 0x0000, 0);
-  commande(0x4200, 0x0400, 0x0100, 0x0400);
-  commande(0x4404, 0, 0x0100, 0);
-  commande(0x4603, 0x01FF, 0x0100, 0);
-  commande(0x9A07, 0x0001, 0x0027, 0x0000);
+  commande(0x9500, 0xFFFF, 0, 0x00FF);                 // lecture synchronisée, transferts inchangés
+  commande(0x9A06, 0x0001, 0x0026, 0xC000);            // son : partition 1 ; vidéo : partition 0
+  diag[5] = r[0] >> 8;
   commande(0xA000, 0x0100, 0, 0);
-  commande((u16)(0x1080 | ((PISTE2 >> 16) & 0x7F)), (u16)PISTE2, (u16)(0x0080 | ((nsect >> 16) & 0x7F)), (u16)nsect);
+  for (k = 0; k < 10; k++) attente_vblank();
+  commande(0x9000, 0, 0, 0); diag[6] = r[0] & 0xFF; diag[7] = r[2];
+  ecrit(1, 26, 3, "93    94    31    P0      P1     9A   ");
+  ecrit_hex(4, 26, 3, diag[0], 2); ecrit_hex(10, 26, 3, diag[1], 2); ecrit_hex(16, 26, 3, diag[2], 2);
+  ecrit_hex(22, 26, 3, diag[3], 4); ecrit_hex(30, 26, 3, diag[4], 4); ecrit_hex(38, 26, 3, diag[5], 2);
+  ecrit(1, 27, 3, "90 ETAT    CR3     ");
+  ecrit_hex(9, 27, 3, diag[6], 2); ecrit_hex(16, 27, 3, diag[7], 4);
 }
 
 static void titre(const char *t) {
@@ -412,7 +483,7 @@ static void copies(void) {
   const int ips = (TVSTAT & 1) ? 50 : 60;
   u8 ligne[IW];
   int t, k, i, x, y;
-  v2w(0x02, 0); v2w(0x20, 0x0011); v2w(0xE0, 0x0020); v2w(0xEC, 0); v2w(0xD0, 0); v2w(0xD6, 0); v2w(0x110, 0);
+  v2w(0x02, (u16)(0 | exsync)); v2w(0x20, 0x0011); v2w(0xE0, 0x0020); v2w(0xEC, 0); v2w(0xD0, 0); v2w(0xD6, 0); v2w(0x110, 0);
   // filtres 13 à 15 sans condition vers les partitions 13 à 15
   for (i = 13; i < 16; i++) { commande(0x4400, 0, (u16)(i << 8), 0); commande(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
   commande(0x9401, 0x8080, 0x8000, 0);                 // image fixe
@@ -499,9 +570,10 @@ void principal(void) {
   REG16(0x25D00006) = 0; REG16(0x25D00008) = 0; REG16(0x25D0000A) = (u16)((40u << 9) | 223u);
   liste_debut(); liste_fin();
   PTMR1 = 2;
+  exsync = (pal && EXSYNC_PAL) ? 0x0002 : 0;
   carte_demarre(nsect);
   // VDP2 : écran externe à la place de NBG1 ; NBG0 (texte) devant
-  v2w(0x02, 0x0001);                                   // EXTEN : EXBGEN
+  v2w(0x02, (u16)(0x0001 | exsync));                                   // EXTEN : EXBGEN
   v2w(0xF8, 0x0507);                                   // PRINA : NBG0 7, NBG1 5
   v2w(0x20, 0x0003);
   for (t = 0; t < (u32)(6 * duree + ips * 3); t++) {
@@ -515,7 +587,7 @@ void principal(void) {
       if (seg == 2) {                                    // après les morceaux : retour à la sortie VDP2
         commande(0x9480, 0x8000, 0x8000, 0);
         commande(0xA100, 0x0001, 0, 0); commande(0xA103, 0x0001, 320, 224);
-        v2w(0x02, 0x0001);
+        v2w(0x02, (u16)(0x0001 | exsync));
       }
       switch (seg) {
         case 0: titre("0 VIDEO SUR ECRAN EXTERNE EXBG"); break;
@@ -527,14 +599,14 @@ void principal(void) {
           commande(0x9480, 0x8001, 0x8000, 0);           // sortie vers l'hôte
           commande(0xA100, 0x0001, 112, 76);             // fenêtre de l'image rendue : 128 x 88 au centre
           commande(0xA103, 0x0001, TW, TH);
-          v2w(0x02, 0); v2w(0x20, 0x0011);               // plus d'écran externe ; RBG0 derrière
+          v2w(0x02, (u16)(0 | exsync)); v2w(0x20, 0x0011);               // plus d'écran externe ; RBG0 derrière
           break;
         case 5:
           titre("5 TEXTURE VIDEO DEFORMEE ET GOURAUD");
           commande(0x9480, 0x8001, 0x8000, 0);
           commande(0xA100, 0x0001, 112, 72);             // 128 x 96 au centre
           commande(0xA103, 0x0001, DNX * 16, DNY * 16);
-          v2w(0x02, 0); v2w(0x20, 0x0011);
+          v2w(0x02, (u16)(0 | exsync)); v2w(0x20, 0x0011);
           break;
         default: titre("FIN DE LA VIDEO"); break;
       }
@@ -566,7 +638,7 @@ void principal(void) {
           for (i = 0; i < (u32)np; i++) carre_fenetre((int)i);
           lisere();
         } else {
-          v2w(0xE0, 0x0020); v2w(0xD0, 0); v2w(0x02, 0);   // plus d'écran externe : la vidéo est dans les pièces
+          v2w(0xE0, 0x0020); v2w(0xD0, 0); v2w(0x02, (u16)(0 | exsync));   // plus d'écran externe : la vidéo est dans les pièces
           v2w(0xEC, 0); v2w(0xD6, 0);
           // écart à la place d'origine (0 à 256) : départ en 2 s, vol, retour en place les 2 dernières s
           const int f = e - 3, F = 2 * ips, reste = duree - eclat - 3 - f;

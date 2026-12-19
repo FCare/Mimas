@@ -3,7 +3,29 @@
 Images prêtes à graver ou à copier sur un émulateur de lecteur (ODE) : un BIN en secteurs de 2352 octets
 et sa CUE, par norme. `effets-pal` : zone E, flux Video CD PAL ; `effets-ntsc` : zones J, T, U, E, flux
 Video CD NTSC. Faites par `tests/mpeg/effets.sh` (programme `tests/mpeg/rom/effets.c`, image par
-`tests/mpeg/ode.py`). Il faut la carte Video CD (MPEG) branchée.
+`tests/mpeg/ode.py`, prégap de 2 s avant la piste 2). Il faut la carte Video CD (MPEG) branchée :
+`effets-pal` pour la carte PAL MK-80310, `effets-ntsc` pour une carte NTSC.
+
+Mise en route de la carte (19 décembre 2026) : celle des jeux et du lecteur Video CD de la MK-80310
+(`docs/modernisation/MPEG_LOGICIELS.md`) : `04H` remise à zéro logicielle, `01H`, contrôle par le BIOS
+(`SYS_CHKMPEG`), `93H`, attente de MPED et de trois VSYNC, puis `94H` avec le **balayage seul** :
+03H (PAL non entrelacé) sur le disque PAL, 01H sur le disque NTSC. La MK-80310 rejette un balayage
+NTSC, les cartes NTSC rejettent le PAL. Commandes renvoyées tant que la réponse est WAIT (80H).
+
+Filtres et lecture (19 décembre, après l'échec du disque PAL sur console) : ordre et valeurs du lecteur de
+la MK-80310 (48H FCH, filtre 0 vidéo canal 1 vers la partition 0, son vers la partition 1, plage de FAD,
+30H, 10H, puis une vingtaine d'images avant 94H/96H/95H/9AH), chaque réglage 40H-48H et 30H attendant
+ESEL : la tâche du firmware qui les exécute répond tout de suite et agit plus tard, et un 48H en retard
+peut défaire les réglages suivants ou débrancher le lecteur (ce que montraient les relevés du 17 décembre :
+43H/45H à 0, 31H à FFH).
+
+Lignes 26 et 27 de l'écran (jaune), à photographier si la vidéo ne démarre pas : statut de 93H et de 94H
+(01 accepté, FF rejeté), 31H (filtre relié au lecteur, FF = aucun), secteurs des partitions 0 et 1 vingt
+images après le lancement de la lecture, statut de 9AH, puis l'état de la carte par 90H (octet bas de
+CR1 et CR3) dix images plus tard. Dans Kronos (carte PAL simulée) : 93 01, 94 01, 31 00, P0 0028,
+P1 0005, 9A 03, 90 44 / 02C1.
+Vérifié dans Kronos : disque PAL avec la carte PAL simulée (`KRONOS_MPEG_VERSION=2`, BIOS européen),
+disque NTSC avec une carte NTSC (`KRONOS_MPEG_VERSION=1`) : vidéo et effets, aucun rejet.
 
 Huit parties, chacune légendée en bas de l'image en cinq mots : 0 la vidéo sur l'écran externe, 1 la
 planète (fenêtre de sprite puis morceaux texturés), 2 la vidéo transparente sur RBG0, 3 la fenêtre par
@@ -15,3 +37,8 @@ encore vérifiées sur console (formats PROVISOIRES, `docs/modernisation/CARTE_M
 Contenu : les blocs de démarrage de Sega (mis dans le dépôt avec l'accord de Francois, 7 décembre 2026,
 pour ces seules images) et un extrait de *Big Buck Bunny*, (c) Blender Foundation, licence Creative
 Commons Attribution 3.0 (https://www.bigbuckbunny.org), crédité à l'écran.
+
+Écran externe en PAL (19 décembre) : le lecteur Video CD de la MK-80310 allume EXSYEN (EXTEN = 0003H,
+synchronisation externe) avec un écran 640 × 512 entrelacé ; les jeux NTSC (Lunar) n'allument que
+EXBGEN (0001H) en 320 × 224. Le disque PAL allume donc EXSYEN comme ce lecteur ; une variante sans
+EXSYEN se fait par `CFLAGS_EXTRA=-DEXSYNC_PAL=0 PROGRAMME=effets REGION=pal SOURCE=film tests/mpeg/construire.sh`.

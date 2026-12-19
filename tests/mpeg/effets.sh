@@ -27,7 +27,7 @@ for region in ntsc pal; do
   mkdir -p "$d"
   PROGRAMME=effets REGION=$region SOURCE=film FILM="$film" "$ici/construire.sh" "$d" "$duree" >/dev/null
   nom=effets; [ $region = pal ] && nom=effets-pal
-  python3 "$ici/ode.py" "$d/$nom.iso" "$d/$nom-piste2.bin" "$sortie/ode/effets-$region"
+  python3 "$ici/ode.py" "$d/$nom.iso" "$d/$nom-piste2.bin" "$sortie/ode/effets-$region" 150
   # images une sur deux (30 ou 25 par seconde) et son, puis MP4
   ips=30; [ $region = pal ] && ips=25
   images=$(( (duree + 44) * ips * 2 ))   # vidéo, puis les copies de la carte (6 à 8)

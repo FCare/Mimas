@@ -1156,7 +1156,41 @@ void Cs2SetCommandTiming(u8 cmd) {
    Destruction, docs/modernisation/CACHE_SH2.md ; logiciels MPEG, docs/modernisation/MPEG_LOGICIELS.md). */
 static int cdlog = -1;
 static void Cs2ExecuteCorps(void);
+static int dbg_pc = -1, dbg_frame = -1, dbg_done = 0;
+static const char *dbg_file;
+static void dbg_avant_commande(void) {
+  sh2regs_struct m, s;
+  if (dbg_pc < 0) {
+    const char *e;
+    dbg_pc = getenv("KRONOS_CD_PC") != NULL;
+    dbg_file = getenv("KRONOS_DUMP_FILE");
+    e = getenv("KRONOS_DUMP_FRAME");
+    dbg_frame = e ? atoi(e) : -1;
+  }
+  if (dbg_pc) {
+    SH2GetRegisters(MSH2, &m); SH2GetRegisters(SSH2, &s);
+    fprintf(stderr, "[pc] maitre %08x pr %08x r4 %08x r5 %08x r6 %08x r15 %08x esclave %08x pr %08x\n", m.PC, m.PR, m.R[4], m.R[5], m.R[6], m.R[15], s.PC, s.PR);
+    {
+      u32 sp = m.R[15] & 0xfffffffc, i;
+      fprintf(stderr, "[pile]");
+      for (i = 0; i < 48; i++) {
+        u32 a = sp + i * 4, v = 0;
+        if (a >= 0x06000000 && a < 0x06100000) v = T2ReadLong(HighWram, a & 0xfffff);
+        else if (a >= 0x00200000 && a < 0x00400000) v = T2ReadLong(LowWram, a & 0xfffff);
+        else if (a < 0x00100000) v = T2ReadLong(BiosRom, a);
+        if ((v >> 24) == 0x06 || (v >> 20) == 0x002 || (v >> 20) == 0x000 || (v >> 20) == 0x001 || (v >> 20) == 0x003) fprintf(stderr, " %08x", v);
+      }
+      fprintf(stderr, "\n");
+    }
+  }
+  if (dbg_file && !dbg_done && dbg_frame >= 0 && (int)yabsys.frame_count >= dbg_frame) {
+    FILE *f = fopen(dbg_file, "wb");
+    if (f) { fwrite(HighWram, 1, 0x100000, f); fwrite(LowWram, 1, 0x100000, f); fclose(f); }
+    dbg_done = 1;
+  }
+}
 void Cs2Execute(void) {
+  dbg_avant_commande();
   Cs2ExecuteCorps();
   if (cdlog > 0) fprintf(stderr, "[cd]   réponse %04x %04x %04x %04x HIRQ %04x\n", Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4, Cs2Area->reg.HIRQ);
 }

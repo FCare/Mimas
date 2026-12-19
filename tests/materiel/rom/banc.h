@@ -64,6 +64,7 @@ struct bm_entree *bm_derniere(void);
 struct bm_releve *bm_nouveau_releve(void);
 void bm_scene(u32 numero);               // signale la scène à capturer et la tient 8 images
 void bm_fin(void);
+void bm_ecarts(void);                    // pages des écarts (dix par page), pour lecture sur console
 
 void attente_vblank(void);
 u32 bm_tics_vers_reels(u32 t);
