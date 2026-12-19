@@ -334,7 +334,12 @@ matrice de quantification non intra chargée / non, f_code 4 fixe / 1 à 3, PTS 
 Fin des relevés (19 décembre) : multiplexage par `tests/mpeg/vcdmux.py` (charges vidéo paires, taille
 P-STD) et lecture d'un mot sur deux de MPEGRGB quand `A5H` annonce une largeur double : sur la console PAL,
 la vidéo, l'écran externe et les copies vers le VDP1 de la démo des effets sont justes (parties 0 à 6).
-Restent fausses les parties 7 (`A8H`, écriture d'image) et 8 (`A9H`/`AAH`, tampon de secteurs).
+Parties 7 (`A8H`, écriture d'image) et 8 (`A9H`/`AAH`, tampon de secteurs) : mesurées par
+`tests/mpeg/rom/formats.c` (disque `formats-pal`). `A8H` ne finit que si chaque partition contient au moins
+un secteur de plus que nécessaire ; `AAH` n'aboutit qu'avec un secteur à la fois ; un travail resté en cours
+fait rejeter les commandes `A7H`-`AAH` suivantes. Formats (Y W × H, Cr et Cb séparés) conformes à ce que
+suppose Kronos. Démo corrigée en conséquence (marge d'un secteur, `AAH`/`A9H` secteur par secteur) ;
+détail dans `ECARTS_A_LA_DOC.md`, points 8 et 9.
 
 ## À corriger dans Kronos (pour que l'émulation montre ce que montre la console)
 
