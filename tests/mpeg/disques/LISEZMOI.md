@@ -19,7 +19,7 @@ ESEL : la tâche du firmware qui les exécute répond tout de suite et agit plus
 peut défaire les réglages suivants ou débrancher le lecteur (ce que montraient les relevés du 17 décembre :
 43H/45H à 0, 31H à FFH).
 
-Lignes 26 et 27 de l'écran (jaune), à photographier si la vidéo ne démarre pas : statut de 93H et de 94H
+Lignes 2 et 3 de l'écran (jaune), à photographier si la vidéo ne démarre pas : statut de 93H et de 94H
 (01 accepté, FF rejeté), 31H (filtre relié au lecteur, FF = aucun), secteurs des partitions 0 et 1 vingt
 images après le lancement de la lecture, statut de 9AH, puis l'état de la carte par 90H (octet bas de
 CR1 et CR3) dix images plus tard. Dans Kronos (carte PAL simulée) : 93 01, 94 01, 31 00, P0 0028,
@@ -42,3 +42,8 @@ Commons Attribution 3.0 (https://www.bigbuckbunny.org), crédité à l'écran.
 synchronisation externe) avec un écran 640 × 512 entrelacé ; les jeux NTSC (Lunar) n'allument que
 EXBGEN (0001H) en 320 × 224. Le disque PAL allume donc EXSYEN comme ce lecteur ; une variante sans
 EXSYEN se fait par `CFLAGS_EXTRA=-DEXSYNC_PAL=0 PROGRAMME=effets REGION=pal SOURCE=film tests/mpeg/construire.sh`.
+
+Suivi en continu (lignes 26 et 27, parties 0 à 3, toutes les 4 images) : réponse brute de 90H (CR1 : statut,
+puis état son en haut et vidéo en bas : 1 arrêt, 2-3 préparation, 4 transfert, 6 reprise), drapeaux de 91H
+cumulés, nombre de relevés avec la vidéo en transfert (V4) et en reprise (V6). Premier relevé console
+(19 décembre, EXSYEN) : secteurs bien arrivés (31H = 00, P0 = 26H), mais 90H à 36H : vidéo en reprise.
