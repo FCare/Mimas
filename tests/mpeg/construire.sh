@@ -39,17 +39,22 @@ if [ "$region" = pal ]; then taille=352x288; cadence=25; cible=pal-vcd; else tai
 if [ "$source" = mandelbrot ]; then video="mandelbrot=size=$taille:rate=$cadence,trim=duration=$duree"
 elif [ "$source" = testsrc2 ]; then video="testsrc2=size=$taille:rate=$cadence:duration=$duree"
 else video="testsrc=size=$taille:rate=$cadence:duration=$duree"; fi
+# Flux « à paramètres contraints » (constrained_parameters_flag = 1) comme un vrai Video CD : sans
+# -me_range, ffmpeg met ce drapeau à 0 et le décodeur de la carte (HD814102) signale une erreur de
+# décodage (VDERR) sur console, la vidéo restant en reprise (relevé du 19 décembre). Rapport d'aspect
+# 4/3 (codes 8 en PAL, 12 en NTSC, ceux des vrais Video CD) et images B, comme eux.
+contraint="-aspect 4:3 -me_range 63 -bf 2"
 if [ "$source" = film ]; then
   # FILM : vidéo hors du dépôt (par défaut Big Buck Bunny, Blender Foundation, CC BY 3.0, téléchargée par
   # effets.sh dans ~/.cache/kronos-videos), FILM_DEBUT : début de l'extrait en secondes ; recadrée en 4/3
   film="${FILM:-$HOME/.cache/kronos-videos/bbb/BigBuckBunny_640x360.m4v}"
   h=${taille#*x}
   ffmpeg -loglevel error -y -ss "${FILM_DEBUT:-95}" -t "$duree" -i "$film" \
-    -vf "scale=-2:$h,crop=352:$h,fps=$cadence" -ac 2 -ar 44100 -target $cible "$sortie/flux.mpg"
+    -vf "scale=-2:$h,crop=352:$h,fps=$cadence" -ac 2 -ar 44100 -target $cible $contraint "$sortie/flux.mpg"
 else
 ffmpeg -loglevel error -y -f lavfi -i "$video" \
   -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=$duree" \
-  -target $cible "$sortie/flux.mpg"
+  -target $cible $contraint "$sortie/flux.mpg"
 fi
 # Secteurs de la piste 2 (elle suit le prégap de 150 secteurs déclaré par ode.py : FAD 150 + 4096 + 150).
 # EDC calculée par ode.py, comme sur un vrai Video CD (notre ancienne image la laissait à zéro).

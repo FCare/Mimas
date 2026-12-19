@@ -51,3 +51,10 @@ cumulés, nombre de relevés avec la vidéo en transfert (V4) et en reprise (V6)
 Registres du VDP2 relevés (Kronos) pendant la vidéo : lecteur MK-80310 RAMCTL 22B0H, CYCA0 4444H FFFFH, autres
 cycles FFFFH, CHCTLA 0012H ; Lunar RAMCTL 1300H, CYCA0 0C23H FF66H, CYCA1 7FFFH FF66H, CHCTLA 3011H ; la démo
 RAMCTL 0300H, CYCA0 04FFH FFFFH. Aucun ne réserve d'accès VRAM à NBG1 : l'écran externe ne lit pas la VRAM.
+
+Relevé console du disque de suivi (19 décembre) : 90H = 0336H (vidéo en reprise la plupart du temps,
+quelques relevés en transfert), 91H cumulé = 010B15H : séquence, GOP et images détectés, mais **VDERR**
+(erreur de décodage vidéo, bit 15 de l'état du décodeur HD814102), jamais VOSTRT ni sortie du son. Le flux
+de ffmpeg avait constrained_parameters_flag = 0 (ffmpeg ne le met à 1 que si -me_range borne les vecteurs)
+et un rapport d'aspect carré ; les vrais Video CD ont 1 et le code 8 (PAL) ou 12 (NTSC). Flux refait avec
+`-aspect 4:3 -me_range 63 -bf 2` (construire.sh) : drapeau à 1, codes 8 et 12, images B comme un Video CD.
