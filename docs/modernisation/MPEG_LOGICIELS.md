@@ -279,6 +279,67 @@ Points où la démo s'écarte de tous les logiciels commerciaux relevés :
   filtre 0 vers le filtre 1, relisent `45H`/`43H`, et lancent `10H` sur la plage exacte du film ;
 - aucun jeu n'utilise `A7H`-`AAH` ni le mode tampon de secteurs.
 
+## Relevés sur console PAL (19 décembre) : ce qui faisait échouer la démo
+
+Console PAL de Francois, carte MK-80310, disque `tests/mpeg/disques/effets-pal` (programme
+`tests/mpeg/rom/effets.c`) gravé ou sur ODE. Chaque étape a été mesurée par des lignes de diagnostic à
+l'écran (`tests/mpeg/disques/LISEZMOI.md`), photographiées par Francois. Kronos affichait la vidéo à
+chaque étape : aucun de ces défauts n'y était visible.
+
+| Étape | Relevé console | Cause | Correction dans la démo |
+|---|---|---|---|
+| 1 | `94H` rejeté (relevés du 17 décembre) | balayage NTSC (0100H), que la MK-80310 (code SH-1 v2) rejette | balayage seul d'abord, 03H en PAL, comme le lecteur de la MK-80310 |
+| 2 | 31H = FFH, 43H/45H relus à 0, aucun secteur dans les partitions | réglages 40H-48H et 30H exécutés par des tâches du firmware après la réponse ; 48H FCH en retard défaisait les filtres et débranchait le lecteur ; commande WAIT non renvoyée | ordre et valeurs du lecteur de la MK-80310, attente d'ESEL après chaque réglage, renvoi sur WAIT, lecture (10H) lancée ~20 images avant 94H/96H/95H/9AH |
+| 3 | 93H 01, 94H 01, 31H 00, partition 0 = 26H, partition 1 = 5 secteurs, 9AH accepté ; mais 90H = 36H : vidéo en **reprise** (6), son en préparation 2 | — (la chaîne CD est bonne) | — |
+| 4 | 91H cumulé 010B15H : séquence, GOP, images détectés, **VDERR** ; jamais VOSTRT, AORDY ; vidéo en reprise presque tout le temps | décodeur HD814102 en erreur sur notre flux | flux ffmpeg à paramètres contraints (drapeau à 1), aspect 4/3 : **toujours en reprise** |
+| 5 | **Disque témoin** (même programme, piste 2 = 62 s du Video CD PAL « Crocodile Dundee II ») : 90H = 44H (son et vidéo en transfert), V6 = 0, 91H = 3D0B1DH, image affichée | console, carte et pilotage bons ; **notre flux ffmpeg est refusé** | flux refait (GOP 12, avance de 0,8 s) ; témoin remultiplexé par ffmpeg pour séparer codeur et multiplexeur (résultat attendu) |
+| 6 | Image du témoin en couleurs fausses (bruit coloré) | CHCTLA à 0 : NBG1 en 16 couleurs ; le manuel VDP2 (table 2.2) applique les réglages de NBG1 à l'écran externe | CHCTLA = 3000H (NBG1 en 32 768 couleurs), comme Lunar (3011H) |
+| 7 | Bandes bleu clair en haut et en bas avec EXTEN = 0003H | DASEL (bit 1) : écran externe dans toute la zone d'affichage standard ; le lecteur de la MK-80310 le pose | gardé en PAL (le bit 8, EXSYEN, n'est posé par personne) |
+
+Valeurs brutes relevées (lignes 26-27 de la démo) :
+
+| | 90H CR1 CR2 CR3 CR4 | 91H cumulé | relevés vidéo en transfert / en reprise |
+|---|---|---|---|
+| Console, notre flux | 0336 004F..0173 02C0 0106 | 010B15 | 0 à 0DH / 08H à 8EH |
+| Console, témoin Crocodile Dundee | 0344 004F..0163 02C1..03C1 0103..0143 | 3D0B1D | 08H à 4DH / 0 |
+| Kronos, notre flux | 0444 00F6 02C1 0101 | 0D0B0D | 36H / 0 |
+
+Lecture : CR1 = statut du bloc CD et état MPEG (son en haut, vidéo en bas : 1 arrêt, 2-3 préparation,
+4 transfert, 6 reprise) ; 91H : bits de `CDC_MPINT_*` de SBL (VSRDY 1, VORDY 4, VOSTRT 8, VDERR 10H,
+PSTRT 100H, GSTRT 200H, SQSTRT 800H, ASRDY 10000H, AORDY 40000H, AOSTRT 80000H, ADERR 100000H, ASERR
+200000H). Sur console, VDERR apparaît même avec le flux réel (sans empêcher la lecture), et ADERR, ASERR
+aussi ; Kronos ne les produit jamais.
+
+Différences de flux entre Crocodile Dundee (joue) et notre premier flux ffmpeg (refusé) : drapeau de
+paramètres contraints 1 / 0, aspect 8 / 1, images IBBP / IPPP, GOP 12 / 15, 12 / 16 tranches par image,
+matrice de quantification non intra chargée / non, f_code 4 fixe / 1 à 3, PTS de la 1re image 0,81 s /
+0,48 s. Le flux réel a aussi quelques secteurs vides (sous-mode 60H, canal 0) entre les paquets.
+
+## À corriger dans Kronos (pour que l'émulation montre ce que montre la console)
+
+Constat : la démo marchait dans Kronos à chaque étape où la console échouait. Ce qu'il faut émuler, du
+plus simple au plus long :
+
+1. **Version de la carte** : option NTSC (version 1, 01H rend 1) ou MK-80310 (version 2, 01H rend 2), et
+   contrôle du balayage de 94H toujours actif (v1 rejette le bit 1 posé, v2 le bit 1 clair, bit 7 =
+   inchangé). Existe déjà comme outil (`KRONOS_MPEG_VERSION`, `mpeg_carte.c`, `version_etude()`).
+2. **Réglages asynchrones du bloc CD** : 40H, 42H, 44H, 46H, 48H, 52H, 55H (tâche 4) et 30H (tâche 5)
+   répondent tout de suite et agissent plus tard, en levant ESEL à la fin ; un réglage envoyé pendant
+   qu'un autre attend que la tâche le prenne reçoit WAIT et **n'est pas exécuté** ; 48H avec le bit 5
+   débranche le lecteur du filtre choisi par 30H (RE `sector-buffer.md`, « Task 4 » et « Settings »).
+   Kronos applique tout immédiatement (`cs2.c`).
+3. **CHCTLA pour l'écran externe** : les données de la carte passent par les réglages de NBG1 ; avec un
+   nombre de couleurs autre que 32 768 la console affiche du bruit coloré. Kronos affiche l'image juste
+   quel que soit CHCTLA (`vk_nbg.c`, chemin EXBG).
+4. **DASEL** (EXTEN bit 1) : zone d'affichage de l'écran externe (zone réglée ou zone standard). Kronos
+   l'ignore.
+5. **Décodeur strict** : le HD814102 refuse le flux ffmpeg (VDERR, reprise sans fin) ; pl_mpeg décode
+   tout. Il faut au moins : VDERR (bit 4 de 91H, bit 7 de l'état vidéo), la reprise quand la partition
+   vidéo est vide (état 6, `task-8.md`), ADERR/ASERR. Le critère exact de refus du décodeur reste à
+   trouver (codeur ou multiplexeur de ffmpeg : disque `temoin-croco-remux-ffmpeg-pal`).
+6. **Compteurs de 90H** : CR2 (compteur d'intervalles) et CR4 (état vidéo) diffèrent ; à aligner sur
+   `video-and-audio.md` et sur ces relevés.
+
 ## Kronos, Mednafen, MiSTer
 
 | Point | Matériel (RE du firmware, traces) | Kronos (`mpeg_carte.c`) | Mednafen amont (2024) | Beetle Saturn (mpeg.c, 2026) | MiSTer (Saturn_MiSTer, nov. 2026) |
@@ -303,3 +364,5 @@ et appliquer le contrôle du balayage de `94H` dans les deux cas. Avec la versio
   de démarrage.
 - Vérifier que la ROM de retrobios est celle de la carte de Francois : SHA-1 calculé sur la console
   à partir des pages lues par `E2H`.
+- Trouver ce qui, dans le flux ffmpeg, fait refuser le décodeur (relevé du témoin remultiplexé), puis
+  les corrections de Kronos listées plus haut.
