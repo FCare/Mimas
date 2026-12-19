@@ -62,7 +62,7 @@ static const Unit units[] = {
   {"SYS ", 2, YabauseStateSync, 1},   /* 2 : bus partagé des SH-2 (bus-cycle-exact) */
   {"MEM ", 1, MemoryStateSync, 1},
   {"CART", 1, CartStateSync, 1},
-  {"CS2 ", 3, Cs2StateSync, 1},   /* 2 : recherche en cours (rapport périodique pendant la recherche) ; 3 : réglages des tâches 4 et 5 en attente */
+  {"CS2 ", 4, Cs2StateSync, 1},   /* 2 : recherche en cours (rapport périodique pendant la recherche) ; 3 : réglages des tâches 4 et 5 en attente ; 4 : porte des commandes de données (transfert ouvert, fin par la tâche 12) */
   {"MPEG", 3, MpegCarteStateSync, 1},   /* 2 : copies A7H-AAH et tampon de secteurs MPEG ; 3 : balayage, erreurs des décodeurs */
   {"MSH2", 4, msh2_sync, 1},   /* 3 : erreur d'adresse en attente ; 4 : multiplieur occupé */
   {"SSH2", 4, ssh2_sync, 1},
