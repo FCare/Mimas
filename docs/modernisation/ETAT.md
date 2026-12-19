@@ -1997,3 +1997,13 @@ de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le j
   balayage de `94H` de cette version, PROVISOIRE : ordre rejet / autres champs non mesuré).
 - À décider par Francois : option « version de la carte » (NTSC / MK-80310) avec le contrôle du
   balayage toujours actif.
+
+## Carte MPEG : copies A8H et AAH comme sur console (branche `mpeg-copies`, 19 décembre 2026)
+
+- Mesures sur la console PAL de Francois (`tests/mpeg/rom/formats.c`, disque `formats-pal`) :
+  `A8H` ne prend un secteur que si la partition en contient encore un après lui, et le retire ;
+  `AAH` de plusieurs secteurs les prend tous puis reste en cours (A9H suivant rejeté). Reproduit dans
+  `mpeg_carte.c` (`passe_a8`, `passe_aa`). Le disque de mesure rend dans Kronos les mêmes valeurs que sur
+  la console, sauf les octets jamais écrits d'un banc (Kronos 80H en chrominance, console 00H).
+- PROVISOIRE : lecture anticipée d'A8H (deux secteurs de Y retirés pour un utile quand quatre étaient
+  présents) non modélisée ; cause du blocage d'AAH à plusieurs secteurs inconnue.
