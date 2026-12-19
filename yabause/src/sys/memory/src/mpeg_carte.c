@@ -1360,7 +1360,12 @@ static void passe_a7(void) {
 }
 
 /* A8H : chaque plan depuis sa partition ; un passage prend un secteur pour le premier plan pas fini
-   dont la partition en a un, sinon attend. */
+   dont la partition en a un, sinon attend. Console (MK-80310, mesure tests/mpeg/rom/formats.c du
+   19 décembre 2026) : la carte ne prend un secteur que si la partition en contient encore un après
+   lui (A8H ne finit qu'avec un secteur de plus que nécessaire par plan, sinon il reste en cours et
+   fait rejeter les travaux suivants), et le secteur pris sort de la partition quel que soit le mode
+   d'effacement (CR3 bas = 0 : secteurs retirés). PROVISOIRE : la mesure 2 a vu deux secteurs de Y
+   retirés pour un seul utile quand quatre étaient présents (lecture anticipée non modélisée). */
 static void passe_a8(void) {
    MpegImage *im = MpegDecBanc(T.banc);
    int p, fini = 1;
@@ -1373,8 +1378,8 @@ static void passe_a8(void) {
       if (T.off[p] >= total) continue;
       fini = 0;
       pt = partition(T.sel[p]);
-      i = T.efface ? 0 : T.pris[p];
-      if (!pt || i >= pt->numblocks || !pt->block[i]) continue;
+      i = 0;
+      if (!pt || i + 1 >= pt->numblocks || !pt->block[i]) continue;   /* il faut le suivant aussi */
       b = pt->block[i];
       d = donnees(b, &len);
       plan_fenetre(p, &x0, &y0, &w, &h);
@@ -1385,7 +1390,7 @@ static void passe_a8(void) {
          if (q) *q = d[k];
       }
       T.off[p] += n;
-      if (T.efface) retire_secteur(pt, i); else T.pris[p]++;
+      retire_secteur(pt, i);
       T.fait++;
       return;
    }
@@ -1402,7 +1407,9 @@ static void passe_a9(void) {
 }
 
 /* AAH : le secteur à la position sort de la partition, ses 2048 premiers octets de données (à +16
-   en mode 1, +24 sinon) vont au secteur MPEG suivant. */
+   en mode 1, +24 sinon) vont au secteur MPEG suivant. Console (MK-80310, mesure du 19 décembre
+   2026) : AAH n'aboutit qu'avec un seul secteur ; avec 2 ou 3, la carte les prend tous puis reste en
+   cours (pas de MPED, A9H suivant rejeté). PROVISOIRE : reproduit tel quel ; cause inconnue. */
 static void passe_aa(void) {
    partition_struct *pt = partition(T.sel[0]);
    block_struct *b;
@@ -1418,7 +1425,10 @@ static void passe_aa(void) {
    memcpy(memoire + 2048 * (u32)T.msp, d, 2048);
    retire_secteur(pt, i);
    T.msp++; T.fait++;
-   if ((T.nb != 0xFFFF && T.fait >= T.nb) || T.msp >= MSP_NB) fin_travail();
+   if ((T.nb != 0xFFFF && T.fait >= T.nb) || T.msp >= MSP_NB) {
+      if (T.nb == 1 || T.nb == 0xFFFF) fin_travail();
+      else T.type = 0xFE;                         /* plusieurs secteurs : reste en cours (console) */
+   }
 }
 
 static void travail(void) {
@@ -1427,6 +1437,7 @@ static void travail(void) {
       case 0xA8: passe_a8(); break;
       case 0xA9: passe_a9(); break;
       case 0xAA: passe_aa(); break;
+      case 0xFE: break;                            /* AAH de plusieurs secteurs resté en cours */
       default: T.type = 0; break;
    }
 }

@@ -20,6 +20,7 @@
 #define DONNEE16 REG16(0x25890000)   // port de données du bloc CD en 16 bits
 #define CMOK   0x0001
 #define DRDY   0x0002
+#define EHST   0x0080
 #define ESEL   0x0040
 #define MPED   0x0800
 #define MPCM   0x1000
@@ -60,7 +61,8 @@ static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
     CR1 = c1; CR2 = c2; CR3 = c3; CR4 = c4;
     for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
     r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
-    if (i < 4000000 && (r[0] >> 8) != 0x80) return 1;   // 80H : WAIT, commande non exécutée
+    // WAIT : bit 7 du statut (80H plus l'état du lecteur), commande non exécutée ; FFH est un rejet
+    if (i < 4000000 && ((r[0] >> 8) == 0xFF || !(r[0] & 0x8000))) return 1;
     reessais++;
     attente_vblank();
   }
@@ -133,6 +135,15 @@ static u32 reglage(u16 c1, u16 c2, u16 c3, u16 c4) {
   return st;
 }
 
+// fin d'un transfert de données (06H) : la tâche 12 du bloc CD le finit ensuite et lève EHST ; jusque-là
+// 61H, 63H et 64H répondent WAIT (RE cdblock data-transfer.md ; console, ECARTS_A_LA_DOC point 11)
+static void ferme_transfert(void) {
+  u32 i;
+  HIRQ = (u16)~EHST;
+  commande(0x0600, 0, 0, 0);
+  for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break;
+}
+
 // Put Sector Data (64H) : un secteur de 2048 octets dans la partition, mot k = base + k × pas
 static void depose(u8 part, u16 base, u16 pas) {
   u32 i, k;
@@ -140,7 +151,7 @@ static void depose(u8 part, u16 base, u16 pas) {
   commande(0x6400, 0, (u16)(part << 8), 1);
   for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
   for (k = 0; k < 1024; k++) DONNEE16 = (u16)(base + k * pas);
-  commande(0x0600, 0, 0, 0);
+  ferme_transfert();
 }
 
 // Get Then Delete Sector Data (63H) du premier secteur de la partition : mots égaux à base + k × pas
@@ -151,7 +162,7 @@ static u32 reprend(u8 part, u16 base, u16 pas, u32 n) {
   commande(0x6300, 0, (u16)(part << 8), 1);
   for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
   for (k = 0; k < 1024; k++) egaux += DONNEE16 == (k < n ? (u16)(base + k * pas) : 0);
-  commande(0x0600, 0, 0, 0);
+  ferme_transfert();
   return egaux;
 }
 
@@ -171,6 +182,22 @@ static u32 travail(u16 c1, u16 c2, u16 c3, u16 c4) {
 // Copies d'images (A7H, A8H) et tampon de secteurs MPEG (A9H, AAH) : guide 6.2.2 et 6.3, formats des
 // registres pris dans les fonctions du SBL (CDC_MpReadImg, CDC_MpWriteImg, CDC_MpReadSct,
 // CDC_MpWriteSct), déroulement d'après la rétro-ingénierie de la carte (task-9.md « Jobs »).
+// carte arrêtée puis remise en route (efface un travail resté en cours), comme formats.c sur console :
+// 93H 0, 93H 1 et MPED, trois VSYNC, balayage, puis le mode (image fixe ou tampon de secteurs) et la
+// fenêtre d'image du banc 3
+static void relance_carte(u16 mode) {
+  commande(0x9300, 0x0000, 0, 0);
+  attend_hirq(MPED, 60);
+  HIRQ = (u16)~MPED;
+  commande(0x9300, 0x0001, 0, 0);
+  attend_hirq(MPED, 120);
+  attente_vblank(); attente_vblank(); attente_vblank();
+  commande(0x94FF, 0xFFFF, REGION_PAL ? 0x0200 : 0x0100, 0);
+  commande(mode, 0x8080, 0x8000, 0);
+  commande(0xA600, 0x0003, 16, 8);
+  commande(0xA601, 0x0003, 64, 32);
+}
+
 static void copies(void) {
   u32 st;
   int i;
@@ -188,12 +215,24 @@ static void copies(void) {
   commande(0x9401, 0x8080, 0x8000, 0);            // image fixe
   commande(0x9000, 0, 0, 0);
   bm_releve("ETAT APRES 94H IMAGE FIXE", r[0] & 0xFF);
-  // A8H : Y, Cr et Cb depuis les partitions 10, 11 et 12, mode d'effacement 1 (secteurs retirés)
+  // A8H : Y, Cr et Cb depuis les partitions 10, 11 et 12, mode d'effacement 1 (secteurs retirés).
+  // Console (MK-80310, 19 décembre, ECARTS_A_LA_DOC point 8) : A8H ne finit que si chaque partition
+  // contient un secteur de plus que nécessaire ; il en retire alors un par plan (mesuré en mode 0 ; le
+  // mode 1 n'a pas été mesuré, PROVISOIRE : même chose). Avec le compte exact,
+  // il reste en cours sans MPED et fait rejeter les commandes A7H-AAH suivantes.
   depose(10, 0x1100, 3); depose(11, 0x2200, 5); depose(12, 0x3300, 7);
+  st = travail(0xA80A, 0x0B0C, 0x0301, 0);
+  bm_verifie("A8 SANS MARGE : RESTE EN COURS", 0x1FF, st);
+  bm_verifie("A7 APRES A8 EN COURS : REJET", 0xFF, travail(0xA70D, 0x0E0F, 0x0300, 0));
+  relance_carte(0x9401);                          // efface le travail resté en cours
+  for (i = 10; i < 13; i++) commande(0x4800, 0, (u16)(i << 8), 0);
+  depose(10, 0x1100, 3); depose(11, 0x2200, 5); depose(12, 0x3300, 7);
+  depose(10, 0, 0); depose(11, 0, 0); depose(12, 0, 0);   // un secteur de marge par plan
   bm_releve("SECTEURS DEPOSES 10 11 12", secteurs(10) + secteurs(11) + secteurs(12));
   st = travail(0xA80A, 0x0B0C, 0x0301, 0);
   bm_verifie("A8 ECRIRE IMAGE : FIN", 0, st);
-  bm_verifie("A8 SECTEURS RETIRES", 0, secteurs(10) + secteurs(11) + secteurs(12));
+  bm_verifie("A8 UN SECTEUR RETIRE PAR PLAN", 0x010101, (secteurs(10) << 16) | (secteurs(11) << 8) | secteurs(12));
+  for (i = 10; i < 13; i++) commande(0x4800, 0, (u16)(i << 8), 0);
   // A7H : la même fenêtre relue par les filtres 13 (Y), 14 (Cr), 15 (Cb), un secteur par plan
   st = travail(0xA70D, 0x0E0F, 0x0300, 0);
   bm_verifie("A7 LIRE IMAGE : FIN", 0, st);
@@ -203,8 +242,10 @@ static void copies(void) {
   bm_verifie("A7 PLAN CB RELU, FIN A ZERO", 1024, reprend(15, 0x3300, 7, 256));
   // mode 0 : les secteurs restent dans les partitions
   depose(10, 0x4400, 1); depose(11, 0x5500, 1); depose(12, 0x6600, 1);
+  depose(10, 0, 0); depose(11, 0, 0); depose(12, 0, 0);
   bm_verifie("A8 MODE 0 : FIN", 0, travail(0xA80A, 0x0B0C, 0x0300, 0));
-  bm_verifie("A8 MODE 0 : SECTEURS GARDES", 3, secteurs(10) + secteurs(11) + secteurs(12));
+  // console (formats.c, mesure 3, mode 0) : deux secteurs par plan, un retiré par plan malgré le mode 0
+  bm_verifie("A8 MODE 0 : UN SECTEUR RETIRE PAR PLAN", 0x010101, (secteurs(10) << 16) | (secteurs(11) << 8) | secteurs(12));
   for (i = 10; i < 13; i++) commande(0x4800, 0, (u16)(i << 8), 0);
 
   bm_ref("CDMP 6.3");
@@ -214,22 +255,58 @@ static void copies(void) {
   bm_releve("ETAT APRES 94H TAMPON SECTEURS", r[0] & 0xFF);
   bm_verifie("A7 EN TAMPON DE SECTEURS : REJET", 0xFF, travail(0xA70D, 0x0E0F, 0x0300, 0));
   bm_verifie("A9 AU DELA DE 256 : REJET", 0xFF, travail(0xA90D, 0, 250, 10));
-  // AAH : deux secteurs de la partition 10 (depuis la position 0) vers les secteurs MPEG 5 et 6
+  // AAH : console (ECARTS_A_LA_DOC point 9), n'aboutit qu'avec un secteur ; on copie donc secteur par
+  // secteur : la partition 10 (position 0) vers les secteurs MPEG 5 puis 6
   depose(10, 0x7000, 11); depose(10, 0x7800, 13);
-  bm_verifie("AA ECRIRE SECTEURS : FIN", 0, travail(0xAA0A, 0x0000, 5, 2));
+  bm_verifie("AA ECRIRE UN SECTEUR : FIN", 0, travail(0xAA0A, 0x0000, 5, 1));
+  bm_verifie("AA SECOND SECTEUR : FIN", 0, travail(0xAA0A, 0x0000, 6, 1));
   bm_verifie("AA SECTEURS RETIRES", 0, secteurs(10));
-  // A9H : relus dans l'ordre par le filtre 13
-  bm_verifie("A9 LIRE SECTEURS : FIN", 0, travail(0xA90D, 0, 5, 2));
+  // A9H : relus un par un par le filtre 13
+  bm_verifie("A9 LIRE SECTEUR 5 : FIN", 0, travail(0xA90D, 0, 5, 1));
+  bm_verifie("A9 LIRE SECTEUR 6 : FIN", 0, travail(0xA90D, 0, 6, 1));
   bm_verifie("A9 SECTEURS RANGES", 2, secteurs(13));
   bm_verifie("A9 SECTEUR 5 RELU", 1024, reprend(13, 0x7000, 11, 1024));
   bm_verifie("A9 SECTEUR 6 RELU", 1024, reprend(13, 0x7800, 13, 1024));
-  // position FFFFH (le dernier) et nombre FFFFH (jusqu'à vider la partition) : ordre inversé
+  // position FFFFH : le dernier secteur de la partition ; trois copies donnent l'ordre inversé
   depose(10, 0x1000, 1); depose(10, 0x2000, 2); depose(10, 0x3000, 3);
-  bm_verifie("AA DERNIER, JUSQU AU BOUT : FIN", 0, travail(0xAA0A, 0xFFFF, 20, 0xFFFF));
-  bm_verifie("A9 TROIS SECTEURS : FIN", 0, travail(0xA90D, 0, 20, 3));
+  for (i = 0; i < 3; i++) bm_verifie("AA DERNIER : FIN", 0, travail(0xAA0A, 0xFFFF, (u16)(20 + i), 1));
+  for (i = 0; i < 3; i++) bm_verifie("A9 UN SECTEUR : FIN", 0, travail(0xA90D, 0, (u16)(20 + i), 1));
   bm_verifie("AA DERNIER : ORDRE INVERSE", 3 * 1024,
              reprend(13, 0x3000, 3, 1024) + reprend(13, 0x2000, 2, 1024) + reprend(13, 0x1000, 1, 1024));
-  commande(0x9401, 0x8080, 0x8000, 0);
+  // AAH de deux secteurs : consomme tout puis reste en cours (console) ; A9H suivant rejeté
+  depose(10, 0x4000, 1); depose(10, 0x5000, 1);
+  bm_verifie("AA DEUX SECTEURS : RESTE EN COURS", 0x1FF, travail(0xAA0A, 0x0000, 30, 2));
+  bm_verifie("A9 APRES AA EN COURS : REJET", 0xFF, travail(0xA90D, 0, 30, 1));
+
+  // porte des commandes de données (RE cdblock data-transfer.md ; console, ECARTS_A_LA_DOC point 11) :
+  // 64H envoyé juste après 06H, sans attendre EHST, n'est pas exécuté (WAIT) ; puis accepté après EHST
+  bm_ref("CDB 06H");
+  {
+    u32 j, k;
+    for (i = 10; i < 14; i++) commande(0x4800, 0, (u16)(i << 8), 0);
+    HIRQ = (u16)~DRDY;
+    commande(0x6400, 0, 10 << 8, 42);
+    for (j = 0; j < 4000000; j++) if (HIRQ & DRDY) break;
+    for (k = 0; k < 42 * 1024; k++) DONNEE16 = (u16)k;
+    HIRQ = (u16)~(CMOK | EHST);
+    CR1 = 0x0600; CR2 = 0; CR3 = 0; CR4 = 0;
+    for (j = 0; j < 4000000; j++) if (HIRQ & CMOK) break;
+    HIRQ = (u16)~CMOK;
+    CR1 = 0x6400; CR2 = 0; CR3 = 11 << 8; CR4 = 1;
+    for (j = 0; j < 4000000; j++) if (HIRQ & CMOK) break;
+    bm_verifie("64H JUSTE APRES 06H : WAIT", 1, (CR1 & 0x8000) && (CR1 >> 8) != 0xFF);
+    for (j = 0; j < 4000000; j++) if (HIRQ & EHST) break;
+    bm_verifie("EHST APRES LA FIN DU TRANSFERT", 1, j < 4000000);
+    bm_verifie("SECTEURS LIVRES (42)", 42, secteurs(10));
+    HIRQ = (u16)~DRDY;
+    commande(0x6400, 0, 11 << 8, 1);
+    bm_verifie("64H APRES EHST : ACCEPTE", 1, (r[0] >> 8) != 0xFF && !(r[0] & 0x8000));
+    for (j = 0; j < 4000000; j++) if (HIRQ & DRDY) break;
+    for (k = 0; k < 1024; k++) DONNEE16 = 0;
+    ferme_transfert();
+    for (i = 10; i < 14; i++) commande(0x4800, 0, (u16)(i << 8), 0);
+  }
+  relance_carte(0x9401);                          // efface l'AAH resté en cours
 }
 
 // Phase « lecteur officiel » : la configuration relevée dans la ROM du lecteur Video CD

@@ -38,6 +38,9 @@ banc="$depot/tests/materiel"
 if [ "$region" = pal ]; then taille=352x288; cadence=25; cible=pal-vcd; else taille=352x240; cadence=30000/1001; cible=ntsc-vcd; fi
 if [ "$source" = mandelbrot ]; then video="mandelbrot=size=$taille:rate=$cadence,trim=duration=$duree"
 elif [ "$source" = testsrc2 ]; then video="testsrc2=size=$taille:rate=$cadence:duration=$duree"
+# motif : luminance = 16 + numéro de ligne (modulo 200), Cb bas à gauche / haut à droite, Cr bas en haut /
+# haut en bas : pour relever comment la carte range une image décodée (A7H, partie 6 de la démo)
+elif [ "$source" = motif ]; then video="color=c=black:size=$taille:rate=$cadence:duration=$duree,format=yuv420p,geq=lum='16+mod(Y\,200)':cb='if(lt(X\,W/2)\,64\,192)':cr='if(lt(Y\,H/2)\,64\,192)'"
 else video="testsrc=size=$taille:rate=$cadence:duration=$duree"; fi
 # Flux « à paramètres contraints » (constrained_parameters_flag = 1) comme un vrai Video CD : sans
 # -me_range, ffmpeg met ce drapeau à 0 et le décodeur de la carte (HD814102) signale une erreur de

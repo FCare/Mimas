@@ -73,6 +73,12 @@ REGION=pal tests/mpeg/construire.sh [dossier]   # disque PAL (zone E, 352 x 288)
   l'émulation, qui suit le cue à la lettre, donnait 64 conformes. `lancer.sh` construit désormais le
   disque PAL par défaut et la référence est PAL. Disque prêt à graver :
   `~/.cache/kronos-mpeg/gravure-banc-pal/mpeg-pal.{bin,cue}`.
+- Disque v11 (19 décembre, 80 vérifications) : copies alignées sur les mesures console de
+  `rom/formats.c` (`docs/modernisation/ECARTS_A_LA_DOC.md`, carte MPEG, points 8, 9 et 11). A8H sans
+  secteur de marge reste en cours et fait rejeter A7H, puis la carte est relancée (93H 0, 93H 1, MPED,
+  balayage) ; avec un secteur de marge par plan, A8H finit et retire un secteur par plan ; AAH et A9H un
+  secteur à la fois, AAH de deux secteurs reste en cours ; 64H juste après 06H répond WAIT, accepté après
+  EHST. WAIT reconnu au bit 7 du statut ; chaque 06H suivi d'EHST. En émulation : 80 conformes sur 80.
 
 ## Video CD seul (lecteur officiel)
 

@@ -34,6 +34,7 @@
 #define MPCM   0x1000
 #define ESEL   0x0040
 #define DRDY   0x0002
+#define EHST   0x0080
 #define DONNEE16 REG16(0x25890000)
 #define PISTE2 (150u + 4096u + 150u)   // piste 1, puis prégap de 2 s (ode.py)
 #define TVSTAT REG16(0x25F80004)
@@ -53,7 +54,7 @@ static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
     for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
     r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
     if (i >= 4000000) return 0;
-    if ((r[0] >> 8) != 0x80) return 1;
+    if ((r[0] >> 8) == 0xFF || !(r[0] & 0x8000)) return 1;   // WAIT : bit 7 du statut (80H + état du lecteur)
     attente_vblank();
   }
   return 1;
@@ -457,22 +458,38 @@ static void titre(const char *t) {
 #define PH 120
 static void attend_drdy(void) { u32 i; for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break; }
 // Get Then Delete Sector Data (63H) : n secteurs de la partition vers dst
+// Transferts de données : la commande (63H, 64H) est renvoyée tant que le bloc CD la rejette, et la fin
+// (06H) attend EHST. Sur console (19 décembre), une lecture lancée juste après un long transfert était
+// rejetée (fin du précédent pas encore close) : le plan Cr restait dans sa partition, lu à zéro.
+static void ouvre_transfert(u16 c1, u8 part, u32 n) {
+  int essai;
+  for (essai = 0; essai < 60; essai++) {
+    HIRQ = (u16)~(DRDY | EHST);
+    commande(c1, 0, (u16)(part << 8), (u16)n);
+    if ((r[0] >> 8) != 0xFF) break;
+    attente_vblank();
+  }
+  attend_drdy();
+}
+static void ferme_transfert(void) {
+  u32 i;
+  commande(0x0600, 0, 0, 0);
+  for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break;
+}
 static void prend(u8 part, u32 n, u8 *dst) {
   u32 k;
-  HIRQ = (u16)~DRDY;
-  commande(0x6300, 0, (u16)(part << 8), (u16)n);
-  attend_drdy();
+  if (!n) return;
+  ouvre_transfert(0x6300, part, n);
   for (k = 0; k < n * 1024; k++) { u16 w = DONNEE16; if (dst) { dst[2 * k] = (u8)(w >> 8); dst[2 * k + 1] = (u8)w; } }
-  commande(0x0600, 0, 0, 0);
+  ferme_transfert();
 }
 // Put Sector Data (64H) : n secteurs de src dans la partition
 static void depose(u8 part, u32 n, const u8 *src) {
   u32 k;
-  HIRQ = (u16)~DRDY;
-  commande(0x6400, 0, (u16)(part << 8), (u16)n);
-  attend_drdy();
+  if (!n) return;
+  ouvre_transfert(0x6400, part, n);
   for (k = 0; k < n * 1024; k++) DONNEE16 = (u16)((src[2 * k] << 8) | src[2 * k + 1]);
-  commande(0x0600, 0, 0, 0);
+  ferme_transfert();
 }
 static void attend_mped(u16 c1, u16 c2, u16 c3, u16 c4) {
   HIRQ = (u16)~MPED;
@@ -491,11 +508,19 @@ static void photo(int k, const u8 *py, const u8 *pcr, const u8 *pcb) {
     }
 }
 // A7H : le banc entier lu dans les partitions 13 à 15, puis repris par le processeur
+// Secteurs reçus par plan au dernier A7H (relevé affiché en partie 6). On lit ce que la partition contient
+// vraiment (51H) : demander à 63H plus de secteurs qu'il n'y en a le fait rejeter, et le plan reste à zéro
+// (console, 19 décembre : Cr entièrement à 00 après A7H d'une image décodée).
+static u16 recus[3];
+static u16 nb_secteurs(u8 part) { commande(0x5100, 0, (u16)(part << 8), 0); return r[3]; }
 static void lit_banc(int banc, u8 *py, u8 *pcr, u8 *pcb) {
+  u16 n;
   commande(0xA600, (u16)banc, 0, 0);
   commande(0xA601, (u16)banc, IW, IH);
   attend_mped(0xA70D, 0x0E0F, (u16)(banc << 8), 0);
-  prend(13, NY, py); prend(14, NC, pcr); prend(15, NC, pcb);
+  n = nb_secteurs(13); recus[0] = n; prend(13, n > NY ? NY : n, py);
+  n = nb_secteurs(14); recus[1] = n; prend(14, n > NC ? NC : n, pcr);
+  n = nb_secteurs(15); recus[2] = n; prend(15, n > NC ? NC : n, pcb);
 }
 // sprite déformé de la photo k, centre (cx, cy), demi-taille (w, h), penché de a
 static void montre(int k, int cx, int cy, int w, int h, int a) {
@@ -514,11 +539,22 @@ static void fond(int t) {
   v2w(0x0E, 0x030C); v2w(0x2A, 0x1200); v2w(0x3E, 0x0001); v2w(0xBC, 0x0003); v2w(0xBE, 0xF800);
   v2w(0xE6, 0x0001); v2w(0xFC, 0x0003); rbg0_angle(t / 2, 48);
 }
+// Avant A7H-AAH : le disque arrêté et le tampon du bloc CD vidé. Sur console (19 décembre), A7H d'une
+// image de 352 x 240 (42 + 11 + 11 secteurs) s'arrête à 34 secteurs de Y quand la lecture de la vidéo
+// continue de remplir les partitions 0 et 1 : plus de place, Cr et Cb jamais livrés.
+static void libere_tampon(void) {
+  int i;
+  reglage(0x3000, 0, 0xFF00, 0);                       // lecteur débranché des filtres
+  commande(0x11FF, 0xFFFF, 0, 0);                      // pause
+  for (i = 0; i < 16; i++) reglage(0x4800, 0, (u16)(i << 8), 0);   // partitions 0 à 15 vidées
+}
+
 static void copies(void) {
   const int ips = (TVSTAT & 1) ? 50 : 60;
   u8 ligne[IW];
   int t, k, i, x, y;
   v2w(0x02, (u16)(0 | exsync)); v2w(0x20, 0x0011); v2w(0xE0, 0x0020); v2w(0xEC, 0); v2w(0xD0, 0); v2w(0xD6, 0); v2w(0x110, 0);
+  libere_tampon();
   // filtres 13 à 15 sans condition vers les partitions 13 à 15
   for (i = 13; i < 16; i++) { commande(0x4400, 0, (u16)(i << 8), 0); commande(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
   commande(0x9401, 0x8080, 0x8000, 0);                 // image fixe
@@ -529,6 +565,17 @@ static void copies(void) {
     lit_banc(k, BUF_Y, BUF_CR, BUF_CB);
     photo(k, BUF_Y, BUF_CR, BUF_CB);
   }
+  // relevé du banc 0 (dernier lu) : avec SOURCE=motif, Y vaut 16 + numéro de ligne, Cb 40H à gauche et
+  // C0H à droite, Cr 40H en haut et C0H en bas ; les octets lus disent comment la carte range l'image
+  ecrit(1, 2, 3, "YL0                                     "); for (i = 0; i < 6; i++) ecrit_hex(5 + i * 3, 2, 3, BUF_Y[i * IW + 8], 2);
+  ecrit(1, 3, 3, "YL120                                   "); for (i = 0; i < 6; i++) ecrit_hex(7 + i * 3, 3, 3, BUF_Y[(120 + i) * IW + 8], 2);
+  ecrit(1, 4, 3, "YC0-5                                   "); for (i = 0; i < 6; i++) ecrit_hex(7 + i * 3, 4, 3, BUF_Y[i], 2);
+  ecrit(1, 5, 3, "YC340                                   "); for (i = 0; i < 6; i++) ecrit_hex(7 + i * 3, 5, 3, BUF_Y[340 + i], 2);
+  ecrit(1, 6, 3, "CR0                                     "); for (i = 0; i < 8; i++) ecrit_hex(5 + i * 3, 6, 3, BUF_CR[i * 22], 2);
+  ecrit(1, 7, 3, "CRL80                                   "); for (i = 0; i < 8; i++) ecrit_hex(7 + i * 3, 7, 3, BUF_CR[80 * PW + i * 22], 2);
+  ecrit(1, 8, 3, "CB0                                     "); for (i = 0; i < 8; i++) ecrit_hex(5 + i * 3, 8, 3, BUF_CB[i * 22], 2);
+  ecrit(1, 9, 3, "CBL80                                   "); for (i = 0; i < 8; i++) ecrit_hex(7 + i * 3, 9, 3, BUF_CB[80 * PW + i * 22], 2);
+  ecrit(1, 10, 3, "SECTEURS Y CR CB                        "); for (i = 0; i < 3; i++) ecrit_hex(18 + i * 3, 10, 3, recus[i], 2);
   for (t = 0; t < 6 * ips; t++) {
     attente_vblank();
     fond(t);
@@ -597,6 +644,53 @@ static void copies(void) {
 #define TEX 0x10000            // texture du cube vidéo en VRAM du VDP1 (128 x 88 points directs)
 #define TW 128
 #define TH 88
+#ifdef TEST_A7
+// Disque de test court (CFLAGS_EXTRA=-DTEST_A7, SOURCE=motif) : 3 s de vidéo de motif, puis A7H sur les
+// quatre bancs, un seul écran de résultats. Par banc : statut de A7H, MPED, secteurs reçus par les
+// partitions 13 (Y), 14 (Cr), 15 (Cb), puis Y de la ligne 0 et de la ligne 120 (attendu 10H et 88H),
+// Cr en haut et en bas (40H et C0H), Cb à gauche et à droite (40H et C0H).
+static void test_a7(void) {
+  int i, k, lig = 4;
+  u8 st;
+  for (i = 1; i < 28; i++) ecrit(1, i, 0, "                                      ");
+  ecrit(1, 1, 0, "TEST A7H : PRENDRE EN PHOTO");
+  ecrit(1, 2, 0, "B A7 M  Y CR CB  Y0 Y1 CH CB GA DR");
+  libere_tampon();
+  for (i = 13; i < 16; i++) { reglage(0x4400, 0, (u16)(i << 8), 0); reglage(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
+  commande(0x9401, 0x8080, 0x8000, 0);
+  ecrit(1, 3, 0, "IMAGE FIXE"); ecrit_hex(12, 3, 3, r[0] >> 8, 2);
+  for (k = 0; k < 4; k++) {
+    int ok;
+    for (i = 0; i < 42 * 2048; i++) BUF_Y[i] = 0xEE;
+    for (i = 0; i < 11 * 2048; i++) { BUF_CR[i] = 0xEE; BUF_CB[i] = 0xEE; }
+    commande(0xA600, (u16)k, 0, 0);
+    commande(0xA601, (u16)k, IW, IH);
+    HIRQ = (u16)~MPED;
+    commande(0xA70D, 0x0E0F, (u16)(k << 8), 0);
+    st = (u8)(r[0] >> 8);
+    ok = 0;
+    for (i = 0; i < 300 && !ok; i++) { if (HIRQ & MPED) ok = 1; else attente_vblank(); }
+    recus[0] = nb_secteurs(13); recus[1] = nb_secteurs(14); recus[2] = nb_secteurs(15);
+    prend(13, recus[0] > NY ? NY : recus[0], BUF_Y);
+    prend(14, recus[1] > NC ? NC : recus[1], BUF_CR);
+    prend(15, recus[2] > NC ? NC : recus[2], BUF_CB);
+    ecrit_dec(1, lig, 3, (u32)k);
+    ecrit_hex(3, lig, 3, st, 2); ecrit(6, lig, 0, ok ? "M" : "-");
+    ecrit_hex(8, lig, 3, recus[0], 2); ecrit_hex(11, lig, 3, recus[1], 2); ecrit_hex(14, lig, 3, recus[2], 2);
+    ecrit_hex(18, lig, 3, BUF_Y[8], 2); ecrit_hex(21, lig, 3, BUF_Y[120 * IW + 8], 2);
+    ecrit_hex(24, lig, 3, BUF_CR[10], 2); ecrit_hex(27, lig, 3, BUF_CR[100 * PW + 10], 2);
+    ecrit_hex(30, lig, 3, BUF_CB[10], 2); ecrit_hex(33, lig, 3, BUF_CB[150], 2);
+    lig += 2;
+  }
+  ecrit(1, 13, 0, "Y0 Y1 : LIGNES 0 ET 120 (10 ET 88)");
+  ecrit(1, 14, 0, "CH CB : CR HAUT ET BAS (40 ET C0)");
+  ecrit(1, 15, 0, "GA DR : CB GAUCHE ET DROITE (40 ET C0)");
+  ecrit(1, 16, 0, "EE = OCTET JAMAIS RECU");
+  ecrit(1, 18, 0, "FIN");
+  for (;;) attente_vblank();
+}
+#endif
+
 void principal(void) {
   const int pal = TVSTAT & 1, ips = pal ? 50 : 60, duree = 10 * ips;
   u32 t, i, nsect = NB_SECTEURS, y;
@@ -616,6 +710,10 @@ void principal(void) {
   PTMR1 = 2;
   exsync = (pal && EXSYNC_PAL) ? 0x0002 : 0;
   carte_demarre(nsect);
+#ifdef TEST_A7
+  for (i = 0; i < 150; i++) attente_vblank();
+  test_a7();
+#endif
   // VDP2 : écran externe à la place de NBG1 ; NBG0 (texte) devant
   v2w(0x02, (u16)(0x0001 | exsync));                                   // EXTEN : EXBGEN
   // CHCTLA : nombre de couleurs de NBG1 = 32 768 (RVB), qui s'applique à l'écran externe (manuel VDP2,

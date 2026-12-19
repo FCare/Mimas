@@ -125,6 +125,7 @@ static INLINE void doMPEGReport(u8 status)
 
 static int cs2_muet;   /* réglage exécuté en différé (tâches 4 et 5) : sa réponse est jetée */
 static void cs2_reglages_raz(void);
+static void cs2_porte_raz(void);
 static INLINE void Cs2SetIRQ(u32 irq){
   if (cs2_muet) return;
   Cs2Area->reg.HIRQ |= irq;
@@ -707,6 +708,7 @@ void Cs2Reset(void) {
   u32 i, i2;
 
   cs2_reglages_raz();
+  cs2_porte_raz();
 
   resetSyncVideo();
   switch (Cs2Area->cdi->GetStatus())
@@ -1220,11 +1222,41 @@ static void cs2_reglages_raz(void) {
   cs2_muet = 0;
 }
 
+/* Porte des commandes de données (RE cdblock, host-commands.md « Data commands » et data-transfer.md
+   « Sector commands », « End of a sector transfer ») : 61H, 63H et 64H ouvrent un transfert (octet
+   0x0f00025b) ; tant qu'il est ouvert, la porte répond WAIT (non exécuté) à 61H, 63H et 64H. 06H le
+   ferme, puis la tâche 12 finit le transfert de secteurs (rend les secteurs, livre ceux d'un 64H) et
+   écrit EHST à la fin ; jusque-là 61H, 63H et 64H attendent encore (bits 1 à 3 de la tâche 12).
+   Relevé sur console (19 décembre, ECARTS_A_LA_DOC « Carte MPEG », point 11) : un 63H lancé juste
+   après le 06H d'un transfert de 42 secteurs n'est pas exécuté, la partition garde ses secteurs et
+   le programme qui ne renvoie pas la commande lit des zéros ; renvoyer sur WAIT et attendre EHST.
+   PROVISOIRE : durée de la fin par la tâche 12 non mesurée (20 µs, plus 2 µs par secteur rendu).
+   À FAIRE : 02H, 20H et 73H passent aussi par la porte et ouvrent un transfert sur la console. */
+#define CS2_TACHE12_US 20
+#define CS2_TACHE12_US_SECTEUR 2
+static u8 cs2_transfert_ouvert;
+static s32 cs2_tache12_reste;
+
+static int cs2_porte_donnees(u8 cmd) {
+  if (!cs2_transfert_ouvert && cs2_tache12_reste <= 0) return 0;
+  if (cdlog > 0) fprintf(stderr, "[cd]   %02xH : transfert %s, WAIT (non exécuté)\n", cmd,
+                         cs2_transfert_ouvert ? "encore ouvert (06H manquant)" : "fini par la tâche 12 (EHST à venir)");
+  doCDReport(CDB_STAT_WAIT | Cs2Area->status);
+  Cs2SetIRQ(CDB_HIRQ_CMOK);
+  return 1;
+}
+
+static void cs2_porte_raz(void) {
+  cs2_transfert_ouvert = 0;
+  cs2_tache12_reste = 0;
+}
+
 void Cs2Exec(u32 timing) {
   int cycles = 0;
   for (int i = 0; i<timing; i++) {
     cycles++;
     if (cs2_tache4.cmd | cs2_tache5.cmd) cs2_reglages_pas();
+    if (cs2_tache12_reste > 0 && --cs2_tache12_reste == 0) Cs2SetIRQ(CDB_HIRQ_EHST);
     if (Cs2Exec_CMD_unit(1) == 1) {
       Cs2Exec_unit(cycles);
       cycles = 0;
@@ -1476,7 +1508,7 @@ static void Cs2ExecuteCorps(void) {
       break;
     case 0x61:
       CDLOG("cs2\t: Command: getSectorData %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2GetSectorData();
+      if (!cs2_porte_donnees(0x61)) Cs2GetSectorData();
       CDLOG("cs2\t: ret: %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
       break;
     case 0x62:
@@ -1486,12 +1518,12 @@ static void Cs2ExecuteCorps(void) {
       break;
     case 0x63:
       CDLOG("cs2\t: Command: getThenDeleteSectorData %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2GetThenDeleteSectorData();
+      if (!cs2_porte_donnees(0x63)) Cs2GetThenDeleteSectorData();
       CDLOG("cs2\t: ret: %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
       break;
     case 0x64:
       CDLOG("cs2\t: Command: putSectorData %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2PutSectorData();
+      if (!cs2_porte_donnees(0x64)) Cs2PutSectorData();
       break;
     case 0x65:
       CDLOG("cs2\t: Command: copySectorData %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
@@ -1700,6 +1732,8 @@ void Cs2InitializeCDSystem(void) {
   u16 val = 0;
   u8 initflag = Cs2Area->reg.CR1 & 0xFF;
 
+  cs2_porte_raz();   /* le redémarrage de 04H ferme le transfert (RE kernel.md « restart ») */
+
   Cs2Area->nextStatus = 0xFF;
 
   if ((Cs2Area->status & 0xF) != CDB_STAT_OPEN && (Cs2Area->status & 0xF) != CDB_STAT_NODISC)
@@ -1878,6 +1912,13 @@ void Cs2EndDataTransfer(void) {
 
   Cs2Area->cdwnum = 0;
 
+  if (cs2_transfert_ouvert) {
+     /* transfert de secteurs : EHST quand la tâche 12 l'a fini (porte des commandes de données) */
+     cs2_transfert_ouvert = 0;
+     cs2_tache12_reste = CS2_TACHE12_US + CS2_TACHE12_US_SECTEUR * Cs2Area->datasectstotrans;
+     Cs2SetIRQ(CDB_HIRQ_CMOK);
+     return;
+  }
   Cs2SetIRQ(CDB_HIRQ_EHST | CDB_HIRQ_CMOK);
 }
 
@@ -2807,6 +2848,7 @@ void Cs2GetSectorData(void)
    // lecture par le port de données en 16 bits (comme Get Then Delete Sector Data) : sans cela la
    // lecture rendait 0 sauf si un transfert précédent avait laissé ce type (banc matériel, CD PREMIER FAUX)
    Cs2Area->infotranstype = 5;
+   cs2_transfert_ouvert = 1;
 
    doCDReport(Cs2Area->status);
    Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_DRDY | CDB_HIRQ_EHST);
@@ -2887,6 +2929,7 @@ void Cs2GetThenDeleteSectorData(void)
    Cs2Area->datasectstotrans = (u16)gtdsdsectnum;
 
    Cs2Area->infotranstype = 5;
+   cs2_transfert_ouvert = 1;
 
    doCDReport(Cs2Area->status);
    Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_DRDY | CDB_HIRQ_EHST);
@@ -2934,6 +2977,7 @@ void Cs2PutSectorData(void) {
          Cs2Area->datanumsecttrans = startpos; // startpos;
          Cs2Area->datatranssectpos = 0;
          Cs2Area->datasectstotrans = startpos+(u16)psdsectnum;
+         cs2_transfert_ouvert = 1;
          Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_DRDY);
       }
    }
@@ -4589,6 +4633,9 @@ void Cs2StateSync(StateIO *io) {
          ST8(io, t[i]->cmd); STA16(io, t[i]->cr, 4); STS32(io, t[i]->reste);
       }
    } else if (io->loading) cs2_reglages_raz();
+   if (io->version >= 4) {   /* porte des commandes de données et fin par la tâche 12 (version 4) */
+      ST8(io, cs2_transfert_ouvert); STS32(io, cs2_tache12_reste);
+   } else if (io->loading) cs2_porte_raz();
 }
 
 u32 Cs2GetMasterStackAdress(){ if (cdip) return cdip->msh2stack; else return 0x6002000; }

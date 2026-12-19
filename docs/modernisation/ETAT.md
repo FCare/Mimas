@@ -1997,3 +1997,22 @@ de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le j
   balayage de `94H` de cette version, PROVISOIRE : ordre rejet / autres champs non mesuré).
 - À décider par Francois : option « version de la carte » (NTSC / MK-80310) avec le contrôle du
   balayage toujours actif.
+
+## Carte MPEG : copies A8H et AAH comme sur console (branche `mpeg-copies`, 19 décembre 2026)
+
+- Mesures sur la console PAL de Francois (`tests/mpeg/rom/formats.c`, disque `formats-pal`) :
+  `A8H` ne prend un secteur que si la partition en contient encore un après lui, et le retire ;
+  `AAH` de plusieurs secteurs les prend tous puis reste en cours (A9H suivant rejeté). Reproduit dans
+  `mpeg_carte.c` (`passe_a8`, `passe_aa`). Le disque de mesure rend dans Kronos les mêmes valeurs que sur
+  la console, sauf les octets jamais écrits d'un banc (Kronos 80H en chrominance, console 00H).
+- PROVISOIRE : lecture anticipée d'A8H (deux secteurs de Y retirés pour un utile quand quatre étaient
+  présents) non modélisée ; cause du blocage d'AAH à plusieurs secteurs inconnue.
+- Porte des commandes de données du bloc CD (`cs2.c`, `cs2_porte_donnees`) : 61H, 63H et 64H ouvrent un
+  transfert ; tant qu'il est ouvert, puis après 06H jusqu'à la fin par la « tâche 12 » (EHST différé),
+  ces commandes répondent WAIT et ne sont pas exécutées (RE `data-transfer.md`, console : écart 11 de
+  `ECARTS_A_LA_DOC.md`). 04H ferme la porte. Section KSS CS2 version 4. PROVISOIRE : durée de la tâche 12
+  (20 µs + 2 µs par secteur) ; À FAIRE : 02H, 20H et 73H passent aussi par la porte sur la console.
+- Banc MPEG (`tests/mpeg/lancer.sh`) aligné sur les mesures console : 80 conformes sur 80, référence
+  réécrite. Démo et mesure : WAIT reconnu au bit 7 du statut (le WAIT porte l'état du lecteur).
+- Guide du développeur : `docs/modernisation/CARTE_MPEG_GUIDE.md` (ce qu'un programme doit faire pour que
+  la carte marche sur console, et ce que Kronos en reproduit).
