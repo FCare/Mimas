@@ -38,6 +38,46 @@ implémenté, et où est l'écart à la doc.
   donc tout l'écran transparent en OU comme en ET). Kronos applique la même règle ; aucun jeu
   de la campagne ne l'utilise à notre connaissance.
 
+## Vérifiés sur console, à reproduire dans Kronos
+
+### VDP2 : bitmap RVB 16 bits de NBG0 mal lu avec 6 créneaux NBG0 et 2 créneaux CPU
+
+- **Constaté** : portage Wipeout (`~/workspace/WipeoutSaturn`), Saturn PAL de Francois, 19 décembre
+  2026. L'image de chargement (bitmap 512 x 256, RVB 32768 couleurs, banques A0 et A1) sort en
+  escalier : les points y sont déplacés par groupes de 4, et une diagonale d'un point à 45° devient
+  des paires de tirets de 4 points décalées de 4. Kronos et Mednafen l'affichent proprement.
+- **Ce n'est pas la VRAM** : le programme relit la VRAM après l'écriture et la trouve exacte. Le
+  défaut est dans la lecture du bitmap par le VDP2 pour l'affichage.
+- **Banc** : `WipeoutSaturn/test-iso/wipeout-diag6.iso` (source `src/saturn/diag_ecran.c`, construit
+  par `ECRAN_SEUL=ON DEFS_EXTRA=-DDIAG_CYCP make`). Une image photographique puis des diagonales,
+  pour 7 réglages de CYCA0/CYCA1 (mêmes valeurs pour A0 et A1). Résultats sur la console (photos de
+  Francois) :
+
+  | Réglage | T0-T7 de A0 et A1 | Console |
+  |---|---|---|
+  | 1 | NBG0 ×4, puis F ×4 | propre |
+  | 2 | NBG0 ×8 | propre |
+  | 3 | NBG0 ×6, puis E (CPU) ×2 | **escalier** |
+  | 4 | NBG0 ×4, puis E ×4 | propre |
+  | 5 | NBG0 ×2, puis F ×6 | **escalier** (et colonnes noires sur la photo) |
+  | 6 | comme 1, RAMCTL VRAMD = 1 | propre |
+  | 7 | comme 1, RAMCTL VRAMD = 0 | propre |
+
+  Codes : 4 = lecture des données de caractère/bitmap de NBG0, E = lecture/écriture CPU, F = sans
+  accès. RAMCTL laissé comme libyaul le règle pour les réglages 1 à 5. TVMD : 320 points, PAL,
+  essayé en 224, 240 et 256 lignes, avec et sans changement d'horloge (même défaut partout en
+  réglage 3).
+- **Ce que dit le manuel** (VDP2 corrigé, tableau 3.3) : un bitmap 32768 couleurs non réduit
+  demande 4 accès par cycle. Le réglage 5 (2 accès) est donc hors règle et son défaut est attendu.
+  Le manuel ne dit pas que 6 accès NBG0 suivis de 2 créneaux CPU cassent l'image (le réglage 2,
+  8 accès, est propre). Le paragraphe sur l'accès CPU pendant l'affichage prévient seulement que
+  l'image peut être perturbée selon le moment de l'accès.
+- **À reproduire** : dans le réglage 3, les données affichées sont décalées par groupes de 4 points
+  (une lecture de bitmap = 4 points en 16 bits). Hypothèse à vérifier contre le cœur MiSTer : le
+  VDP2 n'utilise pour le bitmap que 4 créneaux, et un créneau NBG0 surnuméraire placé après le 4e,
+  suivi d'un créneau CPU, décale l'ordre des lectures d'un groupe. Le réglage 5 doit aussi casser
+  l'image. Le portage utilise maintenant le réglage 4.
+
 ## Tranchés par le cœur MiSTer et Mednafen
 
 Règle de Francois (5 décembre 2026) : quand le cœur MiSTer et Mednafen s'accordent contre le
