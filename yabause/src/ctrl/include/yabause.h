@@ -131,7 +131,7 @@ typedef struct
    int wireframe_mode;
    int stvInputType;
    int vdp1cycles;
-   int mpeg_carte;   /* carte MPEG (Video CD) branchée */
+   int mpeg_carte;   /* carte MPEG (Video CD) : 0 absente, 1 NTSC (version 1), 2 MK-80310 PAL (version 2) */
 } yabsys_struct;
 
 extern yabsys_struct yabsys;

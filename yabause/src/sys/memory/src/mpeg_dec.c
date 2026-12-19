@@ -33,6 +33,23 @@ static int scan_gop, scan_seq;
 static int fin_vue, fin_signalee;
 static int evt_seq, evt_fin;
 
+/* Erreurs de décodage vues dans le flux (VDERR de la carte, bit 15 de l'état du HD814102). Le critère
+   exact du décodeur n'est pas connu (relevés sur console du 19 décembre : VDERR aussi avec un vrai flux
+   de Video CD, coupé au bout de 62 s) ; on compte les fautes de syntaxe qu'un décodeur matériel ne
+   peut pas décoder. PROVISOIRE (docs/modernisation/MPEG_LOGICIELS.md, « À corriger dans Kronos ») :
+   - image sans en-tête de séquence depuis la remise à zéro ;
+   - type d'image 0 ou au-delà de 4 ; image P sans image I avant, image B sans deux références ;
+   - en-tête de séquence hors de 768 × 576, de taille nulle ou de cadence 0 ou au-delà de 8 ;
+   - tranche dont la position verticale dépasse la hauteur de l'image ;
+   - image sans aucune tranche (flux coupé) ;
+   - trois octets nuls ou plus suivis d'autre chose que 01H : dans un flux vidéo MPEG-1, 23 bits nuls
+     de suite n'existent que devant un code de départ ; c'est ce que donne un secteur vide (rempli de
+     zéros, sans pack) glissé au milieu d'une image, que le bloc CD envoie tel quel (le disque témoin
+     « Crocodile Dundee II » en a six : VDERR sur console). */
+static int err_video;
+static u32 zeros_suite;
+static int seq_vue, mb_hauteur, refs_vues, image_ouverte, tranches_image;
+
 /* image de référence en attente d'affichage (règle de pl_mpeg) */
 static MpegImageInfo ref_attente;
 static int ref_presente;
@@ -66,14 +83,38 @@ static MpegImageInfo info_retire(void) {
 }
 
 /* Recherche des codes de départ dans ce qui arrive (images, GOP, séquences) */
+static void fin_image(void) {
+   if (image_ouverte && !tranches_image) err_video++;
+   image_ouverte = 0;
+}
+
+static void image_vue(u8 type) {
+   fin_image();
+   if (!seq_vue || type == 0 || type > 4) err_video++;
+   else if (type == 1 || type == 4) refs_vues = refs_vues < 2 ? refs_vues + 1 : 2;
+   else if (type == 2) { if (refs_vues < 1) err_video++; else refs_vues = 2; }
+   else if (refs_vues < 2) err_video++;
+   image_ouverte = 1;
+   tranches_image = 0;
+}
+
 static void scan(const u8 *d, u32 n) {
    u32 k;
    for (k = 0; k < n; k++) {
       u8 b = d[k];
+      if (b == 0) zeros_suite++;
+      else { if (zeros_suite >= 3 && b != 1) err_video++; zeros_suite = 0; }
       if (scan_attente) {
          scan_octets[scan_n++] = b;
          if (scan_attente == 0x100 && scan_n == 2) {
             info_ajoute((scan_octets[1] >> 3) & 7, (u16)((scan_octets[0] << 2) | (scan_octets[1] >> 6)));
+            image_vue((scan_octets[1] >> 3) & 7);
+            scan_attente = 0;
+         } else if (scan_attente == 0x1B3 && scan_n == 4) {
+            const int w = (scan_octets[0] << 4) | (scan_octets[1] >> 4), h = ((scan_octets[1] & 15) << 8) | scan_octets[2];
+            const int cad = scan_octets[3] & 15;
+            if (w == 0 || h == 0 || w > MPEGDEC_LARGEUR_MAX || h > MPEGDEC_HAUTEUR_MAX || cad == 0 || cad > 8) err_video++;
+            else { seq_vue = 1; mb_hauteur = (h + 15) / 16; }
             scan_attente = 0;
          } else if (scan_attente == 0x1B8 && scan_n == 4) {
             scan_timecode = ((u32)scan_octets[0] << 17) | ((u32)scan_octets[1] << 9) | ((u32)scan_octets[2] << 1) | (scan_octets[3] >> 7);
@@ -85,10 +126,16 @@ static void scan(const u8 *d, u32 n) {
       if ((scan_mot & 0xFFFFFF00) == 0x00000100) {
          switch (b) {
             case 0x00: scan_attente = 0x100; scan_n = 0; break;
-            case 0xB8: scan_attente = 0x1B8; scan_n = 0; break;
-            case 0xB3: scan_seq = 1; break;
-            case 0xB7: fin_vue = 1; break;
-            default: break;
+            case 0xB8: fin_image(); scan_attente = 0x1B8; scan_n = 0; break;
+            case 0xB3: fin_image(); scan_seq = 1; scan_attente = 0x1B3; scan_n = 0; break;
+            case 0xB7: fin_image(); fin_vue = 1; break;
+            default:
+               /* tranches : codes 01H à AFH, position verticale = code */
+               if (b >= 0x01 && b <= 0xAF) {
+                  if (!image_ouverte || (mb_hauteur && b > mb_hauteur)) err_video++;
+                  else tranches_image++;
+               }
+               break;
          }
       }
    }
@@ -113,7 +160,12 @@ void MpegDecVideoRaz(void) {
    fin_vue = fin_signalee = 0;
    evt_seq = evt_fin = 0;
    ref_presente = 0;
+   err_video = 0;
+   zeros_suite = 0;
+   seq_vue = mb_hauteur = refs_vues = image_ouverte = tranches_image = 0;
 }
+
+int MpegDecVideoErreurs(void) { int e = err_video; err_video = 0; return e; }
 
 void MpegDecVideoPousse(const u8 *d, u32 n) {
    if (!vbuf || !n) return;
@@ -194,12 +246,45 @@ static plm_buffer_t *abuf;
 static plm_audio_t *adec;
 static s16 pcm[PLM_AUDIO_SAMPLES_PER_FRAME * 2];
 static u32 pcm_pos, pcm_nb;
+/* Erreurs du décodeur du son (capture A de la carte, ADERR) : trame qui ne commence pas par un en-tête
+   de couche II valable (synchronisation, couche, débit, fréquence). PROVISOIRE : critère du décodeur
+   de la carte non connu. */
+static int err_son, son_illegal;
+
+/* En-tête de la trame suivante : 0 sans synchronisation (ADERR), sinon 1 ; son_illegal suit la couche,
+   le débit et la fréquence (« audio illegal », bit 3 de l'état du son : guide Sega, MPEG part ;
+   RE task-8.md, « Audio data »). *debut et *taille : la trame en octets (taille 0 si inconnue), pour
+   reprendre la trame suivante à sa place comme un décodeur matériel (les données annexes d'une
+   trame, que pl_mpeg ne lit pas, ne sont pas une erreur). */
+static int entete_son(size_t *debut, u32 *taille) {
+   static const u16 debits[15] = { 0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384 };
+   static const u32 freqs[3] = { 44100, 48000, 32000 };
+   const u8 *p;
+   size_t o = abuf->bit_index >> 3;
+   *taille = 0;
+   if (abuf->bit_index & 7) return 1;     /* pas au début d'un octet : laissé à pl_mpeg */
+   while (o < abuf->length && abuf->bytes[o] == 0) o++;   /* octets nuls entre trames : sautés (pl_mpeg aussi) */
+   if (abuf->length < o + 4) return 1;
+   p = abuf->bytes + o;
+   if (p[0] != 0xFF || (p[1] & 0xF0) != 0xF0) return 0;
+   son_illegal = ((p[1] >> 1) & 3) != 2                       /* couche II */
+              || (p[2] >> 4) == 0 || (p[2] >> 4) == 15        /* débit libre ou interdit */
+              || ((p[2] >> 2) & 3) == 3;                      /* fréquence réservée */
+   if (!son_illegal) {
+      *debut = o;
+      *taille = 144000u * debits[p[2] >> 4] / freqs[(p[2] >> 2) & 3] + ((p[2] >> 1) & 1);
+   }
+   return 1;
+}
+int MpegDecSonErreurs(void) { int e = err_son; err_son = 0; return e; }
+int MpegDecSonIllegal(void) { return son_illegal; }
 
 void MpegDecSonRaz(void) {
    if (adec) plm_audio_destroy(adec);
    abuf = plm_buffer_create_for_appending(16 * 1024);
    adec = plm_audio_create_with_buffer(abuf, 1);
    pcm_pos = pcm_nb = 0;
+   err_son = son_illegal = 0;
 }
 
 void MpegDecSonPousse(const u8 *d, u32 n) {
@@ -232,8 +317,15 @@ u32 MpegDecSonEchantillons(s16 *dst, u32 n) {
          u32 k;
          /* une trame entière doit être là : sinon pl_mpeg la sauterait */
          if (!adec || plm_buffer_get_remaining(abuf) < 1500) break;
-         s = plm_audio_decode(adec);
-         if (!s) break;
+         {
+            size_t debut = 0;
+            u32 taille = 0;
+            if (!adec->next_frame_data_size && !entete_son(&debut, &taille)) err_son++;
+            s = plm_audio_decode(adec);
+            if (!s) break;
+            if (taille && (debut + taille) * 8 > abuf->bit_index && debut + taille <= abuf->length)
+               abuf->bit_index = (debut + taille) * 8;   /* trame suivante à sa place */
+         }
          for (k = 0; k < s->count * 2; k++) pcm[k] = sature(s->interleaved[k]);
          pcm_pos = 0;
          pcm_nb = s->count;

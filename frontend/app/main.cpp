@@ -207,7 +207,7 @@ struct App {
     host->set_vulkan(vk->setup());
     host->set_directories(system_dir, kronos::Settings::config_dir());
     apply_video_options();
-    host->set_option("kronos_mpeg_card", settings.mpeg_card ? "enabled" : "disabled");
+    host->set_option("kronos_mpeg_card", settings.mpeg_card == 2 ? "mk80310" : settings.mpeg_card == 1 ? "enabled" : "disabled");
     for (const auto& [k, v] : cartridge_options()) host->set_option(k, v);
     apply_peripherals();
     host->set_input_poll([this] { late_poll(); });
@@ -675,7 +675,10 @@ struct App {
         ImGui::TextWrapped("Cœur : %s", core.empty() ? "(introuvable)" : core.c_str());
         if (ImGui::Button("Choisir le cœur...")) open_dialog(3);
         ImGui::Separator();
-        if (ImGui::Checkbox("Carte Video CD (MPEG)", &settings.mpeg_card)) settings.save();
+        {
+          static const char* const cartes[] = {"Aucune", "NTSC (version 1)", "PAL MK-80310 (version 2)"};
+          if (ImGui::Combo("Carte Video CD (MPEG)", &settings.mpeg_card, cartes, 3)) settings.save();
+        }
         ImGui::TextDisabled("Pris en compte au prochain lancement d'un disque.");
         ImGui::TextWrapped("ROM de la carte (lecteur Video CD intégré, facultative) : %s",
                            settings.mpeg_rom_path.empty() ? "(aucune)" : settings.mpeg_rom_path.c_str());

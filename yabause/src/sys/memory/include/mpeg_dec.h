@@ -60,6 +60,7 @@ void MpegDecVideoFin(void);                      /* plus de données : rendre le
 int  MpegDecVideoDecode(MpegImage *img, MpegDecEvt *evt);
 int  MpegDecVideoTaille(int *largeur, int *hauteur, int *code_cadence);
 int  MpegDecVideoFinVue(void);                   /* un code de fin de séquence a été reçu */
+int  MpegDecVideoErreurs(void);                  /* fautes vues dans le flux depuis l'appel précédent */
 
 /* ---- son ---- */
 void MpegDecSonRaz(void);
@@ -68,6 +69,8 @@ u32  MpegDecSonEnAttente(void);
 /* Rend jusqu'à n échantillons stéréo (s16 entrelacés) ; retourne le nombre rendu. */
 u32  MpegDecSonEchantillons(s16 *dst, u32 n);
 int  MpegDecSonFrequence(void);
+int  MpegDecSonErreurs(void);                    /* trames sans synchronisation depuis l'appel précédent */
+int  MpegDecSonIllegal(void);                    /* couche, débit ou fréquence de la dernière trame invalide */
 
 /* Images de travail : quatre bancs comme la carte */
 MpegImage *MpegDecBanc(int i);

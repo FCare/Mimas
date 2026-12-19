@@ -123,7 +123,10 @@ static INLINE void doMPEGReport(u8 status)
 
 //////////////////////////////////////////////////////////////////////////////
 
+static int cs2_muet;   /* réglage exécuté en différé (tâches 4 et 5) : sa réponse est jetée */
+static void cs2_reglages_raz(void);
 static INLINE void Cs2SetIRQ(u32 irq){
+  if (cs2_muet) return;
   Cs2Area->reg.HIRQ |= irq;
   if (Cs2Area->reg.HIRQ & Cs2Area->reg.HIRQMASK){
     ScuSendExternalInterrupt00();
@@ -596,13 +599,17 @@ int Cs2Init(int coreid, const char *cdpath, const char *mpegpath) {
    Cs2Area->mpegpath = mpegpath;
    Cs2Area->cdi=NULL;
 
-   // Carte MPEG : branchée par l'option du cœur (yabsys.mpeg_carte) ou KRONOS_MPEG_CARTE=1 ;
-   // ROM facultative (lecteur Video CD), par mpegpath ou KRONOS_MPEG_ROM.
+   // Carte MPEG : branchée par l'option du cœur (yabsys.mpeg_carte : 1 carte NTSC, version 1 ;
+   // 2 MK-80310 PAL, version 2) ou KRONOS_MPEG_CARTE=1 (ou 2) ; KRONOS_MPEG_VERSION=1 ou 2 choisit la
+   // version d'une carte branchée. ROM facultative (lecteur Video CD), par mpegpath ou KRONOS_MPEG_ROM.
    {
       const char *e = getenv("KRONOS_MPEG_CARTE");
       const char *r = getenv("KRONOS_MPEG_ROM");
-      int presente = yabsys.mpeg_carte || (e && *e && *e != '0');
-      MpegCarteInit(presente, (r && *r) ? r : mpegpath);
+      const char *v = getenv("KRONOS_MPEG_VERSION");
+      int version = yabsys.mpeg_carte;
+      if (!version && e && *e && *e != '0') version = atoi(e) == 2 ? 2 : 1;
+      if (version && v && (atoi(v) == 1 || atoi(v) == 2)) version = atoi(v);
+      MpegCarteInit(version, (r && *r) ? r : mpegpath);
    }
 
    if ((ret = Cs2ChangeCDCore(coreid, cdpath)) != 0)
@@ -699,6 +706,7 @@ void Cs2DeInit(void) {
 void Cs2Reset(void) {
   u32 i, i2;
 
+  cs2_reglages_raz();
 
   resetSyncVideo();
   switch (Cs2Area->cdi->GetStatus())
@@ -1108,10 +1116,115 @@ static void Cs2Exec_unit(u32 timing) {
 
 }
 
+/* Réglages du tampon de secteurs exécutés par les tâches du firmware (RE sector-buffer.md,
+   « Settings » et « Task 4 » ; host-commands.md, « Commands 30, 31 and 32 » et « Buffer commands »).
+   40H, 42H, 44H, 46H, 48H, 52H et 55H passent la demande à la tâche 4 et répondent tout de suite
+   (réponse en cache) ; la tâche 4 l'exécute plus tard, sous le verrou du tampon, puis lève ESEL. Une
+   demande que la tâche n'a pas encore prise fait répondre WAIT à la suivante, qui n'est pas exécutée.
+   30H passe la sienne à la tâche 5 (sans contrôle de demande en attente), qui relie le lecteur au
+   filtre et lève ESEL. Relevés sur console (19 décembre, docs/modernisation/MPEG_LOGICIELS.md) : sans
+   attente d'ESEL, 43H/45H relus à l'ancienne valeur, réglages suivants perdus, et un 48H (bit 5)
+   exécuté après 30H débranche le lecteur (31H = FFH).
+   PROVISOIRE : délais de prise des tâches 4 et 5 non mesurés (50 µs et 20 µs : plus qu'un aller et
+   retour de commande du SH-2, ce que montrent les relevés). */
+#define CS2_TACHE4_US 50
+#define CS2_TACHE5_US 20
+typedef struct { u8 cmd; u16 cr[4]; s32 reste; } cs2_reglage_t;
+static cs2_reglage_t cs2_tache4, cs2_tache5;
+static int cdlog;   /* défini plus bas (KRONOS_CD_LOG) */
+
+static void cs2_reglage_execute(cs2_reglage_t *t) {
+  const u16 sauve[4] = { Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4 };
+  const u8 cmd = t->cmd;
+  Cs2Area->reg.CR1 = t->cr[0]; Cs2Area->reg.CR2 = t->cr[1]; Cs2Area->reg.CR3 = t->cr[2]; Cs2Area->reg.CR4 = t->cr[3];
+  t->cmd = 0;
+  cs2_muet = 1;
+  switch (cmd) {
+    case 0x30: Cs2SetCDDeviceConnection(); break;
+    case 0x40: Cs2SetFilterRange(); break;
+    case 0x42: Cs2SetFilterSubheaderConditions(); break;
+    case 0x44: Cs2SetFilterMode(); break;
+    case 0x46: Cs2SetFilterConnection(); break;
+    case 0x48: Cs2ResetSelector(); break;
+    case 0x52: Cs2CalculateActualSize(); break;
+    case 0x55: Cs2ExecFadSearch(); break;
+    default: break;
+  }
+  cs2_muet = 0;
+  Cs2Area->reg.CR1 = sauve[0]; Cs2Area->reg.CR2 = sauve[1]; Cs2Area->reg.CR3 = sauve[2]; Cs2Area->reg.CR4 = sauve[3];
+  if (cdlog > 0) fprintf(stderr, "[cd] image %u ligne %d réglage %02x exécuté, ESEL\n", yabsys.frame_count, yabsys.LineCount, cmd);
+  Cs2SetIRQ(CDB_HIRQ_ESEL);
+}
+
+/* Un pas d'une microseconde : la tâche dont le délai finit d'abord passe d'abord. */
+static void cs2_reglages_pas(void) {
+  cs2_reglage_t *t[2];
+  int k;
+  if (cs2_tache4.cmd) cs2_tache4.reste--;
+  if (cs2_tache5.cmd) cs2_tache5.reste--;
+  t[0] = &cs2_tache5; t[1] = &cs2_tache4;
+  if (cs2_tache4.cmd && cs2_tache5.cmd && cs2_tache4.reste < cs2_tache5.reste) { t[0] = &cs2_tache4; t[1] = &cs2_tache5; }
+  for (k = 0; k < 2; k++) if (t[k]->cmd && t[k]->reste <= 0) cs2_reglage_execute(t[k]);
+}
+
+/* Contrôles faits par le gestionnaire avant de passer la demande (rejet, réponse FFH) */
+static int cs2_reglage_rejete(u8 cmd) {
+  const u16 cr1 = Cs2Area->reg.CR1, cr2 = Cs2Area->reg.CR2, cr3 = Cs2Area->reg.CR3;
+  const u8 f = cr3 >> 8;
+  switch (cmd) {
+    case 0x30: return f != 0xFF && f >= MAX_SELECTORS;
+    case 0x40: case 0x42: case 0x44: case 0x52: return f >= MAX_SELECTORS;
+    case 0x46: {
+      const u8 vrai = cr2 >> 8, faux = cr2 & 0xFF;
+      return f >= MAX_SELECTORS || ((cr1 & 1) && vrai >= MAX_SELECTORS && vrai != 0xFF) ||
+             ((cr1 & 2) && faux >= MAX_SELECTORS && faux != 0xFF);
+    }
+    case 0x48: return (cr1 & 0xFF) == 0 && f >= MAX_SELECTORS;
+    case 0x55: {
+      /* PROVISOIRE : contrôles de 55H laissés au gestionnaire (partition vide, position hors partition) */
+      const partition_struct *p;
+      if (f >= MAX_SELECTORS) return 1;
+      p = Cs2Area->partition + f;
+      return p->numblocks == 0 || (cr2 != 0xFFFF && cr2 >= p->numblocks);
+    }
+    default: return 0;
+  }
+}
+
+/* Commande de réglage reçue : rejet, WAIT si la tâche 4 n'a pas pris la demande précédente, sinon
+   réponse en cache et demande confiée à la tâche. */
+static void cs2_reglage_recu(u8 cmd) {
+  cs2_reglage_t *t = cmd == 0x30 ? &cs2_tache5 : &cs2_tache4;
+  if (cs2_reglage_rejete(cmd)) {
+    doCDReport(CDB_STAT_REJECT);
+    Cs2SetIRQ(CDB_HIRQ_CMOK);
+    return;
+  }
+  if (cmd != 0x30 && t->cmd) {
+    if (cdlog > 0) fprintf(stderr, "[cd]   réglage %02x en attente de la tâche 4 : WAIT, non exécuté\n", t->cmd);
+    doCDReport(CDB_STAT_WAIT | Cs2Area->status);
+    Cs2SetIRQ(CDB_HIRQ_CMOK);
+    return;
+  }
+  /* 30H : une demande de la tâche 5 pas encore prise est remplacée (PROVISOIRE) */
+  t->cmd = cmd;
+  t->cr[0] = Cs2Area->reg.CR1; t->cr[1] = Cs2Area->reg.CR2; t->cr[2] = Cs2Area->reg.CR3; t->cr[3] = Cs2Area->reg.CR4;
+  t->reste = cmd == 0x30 ? CS2_TACHE5_US : CS2_TACHE4_US;
+  doCDReport(Cs2Area->status);
+  Cs2SetIRQ(CDB_HIRQ_CMOK);
+}
+
+static void cs2_reglages_raz(void) {
+  memset(&cs2_tache4, 0, sizeof(cs2_tache4));
+  memset(&cs2_tache5, 0, sizeof(cs2_tache5));
+  cs2_muet = 0;
+}
+
 void Cs2Exec(u32 timing) {
   int cycles = 0;
   for (int i = 0; i<timing; i++) {
     cycles++;
+    if (cs2_tache4.cmd | cs2_tache5.cmd) cs2_reglages_pas();
     if (Cs2Exec_CMD_unit(1) == 1) {
       Cs2Exec_unit(cycles);
       cycles = 0;
@@ -1271,7 +1384,7 @@ static void Cs2ExecuteCorps(void) {
       break;
     case 0x30:
       CDLOG("cs2\t: Command: setCDDeviceConnection %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2SetCDDeviceConnection();
+      cs2_reglage_recu(0x30);   /* tâche 5 */
       break;
     case 0x31:
       CDLOG("cs2\t: Command: Get CD Device Connection\n");
@@ -1285,7 +1398,7 @@ static void Cs2ExecuteCorps(void) {
       break;
     case 0x40:
       CDLOG("cs2\t: Command: setFilterRange %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2SetFilterRange();
+      cs2_reglage_recu(0x40);   /* tâche 4 */
       break;
     case 0x41:
       CDLOG("cs2\t: Command: Get Filter Range\n");
@@ -1294,7 +1407,7 @@ static void Cs2ExecuteCorps(void) {
       break;
     case 0x42:
       CDLOG("cs2\t: Command: setFilterSubheaderConditions %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2SetFilterSubheaderConditions();
+      cs2_reglage_recu(0x42);   /* tâche 4 */
       break;
     case 0x43:
       CDLOG("cs2\t: Command: getFilterSubheaderConditions\n");
@@ -1303,7 +1416,7 @@ static void Cs2ExecuteCorps(void) {
       break;
     case 0x44:
       CDLOG("cs2\t: Command: setFilterMode %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2SetFilterMode();
+      cs2_reglage_recu(0x44);   /* tâche 4 */
       break;
     case 0x45:
       CDLOG("cs2\t: Command: getFilterMode\n");
@@ -1312,7 +1425,7 @@ static void Cs2ExecuteCorps(void) {
       break;
     case 0x46:
       CDLOG("cs2\t: Command: setFilterConnection %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2SetFilterConnection();
+      cs2_reglage_recu(0x46);   /* tâche 4 */
       break;
     case 0x47:
        CDLOG("cs2\t: Command: getFilterConnection %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
@@ -1321,7 +1434,7 @@ static void Cs2ExecuteCorps(void) {
        break;
     case 0x48:
       CDLOG("cs2\t: Command: resetSelector %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2ResetSelector();
+      cs2_reglage_recu(0x48);   /* tâche 4 */
       CDLOG("cs2\t: ret: %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
       break;
     case 0x50:
@@ -1336,7 +1449,7 @@ static void Cs2ExecuteCorps(void) {
       break;
     case 0x52:
       CDLOG("cs2\t: Command: calculateActualSize %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2CalculateActualSize();
+      cs2_reglage_recu(0x52);   /* tâche 4 */
       break;
     case 0x53:
       CDLOG("cs2\t: Command: getActualSize\n");
@@ -1350,7 +1463,7 @@ static void Cs2ExecuteCorps(void) {
       break;
     case 0x55:
       CDLOG("cs2\t: Command: Exec FAD Search %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
-      Cs2ExecFadSearch();
+      cs2_reglage_recu(0x55);   /* tâche 4 */
       break;
     case 0x56:
       CDLOG("cs2\t: Command: Get FAD Search Results %04x %04x %04x %04x %04x\n", Cs2Area->reg.HIRQ, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4);
@@ -2211,7 +2324,7 @@ void Cs2GetFilterSubheaderConditions(void) {
   Cs2Area->reg.CR2 = (Cs2Area->filter[gfscfilternum].smmask << 8) | Cs2Area->filter[gfscfilternum].cimask;
   Cs2Area->reg.CR3 = (gfscfilternum << 8) | Cs2Area->filter[gfscfilternum].fid;   // numéro du filtre en haut (Mednafen)
   Cs2Area->reg.CR4 = (Cs2Area->filter[gfscfilternum].smval << 8) | Cs2Area->filter[gfscfilternum].cival;
-  Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_ESEL);
+  Cs2SetIRQ(CDB_HIRQ_CMOK);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2251,7 +2364,7 @@ void Cs2GetFilterMode(void) {
   Cs2Area->reg.CR2 = 0;
   Cs2Area->reg.CR3 = gfmfilternum << 8;   // num�ro du filtre en haut (Mednafen)
   Cs2Area->reg.CR4 = 0;
-  Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_ESEL);
+  Cs2SetIRQ(CDB_HIRQ_CMOK);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2388,6 +2501,15 @@ void Cs2ResetSelector(void) {
   if (Cs2Area->reg.CR1 & 0x8)
   {
      // reset partition output connectors
+  }
+
+  if (Cs2Area->reg.CR1 & 0x20)
+  {
+     /* sources des filtres effacées : le lecteur (CD device 0) n'est plus relié au filtre choisi par
+        30H (RE sector-buffer.md, « Settings ») ; 31H rend alors FFH. Exécuté par la tâche 4 après un
+        30H plus rapide, c'est ce qui débranchait le lecteur sur console (relevés du 17 décembre). */
+     Cs2Area->outconcddev = NULL;
+     Cs2Area->outconcddevnum = 0xFF;
   }
 
   if (Cs2Area->reg.CR1 & 0x4)
@@ -4461,6 +4583,12 @@ void Cs2StateSync(StateIO *io) {
    if (io->version >= 2) {   /* recherche en cours (section CS2 version 2) */
       STS32(io, cs2_recherche_pause); ST32(io, cs2_recherche_reste);
    }
+   if (io->version >= 3) {   /* réglages confiés aux tâches 4 et 5, pas encore exécutés (version 3) */
+      cs2_reglage_t *t[2] = { &cs2_tache4, &cs2_tache5 };
+      for (i = 0; i < 2; i++) {
+         ST8(io, t[i]->cmd); STA16(io, t[i]->cr, 4); STS32(io, t[i]->reste);
+      }
+   } else if (io->loading) cs2_reglages_raz();
 }
 
 u32 Cs2GetMasterStackAdress(){ if (cdip) return cdip->msh2stack; else return 0x6002000; }

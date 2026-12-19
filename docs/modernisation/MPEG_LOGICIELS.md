@@ -333,6 +333,25 @@ matrice de quantification non intra chargée / non, f_code 4 fixe / 1 à 3, PTS 
 
 ## À corriger dans Kronos (pour que l'émulation montre ce que montre la console)
 
+**Fait le 19 décembre (branche `mpeg-console`)**, sauf DASEL (point 4). Résumé de ce qui a été
+émulé, et où :
+
+| # | Kronos | Où |
+|---|---|---|
+| 1 | Option `kronos_mpeg_card` : `enabled` (NTSC, version 1) ou `mk80310` (version 2) ; contrôle du balayage de 94H toujours actif | `mpeg_carte.c` (`cmd_94`), `libretro.c`, interface (Réglages) |
+| 2 | 40H, 42H, 44H, 46H, 48H, 52H, 55H : réponse tout de suite, exécution 50 µs plus tard par la « tâche 4 », ESEL à la fin ; WAIT (non exécuté) si une demande attend ; 30H par la « tâche 5 » (20 µs) ; 48H bit 5 débranche le lecteur ; 43H/45H ne lèvent plus ESEL | `cs2.c` (`cs2_reglage_recu`), banc matériel « CD RE SECTOR-BUFFER TASK 4 » |
+| 3 | NBG1 autre que 32 768 couleurs : le mot RVB 555 de la carte est lu comme un point en palette (bruit coloré) | `vk_nbg.c` (`exbg`), `vdp2_oracle.c` |
+| 4 | DASEL : **pas fait** (la zone hors affichage réglé n'est pas rendue par Kronos) | — |
+| 5 | VDERR (fautes de syntaxe du flux vidéo, trois octets nuls ou plus qui ne précèdent pas un code de départ), ADERR (trame son sans synchronisation, trames reprises à leur place), audio illégal, ASERR (paquet qui n'est pas du son, secteur son sans pack), un seul paquet par secteur, reprise dès la partition vide avec l'image en pause (0106H), seuil STD + 16 Ko avec une taille 0 sans P-STD, vidéo par mots de 16 bits | `mpeg_carte.c`, `mpeg_dec.c` |
+| 6 | 90H : bit « image affichée », champ seulement en balayage entrelacé | `mpeg_carte.c` (`MpegCarteIntervalle`) |
+| 7 | A5H en résolution normale : CR3 = largeur × 2, deux mots par point | `mpeg_carte.c` (`cmd_a5`) |
+
+Disque témoin `temoin-croco-pal` dans Kronos (carte MK-80310, BIOS multinorm, `KRONOS_REGION=12`) :
+90H = 0344 077B 03C1 0103, 91H cumulé 2D0B1D (VDERR et ASERR viennent de secteurs nuls marqués vidéo ou
+son), aucune reprise : comme la console (3D0B1D ; il manque ADERR, cause non trouvée). L'octet d'état
+du bloc CD vaut 03H comme sur console ; avec `effets-pal` Kronos rend encore 04H (tampon du bloc CD
+plein : Kronos se met alors en SEEK), écart non étudié.
+
 Constat : la démo marchait dans Kronos à chaque étape où la console échouait. Ce qu'il faut émuler, du
 plus simple au plus long :
 

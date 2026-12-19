@@ -32,7 +32,10 @@ for region in ntsc pal; do
   ips=30; [ $region = pal ] && ips=25
   images=$(( (duree + 44) * ips * 2 ))   # vidéo, puis les copies de la carte (6 à 8)
   rm -rf "$d/v" && mkdir -p "$d/v"
-  KRONOS_RTC=915148800 KRONOS_MPEG_CARTE=1 KRONOS_WAV="$d/son.wav" "${VERROU[@]}" "$depot/build/frontend/kronos-run" \
+  # carte NTSC (version 1) pour le disque NTSC, MK-80310 (version 2) pour le PAL : chacune rejette le
+  # balayage de l'autre (94H)
+  carte=1; [ $region = pal ] && carte=2
+  KRONOS_RTC=915148800 KRONOS_MPEG_CARTE=$carte KRONOS_WAV="$d/son.wav" "${VERROU[@]}" "$depot/build/frontend/kronos-run" \
     --core "$depot/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" --disc "$d/$nom.cue" \
     --frames "$images" --screenshot "$d/v/i" --screenshot-every 2 --son > "$d/run.log" 2>&1 || true
   mkdir -p "$d/seq" && rm -f "$d"/seq/*.ppm
