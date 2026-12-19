@@ -491,11 +491,19 @@ static void photo(int k, const u8 *py, const u8 *pcr, const u8 *pcb) {
     }
 }
 // A7H : le banc entier lu dans les partitions 13 à 15, puis repris par le processeur
+// Secteurs reçus par plan au dernier A7H (relevé affiché en partie 6). On lit ce que la partition contient
+// vraiment (51H) : demander à 63H plus de secteurs qu'il n'y en a le fait rejeter, et le plan reste à zéro
+// (console, 19 décembre : Cr entièrement à 00 après A7H d'une image décodée).
+static u16 recus[3];
+static u16 nb_secteurs(u8 part) { commande(0x5100, 0, (u16)(part << 8), 0); return r[3]; }
 static void lit_banc(int banc, u8 *py, u8 *pcr, u8 *pcb) {
+  u16 n;
   commande(0xA600, (u16)banc, 0, 0);
   commande(0xA601, (u16)banc, IW, IH);
   attend_mped(0xA70D, 0x0E0F, (u16)(banc << 8), 0);
-  prend(13, NY, py); prend(14, NC, pcr); prend(15, NC, pcb);
+  n = nb_secteurs(13); recus[0] = n; prend(13, n > NY ? NY : n, py);
+  n = nb_secteurs(14); recus[1] = n; prend(14, n > NC ? NC : n, pcr);
+  n = nb_secteurs(15); recus[2] = n; prend(15, n > NC ? NC : n, pcb);
 }
 // sprite déformé de la photo k, centre (cx, cy), demi-taille (w, h), penché de a
 static void montre(int k, int cx, int cy, int w, int h, int a) {
@@ -539,6 +547,7 @@ static void copies(void) {
   ecrit(1, 7, 3, "CRL80                                   "); for (i = 0; i < 8; i++) ecrit_hex(7 + i * 3, 7, 3, BUF_CR[80 * PW + i * 22], 2);
   ecrit(1, 8, 3, "CB0                                     "); for (i = 0; i < 8; i++) ecrit_hex(5 + i * 3, 8, 3, BUF_CB[i * 22], 2);
   ecrit(1, 9, 3, "CBL80                                   "); for (i = 0; i < 8; i++) ecrit_hex(7 + i * 3, 9, 3, BUF_CB[80 * PW + i * 22], 2);
+  ecrit(1, 10, 3, "SECTEURS Y CR CB                        "); for (i = 0; i < 3; i++) ecrit_hex(18 + i * 3, 10, 3, recus[i], 2);
   for (t = 0; t < 6 * ips; t++) {
     attente_vblank();
     fond(t);
