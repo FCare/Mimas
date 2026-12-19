@@ -322,9 +322,10 @@ static void reglage(u16 c1, u16 c2, u16 c3, u16 c4) {
 // secteurs des partitions 0 et 1 après 20 images, statut de 9AH, état de la carte (90H) après 10 images.
 static u16 diag[8];
 
-// EXTEN bit 1 (EXSYEN, synchronisation externe) : le lecteur Video CD de la MK-80310 l'allume avec
-// l'écran externe (EXTEN = 0003H, écran 640 x 512 entrelacé) ; les jeux NTSC (Lunar) se contentent
-// d'EXBGEN (0001H). Allumé en PAL, comme ce lecteur, sauf si compilé avec -DEXSYNC_PAL=0.
+// EXTEN bit 1 (DASEL, manuel VDP2 2.5 : écran externe dans toute la zone d'affichage standard, pas
+// seulement dans la zone réglée) : le lecteur Video CD de la MK-80310 met EXTEN = 0003H ; les jeux
+// NTSC (Lunar) se contentent d'EXBGEN (0001H). Posé en PAL comme ce lecteur, sauf avec -DEXSYNC_PAL=0
+// (nom historique : ce n'est pas EXSYEN, qui est le bit 8).
 #ifndef EXSYNC_PAL
 #define EXSYNC_PAL 1
 #endif
