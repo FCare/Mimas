@@ -189,6 +189,17 @@ static struct {
 #define MSP_NB 256
 static u8 memoire[MSP_NB * 2048];
 
+/* Ajouts de la section MPEG version 3 (relevés sur console du 19 décembre 2026,
+   docs/modernisation/MPEG_LOGICIELS.md, « À corriger dans Kronos ») ; à part de C pour que les
+   sauvegardes plus anciennes se relisent. */
+static struct {
+   u8  balayage;                 /* dernier balayage accepté par 94H (bit 0 : non entrelacé, bit 1 : PAL) */
+   u8  erreur_video;             /* erreur du décodeur vue : VDERR et bit 7 de l'état vidéo à l'intervalle */
+   u8  erreur_son;               /* erreur du décodeur du son (capture A) : ADERR, bit 5 de l'état audio */
+   u8  bit_affiche;              /* état matériel « image affichée » (bit 1 de l'état vidéo) */
+} N;
+
+static u8 version_branchee;      /* version du code SH-1 de la carte branchée : 1 NTSC, 2 MK-80310 */
 static u8 *rom;                  /* ROM de la carte (512 Ko), facultative */
 static u8 *rom_kronos(void);     /* ROM du lecteur Video CD de Kronos (sans ROM fournie) */
 static MpegSortie sortie;
@@ -354,6 +365,11 @@ static void analyse_secteur(int partie, int suivant, block_struct *b, int envoie
       (RE task-9.md « The video » : « Data without a pack ... starts the stream at once » ;
       task-8.md « Video data » : mode 1 et forme 1, 2048 octets, forme 2, 2324). Vatlva. */
    if ((c->couche & 0x01) || len < 4 || !(d[0] == 0 && d[1] == 0 && d[2] == 1 && d[3] == 0xBA)) {
+      /* son de la couche système : seulement un paquet après un en-tête de pack (RE task-8.md, « Audio
+         data ») ; un secteur sans pack n'est pas du son (ASERR) et il est sauté. La vidéo, elle, part
+         entière (« Video data » : forme 2, 2324 octets). Disque témoin « Crocodile Dundee II » :
+         secteurs nuls marqués son ou vidéo ; ASERR et VDERR sur console. */
+      if (partie == P_SON && !(c->couche & 0x01)) { a->autre = 1; return; }
       a->trouve = 1;
       a->sans_pack = 1;
       if (len >= 4 && d[0] == 0 && d[1] == 0 && d[2] == 1 && d[3] == 0xB9) a->fin = 1;
@@ -362,6 +378,12 @@ static void analyse_secteur(int partie, int suivant, block_struct *b, int envoie
       }
       return;
    }
+   /* Couche système (RE task-8.md, « Video data » et « Audio data ») : après l'en-tête de pack, un
+      seul paquet est lu. Un en-tête de système à sa place fait sauter le secteur ; un paquet qui
+      n'est pas de la partie (autre type, autre flux, bourrage) est une erreur de données (VSERR,
+      ASERR) et le secteur est sauté ; seules les données du paquet partent, ce qui le suit dans le
+      secteur (bourrage, code de fin) reste. Relevés console du 19 décembre : ASERR avec un vrai
+      flux de Video CD. */
    while (i + 4 <= len) {
       u8 code;
       u32 l;
@@ -373,33 +395,39 @@ static void analyse_secteur(int partie, int suivant, block_struct *b, int envoie
          else i += 12;
          continue;
       }
+      if (code == 0xBB) break;                    /* en-tête de système : secteur sauté */
       if (i + 6 > len) break;
       l = ((u32)d[i + 4] << 8) | d[i + 5];
-      if (code >= 0xC0 && code <= 0xEF) {
+      if (code >= 0xC0 && code <= 0xEF && paquet_pour(partie, suivant, code, b->cn)) {
          u32 fin_paquet = i + 6 + l;
          int a_pts = 0, h;
          u64 pts = 0;
          u32 std = 0;
          if (fin_paquet > len) fin_paquet = len;
-         if (paquet_pour(partie, suivant, code, b->cn)) {
-            h = entete_paquet(d + i + 6, (int)(fin_paquet - i - 6), &a_pts, &pts, &std);
-            if (h >= 0) {
-               if (!a->trouve && a_pts) { a->a_pts = 1; a->pts = pts; }
-               if (!a->trouve && std) a->std = std;
-               a->trouve = 1;
-               if (envoie && (!depuis_pts || a_pts || a->trouve > 1)) {
-                  const u8 *pl = d + i + 6 + h;
-                  u32 n = fin_paquet - (i + 6 + h);
-                  if (partie == P_VID) MpegDecVideoPousse(pl, n); else MpegDecSonPousse(pl, n);
-                  if (partie == P_SON && a_pts) C.pts_a = (pts - 783) & 0x1FFFFFFFFull;
-               }
-               a->trouve++;
+         h = entete_paquet(d + i + 6, (int)(fin_paquet - i - 6), &a_pts, &pts, &std);
+         if (h >= 0) {
+            if (a_pts) { a->a_pts = 1; a->pts = pts; }
+            if (std) a->std = std;
+            a->trouve = 1;
+            if (envoie && (!depuis_pts || a_pts)) {
+               const u8 *pl = d + i + 6 + h;
+               u32 n = fin_paquet - (i + 6 + h);
+               if (partie == P_VID) {
+                  /* La vidéo part par mots de 16 bits (DMA, RE bugs-and-oddities.md, entrée 51) : depuis
+                     le début des données arrondi au pair dans le secteur (un début impair envoie l'octet
+                     d'avant), et une longueur impaire laisse le dernier octet. Validé sur console le 19
+                     décembre : charges paires (2296, 2304 + 1 octet FFH) jouées ; charge impaire de
+                     ffmpeg (2305) décalée d'un octet, VDERR et reprise. */
+                  if ((pl - b->data) & 1) pl--;
+                  n &= ~1u;
+                  MpegDecVideoPousse(pl, n);
+               } else MpegDecSonPousse(pl, n);
+               if (partie == P_SON && a_pts) C.pts_a = (pts - 783) & 0x1FFFFFFFFull;
             }
-         } else if ((partie == P_VID && code >= 0xE0) || (partie == P_SON && code < 0xE0)) {
-            /* même type, autre flux : ignoré */
-         } else a->autre = 1;
-      }
+         } else a->autre = 1;                     /* en-tête de paquet mauvais */
+      } else a->autre = 1;
       i += 6 + l;
+      break;                                      /* un seul paquet par secteur */
    }
    /* code de fin dans le dernier mot long des données d'un secteur du système */
    if (len >= 4 && d[len - 4] == 0 && d[len - 3] == 0 && d[len - 2] == 1 && d[len - 1] == 0xB9) a->fin = 1;
@@ -428,7 +456,12 @@ static void prepare(int partie, int suivant) {
          if (!suivant) {
             if (partie == P_VID) {
                if (a.a_pts) { C.pts_v1 = a.pts; C.pts_v_vu = 1; }
-               C.tampon_std = a.std ? (a.std + 2047) / 2048 : (a.sans_pack ? 28 : C.tampon_std);
+               /* taille du tampon STD du flux en secteurs, 28 sans pack (RE task-9.md, « The
+                  video ») ; un flux système sans taille P-STD dans son premier paquet (multiplexage de
+                  ffmpeg) n'en donne aucune : le transfert automatique part alors sur 16 Ko seulement
+                  (guide Sega, MPEG part : « taille du tampon STD + 16 Ko »), et la console reste en
+                  reprise (relevés du 19 décembre). PROVISOIRE : valeur gardée par la carte sans P-STD. */
+               C.tampon_std = a.std ? (a.std + 2047) / 2048 : (a.sans_pack ? 28 : 0);
             } else if (a.a_pts) C.pts_a = (a.pts - 783) & 0x1FFFFFFFFull;
             C.etat[partie] = E_PREP2;
             C.prepare[partie] |= 1;
@@ -465,9 +498,12 @@ static void alimente(int partie) {
       u32 attente = partie == P_VID ? MpegDecVideoEnAttente() : MpegDecSonEnAttente();
       if (attente >= cap) break;
       if (!pt || C.pos[partie] >= pt->numblocks) {
-         /* plus de secteur : tampon de partition vide, reprise (état 6) */
+         /* plus de secteur à la position quand le décodeur en demande : tampon de partition vide,
+            reprise (état 6), sans attendre que le décodeur ait vidé ce qu'il a reçu (RE task-8.md,
+            « Sector feeds »). Avant : seulement sous 2 Ko d'avance, et la console restait en
+            reprise là où Kronos continuait (relevés du 19 décembre). */
          if (partie == P_VID) C.stat_v |= SV_VIDE; else C.stat_a |= SA_VIDE;
-         if (C.etat[partie] == E_TRNS && attente < 2048) {
+         if (C.etat[partie] == E_TRNS) {
             C.etat_ancien[partie] = C.etat[partie];
             C.etat[partie] = E_RCV;
             LOG("%s : partition vide, reprise\n", partie ? "vidéo" : "son");
@@ -697,6 +733,18 @@ static void dump_image(void) {
    fclose(f);
 }
 
+/* Erreurs des décodeurs (RE extensions.md, « Capture A » et « Capture B » ; task-8.md, « Intervals »
+   et « Decode errors ») : VDERR (bit 15 de l'état du décodeur vidéo), puis bit 7 de l'état vidéo à
+   l'intervalle ; ADERR et bit 5 de l'état audio pour le son. La reprise du décodeur (remise à zéro
+   du VLD, impulsion du bit de décodage) n'a pas d'effet ici : le décodeur cherche lui-même le code de
+   départ suivant. Relevés console du 19 décembre : VDERR, ADERR et ASERR aussi avec un vrai flux. */
+static void erreurs_decodeur(void) {
+   if (MpegDecVideoErreurs()) { N.erreur_video = 1; drapeau(I_VDERR); }
+   if (MpegDecSonErreurs()) { N.erreur_son = 1; C.stat_a |= SA_ERR; drapeau(I_ADERR); }
+   if (MpegDecSonIllegal()) C.stat_a |= SA_ILG; else C.stat_a &= ~SA_ILG;
+   if (C.drapeaux & I_VDERR) C.stat_v |= SV_ERR;
+}
+
 void MpegCarteIntervalle(void) {
    int p;
    static u32 n_iv;
@@ -707,8 +755,16 @@ void MpegCarteIntervalle(void) {
           nb_secteurs(P_VID, 0), nb_secteurs(P_SON, 0), C.son_demarre, C.drapeaux, C.mode, C.controle, Cs2Area->status, Cs2Area->FAD);
    Cs2LeveIRQ(HIRQ_MPCM);
    if ((C.mode & (MO_VSYNC | MO_FILM)) == (MO_VSYNC | MO_FILM)) C.vcnt++;
+   /* Bits matériels de l'état vidéo, remplacés à chaque intervalle (RE extensions.md, « Capture B »).
+      Champ : il n'alterne qu'en balayage entrelacé (bit 0 du balayage clair) ; relevés sur console en
+      PAL non entrelacé (03H) : jamais posé. Image affichée (bit 1) : posé quand le décodeur montre
+      une image (relevés console 0103H à 0143H pendant la vidéo ; Kronos rendait 0101H). PROVISOIRE :
+      moment exact où le bit tombe. */
    C.champ ^= 1;
-   if (C.champ) C.stat_v |= SV_FIELD; else C.stat_v &= ~SV_FIELD;
+   if (C.champ && !(N.balayage & 1)) C.stat_v |= SV_FIELD; else C.stat_v &= ~SV_FIELD;
+   N.bit_affiche = C.affiche >= 0 && !(C.controle & 0x0002) && (C.mode & MO_VDP2);
+   if (N.bit_affiche) C.stat_v |= SV_DISP; else C.stat_v &= ~SV_DISP;
+   erreurs_decodeur();
 
    /* sortie du son : bits 6 et 7 de l'état audio = bits 10 et 11 du registre, inversés */
    C.stat_a = (u8)((C.stat_a & ~(SA_OUTL | SA_OUTR)) | ((C.mot884 & 0x0400) ? 0 : SA_OUTL) | ((C.mot884 & 0x0800) ? 0 : SA_OUTR));
@@ -750,9 +806,13 @@ void MpegCarteIntervalle(void) {
          }
          break;
       case E_RCV: {
-         int seuil = (C.jeu & J_AUTOV) ? (int)C.tampon_std : 1;
+         /* Reprise (RE extensions.md, « Recovery », entrée 41) : la carte reçoit le mot de mode sans les
+            bits 2 et 3 (pause) jusqu'à ce que la partition ait assez de secteurs, le tampon STD avec le
+            transfert automatique, un secteur sinon ; puis l'état d'avant revient. Relevé console en
+            reprise : état vidéo 0106H (prête, pause, image affichée ; décodage arrêté). */
+         int seuil = (C.jeu & J_AUTOV) && C.tampon_std > 1 ? (int)C.tampon_std : 1;   /* 0 secteur : reste */
+         C.stat_v = (u16)((C.stat_v & ~(SV_DEC | SV_UPDPIC | SV_FREEZE)) | SV_PAUSE);
          if (nb_secteurs(P_VID, 0) >= seuil) { C.etat[P_VID] = C.etat_ancien[P_VID]; C.stat_v &= ~SV_VIDE; }
-         video_intervalle();
          break;
       }
       default:
@@ -898,21 +958,15 @@ static void cmd_93(void) {
    LOG("93 : carte %s\n", on ? "en route" : "arrêtée");
 }
 
-/* KRONOS_MPEG_VERSION=1 ou 2 (outil d'étude, docs/modernisation/MPEG_LOGICIELS.md) : la carte
-   rend cette version à Get Hardware Info et 94H applique le contrôle du balayage du code SH-1 de
-   cette version (RE mpeg-firmware-revisions.md, « Video mode ») : version 1 (cartes NTSC) rejette
-   un balayage PAL (bit 1), version 2 (MK-80310, PAL) rejette un balayage NTSC. Sans la variable :
-   version 1 et aucun contrôle, comme avant. PROVISOIRE : ordre exact rejet / autres champs. */
-static int version_etude(void) {
-   static int v = -1;
-   if (v < 0) { const char *e = getenv("KRONOS_MPEG_VERSION"); v = e ? atoi(e) : 0; if (v != 1 && v != 2) v = 0; }
-   return v;
-}
-
 static void cmd_94(void) {
    u8 act = Cs2Area->reg.CR1 & 0xFF, tim = Cs2Area->reg.CR2 >> 8, out = Cs2Area->reg.CR2 & 0xFF, scan = Cs2Area->reg.CR3 >> 8;
-   if (version_etude() && !(scan & 0x80) && ((version_etude() == 1) == ((scan & 2) != 0))) {
-      LOG("94 : balayage %02x rejeté par le code de la carte version %d\n", scan, version_etude());
+   /* Contrôle du balayage par le code SH-1 de la carte (RE mpeg-firmware-revisions.md, « Video
+      mode ») : la version 1 (cartes NTSC) rejette un balayage PAL (bit 1 posé), la version 2
+      (MK-80310) un balayage NTSC (bit 1 clair) ; bit 7 posé : balayage inchangé. Relevé sur console
+      PAL le 19 décembre : la MK-80310 rejette 94H avec le balayage 01H. PROVISOIRE : ordre exact
+      rejet / autres champs. */
+   if (!(scan & 0x80) && ((C.version == 1) == ((scan & 2) != 0))) {
+      LOG("94 : balayage %02x rejeté par le code de la carte version %d\n", scan, C.version);
       rejet(); return;
    }
    if (!(act & 0x80)) {
@@ -927,7 +981,9 @@ static void cmd_94(void) {
    }
    if (!(tim & 0x80)) { if (tim == 0) C.mode |= MO_VSYNC; else C.mode &= ~MO_VSYNC; }
    if (!(out & 0x80)) { if (out == 0) C.mode |= MO_VDP2; else C.mode &= ~MO_VDP2; }
-   (void)scan;   /* balayage : PAL et entrelacé ; la cadence vient de la séquence */
+   /* balayage : bit 0 non entrelacé (sinon le champ alterne dans l'état vidéo), bit 1 PAL ; la cadence
+      vient de la séquence */
+   if (!(scan & 0x80)) N.balayage = scan;
    if ((C.mode & (MO_VSYNC | MO_FILM)) != (MO_VSYNC | MO_FILM)) C.jeu &= ~(J_SYNC0 | J_SYNC1 | J_SYNC);
    rapport_ok();
 }
@@ -1171,15 +1227,23 @@ static void cmd_a4(void) {
    rapport_ok();
 }
 
+/* Points de sortie par point d'image vers l'hôte : 2 en résolution normale (bit 3 du mot de contrôle),
+   1 en haute définition. Relevé sur console PAL (MK-80310, 19 décembre) : pour une fenêtre de 240 × 128
+   points, A5H annonce 01E0H en CR3 et F000H mots (480 × 128), et MPEGRGB rend deux mots par point (la
+   carte compte en points de l'écran, un point d'image en vaut deux en largeur). Avant : un mot par point,
+   CR3 = 0A00H. PROVISOIRE : CR4 (hauteur), contenu exact du second mot (ici le même point) et cas de la
+   haute définition non relevés. */
+static u32 rgb_pas(void) { return (C.controle & 0x0008) ? 2 : 1; }
+
 static void cmd_a5(void) {
-   u32 w = C.fen[3][0], h = C.fen[3][1];
+   u32 w = C.fen[3][0] * rgb_pas(), h = C.fen[3][1];
    if (C.mode & MO_VDP2) { rejet(); return; }
    C.rgb_pos = 0;
    C.rgb_nb = w * h;
    Cs2Area->reg.CR1 = (u16)((Cs2Area->status << 8) | ((C.rgb_nb >> 16) & 0xFF));
    Cs2Area->reg.CR2 = (u16)C.rgb_nb;
-   Cs2Area->reg.CR3 = 0x0A00;
-   Cs2Area->reg.CR4 = 0;
+   Cs2Area->reg.CR3 = (u16)w;
+   Cs2Area->reg.CR4 = (u16)h;
    Cs2LeveIRQ(HIRQ_CMOK);
 }
 
@@ -1411,8 +1475,9 @@ static void cmd_e0(void) {
    Cs2Area->reg.CR1 = (u16)((Cs2Area->status << 8) | 0xFF);
    Cs2Area->reg.CR2 = 0xFFFF; Cs2Area->reg.CR3 = 0xFFFF; Cs2Area->reg.CR4 = 0xFFFF;
    /* contrôles de la carte réussis, code de la carte chargé : version 1 (code version 1 des
-      cartes connues sauf MK-80310). PROVISOIRE : MPED immédiat (les contrôles prennent du temps). */
-   C.version = version_etude() ? (u8)version_etude() : 1;
+      cartes NTSC connues, version 2 de la MK-80310, selon la carte branchée). PROVISOIRE : MPED
+      immédiat (les contrôles prennent du temps). */
+   C.version = version_branchee;
    C.statut_ac = (u16)((C.statut_ac & 0xFF00) | 0x0002);
    Cs2LeveIRQ(HIRQ_CMOK | HIRQ_MPED);
    LOG("E0 : carte reconnue\n");
@@ -1517,11 +1582,11 @@ static u8 sat8(int v) { return (u8)(v < 0 ? 0 : v > 255 ? 255 : v); }
 
 u16 MpegCarteLitRGB(void) {
    const MpegImage *im;
-   u32 w = C.fen[3][0] ? C.fen[3][0] : 1, x, y;
+   u32 pas = rgb_pas(), w = (C.fen[3][0] ? C.fen[3][0] : 1) * pas, x, y;
    int Y, Cb, Cr, r, g, b;
    if (C.rgb_pos >= C.rgb_nb || C.affiche < 0) return 0;
    im = MpegDecBanc(C.affiche);
-   x = C.rgb_pos % w + C.fen[0][0];
+   x = (C.rgb_pos % w) / pas + C.fen[0][0];
    y = C.rgb_pos / w + C.fen[0][1];
    C.rgb_pos++;
    if ((int)x >= im->largeur || (int)y >= im->hauteur) return 0;
@@ -1591,6 +1656,7 @@ static u8 *rom_kronos(void) {
 void MpegCarteInit(int presente, const char *chemin_rom) {
    memset(&C, 0, sizeof(C));
    C.presente = (u8)(presente != 0);
+   version_branchee = presente == 2 ? 2 : 1;
    free(rom);
    rom = NULL;
    if (chemin_rom && *chemin_rom) {
@@ -1618,11 +1684,13 @@ void MpegCarteReset(void) {
    etat_initial();
    C.active = 0;
    C.version = 0;
+   memset(&N, 0, sizeof(N));
+   N.balayage = version_branchee == 2 ? 0x03 : 0x01;   /* PROVISOIRE : balayage avant le premier 94H */
 }
 
 /* Section « MPEG » des sauvegardes d'état : la carte (structure entière, sans pointeur) puis les
    décodeurs ; depuis la version 2, le travail A7H-AAH en cours et le tampon de secteurs MPEG.
-   Carte absente : un octet. */
+   Depuis la version 3, l'état N (relevés sur console du 19 décembre). Carte absente : un octet. */
 void MpegCarteStateSync(struct StateIO *io) {
    u8 presente = C.presente;
    ST8(io, presente);
@@ -1643,4 +1711,10 @@ void MpegCarteStateSync(struct StateIO *io) {
       STBYTES(io, &T, sizeof(T));
       STBYTES(io, memoire, sizeof(memoire));
    } else if (io->loading) memset(&T, 0, sizeof(T));
+   if (io->version >= 3) {   /* balayage, erreurs des décodeurs, image affichée */
+      ST8(io, N.balayage); ST8(io, N.erreur_video); ST8(io, N.erreur_son); ST8(io, N.bit_affiche);
+   } else if (io->loading) {
+      memset(&N, 0, sizeof(N));
+      N.balayage = version_branchee == 2 ? 0x03 : 0x01;
+   }
 }

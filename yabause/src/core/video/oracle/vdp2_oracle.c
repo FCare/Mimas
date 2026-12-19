@@ -394,6 +394,17 @@ static void exbg_point(const Ln* ln, int x, Pt* p) {
   if (sccm == 1 || sccm == 2) p->cc = 0;
   p->pal = 0;
   p->col = (uint32_t)r | ((uint32_t)g << 8) | ((uint32_t)b << 16);
+  /* nombre de couleurs de NBG1 : comme le rendu Vulkan (vk_nbg.c, exbg), PROVISOIRE */
+  {
+    const unsigned nc = (R(0x28) >> 12) & 3;
+    if (nc != 3) {
+      const unsigned w = (unsigned)(r >> 3) | ((unsigned)(g >> 3) << 5) | ((unsigned)(b >> 3) << 10);
+      const unsigned v = w & (nc == 0 ? 0xF : (nc == 1 ? 0xFF : 0x7FF));
+      if (v == 0 && !((R(0x20) >> 9) & 1)) { p->on = 0; return; }
+      p->pal = 1;
+      p->col = (v + (((R(0xE4) >> 4) & 7) << 8)) & 0x7FF;
+    }
+  }
   p->prio = (int)prio;
   p->on = 1;
 }

@@ -31,7 +31,8 @@ struct Settings {
   std::string output_filter = "0";
   // Carte Video CD (MPEG) branchée (option du cœur kronos_mpeg_card, prise en compte au lancement
   // d'un disque) et ROM de la carte (lecteur Video CD intégré, facultative ; clés mpeg_card, mpeg_rom).
-  bool mpeg_card = false;
+  // 0 absente, 1 carte NTSC (version 1), 2 carte PAL MK-80310 (version 2, rejette le balayage NTSC).
+  int mpeg_card = 0;
   std::string mpeg_rom_path;
   // Cartouche du port d'extension (option du cœur kronos_addon_cartridge, prise en compte au
   // lancement d'un disque ; clé cartridge) : none, 1M_extended_ram, 4M_extended_ram,

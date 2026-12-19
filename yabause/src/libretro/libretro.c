@@ -941,7 +941,9 @@ void check_variables(void)
    var.key = "kronos_mpeg_card";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-      yabsys.mpeg_carte = strcmp(var.value, "enabled") == 0;
+      /* enabled : carte NTSC (code SH-1 version 1) ; mk80310 : carte PAL MK-80310 (version 2), qui
+         rejette un balayage NTSC (docs/modernisation/MPEG_LOGICIELS.md) */
+      yabsys.mpeg_carte = strcmp(var.value, "mk80310") == 0 ? 2 : strcmp(var.value, "enabled") == 0 ? 1 : 0;
 
    var.key = "kronos_skipframe";
    var.value = NULL;
@@ -1643,11 +1645,19 @@ bool retro_load_game_common()
    yinit.m68kcoretype            = M68KCORE_MOIRA;
    yinit.regionid                = REGION_AUTODETECT;
    yinit.languageid              = language_id;
-   /* ROM de la carte MPEG (lecteur Video CD intégré) : mpeg_card.bin dans le dossier système */
+   /* ROM de la carte MPEG (lecteur Video CD intégré) : mpeg_card.bin dans le dossier système ;
+      pour la MK-80310, mpeg_card_mk-80310.bin d'abord (lecteur PAL) */
    {
       static char mpeg_rom[PATH_MAX];
-      snprintf(mpeg_rom, sizeof(mpeg_rom), "%s%cmpeg_card.bin", g_system_dir, slash);
-      yinit.mpegpath = path_is_valid(mpeg_rom) ? mpeg_rom : NULL;
+      yinit.mpegpath = NULL;
+      if (yabsys.mpeg_carte == 2) {
+         snprintf(mpeg_rom, sizeof(mpeg_rom), "%s%cmpeg_card_mk-80310.bin", g_system_dir, slash);
+         if (path_is_valid(mpeg_rom)) yinit.mpegpath = mpeg_rom;
+      }
+      if (!yinit.mpegpath) {
+         snprintf(mpeg_rom, sizeof(mpeg_rom), "%s%cmpeg_card.bin", g_system_dir, slash);
+         yinit.mpegpath = path_is_valid(mpeg_rom) ? mpeg_rom : NULL;
+      }
    }
    yinit.vsyncon                 = 0;
    yinit.clocksync               = 0;

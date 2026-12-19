@@ -23,15 +23,38 @@ static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
 #define PISTE3 (PISTE2 + 8u)           // piste 3 : 150 secteurs audio (construire.sh)
 #define FIN_DISQUE (PISTE3 + 150u)
 
+#define ESEL   0x0040
 static u16 r[4];
 
-// Envoie une commande et attend CMOK ; rend 0 si le bloc CD ne répond pas
-static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
+// Envoie une commande et attend CMOK, sans rien d'autre ; rend 0 si le bloc CD ne répond pas
+static int envoie(u16 c1, u16 c2, u16 c3, u16 c4) {
   u32 i;
-  HIRQ = (u16)~(CMOK | DRDY);
+  HIRQ = (u16)~(CMOK | DRDY | ESEL);
   CR1 = c1; CR2 = c2; CR3 = c3; CR4 = c4;
   for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
   r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
+  return i < 4000000;
+}
+
+// Réglages du tampon de secteurs (30H, 40H-48H, 52H, 55H) : le firmware les passe à une tâche (4, ou 5
+// pour 30H) qui les exécute après la réponse et lève ESEL ; une demande pas encore prise fait répondre
+// WAIT à la suivante, qui n'est pas exécutée (RE sector-buffer.md, « Settings » et « Task 4 » ; relevés
+// de la carte MPEG sur console, docs/modernisation/MPEG_LOGICIELS.md). Comme la bibliothèque Sega (GFS),
+// on renvoie sur WAIT et on attend ESEL.
+static int est_reglage(u16 c1) {
+  const u16 c = c1 >> 8;
+  return c == 0x30 || c == 0x40 || c == 0x42 || c == 0x44 || c == 0x46 || c == 0x48 || c == 0x52 || c == 0x55;
+}
+
+// Envoie une commande et attend CMOK (et ESEL pour un réglage accepté) ; rend 0 si le bloc CD ne répond pas
+static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
+  u32 i, essais;
+  for (essais = 0; essais < 1000; essais++) {
+    if (!envoie(c1, c2, c3, c4)) return 0;
+    if (!est_reglage(c1) || (r[0] >> 8) == 0xFF) return 1;
+    if (!((r[0] >> 8) & 0x80)) break;
+  }
+  for (i = 0; i < 4000000; i++) if (HIRQ & ESEL) break;
   return i < 4000000;
 }
 
@@ -170,7 +193,7 @@ static void autres_commandes(void) {
 }
 
 void tests_cd(void) {
-  u32 i, toc[102];
+  u32 i, k, toc[102];
   bm_section("BLOC CD");
   bm_ref("CD ST-038");
   // Get Hardware Info (01H) : drapeaux matériels et versions (valeurs de Mednafen, après INIT)
@@ -250,6 +273,39 @@ void tests_cd(void) {
   commande(0x4700, 0, 0x0500, 0);
   bm_verifie("CD FILTRE CONNEXIONS", 0x0407, r[1]);
   commande(0x48FC, 0, 0, 0);
+  // Réglages exécutés par les tâches du firmware (RE sector-buffer.md, « Task 4 ») : réponse tout de
+  // suite, réglage plus tard (ESEL) ; une demande que la tâche n'a pas prise fait répondre WAIT à la
+  // suivante. Relevés sur console avec la carte MPEG (19 décembre 2026) : 43H/45H relus à l'ancienne
+  // valeur, et un 48H dont le bit 5 passe après 30H débranche le lecteur (31H = FFH). PROVISOIRE : délais
+  // des tâches non mesurés ; vérifié ici seulement l'ordre des événements.
+  bm_ref("CD RE SECTOR-BUFFER TASK 4");
+  {
+    // les trois commandes coup sur coup, les vérifications après (l'affichage d'un verdict prend du temps)
+    u32 esel, plage, etat42;
+    envoie(0x4012, 0x3456, 0x0600, 0x0078);                   // 40H sans attendre ESEL
+    esel = HIRQ & ESEL;
+    envoie(0x4100, 0, 0x0600, 0);                             // 41H aussitôt : ancienne plage
+    plage = ((u32)(r[0] & 0xFF) << 16) | r[1];
+    envoie(0x4203, 0x7F0F, 0x0602, 0x4408);                   // 42H pendant que 40H attend la tâche
+    etat42 = (u32)(r[0] >> 8) & 0x80;
+    for (i = 0; i < 4000000; i++) if (HIRQ & ESEL) break;
+    bm_verifie("CD REGLAGE : REPONSE AVANT ESEL", 0, esel);
+    bm_verifie("CD REGLAGE : RELU AVANT LA TACHE", 0, plage);
+    bm_verifie("CD REGLAGE : SUIVANT EN WAIT", 0x80, etat42);
+  }
+  envoie(0x4100, 0, 0x0600, 0);
+  bm_verifie("CD REGLAGE : FAIT APRES ESEL", 0x123456, ((u32)(r[0] & 0xFF) << 16) | r[1]);
+  envoie(0x4300, 0, 0x0600, 0);
+  bm_verifie("CD REGLAGE : WAIT NON EXECUTE", 0, r[1]);
+  commande(0x48FC, 0, 0, 0);
+  envoie(0x4820, 0, 0, 0);                                    // 48H bit 5 (sources des filtres), puis 30H aussitôt
+  envoie(0x3000, 0, 0x0000, 0);
+  for (i = 0; i < 4000000; i++) if (HIRQ & ESEL) break;
+  for (k = 0; k < 2; k++) attente_vblank();
+  commande(0x3100, 0, 0, 0);
+  bm_verifie("CD 48H APRES 30H : LECTEUR DEBRANCHE", 0xFF, (u32)(r[2] >> 8));
+  commande(0x48FC, 0, 0, 0);
+  bm_ref("CD ST-038");
   // système de fichiers : Change Directory (70H) vers la racine, Get File Information (73H) du fichier 2,
   // le premier après « . » et « .. » : 0BANC.BIN (ordre ISO 9660), Read File (74H) de ce fichier
   {

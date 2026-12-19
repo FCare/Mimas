@@ -53,10 +53,11 @@ struct retro_core_option_definition option_defs_us[] = {
    {
       "kronos_mpeg_card",
       "Video CD card (MPEG)",
-      "Plug the Video CD / MPEG card into the Saturn (games with MPEG movies, Video CD). The card ROM (mpeg_card.bin in the system directory) is only needed for the built-in Video CD player. Requires a restart.",
+      "Plug the Video CD / MPEG card into the Saturn (games with MPEG movies, Video CD). NTSC card (firmware version 1, the Japanese and US cards): what the games were made for. PAL MK-80310 (version 2): rejects an NTSC scan mode, so most games skip their MPEG movies with it. The card ROM (mpeg_card.bin in the system directory, mpeg_card_mk-80310.bin first for the MK-80310) is only needed for the built-in Video CD player. Requires a restart.",
       {
          { "disabled", NULL },
-         { "enabled", NULL },
+         { "enabled", "NTSC card (version 1)" },
+         { "mk80310", "PAL MK-80310 (version 2)" },
          { NULL, NULL},
       },
       "disabled"
