@@ -616,6 +616,52 @@ static void copies(void) {
 #define TEX 0x10000            // texture du cube vidéo en VRAM du VDP1 (128 x 88 points directs)
 #define TW 128
 #define TH 88
+#ifdef TEST_A7
+// Disque de test court (CFLAGS_EXTRA=-DTEST_A7, SOURCE=motif) : 3 s de vidéo de motif, puis A7H sur les
+// quatre bancs, un seul écran de résultats. Par banc : statut de A7H, MPED, secteurs reçus par les
+// partitions 13 (Y), 14 (Cr), 15 (Cb), puis Y de la ligne 0 et de la ligne 120 (attendu 10H et 88H),
+// Cr en haut et en bas (40H et C0H), Cb à gauche et à droite (40H et C0H).
+static void test_a7(void) {
+  int i, k, lig = 4;
+  u8 st;
+  for (i = 1; i < 28; i++) ecrit(1, i, 0, "                                      ");
+  ecrit(1, 1, 0, "TEST A7H : PRENDRE EN PHOTO");
+  ecrit(1, 2, 0, "B A7 M  Y CR CB  Y0 Y1 CH CB GA DR");
+  for (i = 13; i < 16; i++) { reglage(0x4400, 0, (u16)(i << 8), 0); reglage(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
+  commande(0x9401, 0x8080, 0x8000, 0);
+  ecrit(1, 3, 0, "IMAGE FIXE"); ecrit_hex(12, 3, 3, r[0] >> 8, 2);
+  for (k = 0; k < 4; k++) {
+    int ok;
+    for (i = 0; i < 42 * 2048; i++) BUF_Y[i] = 0xEE;
+    for (i = 0; i < 11 * 2048; i++) { BUF_CR[i] = 0xEE; BUF_CB[i] = 0xEE; }
+    commande(0xA600, (u16)k, 0, 0);
+    commande(0xA601, (u16)k, IW, IH);
+    HIRQ = (u16)~MPED;
+    commande(0xA70D, 0x0E0F, (u16)(k << 8), 0);
+    st = (u8)(r[0] >> 8);
+    ok = 0;
+    for (i = 0; i < 300 && !ok; i++) { if (HIRQ & MPED) ok = 1; else attente_vblank(); }
+    recus[0] = nb_secteurs(13); recus[1] = nb_secteurs(14); recus[2] = nb_secteurs(15);
+    prend(13, recus[0] > NY ? NY : recus[0], BUF_Y);
+    prend(14, recus[1] > NC ? NC : recus[1], BUF_CR);
+    prend(15, recus[2] > NC ? NC : recus[2], BUF_CB);
+    ecrit_dec(1, lig, 3, (u32)k);
+    ecrit_hex(3, lig, 3, st, 2); ecrit(6, lig, 0, ok ? "M" : "-");
+    ecrit_hex(8, lig, 3, recus[0], 2); ecrit_hex(11, lig, 3, recus[1], 2); ecrit_hex(14, lig, 3, recus[2], 2);
+    ecrit_hex(18, lig, 3, BUF_Y[8], 2); ecrit_hex(21, lig, 3, BUF_Y[120 * IW + 8], 2);
+    ecrit_hex(24, lig, 3, BUF_CR[10], 2); ecrit_hex(27, lig, 3, BUF_CR[100 * PW + 10], 2);
+    ecrit_hex(30, lig, 3, BUF_CB[10], 2); ecrit_hex(33, lig, 3, BUF_CB[150], 2);
+    lig += 2;
+  }
+  ecrit(1, 13, 0, "Y0 Y1 : LIGNES 0 ET 120 (10 ET 88)");
+  ecrit(1, 14, 0, "CH CB : CR HAUT ET BAS (40 ET C0)");
+  ecrit(1, 15, 0, "GA DR : CB GAUCHE ET DROITE (40 ET C0)");
+  ecrit(1, 16, 0, "EE = OCTET JAMAIS RECU");
+  ecrit(1, 18, 0, "FIN");
+  for (;;) attente_vblank();
+}
+#endif
+
 void principal(void) {
   const int pal = TVSTAT & 1, ips = pal ? 50 : 60, duree = 10 * ips;
   u32 t, i, nsect = NB_SECTEURS, y;
@@ -635,6 +681,10 @@ void principal(void) {
   PTMR1 = 2;
   exsync = (pal && EXSYNC_PAL) ? 0x0002 : 0;
   carte_demarre(nsect);
+#ifdef TEST_A7
+  for (i = 0; i < 150; i++) attente_vblank();
+  test_a7();
+#endif
   // VDP2 : écran externe à la place de NBG1 ; NBG0 (texte) devant
   v2w(0x02, (u16)(0x0001 | exsync));                                   // EXTEN : EXBGEN
   // CHCTLA : nombre de couleurs de NBG1 = 32 768 (RVB), qui s'applique à l'écran externe (manuel VDP2,
