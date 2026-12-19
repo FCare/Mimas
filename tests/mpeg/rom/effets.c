@@ -31,6 +31,8 @@
 #define MPEGRGB REG16(0x2589002A)
 #define CMOK   0x0001
 #define MPED   0x0800
+#define MPCM   0x1000
+#define ESEL   0x0040
 #define DRDY   0x0002
 #define DONNEE16 REG16(0x25890000)
 #define PISTE2 (150u + 4096u + 150u)   // piste 1, puis prégap de 2 s (ode.py)
@@ -44,12 +46,17 @@
 
 static u16 r[4];
 static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
-  u32 i;
-  HIRQ = (u16)~CMOK;
-  CR1 = c1; CR2 = c2; CR3 = c3; CR4 = c4;
-  for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
-  r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
-  return i < 4000000;
+  u32 i, essai;
+  for (essai = 0; essai < 60; essai++) {               // réponse WAIT (80H) : commande non exécutée, on la renvoie
+    HIRQ = (u16)~CMOK;
+    CR1 = c1; CR2 = c2; CR3 = c3; CR4 = c4;
+    for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
+    r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
+    if (i >= 4000000) return 0;
+    if ((r[0] >> 8) != 0x80) return 1;
+    attente_vblank();
+  }
+  return 1;
 }
 static void attend_hirq(u16 bit, u32 n) {
   u32 k;
@@ -301,17 +308,26 @@ static void rbg0_angle(int a, int zoom) {
 
 // ---- carte MPEG : mise en route et lecture de la piste 2 ------------------------------------------------
 static void carte_demarre(u32 nsect) {
-  // contrôle de la carte par le service BIOS (SYS_CHKMPEG, 0x06000274) : c'est la séquence de la
-  // bibliothèque officielle et de l'exemple JoEngine qui fonctionne sur vraie console
+  // Séquence relevée sur les jeux et sur le lecteur Video CD de la MK-80310 (carte PAL,
+  // docs/modernisation/MPEG_LOGICIELS.md) : remise à zéro logicielle du bloc CD, contrôle de la
+  // carte par le BIOS (SYS_CHKMPEG), mise en route 93H, puis attente de MPED et MPCM et d'au moins
+  // deux VSYNC avant toute autre commande.
+  const int pal = TVSTAT & 1;
   int (*chkmpeg)(int) = *(int (**)(int))0x06000274;
-  chkmpeg(0);
-  commande(0xE000, 0x0001, 0, 0);                      // CDC_MpInit, après le contrôle
+  commande(0x0401, 0xFFFF, 0x0000, 0xFFFF);            // CDC_CdInit : remise à zéro logicielle
+  attend_hirq(ESEL, 120);
+  commande(0x0100, 0, 0, 0);                           // Get Hardware Info
+  if (chkmpeg(0) != 0) chkmpeg(0);                     // la bibliothèque Sega le tente deux fois
+  HIRQ = (u16)~(MPED | MPCM);
+  commande(0x9300, 0x0001, 0, 0);                      // CDC_MpInit(ON)
   attend_hirq(MPED, 120);
-  commande(0x9300, 0x0001, 0, 0);
-  attend_hirq(MPED, 120);
+  attente_vblank(); attente_vblank(); attente_vblank();
   commande(0x92FF, 0xFFFF, 0, 0);
   commande(0x9100, 0, 0, 0);
-  commande(0x9400, 0x0000, 0x0100, 0);                // film, VSYNC, sortie VDP2
+  // Balayage seul d'abord, comme MPG_Init : la carte PAL (MK-80310, code SH-1 version 2) rejette
+  // un balayage NTSC, les cartes NTSC (version 1) rejettent le PAL. Lecteur de la MK-80310 : 03H.
+  commande(0x94FF, 0xFFFF, pal ? 0x0300 : 0x0100, 0);
+  commande(0x9400, 0x0000, 0xFF00, 0);                 // film, VSYNC, sortie VDP2, balayage inchangé
   commande(0xA100, 0x0001, 0, 0);
   commande(0xA101, 0x0001, 1, 1);
   commande(0xA102, 0x0001, 16, 8);
