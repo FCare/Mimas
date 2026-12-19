@@ -317,7 +317,7 @@ static void reglage(u16 c1, u16 c2, u16 c3, u16 c4) {
   attend_hirq(ESEL, 30);
 }
 
-// Diagnostic affiché sur les lignes 26 et 27 (photo de l'écran si la vidéo ne démarre pas sur console) :
+// Diagnostic affiché sur les lignes 2 et 3 (photo de l'écran si la vidéo ne démarre pas sur console) :
 // statut de 93H et de 94H (01 accepté, FF rejeté), filtre relié au lecteur (31H, FF = aucun),
 // secteurs des partitions 0 et 1 après 20 images, statut de 9AH, état de la carte (90H) après 10 images.
 static u16 diag[8];
@@ -329,6 +329,24 @@ static u16 diag[8];
 #define EXSYNC_PAL 1
 #endif
 static u16 exsync;
+
+// Suivi de la carte pendant les parties 0 à 3 (écran externe), toutes les 4 images, lignes 26-27 :
+// réponse brute de 90H (CR1 : statut et état, son en haut, vidéo en bas : 1 arrêt, 2-3 préparation,
+// 4 transfert, 6 reprise ; CR2-CR4 : compteurs et indicateurs), puis les drapeaux de 91H cumulés
+// (VSRDY 1, VORDY 4, VOSTRT 8, PSTRT 100H...) et le nombre de relevés en transfert (V4) et en reprise (V6).
+static u32 drapeaux91;
+static u16 n4, n6;
+static void suivi(void) {
+  commande(0x9100, 0, 0, 0);
+  drapeaux91 |= ((u32)(r[0] & 0xFF) << 16) | r[1];
+  commande(0x9000, 0, 0, 0);
+  if ((r[0] & 0x0F) == 4) n4++;
+  if ((r[0] & 0x0F) == 6) n6++;
+  ecrit(1, 26, 3, "90                                      ");
+  ecrit_hex(4, 26, 3, r[0], 4); ecrit_hex(9, 26, 3, r[1], 4); ecrit_hex(14, 26, 3, r[2], 4); ecrit_hex(19, 26, 3, r[3], 4);
+  ecrit(1, 27, 3, "91         V4      V6                   ");
+  ecrit_hex(4, 27, 3, drapeaux91, 6); ecrit_hex(14, 27, 3, n4, 4); ecrit_hex(22, 27, 3, n6, 4);
+}
 
 static void carte_demarre(u32 nsect) {
   // Séquence du lecteur Video CD de la MK-80310 (carte PAL), relevée dans Kronos sur un vrai Video CD
@@ -393,11 +411,11 @@ static void carte_demarre(u32 nsect) {
   commande(0xA000, 0x0100, 0, 0);
   for (k = 0; k < 10; k++) attente_vblank();
   commande(0x9000, 0, 0, 0); diag[6] = r[0] & 0xFF; diag[7] = r[2];
-  ecrit(1, 26, 3, "93    94    31    P0      P1     9A   ");
-  ecrit_hex(4, 26, 3, diag[0], 2); ecrit_hex(10, 26, 3, diag[1], 2); ecrit_hex(16, 26, 3, diag[2], 2);
-  ecrit_hex(22, 26, 3, diag[3], 4); ecrit_hex(30, 26, 3, diag[4], 4); ecrit_hex(38, 26, 3, diag[5], 2);
-  ecrit(1, 27, 3, "90 ETAT    CR3     ");
-  ecrit_hex(9, 27, 3, diag[6], 2); ecrit_hex(16, 27, 3, diag[7], 4);
+  ecrit(1, 2, 3, "93    94    31    P0      P1     9A   ");
+  ecrit_hex(4, 2, 3, diag[0], 2); ecrit_hex(10, 2, 3, diag[1], 2); ecrit_hex(16, 2, 3, diag[2], 2);
+  ecrit_hex(22, 2, 3, diag[3], 4); ecrit_hex(30, 2, 3, diag[4], 4); ecrit_hex(38, 2, 3, diag[5], 2);
+  ecrit(1, 3, 3, "90 ETAT    CR3     ");
+  ecrit_hex(9, 3, 3, diag[6], 2); ecrit_hex(16, 3, 3, diag[7], 4);
 }
 
 static void titre(const char *t) {
@@ -579,6 +597,7 @@ void principal(void) {
   for (t = 0; t < (u32)(6 * duree + ips * 3); t++) {
     const int s = t < (u32)(duree / 2) ? 0 : 1 + (int)((t - duree / 2) / duree);
     attente_vblank();
+    if (s <= 3 && !(t & 3)) suivi();
     if (s != seg) {
       seg = s;
       // remise à plat entre deux effets
