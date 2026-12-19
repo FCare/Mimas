@@ -209,13 +209,21 @@ static void piece_texturee(int k) {
     c[7 + i * 2] = (u16)(pc[k].y + ((x * sa + y * ca) >> 14));
   }
 }
+// Sortie vers l'hôte : sur console (carte MK-80310, relevé du 19 décembre), A5H annonce en CR3 une
+// largeur double de la fenêtre (01E0H pour 240 points, compte F000H = 480 x 128) : en résolution normale
+// la carte compte en points lumineux (un point = 2 x 2), et MPEGRGB rend deux mots par point d'image.
+// Lire un mot sur deux ; Kronos rend un mot par point et CR3 = 0A00H, d'où le choix d'après CR3.
+static int pas_rgb = 1;
+static void regle_pas(int largeur) { pas_rgb = (r[2] == 2 * largeur) ? 2 : 1; }
+static u16 lit_rgb(void) { u16 w = MPEGRGB; if (pas_rgb == 2) (void)MPEGRGB; return w; }
+
 // lecture d'une partie de l'image rendue (rangées [r0, r1) de la zone) vers les textures des pièces
 static void pieces_textures(int r0, int r1) {
   int y, x;
   for (y = r0; y < r1; y++) {
     const int cy = y / CEL, v = y % CEL;
     for (x = 0; x < PNX * CEL; x++) {
-      const u16 w = MPEGRGB;
+      const u16 w = lit_rgb();
       const int k = piece_case[cy][x / CEL], u = x % CEL;
       if (k >= 0) REG16(VRAM1 + PTEX + k * CEL * CEL * 2 + (v * CEL + u) * 2) = w;
     }
@@ -232,7 +240,7 @@ static void drapeau_textures(int r0, int r1) {
   int y, x;
   for (y = r0; y < r1; y++)
     for (x = 0; x < DNX * 16; x++) {
-      const u16 w = MPEGRGB;
+      const u16 w = lit_rgb();
       REG16(VRAM1 + DTEX + ((y >> 4) * DNX + (x >> 4)) * 512 + ((y & 15) * 16 + (x & 15)) * 2) = w;
     }
 }
@@ -684,7 +692,7 @@ void principal(void) {
           }
         }
         liste_fin();
-        if (tour == 0) { commande(0xA500, 0, 0, 0); montre_a5(); }
+        if (tour == 0) { commande(0xA500, 0, 0, 0); montre_a5(); regle_pas(PNX * CEL); }
         pieces_textures(tour * PNY * CEL / 3, (tour + 1) * PNY * CEL / 3);
         continue;
       }
@@ -747,13 +755,13 @@ void principal(void) {
     liste_fin();
     // drapeau : image rendue lue en deux images (moitié haute puis basse)
     if (seg == 5) {
-      if (!(t & 1)) { if (commande(0xA500, 0, 0, 0)) { montre_a5(); drapeau_textures(0, DNY * 8); } }
+      if (!(t & 1)) { if (commande(0xA500, 0, 0, 0)) { montre_a5(); regle_pas(DNX * 16); drapeau_textures(0, DNY * 8); } }
       else drapeau_textures(DNY * 8, DNY * 16);
     }
     // cube vidéo : image rendue par la carte, une image sur deux, 128 x 88 points en couleurs directes
     // (après la liste : la copie déborde du retour vertical)
-    if (seg == 4 && !(t & 1) && commande(0xA500, 0, 0, 0) && (montre_a5(), 1))
-      for (i = 0; i < TW * TH; i++) REG16(VRAM1 + TEX + i * 2) = (u16)(MPEGRGB | 0x8000);
+    if (seg == 4 && !(t & 1) && commande(0xA500, 0, 0, 0) && (montre_a5(), regle_pas(TW), 1))
+      for (i = 0; i < TW * TH; i++) REG16(VRAM1 + TEX + i * 2) = (u16)(lit_rgb() | 0x8000);
   }
   copies();
   bm_releve("IMAGES", t);
