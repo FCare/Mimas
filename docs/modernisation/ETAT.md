@@ -1889,3 +1889,17 @@ fils d'exécution) et leur rendre un attendu fixe.
 
 À FAIRE : lecteur débranché (30H FFH) pendant une lecture : Kronos s'arrête sur le secteur (retour -1
 de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le jettent et lèvent CSCT.
+
+## Logiciels de la carte MPEG : étude (branche `etude-mpeg-jeux`, 19 décembre 2026)
+
+- Demande de Francois : quels logiciels utilisent la carte, lesquels sont dans les archives, comment
+  ils la pilotent, et ce qui change en PAL. Synthèse : `docs/modernisation/MPEG_LOGICIELS.md` ;
+  outils : `outils/mpeg-logiciels/` (recensement des archives, traces avec pile, chaînes d'appels).
+- Résultat : tous les logiciels relevés (8 jeux et logiciels, 5 lecteurs Video CD NTSC) posent un
+  balayage NTSC à `94H` ; la MK-80310 (code SH-1 version 2) le rejette. Avec ce rejet simulé, Lunar
+  MPEG-ban refuse de démarrer et les autres jeux se passent de la carte.
+- Outils d'étude ajoutés au cœur, sans effet par défaut : `KRONOS_CD_LOG=1` note PC et PR,
+  `KRONOS_CD_LOG=2` la pile ; `KRONOS_MPEG_VERSION=1|2` (version rendue par `01H` et contrôle du
+  balayage de `94H` de cette version, PROVISOIRE : ordre rejet / autres champs non mesuré).
+- À décider par Francois : option « version de la carte » (NTSC / MK-80310) avec le contrôle du
+  balayage toujours actif.

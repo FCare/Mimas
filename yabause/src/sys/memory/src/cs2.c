@@ -33,6 +33,7 @@
 #include "smpc.h"
 #include "yui.h"
 #include "mpeg_carte.h"
+#include "sh2core.h"
 
 #define CDB_HIRQ_CMOK      0x0001
 #define CDB_HIRQ_DRDY      0x0002
@@ -1151,7 +1152,8 @@ void Cs2SetCommandTiming(u8 cmd) {
 //////////////////////////////////////////////////////////////////////////////
 
 /* KRONOS_CD_LOG=1 : chaque commande du bloc CD (image, ligne, CR1 à CR4, HIRQ), sur la sortie
-   d'erreur. Outil d'étude (Mass Destruction, docs/modernisation/CACHE_SH2.md). */
+   d'erreur, avec PC et PR du SH-2 maître (exacts avec KRONOS_SH2=interp). Outil d'étude (Mass
+   Destruction, docs/modernisation/CACHE_SH2.md ; logiciels MPEG, docs/modernisation/MPEG_LOGICIELS.md). */
 static int cdlog = -1;
 static void Cs2ExecuteCorps(void);
 void Cs2Execute(void) {
@@ -1160,9 +1162,24 @@ void Cs2Execute(void) {
 }
 static void Cs2ExecuteCorps(void) {
   u16 instruction = Cs2Area->reg.CR1 >> 8;
-  if (cdlog < 0) cdlog = getenv("KRONOS_CD_LOG") != NULL;
-  if (cdlog) fprintf(stderr, "[cd] image %u ligne %d cmd %02x CR %04x %04x %04x %04x HIRQ %04x\n", yabsys.frame_count, yabsys.LineCount,
-                     instruction, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4, Cs2Area->reg.HIRQ);
+  if (cdlog < 0) { const char *e = getenv("KRONOS_CD_LOG"); cdlog = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
+  if (cdlog) fprintf(stderr, "[cd] image %u ligne %d cmd %02x CR %04x %04x %04x %04x HIRQ %04x PC %08x PR %08x\n", yabsys.frame_count, yabsys.LineCount,
+                     instruction, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4, Cs2Area->reg.HIRQ,
+                     MSH2 ? MSH2->regs.PC : 0, MSH2 ? MSH2->regs.PR : 0);
+  /* KRONOS_CD_LOG=2 : en plus, les mots de la pile du maître qui ressemblent à des adresses de
+     code (mémoire haute, basse, BIOS) : pile d'appels approchée, pour remonter à l'appelant. */
+  if (cdlog > 1 && MSH2) {
+    u32 sp = MSH2->regs.R[15], k;
+    if ((sp & 0x0FF00000) == 0x06000000 || (sp & 0x0FF00000) == 0x00200000) {
+      fprintf(stderr, "[cd]   pile");
+      for (k = 0; k < 48; k++) {
+        u32 v = DMAMappedMemoryReadLong((sp + 4 * k) & 0x0FFFFFFF);
+        if (((v & 0xFFF00000) == 0x06000000 || (v & 0xFFF00000) == 0x00200000 || v < 0x00080000) && v > 0x1000 && !(v & 1))
+          fprintf(stderr, " +%02x:%08x", 4 * k, v);
+      }
+      fprintf(stderr, "\n");
+    }
+  }
 
   //Cs2Area->reg.HIRQ &= ~CDB_HIRQ_CMOK;
 
