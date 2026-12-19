@@ -315,6 +315,22 @@ paramètres contraints 1 / 0, aspect 8 / 1, images IBBP / IPPP, GOP 12 / 15, 12 
 matrice de quantification non intra chargée / non, f_code 4 fixe / 1 à 3, PTS de la 1re image 0,81 s /
 0,48 s. Le flux réel a aussi quelques secteurs vides (sous-mode 60H, canal 0) entre les paquets.
 
+### Ce que dit la documentation Sega sur les flux
+
+- *CD communication I/F (MPEG part)* (guide du programmeur, `saturnVulkan-refs/sega-docs/cdmp`) :
+  « STD buffer size : la taille de tampon donnée par le décodeur cible du système. Avant de lancer la
+  lecture, il faut avoir reçu cette quantité de données ». En transfert automatique (95H), la vidéo
+  démarre « quand la partition contient la taille du tampon STD + 16 Ko » ; VSRDY dit la même chose ; le
+  son démarre à deux secteurs. La carte lit donc la taille P-STD du flux système : sans elle (multiplexage
+  de ffmpeg), le transfert part sur 16 Ko seulement et le décodeur se vide (reprise, VDERR).
+- Même guide : « Audio illegal : anomalie de couche MPEG/Audio, de fréquence d'échantillonnage ou de
+  débit » (bit 3 de l'état du son) ; le mode haute définition en film n'est « pas pris en charge ».
+- *MPEG Stream Build Precautions* (ST-129-R2-SP2, `docs-sega-mpeg`) : charge utile de **2296 octets par
+  secteur vidéo** et **2279 par secteur son** (formule du débit de secteurs : BR(NV)/2296 + BR(NA)/2279 +
+  BR(F1)/2048 + BR(F2)/2324), et des secteurs vides comblent l'écart entre débit de secteurs et débit du
+  flux. C'est la structure du Video CD réel (paquets vidéo de 2306 octets avec PTS/DTS = 2296 utiles,
+  paquets son de 2304 octets) que reproduit `tests/mpeg/vcdmux.py`.
+
 ## À corriger dans Kronos (pour que l'émulation montre ce que montre la console)
 
 Constat : la démo marchait dans Kronos à chaque étape où la console échouait. Ce qu'il faut émuler, du
@@ -335,8 +351,9 @@ plus simple au plus long :
    l'ignore.
 5. **Décodeur strict** : le HD814102 refuse le flux ffmpeg (VDERR, reprise sans fin) ; pl_mpeg décode
    tout. Il faut au moins : VDERR (bit 4 de 91H, bit 7 de l'état vidéo), la reprise quand la partition
-   vidéo est vide (état 6, `task-8.md`), ADERR/ASERR. Le critère exact de refus du décodeur reste à
-   trouver (codeur ou multiplexeur de ffmpeg : disque `temoin-croco-remux-ffmpeg-pal`).
+   vidéo est vide (état 6, `task-8.md`), ADERR/ASERR, et le **seuil de transfert automatique** (taille
+   P-STD du flux + 16 Ko, documentation Sega) : c'est lui qui fait refuser le multiplexage de ffmpeg
+   (flux réel remultiplexé par ffmpeg refusé sur console, 19 décembre).
 6. **Compteurs de 90H** : CR2 (compteur d'intervalles) et CR4 (état vidéo) diffèrent ; à aligner sur
    `video-and-audio.md` et sur ces relevés.
 
