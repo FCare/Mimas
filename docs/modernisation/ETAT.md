@@ -931,9 +931,25 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   et, comme témoin Video CD seul, `~/.cache/kronos-mpeg/vcd-pal/vcd-pal.cue` (un .bin vcdimager,
   cue sans `FLAGS DCP`). Détail : `CARTE_MPEG.md`, « Disques v6 à v8 » ; relevés attendus :
   `tests/mpeg/LISEZMOI.md`.
-- PROVISOIRE : la carte émulée répond toujours version 1 et ignore le balayage de 94H ; savoir si
-  elle doit répondre 2 et refuser le balayage NTSC (option ou détection de région) est à trancher
-  avec Francois.
+- Version de la carte (19 décembre, branche `mpeg-console`) : option `kronos_mpeg_card` = `enabled`
+  (carte NTSC, code SH-1 version 1) ou `mk80310` (PAL, version 2) ; `KRONOS_MPEG_CARTE=1|2`,
+  `KRONOS_MPEG_VERSION=1|2`. Le contrôle du balayage de 94H est toujours actif : la version 1 rejette
+  le PAL, la version 2 le NTSC (relevé console). Avec la MK-80310, les jeux japonais passent leurs
+  vidéos MPEG (`MPEG_LOGICIELS.md`).
+- Corrections d'après les relevés sur console PAL du 19 décembre (`MPEG_LOGICIELS.md`, « À corriger
+  dans Kronos ») : réglages du tampon de secteurs différés (tâches 4 et 5, ESEL, WAIT non exécuté,
+  48H bit 5), écran externe en palette hors 32 768 couleurs, décodeur strict (VDERR, ADERR, audio
+  illégal, ASERR, un paquet par secteur, reprise dès la partition vide, seuil sans P-STD, vidéo par
+  mots de 16 bits), bits matériels de l'état vidéo de 90H, A5H en largeur double. Disque témoin
+  « Crocodile Dundee II » : Kronos rend 90H 0344 / 03C1 / 0103 et 91H 2D0B1D, la console 3D0B1D
+  (ADERR en plus). Sections KSS `CS2` v3 et `MPEG` v3.
+- PROVISOIRE (19 décembre) : délais de prise des tâches 4 et 5 du bloc CD (50 et 20 µs, non mesurés ;
+  `cs2.c`, `CS2_TACHE4_US`) ; critères d'erreur du décodeur vidéo (fautes de syntaxe et zéros au
+  milieu d'une image, `mpeg_dec.c`) et du son (synchronisation, en-tête) ; indice de palette tiré du
+  mot RVB de la carte quand NBG1 n'est pas en 32 768 couleurs ; image en pause pendant la reprise ;
+  bit « image affichée » ; taille du tampon STD gardée à 0 sans P-STD ; CR4 et second mot de A5H.
+- À FAIRE : DASEL (EXTEN bit 1) n'est pas émulé : sur console, bandes de la couleur de fond en haut et
+  en bas de l'écran PAL, hors de la zone d'affichage réglée que Kronos rend.
 - Séquence du lecteur officiel relevée sur la ROM de la carte (Hitachi v1.011, Video CD de
   `tests/mpeg`, 17 décembre) : 93H CR2 = 1, 94H (balayage seul, le reste par défaut), relectures
   90H/9BH/9EH à chaque image, et lancement par le bloc CD (30H puis 10H Play Disc) ; ni 9AH/9DH,
