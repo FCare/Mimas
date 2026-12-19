@@ -38,12 +38,23 @@ Contenu : les blocs de démarrage de Sega (mis dans le dépôt avec l'accord de 
 pour ces seules images) et un extrait de *Big Buck Bunny*, (c) Blender Foundation, licence Creative
 Commons Attribution 3.0 (https://www.bigbuckbunny.org), crédité à l'écran.
 
-Écran externe en PAL (19 décembre) : le lecteur Video CD de la MK-80310 allume EXSYEN (EXTEN = 0003H,
-synchronisation externe) avec un écran 640 × 512 entrelacé ; les jeux NTSC (Lunar) n'allument que
-EXBGEN (0001H) en 320 × 224. Le disque PAL allume donc EXSYEN comme ce lecteur ; une variante sans
-EXSYEN se fait par `CFLAGS_EXTRA=-DEXSYNC_PAL=0 PROGRAMME=effets REGION=pal SOURCE=film tests/mpeg/construire.sh`.
+Écran externe en PAL (19 décembre) : le lecteur Video CD de la MK-80310 met EXTEN = 0003H (EXBGEN et
+DASEL, bit 1 : écran externe dans toute la zone d'affichage standard ; EXSYEN est le bit 8, que personne
+ne pose) avec un écran 640 × 512 entrelacé ; les jeux NTSC (Lunar) n'allument que EXBGEN (0001H) en
+320 × 224. Le disque PAL pose DASEL comme ce lecteur ; la variante `effets-pal-sans-exsync` (sans DASEL) se fait par `CFLAGS_EXTRA=-DEXSYNC_PAL=0 PROGRAMME=effets REGION=pal SOURCE=film tests/mpeg/construire.sh`.
 
 Suivi en continu (lignes 26 et 27, parties 0 à 3, toutes les 4 images) : réponse brute de 90H (CR1 : statut,
 puis état son en haut et vidéo en bas : 1 arrêt, 2-3 préparation, 4 transfert, 6 reprise), drapeaux de 91H
 cumulés, nombre de relevés avec la vidéo en transfert (V4) et en reprise (V6). Premier relevé console
-(19 décembre, EXSYEN) : secteurs bien arrivés (31H = 00, P0 = 26H), mais 90H à 36H : vidéo en reprise.
+(19 décembre, DASEL) : secteurs bien arrivés (31H = 00, P0 = 26H), mais 90H à 36H : vidéo en reprise.
+
+Registres du VDP2 relevés (Kronos) pendant la vidéo : lecteur MK-80310 RAMCTL 22B0H, CYCA0 4444H FFFFH, autres
+cycles FFFFH, CHCTLA 0012H ; Lunar RAMCTL 1300H, CYCA0 0C23H FF66H, CYCA1 7FFFH FF66H, CHCTLA 3011H ; la démo
+RAMCTL 0300H, CYCA0 04FFH FFFFH. Aucun ne réserve d'accès VRAM à NBG1 : l'écran externe ne lit pas la VRAM.
+
+Relevé console du disque de suivi (19 décembre) : 90H = 0336H (vidéo en reprise la plupart du temps,
+quelques relevés en transfert), 91H cumulé = 010B15H : séquence, GOP et images détectés, mais **VDERR**
+(erreur de décodage vidéo, bit 15 de l'état du décodeur HD814102), jamais VOSTRT ni sortie du son. Le flux
+de ffmpeg avait constrained_parameters_flag = 0 (ffmpeg ne le met à 1 que si -me_range borne les vecteurs)
+et un rapport d'aspect carré ; les vrais Video CD ont 1 et le code 8 (PAL) ou 12 (NTSC). Flux refait avec
+`-aspect 4:3 -me_range 63 -bf 2` (construire.sh) : drapeau à 1, codes 8 et 12, images B comme un Video CD.
