@@ -9,6 +9,7 @@ Pourquoi : le flux multiplexé par ffmpeg (-target pal-vcd) est refusé par la c
 fait ce multiplexeur, comme le disque réel :
 - deux paquets d'en-tête au début : en-tête système de la vidéo (E0H, tampon 46 Ko), puis du son
   (C0H, tampon 4 Ko), chacun complété par un paquet de bourrage ;
+- charge utile vidéo toujours paire (la carte la transfère par mots de 16 bits) ;
 - premier paquet de son et premier paquet vidéo avec la taille du tampon STD (P-STD), puis PTS (et DTS
   pour les images I et P) sur chaque paquet où commence une unité d'accès ;
 - 75 paquets par seconde (SCR + 1/75 s à chaque paquet), départ à SCR 0,4 s, première image
@@ -164,6 +165,14 @@ def main():
         else:
             tete += b'\x0f'
         n = min(place - len(tete), len(es) - env)
+        if choix == 0xE0 and n % 2:
+            # charge vidéo paire, comme le disque réel (2296 octets avec PTS/DTS, 2304 sans : un octet de
+            # bourrage FFH avant 0FH) : la carte envoie la vidéo au décodeur par mots de 16 bits (DMA
+            # vers 0A10001EH) ; une charge impaire décale tout le flux qui suit d'un octet
+            tete = bytearray(b'\xff') + tete
+            n = min(place - len(tete), len(es) - env)
+            if n % 2:
+                n -= 1
         pes = bytes([0, 0, 1, choix, (len(tete) + n) >> 8, (len(tete) + n) & 0xFF]) + bytes(tete) + es[env:env + n]
         p += pes
         if len(p) < lg:

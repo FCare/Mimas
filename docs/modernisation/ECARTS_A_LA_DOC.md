@@ -78,6 +78,27 @@ implémenté, et où est l'écart à la doc.
   suivi d'un créneau CPU, décale l'ordre des lectures d'un groupe. Le réglage 5 doit aussi casser
   l'image. Le portage utilise maintenant le réglage 4.
 
+### Carte MPEG (Video CD Card MK-80310, PAL) : sept écarts relevés avec la démo des effets
+
+- **Constaté** : console PAL de Francois avec la carte MK-80310, disque `tests/mpeg/disques/effets-pal`
+  (programme `tests/mpeg/rom/effets.c`, diagnostic à l'écran), 17 au 19 décembre 2026. Détail, valeurs
+  brutes et photos décrites : `docs/modernisation/MPEG_LOGICIELS.md`, « Relevés sur console PAL » ;
+  historique des disques : `tests/mpeg/disques/LISEZMOI.md`. Kronos affichait la vidéo à chaque
+  étape où la console échouait.
+
+  | # | Point | Doc Sega (ou silence) | Console | Kronos |
+  |---|---|---|---|---|
+  | 1 | Balayage de `94H` | CDC MPEG part : bit 1 = PAL, bit 0 = non entrelacé, sans restriction | la MK-80310 (code SH-1 v2) **rejette un balayage NTSC** ; les cartes NTSC (v1) rejettent le PAL (RE `mpeg-firmware-revisions.md`) | accepte tout ; `KRONOS_MPEG_VERSION=1/2` (outil) applique le contrôle |
+  | 2 | Réglages `40H`-`48H`, `30H` | réponse puis ESEL, sans plus | exécutés plus tard par des tâches ; un `48H` en retard défait les filtres et débranche le lecteur (31H = FFH, 43H/45H relus à 0) ; WAIT = non exécuté | appliqués immédiatement |
+  | 3 | Multiplexage du flux | « taille du tampon STD : données à avoir reçu avant la lecture » ; transfert auto à STD + 16 Ko ; 2296 / 2279 octets par secteur (ST-129) | flux sans taille P-STD (ffmpeg) : vidéo en reprise, VDERR ; **charge vidéo impaire** dans un paquet : flux décalé d'un octet, refusé (transfert par mots de 16 bits) | pl_mpeg décode tout |
+  | 4 | Écran externe et CHCTLA | VDP2 table 2.2 : réglages de NBG1 utilisés pour l'écran externe | NBG1 à 16 couleurs (CHCTLA = 0) : bruit coloré ; 32 768 couleurs (3000H) : image juste | image juste quel que soit CHCTLA |
+  | 5 | DASEL (EXTEN bit 1) | écran externe dans toute la zone standard | bandes de la couleur de fond en haut et en bas en PAL, comme le lecteur de la MK-80310 (EXTEN = 0003H) | ignoré |
+  | 6 | `A5H` et MPEGRGB (sortie hôte) | CDC MPEG part : nombre de mots à lire | la carte annonce en CR3 une **largeur double** (01E0H pour 240 points, compte F000H) et rend deux mots par point ; lire un mot sur deux | largeur et hauteur de la fenêtre, un mot par point, CR3 = 0A00H |
+  | 7 | Indicateurs de 91H | — | VDERR, ADERR, ASERR apparaissent même avec un flux réel qui joue | jamais |
+
+- **À reproduire dans Kronos** : la liste et les fichiers à toucher sont dans `MPEG_LOGICIELS.md`,
+  « À corriger dans Kronos » (fil « Corriger l'émulation de la carte MPEG »).
+
 ## Tranchés par le cœur MiSTer et Mednafen
 
 Règle de Francois (5 décembre 2026) : quand le cœur MiSTer et Mednafen s'accordent contre le
