@@ -98,6 +98,9 @@ implémenté, et où est l'écart à la doc.
 
 - **À reproduire dans Kronos** : la liste et les fichiers à toucher sont dans `MPEG_LOGICIELS.md`,
   « À corriger dans Kronos » (fil « Corriger l'émulation de la carte MPEG »).
+- **Reproduit dans Kronos** (19 décembre, branche `mpeg-console`) : écarts 1, 2, 3, 4, 6 et 7 (tableau
+  et emplacements dans `MPEG_LOGICIELS.md`, « À corriger dans Kronos ») ; l'écart 5 (DASEL) reste à
+  faire, Kronos ne rendant pas la zone hors de l'affichage réglé.
 
 ## Tranchés par le cœur MiSTer et Mednafen
 

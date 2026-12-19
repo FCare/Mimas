@@ -21,7 +21,7 @@ extern "C" {
 
 struct StateIO;
 
-/* presente : la carte est branchée ; rom : fichier de la ROM de la carte (512 Ko), facultatif
+/* presente : 0 absente, 1 carte NTSC (code SH-1 version 1), 2 MK-80310 PAL (version 2) ; rom : fichier de la ROM de la carte (512 Ko), facultatif
    (seule la commande E2H, lecteur Video CD, en a besoin). */
 void MpegCarteInit(int presente, const char *rom);
 void MpegCarteDeInit(void);

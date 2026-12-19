@@ -19,7 +19,8 @@ cmake --build "$depot/build" --target kronos_libretro kronos-run >/dev/null
 opts=()
 [ "$video" = "--video" ] && { rm -f "$sortie"/v.*.ppm; opts=(--screenshot "$sortie/v" --screenshot-every 2 --son); }
 VERROU=(kronos-verrou); [ -n "${KRONOS_SANS_VERROU:-}" ] && VERROU=()
-KRONOS_RTC=915148800 KRONOS_MPEG_CARTE=1 KRONOS_WAV="$sortie/demo.wav" "${VERROU[@]}" "$depot/build/frontend/kronos-run" \
+carte=1; [ "$region" = pal ] && carte=2   # MK-80310 en PAL : chaque carte rejette le balayage de l'autre
+KRONOS_RTC=915148800 KRONOS_MPEG_CARTE=$carte KRONOS_WAV="$sortie/demo.wav" "${VERROU[@]}" "$depot/build/frontend/kronos-run" \
   --core "$depot/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" --disc "$sortie/$nom.cue" \
   --frames 3000 --banc "$sortie/res" "${opts[@]}" > "$sortie/run.log" 2>&1 || true
 python3 "$depot/tests/materiel/outils/rapport.py" "$sortie/res.bin" --tsv "$sortie/res.tsv"

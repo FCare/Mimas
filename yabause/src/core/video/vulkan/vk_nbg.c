@@ -534,9 +534,22 @@ static const char kNbgBody[] =
     "  if (!vis) return vec4(0.0);\n"
     "  uint mcc = (R(0xEEu) >> 2u) & 3u;\n"
     "  if (mcc == 1u || mcc == 2u) cc = 0u;\n"
+    /* nombre de couleurs de NBG1 (CHCTLA bits 12-13), qui s'applique à l'écran externe (manuel VDP2,
+       table 2.2) : seul 32 768 couleurs montre l'image ; sinon le mot RVB 555 de la carte est lu comme
+       un point en palette (4, 8 ou 11 bits bas, décalage de CRAM de NBG1). Relevé sur console le 19
+       décembre : CHCTLA à 0 donne du bruit coloré. PROVISOIRE : quels bits du mot servent d'indice. */
+    "  uint nc = (R(0x28u) >> 12) & 3u;\n"
+    "  uint pidx = 0u;\n"
+    "  if (nc != 3u) {\n"
+    "    uint w = uint(r >> 3) | (uint(g >> 3) << 5) | (uint(b >> 3) << 10);\n"
+    "    uint v = w & (nc == 0u ? 0xFu : (nc == 1u ? 0xFFu : 0x7FFu));\n"
+    "    if (v == 0u && ((R(0x20u) >> 9) & 1u) == 0u) return vec4(0.0);\n"
+    "    pidx = (v + (((R(0xE4u) >> 4) & 7u) << 8)) & 0x7FFu;\n"
+    "  }\n"
     "#ifdef COMPO_ANCIENNE\n"
     "  return vec4(0.0);\n"
     "#else\n"
+    "  if (nc != 3u) return vec4(float(pidx & 0xFFu), float(pidx >> 8), 0.0, float((prio << 5) | (cc << 4) | 8u | 1u)) / 255.0;\n"
     "  uint a = (prio << 5) | (cc << 4) | 1u;\n"
     "  return vec4(float(r), float(g), float(b), float(a)) / 255.0;\n"
     "#endif\n"
