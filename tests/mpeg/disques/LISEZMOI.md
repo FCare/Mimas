@@ -58,3 +58,11 @@ quelques relevés en transfert), 91H cumulé = 010B15H : séquence, GOP et image
 de ffmpeg avait constrained_parameters_flag = 0 (ffmpeg ne le met à 1 que si -me_range borne les vecteurs)
 et un rapport d'aspect carré ; les vrais Video CD ont 1 et le code 8 (PAL) ou 12 (NTSC). Flux refait avec
 `-aspect 4:3 -me_range 63 -bf 2` (construire.sh) : drapeau à 1, codes 8 et 12, images B comme un Video CD.
+
+Disque témoin (19 décembre, hors dépôt : `temoin-croco-pal`, même programme avec les 62 premières secondes
+du Video CD PAL « Crocodile Dundee II » de Francois en piste 2, `FLUX=` de construire.sh) : sur console la
+vidéo est décodée et affichée (90H = 44H, son et vidéo en transfert, aucune reprise ; 91H = 3D0B1DH). La
+console, la carte et le pilotage fonctionnent ; notre flux ffmpeg ne passe pas (vidéo en reprise). Les
+couleurs étaient fausses : CHCTLA laissé à 0 (16 couleurs) ; NBG1 en 32 768 couleurs pour l'écran externe,
+comme Lunar. `temoin-croco-remux-ffmpeg-pal` : même flux réel remultiplexé par ffmpeg (`-target pal-vcd
+-c copy`), pour séparer le codeur et le multiplexeur de ffmpeg.

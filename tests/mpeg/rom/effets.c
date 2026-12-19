@@ -593,6 +593,10 @@ void principal(void) {
   carte_demarre(nsect);
   // VDP2 : écran externe à la place de NBG1 ; NBG0 (texte) devant
   v2w(0x02, (u16)(0x0001 | exsync));                                   // EXTEN : EXBGEN
+  // CHCTLA : nombre de couleurs de NBG1 = 32 768 (RVB), qui s'applique à l'écran externe (manuel VDP2,
+  // table 2.2) ; comme Lunar MPEG-ban (CHCTLA = 3011H pendant ses vidéos). À 0 (16 couleurs), la
+  // console affiche l'image de la carte en couleurs fausses (relevé du 19 décembre).
+  v2w(0x28, 0x3000);
   v2w(0xF8, 0x0507);                                   // PRINA : NBG0 7, NBG1 5
   v2w(0x20, 0x0003);
   for (t = 0; t < (u32)(6 * duree + ips * 3); t++) {
