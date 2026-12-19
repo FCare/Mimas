@@ -93,7 +93,7 @@ implémenté, et où est l'écart à la doc.
   | 3 | Multiplexage du flux | « taille du tampon STD : données à avoir reçu avant la lecture » ; transfert auto à STD + 16 Ko ; 2296 / 2279 octets par secteur (ST-129) | flux sans taille P-STD (ffmpeg) : vidéo en reprise, VDERR ; **charge vidéo impaire** dans un paquet : flux décalé d'un octet, refusé (transfert par mots de 16 bits) | pl_mpeg décode tout |
   | 4 | Écran externe et CHCTLA | VDP2 table 2.2 : réglages de NBG1 utilisés pour l'écran externe | NBG1 à 16 couleurs (CHCTLA = 0) : bruit coloré ; 32 768 couleurs (3000H) : image juste | image juste quel que soit CHCTLA |
   | 5 | DASEL (EXTEN bit 1) | écran externe dans toute la zone standard | bandes de la couleur de fond en haut et en bas en PAL, comme le lecteur de la MK-80310 (EXTEN = 0003H) | ignoré |
-  | 6 | `A5H` et MPEGRGB (sortie hôte) | CDC MPEG part : nombre de mots à lire | la carte annonce en CR3 une **largeur double** (01E0H pour 240 points, compte F000H) et rend deux mots par point ; lire un mot sur deux | largeur et hauteur de la fenêtre, un mot par point, CR3 = 0A00H |
+  | 6 | `A5H` et MPEGRGB (sortie hôte) | CDC MPEG part : nombre de mots à lire | la carte annonce en CR3 une **largeur double** (01E0H pour 240 points, compte F000H) et rend deux mots par point ; lire un mot sur deux (vérifié : copies vers le VDP1 justes) | largeur et hauteur de la fenêtre, un mot par point, CR3 = 0A00H |
   | 7 | Indicateurs de 91H | — | VDERR, ADERR, ASERR apparaissent même avec un flux réel qui joue | jamais |
 
 - **À reproduire dans Kronos** : la liste et les fichiers à toucher sont dans `MPEG_LOGICIELS.md`,

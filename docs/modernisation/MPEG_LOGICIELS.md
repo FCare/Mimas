@@ -331,6 +331,11 @@ matrice de quantification non intra chargée / non, f_code 4 fixe / 1 à 3, PTS 
   flux. C'est la structure du Video CD réel (paquets vidéo de 2306 octets avec PTS/DTS = 2296 utiles,
   paquets son de 2304 octets) que reproduit `tests/mpeg/vcdmux.py`.
 
+Fin des relevés (19 décembre) : multiplexage par `tests/mpeg/vcdmux.py` (charges vidéo paires, taille
+P-STD) et lecture d'un mot sur deux de MPEGRGB quand `A5H` annonce une largeur double : sur la console PAL,
+la vidéo, l'écran externe et les copies vers le VDP1 de la démo des effets sont justes (parties 0 à 6).
+Restent fausses les parties 7 (`A8H`, écriture d'image) et 8 (`A9H`/`AAH`, tampon de secteurs).
+
 ## À corriger dans Kronos (pour que l'émulation montre ce que montre la console)
 
 Constat : la démo marchait dans Kronos à chaque étape où la console échouait. Ce qu'il faut émuler, du
@@ -354,7 +359,10 @@ plus simple au plus long :
    vidéo est vide (état 6, `task-8.md`), ADERR/ASERR, et le **seuil de transfert automatique** (taille
    P-STD du flux + 16 Ko, documentation Sega) : c'est lui qui fait refuser le multiplexage de ffmpeg
    (flux réel remultiplexé par ffmpeg refusé sur console, 19 décembre).
-6. **Compteurs de 90H** : CR2 (compteur d'intervalles) et CR4 (état vidéo) diffèrent ; à aligner sur
+6. **Sortie hôte** : `A5H` doit annoncer en CR3 la largeur en points lumineux (double en résolution
+   normale) et MPEGRGB rendre deux mots par point, comme la console (Kronos : un mot par point,
+   CR3 = 0A00H).
+7. **Compteurs de 90H** : CR2 (compteur d'intervalles) et CR4 (état vidéo) diffèrent ; à aligner sur
    `video-and-audio.md` et sur ces relevés.
 
 ## Kronos, Mednafen, MiSTer
