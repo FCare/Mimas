@@ -12,6 +12,7 @@
 //   et octets ; 4 AAH puis A9H (un secteur dans le tampon MPEG, relu vers 13).
 //   Version 2 (19 décembre) : sur console, A8H avec un secteur par plan reste en cours (Cr consommé, Y et
 //   Cb non) ; on essaie des quantités croissantes, la carte remise à zéro (93H) entre deux essais.
+//   Version 3 : secteurs marqués (Y 00-7F puis 80-FF), relecture A7H d'une fenêtre deux fois plus haute.
 //   Motifs : Y[k] = k & FFH ; Cr[k] = A0H + (k & 0FH) ; Cb[k] = 50H + (k & 0FH).
 #include "banc.h"
 
@@ -32,7 +33,7 @@
 
 static u16 r[4];
 static u8 tampon[3][2048];
-static u8 relu[3][4096];
+static u8 relu[3][4096];   // jusqu'à 2 secteurs par plan
 
 static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
   u32 i, essai;
@@ -120,57 +121,79 @@ static int essai_a8(int pal, int lig, int y, int c) {
   return 1;
 }
 
+static u8 marque[4][2048];
+static void prepare_marques(void) {
+  int k;
+  for (k = 0; k < 2048; k++) {
+    marque[0][k] = (u8)(k & 0x7F);              // Y, secteur 0 : 00-7F
+    marque[1][k] = (u8)(0x80 | (k & 0x7F));     // Y, secteur 1 : 80-FF
+    marque[2][k] = (u8)(0xA0 + (k & 0x0F));     // Cr : A0-AF
+    marque[3][k] = (u8)(0x50 + (k & 0x0F));     // Cb : 50-5F
+  }
+}
+
 void principal(void) {
   const int pal = TVSTAT & 1;
   int (*chkmpeg)(int) = *(int (**)(int))0x06000274;
-  int i, k, ok, lig, fait = 0;
+  int i, k, ok, lig;
   u8 st;
   u16 n[3];
 
   bm_init();
   for (i = 1; i < 28; i++) ecrit(1, i, 0, "                                      ");
-  ecrit(1, 1, 0, pal ? "FORMATS 2 : A8 PAR QUANTITES  PAL" : "FORMATS 2 : A8 PAR QUANTITES  NTSC");
+  ecrit(1, 1, 0, pal ? "FORMATS 3 : SECTEURS MARQUES  PAL" : "FORMATS 3 : SECTEURS MARQUES  NTSC");
   commande(0x0401, 0xFFFF, 0x0000, 0xFFFF);
   attend_hirq(ESEL, 120);
   commande(0x0100, 0, 0, 0);
   if (chkmpeg(0) != 0) chkmpeg(0);
   reglage(0x48FC, 0, 0, 0);
   for (i = 13; i < 16; i++) { reglage(0x4400, 0, (u16)(i << 8), 0); reglage(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
-  for (k = 0; k < 2048; k++) {
-    tampon[0][k] = (u8)k;
-    tampon[1][k] = (u8)(0xA0 + (k & 0x0F));
-    tampon[2][k] = (u8)(0x50 + (k & 0x0F));
-  }
-  // essais d'A8H (fenêtre 64 x 32) : Y 1, 2, 4, 8 secteurs ; chrominance 1, 1, 2, 4
+  prepare_marques();
+
+  // A8H, fenêtre 64 x 32 : Y = secteur 0 puis secteur 1 ; Cr 2 secteurs, Cb 2 secteurs
+  carte(pal, 0x9401);
+  depose(10, marque[0]); depose(10, marque[1]);
+  depose(11, marque[2]); depose(11, marque[2]);
+  depose(12, marque[3]); depose(12, marque[3]);
+  commande(0xA600, 1, 0, 0); commande(0xA601, 1, W, H);
+  ok = travail(0xA80A, 0x0B0C, 0x0100, 0, &st);
+  ecrit(1, 2, 0, "A8"); ecrit_hex(4, 2, 3, st, 2); ecrit(7, 2, 0, ok ? "MPED" : "----");
+  ecrit(12, 2, 0, "R"); ecrit_hex(14, 2, 3, secteurs(10), 2); ecrit_hex(17, 2, 3, secteurs(11), 2); ecrit_hex(20, 2, 3, secteurs(12), 2);
   lig = 3;
-  {
-    static const int ys[4] = {1, 2, 4, 8}, cs[4] = {1, 1, 2, 4};
-    for (i = 0; i < 4 && !fait; i++) { fait = essai_a8(pal, lig, ys[i], cs[i]); lig += 2; }
+  if (ok) {
+    // relecture d'une fenêtre deux fois plus haute (64 x 64) : où est allé le 2e secteur de Y ?
+    commande(0xA601, 1, W, 2 * H);
+    ok = travail(0xA70D, 0x0E0F, 0x0100, 0, &st);
+    n[0] = secteurs(13); n[1] = secteurs(14); n[2] = secteurs(15);
+    ecrit(1, lig, 0, "A7 64X64"); ecrit_hex(10, lig, 3, st, 2); ecrit(13, lig, 0, ok ? "M" : "-");
+    ecrit(15, lig, 0, "S"); ecrit_hex(17, lig, 3, n[0], 2); ecrit_hex(20, lig, 3, n[1], 2); ecrit_hex(23, lig, 3, n[2], 2); lig++;
+    for (i = 0; i < 3; i++) { for (k = 0; k < 4096; k++) relu[i][k] = 0; prend((u8)(13 + i), n[i], relu[i]); }
+    ecrit(1, lig, 0, "Y0");    octets(6, lig, relu[0], 10); lig++;
+    ecrit(1, lig, 0, "Y64");   octets(6, lig, relu[0] + 64, 10); lig++;
+    ecrit(1, lig, 0, "Y128");  octets(6, lig, relu[0] + 128, 10); lig++;
+    ecrit(1, lig, 0, "Y2048"); octets(6, lig, relu[0] + 2048, 10); lig++;
+    ecrit(1, lig, 0, "Y2112"); octets(6, lig, relu[0] + 2112, 10); lig++;
+    ecrit(1, lig, 0, "Y4032"); octets(6, lig, relu[0] + 4032, 10); lig++;
+    ecrit(1, lig, 0, "CR0");   octets(6, lig, relu[1], 10); lig++;
+    ecrit(1, lig, 0, "CR16");  octets(6, lig, relu[1] + 16, 10); lig++;
+    ecrit(1, lig, 0, "CR512"); octets(6, lig, relu[1] + 512, 10); lig++;
+    ecrit(1, lig, 0, "CR1K");  octets(6, lig, relu[1] + 1024, 10); lig++;
+    ecrit(1, lig, 0, "CB0");   octets(6, lig, relu[2], 10); lig++;
+    ecrit(1, lig, 0, "CB1K");  octets(6, lig, relu[2] + 1024, 10); lig++;
   }
-  if (fait) {
-    for (i = 0; i < 3; i++) prend((u8)(13 + i), secteurs((u8)(13 + i)), relu[i]);
-    ecrit(1, lig, 0, "Y0");  octets(5, lig, relu[0], 10); lig++;
-    ecrit(1, lig, 0, "Y64"); octets(5, lig, relu[0] + 64, 10); lig++;
-    ecrit(1, lig, 0, "Y128"); octets(6, lig, relu[0] + 128, 10); lig++;
-    ecrit(1, lig, 0, "CR0"); octets(5, lig, relu[1], 10); lig++;
-    ecrit(1, lig, 0, "CR32"); octets(6, lig, relu[1] + 32, 10); lig++;
-    ecrit(1, lig, 0, "CB0"); octets(5, lig, relu[2], 10); lig++;
-  }
-  // AAH puis A9H, carte remise à zéro, en mode tampon de secteurs : 1 puis 2 secteurs
+  // AAH puis A9H : 2 et 3 secteurs (marques 0 et 1 alternées)
   lig++;
-  for (k = 1; k <= 2; k++) {
+  for (k = 2; k <= 3; k++) {
     carte(pal, 0x9404);
-    depose_n(10, k, tampon[0]);
+    for (i = 0; i < k; i++) depose(10, marque[i & 1]);
     ok = travail(0xAA0A, 0x0000, 0, (u16)k, &st);
     ecrit(1, lig, 0, "AA"); ecrit_dec(3, lig, 3, (u32)k); ecrit_hex(5, lig, 3, st, 2); ecrit(8, lig, 0, ok ? "MPED" : "----");
     ecrit(13, lig, 0, "R"); ecrit_hex(15, lig, 3, secteurs(10), 2);
     ok = travail(0xA90D, 0, 0, (u16)k, &st);
     ecrit(18, lig, 0, "A9"); ecrit_hex(21, lig, 3, st, 2); ecrit(24, lig, 0, ok ? "MPED" : "----");
-    n[0] = secteurs(13);
-    ecrit(29, lig, 0, "S"); ecrit_hex(31, lig, 3, n[0], 2);
+    ecrit(29, lig, 0, "S"); ecrit_hex(31, lig, 3, secteurs(13), 2);
     lig++;
-    if (n[0]) { for (i = 0; i < 2048; i++) relu[0][i] = 0; prend(13, n[0], relu[0]); ecrit(1, lig, 0, "S0"); octets(4, lig, relu[0], 10); lig++; }
   }
-  ecrit(1, 26, 0, "FIN");
+  ecrit(1, 27, 0, "FIN");
   for (;;) attente_vblank();
 }
