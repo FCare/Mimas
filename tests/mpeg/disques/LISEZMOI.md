@@ -11,6 +11,19 @@ Mise en route de la carte (19 décembre 2026) : celle des jeux et du lecteur Vid
 (`SYS_CHKMPEG`), `93H`, attente de MPED et de trois VSYNC, puis `94H` avec le **balayage seul** :
 03H (PAL non entrelacé) sur le disque PAL, 01H sur le disque NTSC. La MK-80310 rejette un balayage
 NTSC, les cartes NTSC rejettent le PAL. Commandes renvoyées tant que la réponse est WAIT (80H).
+
+Filtres et lecture (19 décembre, après l'échec du disque PAL sur console) : ordre et valeurs du lecteur de
+la MK-80310 (48H FCH, filtre 0 vidéo canal 1 vers la partition 0, son vers la partition 1, plage de FAD,
+30H, 10H, puis une vingtaine d'images avant 94H/96H/95H/9AH), chaque réglage 40H-48H et 30H attendant
+ESEL : la tâche du firmware qui les exécute répond tout de suite et agit plus tard, et un 48H en retard
+peut défaire les réglages suivants ou débrancher le lecteur (ce que montraient les relevés du 17 décembre :
+43H/45H à 0, 31H à FFH).
+
+Lignes 26 et 27 de l'écran (jaune), à photographier si la vidéo ne démarre pas : statut de 93H et de 94H
+(01 accepté, FF rejeté), 31H (filtre relié au lecteur, FF = aucun), secteurs des partitions 0 et 1 vingt
+images après le lancement de la lecture, statut de 9AH, puis l'état de la carte par 90H (octet bas de
+CR1 et CR3) dix images plus tard. Dans Kronos (carte PAL simulée) : 93 01, 94 01, 31 00, P0 0028,
+P1 0005, 9A 03, 90 44 / 02C1.
 Vérifié dans Kronos : disque PAL avec la carte PAL simulée (`KRONOS_MPEG_VERSION=2`, BIOS européen),
 disque NTSC avec une carte NTSC (`KRONOS_MPEG_VERSION=1`) : vidéo et effets, aucun rejet.
 
