@@ -20,10 +20,17 @@
 #define DONNEE16 REG16(0x25890000)   // port de données du bloc CD en 16 bits
 #define CMOK   0x0001
 #define DRDY   0x0002
+#define ESEL   0x0040
 #define MPED   0x0800
 #define MPCM   0x1000
 #define MPST   0x2000
-#define PISTE2 (150u + 4096u)   // construire.sh : piste 2 juste après les 4096 secteurs de la piste 1
+#define PISTE2 (150u + 4096u + 150u)   // piste 1 (4096 secteurs) puis prégap de 2 s (ode.py), comme sur un jeu
+
+// construire.sh : flux et machine PAL (352 x 288, 25 images/s) ; la MK-80310 (firmware SH-1
+// version 2, la seule) n'accepte que le balayage PAL à la commande 94H
+#ifndef REGION_PAL
+#define REGION_PAL 0
+#endif
 
 // drapeaux d'interruption MPEG (guide 7.2.3)
 #define I_VSRDY  0x000001u
@@ -39,14 +46,69 @@
 #define I_AOSTRT 0x080000u
 
 static u16 r[4];
+static u32 reessais, esel_manques;   // commandes renvoyées (WAIT), réglages sans ESEL de fin de tâche
 
+// Le bloc CD traite les réglages des filtres (42H/44H/46H), des connexions et les commandes du
+// tampon dans des tâches : tant qu'une tâche n'a pas pris sa demande, la suivante est répondue WAIT
+// et **n'est pas exécutée** (rétro-ingénierie, host-commands.md « Commands 30, 31 and 32 » et
+// « Buffer commands »). On la renvoie donc, une fois par image, en les comptant : sur console, une
+// rafale de commandes sans contrôle laissait probablement les réglages des filtres en route.
 static int commande(u16 c1, u16 c2, u16 c3, u16 c4) {
+  u32 i, essai;
+  for (essai = 0; essai < 60; essai++) {
+    HIRQ = (u16)~CMOK;
+    CR1 = c1; CR2 = c2; CR3 = c3; CR4 = c4;
+    for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
+    r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
+    if (i < 4000000 && (r[0] >> 8) != 0x80) return 1;   // 80H : WAIT, commande non exécutée
+    reessais++;
+    attente_vblank();
+  }
+  return 0;
+}
+
+// remise à zéro du bloc CD (04H, CDC_CdInit de la bibliothèque officielle) et attente d'ESEL
+static int remise_a_zero(void) {
   u32 i;
-  HIRQ = (u16)~CMOK;
-  CR1 = c1; CR2 = c2; CR3 = c3; CR4 = c4;
+  HIRQ = (u16)~(CMOK | ESEL);
+  CR1 = 0x0401; CR2 = 0x00FF; CR3 = 0x00FF; CR4 = 0x00FF;
   for (i = 0; i < 4000000; i++) if (HIRQ & CMOK) break;
-  r[0] = CR1; r[1] = CR2; r[2] = CR3; r[3] = CR4;
-  return i < 4000000;
+  if (i == 4000000) return -1;
+  for (i = 0; i < 4000000; i++) if (HIRQ & ESEL) break;
+  return i == 4000000 ? -2 : 0;
+}
+
+// service BIOS de contrôle de la carte (SYS_CHKMPEG, 0x06000274) : le pointeur de la table est
+// celui qu'appelle la bibliothèque officielle et l'exemple JoEngine qui fonctionne sur console
+static int controle_bios(void) {
+  int (*f)(int) = *(int (**)(int))0x06000274;
+  return f(0);
+}
+
+// Voie du BIOS (mpeg-cards.md « The BIOS and the card », host-commands.md « Group E ») :
+//   SYS_GETMPEGROM (0x06000298, routine 0x31F4) émet E2H filtre 0 puis E1H et copie les pages de
+//     2048 octets de la ROM à l'adresse demandée ; signature (première page, nombre de pages,
+//     destination), rend le nombre d'octets lus ou un code négatif ;
+//   le BIOS pose les pages 0 et 1 (l'en-tête) en 0x06002000, les vérifie comme une zone d'amorçage,
+//     charge les pages 2 et 3 (le module) en 0x00200000 et appelle le module quand le disque ne
+//     démarre pas (même produit SEGAPLAYER, ou zone d'amorçage refusée).
+// Le module n'est pas autonome : sa fonction 0 (ROM 0x6014) appelle les routines 0x0602603C,
+// 0x06026000... du lecteur CD du BIOS, chargé en 0x06002000 et suivantes quand le lecteur tourne
+// (SYS_EXECDMP). Appelé au démarrage d'un jeu, il saute dans une zone vide et plante ; la voie
+// complète ne se vérifie donc qu'avec un disque que le BIOS ne démarre pas, c'est-à-dire le Video
+// CD lui-même. Le banc se contente de lire les pages et de vérifier l'en-tête.
+static u8 pages_rom[8192] __attribute__((aligned(4)));
+
+static int charge_module_carte(int *lus) {
+  int (*getrom)(int, int, void *) = *(int (**)(int, int, void *))0x06000298;
+  u8 *entete = (u8 *)0x06002000, *module = (u8 *)0x00200000;
+  u32 i;
+  int n = getrom(0, 4, pages_rom);
+  *lus = n;
+  if (n != 8192) return -1;
+  for (i = 0; i < 4096; i++) entete[i] = pages_rom[i];
+  for (i = 0; i < 4096; i++) module[i] = pages_rom[4096 + i];
+  return 0;
 }
 
 // attend un drapeau de HIRQ, au plus n images ; rend le nombre d'images attendues (n + 1 : jamais venu)
@@ -57,6 +119,18 @@ static u32 attend_hirq(u16 bit, u32 n) {
     attente_vblank();
   }
   return n + 1;
+}
+
+// réglage du bloc CD (30H, 42H à 48H) : la réponse est mise en cache tout de suite (CMOK), la tâche
+// qui l'applique (4 pour les filtres, 5 pour 30H) le signale ensuite par ESEL ; on garde le statut
+// de la réponse et on compte les réglages dont ESEL n'est pas venu en 30 images
+static u32 reglage(u16 c1, u16 c2, u16 c3, u16 c4) {
+  u32 st;
+  HIRQ = (u16)~ESEL;
+  commande(c1, c2, c3, c4);
+  st = r[0] >> 8;
+  if (attend_hirq(ESEL, 30) > 30) esel_manques++;
+  return st;
 }
 
 // Put Sector Data (64H) : un secteur de 2048 octets dans la partition, mot k = base + k × pas
@@ -112,8 +186,11 @@ static void copies(void) {
   // en mode film : rejet (guide tableau 6.1)
   bm_verifie("A7 EN MODE FILM : REJET", 0xFF, travail(0xA70D, 0x0E0F, 0x0300, 0));
   commande(0x9401, 0x8080, 0x8000, 0);            // image fixe
+  commande(0x9000, 0, 0, 0);
+  bm_releve("ETAT APRES 94H IMAGE FIXE", r[0] & 0xFF);
   // A8H : Y, Cr et Cb depuis les partitions 10, 11 et 12, mode d'effacement 1 (secteurs retirés)
   depose(10, 0x1100, 3); depose(11, 0x2200, 5); depose(12, 0x3300, 7);
+  bm_releve("SECTEURS DEPOSES 10 11 12", secteurs(10) + secteurs(11) + secteurs(12));
   st = travail(0xA80A, 0x0B0C, 0x0301, 0);
   bm_verifie("A8 ECRIRE IMAGE : FIN", 0, st);
   bm_verifie("A8 SECTEURS RETIRES", 0, secteurs(10) + secteurs(11) + secteurs(12));
@@ -133,6 +210,8 @@ static void copies(void) {
   bm_ref("CDMP 6.3");
   bm_verifie("A9 HORS TAMPON DE SECTEURS : REJET", 0xFF, travail(0xA90D, 0, 0, 1));
   commande(0x9404, 0x8080, 0x8000, 0);            // tampon de secteurs MPEG
+  commande(0x9000, 0, 0, 0);
+  bm_releve("ETAT APRES 94H TAMPON SECTEURS", r[0] & 0xFF);
   bm_verifie("A7 EN TAMPON DE SECTEURS : REJET", 0xFF, travail(0xA70D, 0x0E0F, 0x0300, 0));
   bm_verifie("A9 AU DELA DE 256 : REJET", 0xFF, travail(0xA90D, 0, 250, 10));
   // AAH : deux secteurs de la partition 10 (depuis la position 0) vers les secteurs MPEG 5 et 6
@@ -153,28 +232,112 @@ static void copies(void) {
   commande(0x9401, 0x8080, 0x8000, 0);
 }
 
+// Phase « lecteur officiel » : la configuration relevée dans la ROM du lecteur Video CD
+// (docs/modernisation/CARTE_MPEG.md, trace de la ROM) — un seul filtre, sans condition de
+// sous-mode (42H à zéro), tous les secteurs dans la partition 0, les deux décodeurs sur cette
+// partition. C'est la configuration qui lit les vrais Video CD sur la console ; elle sert de
+// témoin : si la vidéo démarre ici mais pas dans la phase détaillée, ce sont les conditions du
+// filtre (sous-mode) ou le partage en deux partitions qui sont en cause sur la carte PAL.
+static void phase_lecteur(void) {
+  u32 images, smax = 0, etat_max = 0, drapeaux = 0, a;
+
+  commande(0x9300, 0x0000, 0, 0);                 // arrêt (remet l'état initial)
+  attend_hirq(MPED, 120);
+  commande(0x9300, 0x0001, 0, 0);                 // mise en route
+  attend_hirq(MPED, 120);
+  commande(0x92FF, 0xFFFF, 0, 0);                 // tous les drapeaux démasqués
+  commande(0x9100, 0, 0, 0);
+  commande(0x9400, 0x0000, REGION_PAL ? 0x0200 : 0x0100, 0);   // film, VSYNC, VDP2, balayage
+  commande(0x9604, 0x0001, 0, 0x0001);
+  // transfert automatique de la vidéo seulement (CR2 octet haut = 1 : son automatique coupé, il
+  // est débranché) : le décodeur attend que le tampon STD soit rempli avant de partir
+  commande(0x9500, 0x0100, 0, 0x00FF);
+  // son débranché (partition FF), vidéo sur la partition 0 : les filtres envoient tous les
+  // secteurs à la partition 0, et deux décodeurs sur une même partition se voleraient les
+  // secteurs (l'effacement du mode 04H les retire au premier qui les prend)
+  commande(0x9A07, 0x00FF, 0x0027, 0x0000);
+  commande(0xA100, 0x0001, 0, 0);                 // fenêtres : image à l'origine
+  commande(0xA101, 0x0001, 1, 1);                 // rapport 1
+  commande(0xA102, 0x0001, 16, 8);                // plein écran dans la carte
+  commande(0xA103, 0x0001, 320, 224);
+  commande(0xA200, 0x0000, 0, 0);                 // bord transparent
+  commande(0xA000, 0x0100, 0, 0);                 // affichage allumé
+
+  // bloc CD, comme le lecteur : aucun sous-mode, tout vers la partition 0. Le lecteur pose en plus
+  // le contrôle du numéro de fichier (44H 4401, fid 0) ; on ne le reprend pas ici : le contrôle
+  // compare au numéro du secteur (fichier 1 sur la piste 2), donc fid 0 ferait tout jeter (carte
+  // émulée), et le lecteur officiel ne peut pas être strict non plus sur un vrai Video CD.
+  reglage(0x4800, 0, 0, 0);
+  reglage(0x4400, 0, 0, 0);
+  reglage(0x4200, 0, 0, 0);
+  reglage(0x4603, 0x00FF, 0, 0);
+  reglage(0x3000, 0, 0, 0);
+  commande((u16)(0x1080 | ((PISTE2 >> 16) & 0x7F)), (u16)PISTE2,
+           (u16)(0x0080 | ((NB_SECTEURS >> 16) & 0x7F)), (u16)NB_SECTEURS);
+
+  for (images = 0; images < 600; images++) {
+    attente_vblank();
+    a = secteurs(0);
+    if (a > smax) smax = a;
+    commande(0x9100, 0, 0, 0);
+    drapeaux |= ((u32)(r[0] & 0xFF) << 16) | r[1];
+    commande(0x9000, 0, 0, 0);
+    a = r[0] & 0xFF;
+    if ((a & 7) > etat_max) etat_max = a & 7;
+  }
+  bm_releve("LECTEUR : SECTEURS PART 0 MAX", smax);
+  bm_releve("LECTEUR : ETAT MAX", etat_max);
+  bm_verifie("LECTEUR : VIDEO DEMARREE", 1, (drapeaux & I_VOSTRT) ? 1 : 0);
+
+  commande(0x9300, 0x0000, 0, 0);                 // la phase détaillée repart de l'état initial
+  attend_hirq(MPED, 120);
+  remise_a_zero();                                // arrête aussi la lecture du bloc CD
+}
+
 void principal(void) {
-  u32 drapeaux = 0, images, vcnt0 = 0, vcnt1 = 0, im_premiere = 0, im_fin = 0, etat_max = 0;
+  u32 drapeaux = 0, drapeaux_cr3 = 0, drapeaux_cr4 = 0, taille_h = 0, taille_v = 0;
+  u32 hirq_vu = 0, s0_60 = 0, s1_60 = 0, s0_120 = 0, s1_120 = 0;
+  u32 s0_max = 0, s1_max = 0, conn_cd = 0xFF, part_atteinte = 0xFF;
+  u32 images, vcnt0 = 0, vcnt1 = 0, im_premiere = 0, im_fin = 0, etat_max = 0;
   u32 nsect = NB_SECTEURS;   // construire.sh : secteurs de la piste 2
-  int i;
+  u32 st;
+  int i, lus_rom = 0;
 
   bm_init();
   bm_section("CARTE MPEG");
   bm_ref("CDMP 7.2");
   ecrit(1, 1, 0, "CARTE MPEG : DEMONSTRATION");
 
+  // Mise en route : la bibliothèque officielle (MPG_Init) remet le bloc CD à zéro (04H), lit
+  // l'indicateur matériel (01H), puis appelle le service BIOS SYS_CHKMPEG, qui enchaîne lui-même
+  // Abort File (75H), E0H sous-code 1 et E1H. L'exemple JoEngine, qui marche sur vraie console,
+  // passe aussi par ce pointeur (0x06000274) au lieu de rejouer E0H à la main.
+  bm_verifie("BLOC CD REMIS A ZERO (04H)", 0, remise_a_zero());
   // présence : bit 1 de l'indicateur matériel (Get Hardware Info, CR2 octet haut)
   commande(0x0100, 0, 0, 0);
   bm_verifie("CARTE PRESENTE", 0x02, (r[1] >> 8) & 0x02);
-  // contrôle de la carte (E0H sous-code 1) puis son état (E1H)
-  commande(0xE000, 0x0001, 0, 0);
-  bm_provisoire();
-  bm_verifie("E0 MPED (IMAGES)", 0, attend_hirq(MPED, 120) > 120 ? 1 : 0);
+  bm_releve("VERSION MPEG AVANT CONTROLE", r[2] & 0xFF);
+  bm_verifie("CONTROLE BIOS SYS_CHKMPEG", 0, controle_bios());
   commande(0xE100, 0x0001, 0, 0);
-  bm_verifie("E1 ETAT CARTE", 0x0002, r[1]);
+  bm_verifie("E1 ETAT CARTE", 0x0002, r[1] & 0xFF);
   commande(0x0100, 0, 0, 0);
-  bm_provisoire();
-  bm_verifie("VERSION MPEG", 0x01, r[2] & 0xFF);
+  // version 1 sur les cartes de référence ; la carte PAL de Francois répond 2 (relevé sur console)
+  bm_releve("VERSION MPEG APRES CONTROLE", r[2] & 0xFF);
+  bm_verifie("VERSION MPEG CONNUE (1 OU 2)", 0, (r[2] & 0xFF) == 1 || (r[2] & 0xFF) == 2 ? 0 : 1);
+
+  // Voie du BIOS, avant toute mise en route de la carte (E2H exige la carte arrêtée) : lecture des
+  // quatre premières pages de la ROM par SYS_GETMPEGROM (pages 0-1 en 0x06002000, pages 2-3 en
+  // 0x00200000). Le module n'est pas appelé : il dépend du lecteur CD du BIOS (voir plus haut).
+  bm_section("CARTE MPEG : LECTEUR DE LA ROM (SYS_GETMPEGROM)");
+  bm_ref("mpeg-cards.md The BIOS and the card");
+  bm_verifie("SYS_GETMPEGROM LIT 4 PAGES", 8192, charge_module_carte(&lus_rom) == 0 ? (u32)lus_rom : 0);
+  {
+    static const char marque[] = "SEGA SEGASATURN ";
+    const u8 *e = (const u8 *)0x06002000;
+    u32 k, egaux = 0;
+    for (k = 0; k < 16; k++) egaux += e[k] == (u8)marque[k];
+    bm_verifie("PAGE 0 : ENTETE SEGA SEGASATURN", 16, egaux);
+  }
 
   // mise en route (93H) : état initial 19H (guide 7.2.2, actst)
   commande(0x9300, 0x0001, 0, 0);
@@ -184,8 +347,24 @@ void principal(void) {
   commande(0x92FF, 0xFFFF, 0, 0);                 // tous les drapeaux d'interruption démasqués
   commande(0x9100, 0, 0, 0);                      // drapeaux remis à zéro
 
-  // film, décodage au VSYNC, sortie vers le VDP2, balayage non entrelacé (94H)
-  commande(0x9400, 0x0000, 0x0100, 0);
+  // VDP2 : écran externe à la place de NBG1, sous le texte (NBG0 en priorité 7, NBG1 en 5)
+  v2w(0x02, 0x0001);
+  v2w(0x20, v2r(0x20) | 0x0002);
+  v2w(0xF8, 0x0507);
+
+  // phase témoin : la configuration du lecteur officiel ; si la carte et le disque sont bons,
+  // la vidéo s'affiche ici dans l'écran externe du VDP2
+  phase_lecteur();
+
+  // la phase détaillée repart : mise en route (93H) puis drapeaux remis à zéro
+  commande(0x9300, 0x0001, 0, 0);
+  attend_hirq(MPED, 120);
+  commande(0x92FF, 0xFFFF, 0, 0);
+  commande(0x9100, 0, 0, 0);
+
+  // film, décodage au VSYNC, sortie vers le VDP2, balayage non entrelacé (94H) ; la MK-80310
+  // (firmware SH-1 version 2) rejette le mode NTSC (bit 1 de CR3 haut clair) : elle n'accepte que PAL
+  commande(0x9400, 0x0000, REGION_PAL ? 0x0200 : 0x0100, 0);
   // fenêtres (A1H) : image à l'origine, rapport 1, affichage plein écran (rangées 8 à 231 de la carte)
   commande(0xA100, 0x0001, 0, 0);
   commande(0xA101, 0x0001, 1, 1);
@@ -196,16 +375,47 @@ void principal(void) {
   commande(0x9500, 0x0000, 0, 0x00FF);            // lecture synchronisée, transferts automatiques
   commande(0x9D00, 0x0000, 0x0000, 0x0000);       // flux : aucun filtre de numéro ni de canal
 
-  // bloc CD : filtre 0 = secteurs vidéo (sous-mode bit 1) vers la partition 0, sinon filtre 1 ;
+  // résultat du contrôle du disque laissé par le BIOS (E1 sous-code 0, CR2) : la porte de
+  // distribution (0x0f000788, ouverte par le contrôle) laisse passer les secteurs vers les filtres ;
+  // fermée, un secteur n'a pas de route et 31H rend FF (rétro-ingénierie, disc-authentication.md)
+  commande(0xE100, 0x0000, 0, 0);
+  bm_releve("CONTROLE DU DISQUE (E1 SOUS-CODE 0)", r[1]);
+
+  // bloc CD, dans l'ordre du lecteur officiel : sélecteur remis à zéro, filtres, puis liaison du
+  // lecteur (30H) ; filtre 0 = secteurs vidéo (sous-mode bit 1) vers la partition 0, sinon filtre 1 ;
   // filtre 1 = secteurs son (bit 2) vers la partition 1, sinon rien
-  commande(0x48FC, 0, 0, 0);
-  commande(0x3000, 0, 0x0000, 0);
-  commande(0x4200, 0x0200, 0x0000, 0x0200);
-  commande(0x4404, 0, 0x0000, 0);
-  commande(0x4603, 0x0001, 0x0000, 0);
-  commande(0x4200, 0x0400, 0x0100, 0x0400);
-  commande(0x4404, 0, 0x0100, 0);
-  commande(0x4603, 0x01FF, 0x0100, 0);
+  reglage(0x48FC, 0, 0, 0);
+  st = reglage(0x4200, 0x0200, 0x0000, 0x0200);
+  st |= reglage(0x4404, 0, 0x0000, 0) << 8;
+  st |= reglage(0x4603, 0x0001, 0x0000, 0) << 16;
+  bm_releve("STATUTS 42 44 46 FILTRE 0", st);
+  st = reglage(0x4200, 0x0400, 0x0100, 0x0400);
+  st |= reglage(0x4404, 0, 0x0100, 0) << 8;
+  st |= reglage(0x4603, 0x01FF, 0x0100, 0) << 16;
+  bm_releve("STATUTS 42 44 46 FILTRE 1", st);
+  bm_releve("STATUT 30H", reglage(0x3000, 0, 0x0000, 0));
+  bm_releve("ESEL MANQUANTS (REGLAGES)", esel_manques);
+  commande(0x3100, 0, 0, 0);
+  bm_verifie("LECTEUR RELIE AU FILTRE 0 (31H)", 0, r[2] >> 8);
+
+  // relecture de la configuration des filtres (43H conditions, 45H mode, 47H sorties) : elle dit si
+  // les commandes ci-dessus ont bien été exécutées sur la carte, ce que 9BH ne montre pas (9BH lit
+  // les connexions de la carte, pas les filtres du bloc CD)
+  commande(0x4300, 0, 0x0000, 0);
+  bm_verifie("FILTRE 0 CANAL RELU (43H)", 0, r[0] & 0xFF);
+  bm_verifie("FILTRE 0 MASQUES RELUS (43H)", 0x0200, r[1]);
+  bm_verifie("FILTRE 0 VALEURS RELUES (43H)", 0x0200, r[3]);
+  commande(0x4500, 0, 0x0000, 0);
+  bm_verifie("FILTRE 0 MODE RELU (45H)", 4, r[0] & 0xFF);
+  commande(0x4700, 0, 0x0000, 0);
+  bm_verifie("FILTRE 0 SORTIES RELUES (47H)", 0x0001, r[1]);
+  commande(0x4300, 0, 0x0100, 0);
+  bm_verifie("FILTRE 1 MASQUES RELUS (43H)", 0x0400, r[1]);
+  bm_verifie("FILTRE 1 VALEURS RELUES (43H)", 0x0400, r[3]);
+  commande(0x4500, 0, 0x0100, 0);
+  bm_verifie("FILTRE 1 MODE RELU (45H)", 4, r[0] & 0xFF);
+  commande(0x4700, 0, 0x0100, 0);
+  bm_verifie("FILTRE 1 SORTIES RELUES (47H)", 0x01FF, r[1]);
 
   // connexions (9AH) : son sur la partition 1, vidéo sur la partition 0 ; fin au bit EOR du
   // sous-en-tête ou au code de fin du système, secteurs effacés une fois pris, VBV et images vidés
@@ -222,21 +432,34 @@ void principal(void) {
   bm_verifie("FLUX RELU (9E)", 0, (u32)((r[0] & 0xFF) | r[1] | (r[2] & 0xFF) | r[3]));
   commande(0xA000, 0x0100, 0, 0);                 // affichage allumé
 
-  // VDP2 : écran externe à la place de NBG1, sous le texte (NBG0 en priorité 7, NBG1 en 5)
-  v2w(0x02, 0x0001);
-  v2w(0x20, v2r(0x20) | 0x0002);
-  v2w(0xF8, 0x0507);
-
   // lecture de la piste 2
   commande((u16)(0x1080 | ((PISTE2 >> 16) & 0x7F)), (u16)PISTE2, (u16)(0x0080 | ((nsect >> 16) & 0x7F)), (u16)nsect);
+  bm_releve("CD APRES PLAY DISK", r[0] >> 8);
 
   for (images = 0; images < 60 * 30; images++) {
     u32 a;
     attente_vblank();
+    hirq_vu |= HIRQ;                               // bits levés par la carte et le bloc CD
+    // les partitions sont vidées par la carte au fur et à mesure : on sonde à chaque image et on
+    // garde le maximum (les points fixes de 60 et 120 images ne disaient rien)
+    {
+      u32 s0 = secteurs(0), s1 = secteurs(1);
+      if (s0 > s0_max) s0_max = s0;
+      if (s1 > s1_max) s1_max = s1;
+    }
+    if (images == 30) { commande(0x3100, 0, 0, 0); conn_cd = r[2] >> 8; }
+    if (images == 120) { commande(0x3200, 0, 0, 0); part_atteinte = r[2] >> 8; }
+    if (images == 60) { s0_60 = secteurs(0); s1_60 = secteurs(1); }
+    if (images == 120) { s0_120 = secteurs(0); s1_120 = secteurs(1); }
     commande(0x9100, 0, 0, 0);
     drapeaux |= ((u32)(r[0] & 0xFF) << 16) | r[1];
+    // la carte PAL ne montre aucun drapeau dans CR1 bas et CR2 : on cumule aussi CR3 et CR4
+    drapeaux_cr3 |= r[2];
+    drapeaux_cr4 |= r[3];
     commande(0x9000, 0, 0, 0);
     a = r[0] & 0xFF;
+    // taille d'image (9F) lue en pleine lecture : après la fin, la carte PAL rend 0
+    if (im_premiere && images == im_premiere + 30) { commande(0x9F00, 0, 0, 0); taille_h = r[2]; taille_v = r[3]; }
     if ((a & 7) > etat_max) etat_max = a & 7;
     if (!im_premiere && (drapeaux & I_VOSTRT)) { im_premiere = images; vcnt0 = r[1]; }
     ecrit(1, 3, 0, "ETAT");
@@ -271,9 +494,27 @@ void principal(void) {
   bm_verifie("ASRDY", I_ASRDY, drapeaux & I_ASRDY);
   bm_verifie("AOSTRT", I_AOSTRT, drapeaux & I_AOSTRT);
   bm_verifie("ETAT TRANSFERT ATTEINT", 4, etat_max);
+  bm_releve("91H CR3 CUMULE", drapeaux_cr3);
+  bm_releve("91H CR4 CUMULE", drapeaux_cr4);
+  bm_verifie("TAILLE H (9F PENDANT LA LECTURE)", 352, taille_h);
+  bm_verifie("TAILLE V (9F PENDANT LA LECTURE)", REGION_PAL ? 288 : 240, taille_v);
   commande(0x9F00, 0, 0, 0);
-  bm_verifie("TAILLE H (9F)", 352, r[2]);
-  bm_verifie("TAILLE V (9F)", 240, r[3]);
+  bm_releve("TAILLE H (9F APRES LA LECTURE)", r[2]);
+  bm_releve("TAILLE V (9F APRES LA LECTURE)", r[3]);
+  // chaîne de lecture : bits d'interruption vus, secteurs en attente dans les partitions 0 et 1
+  bm_releve("HIRQ VU PENDANT LA LECTURE", hirq_vu);
+  bm_releve("SECTEURS PART 0 A 60 IMAGES", s0_60);
+  bm_releve("SECTEURS PART 1 A 60 IMAGES", s1_60);
+  bm_releve("SECTEURS PART 0 A 120 IMAGES", s0_120);
+  bm_releve("SECTEURS PART 1 A 120 IMAGES", s1_120);
+  bm_releve("SECTEURS PART 0 MAXIMUM", s0_max);
+  bm_releve("SECTEURS PART 1 MAXIMUM", s1_max);
+  // 31H : filtre relié au lecteur CD 0 ; FFH veut dire aucun, soit que 30H a été perdue, soit que
+  // la porte de distribution est fermée (échec du contrôle du disque)
+  bm_verifie("LECTEUR CD RELIE AU FILTRE 0 (31H)", 0, conn_cd);
+  // 32H : partition que le dernier secteur terminé a atteinte ; FFH : aucune
+  bm_releve("PARTITION DU DERNIER SECTEUR (32H)", part_atteinte);
+  bm_releve("REESSAIS SUR WAIT (TOTAL)", reessais);
   // compteur d'intervalles : un par VSYNC (guide 7.2.2, vcnt) ; on lit à chaque image
   // compteur d'intervalles (un par VSYNC, guide 7.2.2) : relevé, avec le nombre d'images de la boucle
   bm_releve("VCNT ECOULES", (vcnt1 - vcnt0) & 0xFFFF);
@@ -302,4 +543,6 @@ void principal(void) {
   copies();
   for (i = 0; i < 30; i++) attente_vblank();
   bm_fin();
+  // sur console, écarts et relevés défilent par pages de dix, toutes les 300 images
+  bm_ecarts();
 }

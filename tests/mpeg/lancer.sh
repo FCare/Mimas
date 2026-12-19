@@ -10,14 +10,17 @@ ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
 sortie="${1:-$depot/mpeg-demo-build}"
 video="${2:-}"
+# PAL par défaut : c'est la zone des consoles de test (la MK-80310 n'accepte que le balayage PAL)
+region="${REGION:-pal}"
+nom=mpeg; [ "$region" = pal ] && nom=mpeg-pal
 BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin}"
-"$ici/construire.sh" "$sortie" >/dev/null
+REGION="$region" "$ici/construire.sh" "$sortie" >/dev/null
 cmake --build "$depot/build" --target kronos_libretro kronos-run >/dev/null
 opts=()
 [ "$video" = "--video" ] && { rm -f "$sortie"/v.*.ppm; opts=(--screenshot "$sortie/v" --screenshot-every 2 --son); }
 VERROU=(kronos-verrou); [ -n "${KRONOS_SANS_VERROU:-}" ] && VERROU=()
 KRONOS_RTC=915148800 KRONOS_MPEG_CARTE=1 KRONOS_WAV="$sortie/demo.wav" "${VERROU[@]}" "$depot/build/frontend/kronos-run" \
-  --core "$depot/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" --disc "$sortie/mpeg.cue" \
+  --core "$depot/build/yabause/src/libretro/kronos_libretro.so" --bios "$BIOS" --disc "$sortie/$nom.cue" \
   --frames 3000 --banc "$sortie/res" "${opts[@]}" > "$sortie/run.log" 2>&1 || true
 python3 "$depot/tests/materiel/outils/rapport.py" "$sortie/res.bin" --tsv "$sortie/res.tsv"
 # référence : tests/mpeg/reference/resultats.tsv (MPEG_ENREGISTRER=1 l'écrit) ; code 1 si différent

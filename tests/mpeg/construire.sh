@@ -11,8 +11,10 @@
 # Piste 1 : le programme (rom/mpeg.c, avec le socle du banc matériel : tests/materiel/rom/banc.c).
 # Piste 2 : un flux MPEG-1 système libre fait par ffmpeg (mire « testsrc » avec son compteur,
 # son sinusoïdal à 440 Hz), au format Video CD (paquets de 2324 octets), rangé en secteurs mode 2
-# forme 2 avec le sous-mode vidéo (62H) ou son (64H) comme sur un Video CD ; derniers secteurs
-# vidéo et son marqués fin d'enregistrement (EOR).
+# forme 2 avec le sous-mode vidéo (62H) ou son (64H) comme sur un Video CD : tout secteur est vidéo
+# ou son, un paquet de bourrage prend le genre du prochain paquet de données. Les derniers secteurs
+# vidéo et son portent fin d'enregistrement (EOR) et le dernier secteur fin de fichier (EOF) : ffmpeg
+# n'écrit pas le code de fin de séquence (B9) qui, sur un vrai Video CD, termine le flux vidéo.
 # Il faut : sh-elf (SH_ELF), xorriso, ffmpeg, et les blocs de démarrage de Sega (BLOBS), comme pour
 # tests/materiel/construire.sh.
 set -euo pipefail
@@ -49,39 +51,39 @@ ffmpeg -loglevel error -y -f lavfi -i "$video" \
   -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=$duree" \
   -target $cible "$sortie/flux.mpg"
 fi
-# Secteurs de la piste 2 (elle suit la piste 1 sans prégap : FAD 150 + 4096)
-nsect=$(python3 - "$sortie/flux.mpg" "$sortie/piste2.bin" <<'PY'
+# Secteurs de la piste 2 (elle suit le prégap de 150 secteurs déclaré par ode.py : FAD 150 + 4096 + 150).
+# EDC calculée par ode.py, comme sur un vrai Video CD (notre ancienne image la laissait à zéro).
+nsect=$(python3 - "$ici" "$sortie/flux.mpg" "$sortie/piste2.bin" <<'PY'
 import sys
-d = open(sys.argv[1], "rb").read()
+sys.path.insert(0, sys.argv[1])
+import ode
+d = open(sys.argv[2], "rb").read()
 assert len(d) % 2324 == 0, "paquets du format VCD de 2324 octets attendus"
 n = len(d) // 2324
 paquets = [d[i * 2324:(i + 1) * 2324] for i in range(n)]
-der_v = max(i for i in range(n) if b"\x00\x00\x01\xe0" in paquets[i])
-der_a = max(i for i in range(n) if b"\x00\x00\x01\xc0" in paquets[i])
+def genre(i):
+    # Un paquet de bourrage (ni vidéo ni son) prend le genre du prochain paquet de données,
+    # comme sur un Video CD : un secteur sans bit vidéo ni son est jeté par le filtre du lecteur.
+    for j in range(i, n):
+        if b"\x00\x00\x01\xc0" in paquets[j]: return "son"
+        if b"\x00\x00\x01\xe0" in paquets[j]: return "video"
+    return "video"
 out = bytearray()
-bcd = lambda v: ((v // 10) << 4) | (v % 10)
+der_v = max(i for i in range(n) if genre(i) == "video")
+der_a = max(i for i in range(n) if genre(i) == "son")
 for i in range(n):
     p = d[i * 2324:(i + 1) * 2324]
-    fad = 150 + 4096 + i
-    m, s, f = fad // 4500, (fad // 75) % 60, fad % 75
-    if b"\x00\x00\x01\xe0" in p: sm, ci = 0x62, 0x0F      # forme 2, temps réel, vidéo
-    elif b"\x00\x00\x01\xc0" in p: sm, ci = 0x64, 0x7F    # forme 2, temps réel, son
-    else: sm, ci = 0x60, 0x00
+    sm, ci = (0x64, 0x7F) if genre(i) == "son" else (0x62, 0x0F)  # forme 2, temps réel, son ou vidéo
     if i in (der_v, der_a): sm |= 0x01                      # fin d'enregistrement : dernier secteur vidéo, dernier son
     if i == n - 1: sm |= 0x80                                # fin de fichier
-    sec = bytearray(2352)
-    sec[0:12] = b"\x00" + b"\xff" * 10 + b"\x00"
-    sec[12:16] = bytes([bcd(m), bcd(s), bcd(f), 2])
-    sh = bytes([1, 1, sm, ci])
-    sec[16:20] = sh; sec[20:24] = sh
-    sec[24:24 + 2324] = p
-    out += sec
-open(sys.argv[2], "wb").write(out)
+    out += ode.secteur_mode2_forme2(4096 + 150 + i, bytes([1, 1, sm, ci]), p)
+open(sys.argv[3], "wb").write(out)
 print(n)
 PY
 )
 
 CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Wno-missing-field-initializers -fno-strict-aliasing -ffunction-sections -fdata-sections -I$banc/rom -DNB_SECTEURS=$nsect"
+[ "$region" = pal ] && CFLAGS="$CFLAGS -DREGION_PAL=1"
 # Le socle du banc (résultats, console de texte) ; son « principal » est renommé et retiré à l'édition
 "${SH_ELF}gcc" $CFLAGS -Dprincipal=principal_banc -c "$banc/rom/banc.c" -o "$sortie/banc.o"
 "${SH_ELF}gcc" $CFLAGS -c "$ici/rom/$programme.c" -o "$sortie/mpeg.o"
@@ -96,12 +98,59 @@ sed -e 's/KRONOS-BM /KRONOS-MP /' -e 's/BANC MATERIEL KRONOS            /DEMONST
 "${SH_ELF}ld" -EB -Ttext 0x06002000 -e 0x06002000 "$sortie/ip.o" -o "$sortie/ip.elf" 2>/dev/null
 "${SH_ELF}objcopy" -O binary -j .text "$sortie/ip.elf" "$sortie/IP.BIN"
 for f in ABS.TXT BIB.TXT CPY.TXT; do printf 'DEMONSTRATION CARTE MPEG KRONOS\r\n' > "$sortie/cd/$f"; done
+# Video CD : INFO.VCD, ENTRIES.VCD et MPEGAV/AVSEQ01.DAT, comme vcd.py. Le module de la ROM de la
+# carte reconnaît le disque par INFO.VCD (FAD 300) et le lecteur ouvre le film par le système de
+# fichiers ; l'entrée AVSEQ01.DAT est pointée sur la piste 2 après mkisofs.
+mkdir -p "$sortie/cd/VCD" "$sortie/cd/MPEGAV"
+python3 - "$sortie" "$region" <<'PY'
+import sys
+sortie, region = sys.argv[1], sys.argv[2]
+def bcd(v): return ((v // 10) << 4) | (v % 10)
+fad = 150 + 4096 + 150                           # début des données de la piste 2
+info = bytearray(2048)
+info[0:8] = b"VIDEO_CD"
+info[8:10] = (0x0200).to_bytes(2, "big")         # version 2.0 en BCD (le lecteur l'exige)
+info[10:26] = b"KRONOS".ljust(16)
+info[26:28] = (1).to_bytes(2, "big")
+info[28:30] = (1).to_bytes(2, "big")
+info[30:32] = (0x0100 if region == "pal" else 0).to_bytes(2, "big")
+ent = bytearray(2048)
+ent[0:8] = b"ENTRYVCD"
+ent[8] = 2
+ent[10:12] = (1).to_bytes(2, "big")
+ent[12:16] = bytes([bcd(2), bcd(fad // 4500), bcd((fad // 75) % 60), bcd(fad % 75)])
+open(sortie + "/cd/VCD/INFO.VCD", "wb").write(info)
+open(sortie + "/cd/VCD/ENTRIES.VCD", "wb").write(ent)
+open(sortie + "/cd/MPEGAV/AVSEQ01.DAT", "wb").write(b"\0" * 2048)
+PY
 xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "MPEG_DEMO" -volset "MPEG_DEMO" \
   -publisher "KRONOS" -preparer "KRONOS" -appid "MPEG_DEMO" \
   -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
   -G "$sortie/IP.BIN" -o "$sortie/$nom.iso" "$sortie/cd"
 [ "$(stat -c %s "$sortie/$nom.iso")" -le $((4096 * 2048)) ] || { echo "piste 1 trop grande"; exit 2; }
 truncate -s $((4096 * 2048)) "$sortie/$nom.iso"
+# PVD : signature CD-ROM XA (tout vrai Video CD la porte, xorriso ne sait pas l'écrire) ; entrée
+# AVSEQ01.DAT pointée sur les données de la piste 2 (LBA = FAD - 150) ; copies d'INFO.VCD et
+# d'ENTRIES.VCD aux secteurs fixes 150 et 151 (FAD 300 et 301), le module de la carte les lit là.
+python3 - "$sortie/$nom.iso" "$sortie/cd/VCD" "$nsect" <<'PY'
+import sys
+iso, vcd, nsect = sys.argv[1], sys.argv[2], int(sys.argv[3])
+d = bytearray(open(iso, "rb").read())
+d[16 * 2048 + 1024:16 * 2048 + 1032] = b"CD-XA001"
+nom = b"AVSEQ01.DAT;1"
+k = d.find(bytes([len(nom)]) + nom)
+assert k > 33, "entrée AVSEQ01.DAT introuvable"
+r = k - 32
+lba, taille = 150 + 4096 + 150 - 150, nsect * 2048
+d[r + 2:r + 6] = lba.to_bytes(4, "little"); d[r + 6:r + 10] = lba.to_bytes(4, "big")
+d[r + 10:r + 14] = taille.to_bytes(4, "little"); d[r + 14:r + 18] = taille.to_bytes(4, "big")
+d[150 * 2048:151 * 2048] = open(vcd + "/INFO.VCD", "rb").read()
+d[151 * 2048:152 * 2048] = open(vcd + "/ENTRIES.VCD", "rb").read()
+open(iso, "wb").write(d)
+PY
 cp "$sortie/piste2.bin" "$sortie/$nom-piste2.bin"
-printf 'FILE "%s.iso" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\nFILE "%s-piste2.bin" BINARY\n  TRACK 02 MODE2/2352\n    INDEX 01 00:00:00\n' "$nom" "$nom" > "$sortie/$nom.cue"
+# Image brute comme un jeu (WipEout) : une piste 1 MODE1/2352 avec synchro, en-tête, EDC et ECC, un
+# prégap de 2 s déclaré avant la piste 2 (sans lui, le graveur place la piste 2 150 secteurs plus
+# loin que les FAD lues par le programme)
+python3 "$ici/ode.py" "$sortie/$nom.iso" "$sortie/piste2.bin" "$sortie/$nom" 150
 echo "Disque : $sortie/$nom.cue ($nsect secteurs MPEG, $(stat -c %s "$sortie/cd/0MPEG.BIN") octets de programme)"

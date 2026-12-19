@@ -33,7 +33,7 @@
 #define MPED   0x0800
 #define DRDY   0x0002
 #define DONNEE16 REG16(0x25890000)
-#define PISTE2 (150u + 4096u)
+#define PISTE2 (150u + 4096u + 150u)   // piste 1, puis prégap de 2 s (ode.py)
 #define TVSTAT REG16(0x25F80004)
 #define VRAM1  0x25C00000
 #define VRAM2  0x25E00000
@@ -301,7 +301,11 @@ static void rbg0_angle(int a, int zoom) {
 
 // ---- carte MPEG : mise en route et lecture de la piste 2 ------------------------------------------------
 static void carte_demarre(u32 nsect) {
-  commande(0xE000, 0x0001, 0, 0);
+  // contrôle de la carte par le service BIOS (SYS_CHKMPEG, 0x06000274) : c'est la séquence de la
+  // bibliothèque officielle et de l'exemple JoEngine qui fonctionne sur vraie console
+  int (*chkmpeg)(int) = *(int (**)(int))0x06000274;
+  chkmpeg(0);
+  commande(0xE000, 0x0001, 0, 0);                      // CDC_MpInit, après le contrôle
   attend_hirq(MPED, 120);
   commande(0x9300, 0x0001, 0, 0);
   attend_hirq(MPED, 120);

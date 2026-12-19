@@ -229,6 +229,62 @@ void bm_fin(void) {
   bloc[1] = 1;
 }
 
+// Écrans des écarts et des relevés, pour lire les verdicts sur console : une entrée par ligne,
+// 24 par page (lignes 1 à 24, le pied reste aux lignes 25 et 26), pages tournées toutes les 300
+// images, en boucle. La première page donne les indices des écarts en clair (une photo suffit),
+// les suivantes le détail : un écart (rouge) montre « attendu / obtenu » sur 40 colonnes (nom abrégé
+// à 19 caractères) ; un relevé (jaune) montre sa valeur.
+void bm_ecarts(void) {
+  u32 i, n = 0, pages, page;
+  char vide[41], court[20];
+  int l;
+
+  for (i = 0; i < n_entrees; i++) if (entrees[i].statut != BM_CONFORME) n++;
+  pages = 1 + (n ? (n + 23) / 24 : 1);
+  for (i = 0; i < 40; i++) vide[i] = ' ';
+  vide[40] = 0;
+  for (page = 0;; page = (page + 1) % pages) {
+    u32 k = 0;
+    for (i = 0; i < 25; i++) ecrit(0, (int)i, 0, vide);
+    ecrit(0, 0, 3, "ECARTS ET RELEVES");
+    ecrit(19, 0, 0, "PAGE");
+    ecrit_dec(24, 0, 0, page + 1);
+    ecrit(26, 0, 0, "/");
+    ecrit_dec(27, 0, 0, pages);
+    if (page == 0) {
+      ecrit(1, 1, 2, "INDICES DES ECARTS");
+      ecrit_dec(20, 1, 2, n_ecarts);
+      l = 2;
+      for (i = 0; i < n_entrees && l < 25; i++) {
+        if (entrees[i].statut != BM_ECART) continue;
+        ecrit_dec((int)((k % 13) * 3), l, 2, i);
+        if (++k % 13 == 0) l++;
+      }
+    } else {
+      l = 1;
+      for (i = 0; i < n_entrees && l < 25; i++) {
+        struct bm_entree *e = &entrees[i];
+        u32 j;
+        if (e->statut == BM_CONFORME) continue;
+        if (k++ / 24 != page - 1) continue;
+        ecrit_dec(0, l, 0, i);
+        if (e->statut == BM_ECART) {
+          for (j = 0; j < 19 && e->nom[j]; j++) court[j] = e->nom[j];
+          court[j] = 0;
+          ecrit(3, l, 2, court);
+          ecrit_hex(23, l, 1, e->attendu, 8);
+          ecrit(31, l, 0, "/");
+          ecrit_hex(32, l++, 2, e->obtenu, 8);
+        } else {
+          ecrit(3, l, 3, e->nom);
+          ecrit_hex(32, l++, 3, e->obtenu, 8);
+        }
+      }
+    }
+    bm_attend_images(300);
+  }
+}
+
 // BM_TRANCHES (construire.sh, variable BANC_TRANCHES) : masque des tranches à jouer, pour ne relancer
 // que les tests touchés par un correctif (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé, 32 cache,
 // 64 SMPC, 128 CD, 256 SCSP, 512 SH7604, 2048 SCU ; 1024 ajoute les cas qui font planter Kronos). Les verdicts d'une passe partielle ne se comparent pas à la référence enregistrée.
