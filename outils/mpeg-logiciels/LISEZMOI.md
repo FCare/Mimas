@@ -8,7 +8,7 @@ avec `python3 -I`. Sorties et extractions dans `~/.cache/kronos-mpeg-etude/` (à
 |---|---|
 | `recenser.py <archives redump> [sortie.tsv]` | disques à flux MPEG-1 sur une piste Video CD (lit les .cue et le début des pistes MODE2 dans les .zip) |
 | `iso.py liste\|ip\|extraire\|lire <disque.cue> …` | fichiers ISO 9660 et en-tête IP.BIN |
-| `tracer.sh <nom> <disque.cue> [images] [options de kronos-run]` | trace du bloc CD avec pile, journal de la carte, captures, états (`KRONOS_MPEG_VERSION=2` : carte PAL MK-80310 simulée ; `KRONOS_SH2=dynarec` : plus rapide ; `BIOS=` ; `KRONOS_MPEG_ROM=` pour un lecteur Video CD) |
+| `tracer.sh <nom> <disque.cue> [images] [options de kronos-run]` | trace du bloc CD avec pile, journal de la carte, captures, états (`KRONOS_MPEG_VERSION=2` : carte PAL MK-80310 simulée ; `KRONOS_REGION=12` : console européenne ; `KRONOS_SH2=dynarec` : plus rapide ; `BIOS=` ; `KRONOS_MPEG_ROM=` pour un lecteur Video CD) |
 | `resume.py <trace.log> [--depuis 93] [--sequence N] [--tout]` | table des commandes et séquence condensée |
 | `memoire.py <etat.kss> <dossier>` | mémoires haute et basse dans l'ordre du SH-2 |
 | `appels.py <trace.log> <dossier> [--cmd 94,93] [--sig N]` | chaînes d'appels de chaque commande |
