@@ -34,6 +34,7 @@
 #define MPCM   0x1000
 #define ESEL   0x0040
 #define DRDY   0x0002
+#define EHST   0x0080
 #define DONNEE16 REG16(0x25890000)
 #define PISTE2 (150u + 4096u + 150u)   // piste 1, puis prégap de 2 s (ode.py)
 #define TVSTAT REG16(0x25F80004)
@@ -457,22 +458,38 @@ static void titre(const char *t) {
 #define PH 120
 static void attend_drdy(void) { u32 i; for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break; }
 // Get Then Delete Sector Data (63H) : n secteurs de la partition vers dst
+// Transferts de données : la commande (63H, 64H) est renvoyée tant que le bloc CD la rejette, et la fin
+// (06H) attend EHST. Sur console (19 décembre), une lecture lancée juste après un long transfert était
+// rejetée (fin du précédent pas encore close) : le plan Cr restait dans sa partition, lu à zéro.
+static void ouvre_transfert(u16 c1, u8 part, u32 n) {
+  int essai;
+  for (essai = 0; essai < 60; essai++) {
+    HIRQ = (u16)~(DRDY | EHST);
+    commande(c1, 0, (u16)(part << 8), (u16)n);
+    if ((r[0] >> 8) != 0xFF) break;
+    attente_vblank();
+  }
+  attend_drdy();
+}
+static void ferme_transfert(void) {
+  u32 i;
+  commande(0x0600, 0, 0, 0);
+  for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break;
+}
 static void prend(u8 part, u32 n, u8 *dst) {
   u32 k;
-  HIRQ = (u16)~DRDY;
-  commande(0x6300, 0, (u16)(part << 8), (u16)n);
-  attend_drdy();
+  if (!n) return;
+  ouvre_transfert(0x6300, part, n);
   for (k = 0; k < n * 1024; k++) { u16 w = DONNEE16; if (dst) { dst[2 * k] = (u8)(w >> 8); dst[2 * k + 1] = (u8)w; } }
-  commande(0x0600, 0, 0, 0);
+  ferme_transfert();
 }
 // Put Sector Data (64H) : n secteurs de src dans la partition
 static void depose(u8 part, u32 n, const u8 *src) {
   u32 k;
-  HIRQ = (u16)~DRDY;
-  commande(0x6400, 0, (u16)(part << 8), (u16)n);
-  attend_drdy();
+  if (!n) return;
+  ouvre_transfert(0x6400, part, n);
   for (k = 0; k < n * 1024; k++) DONNEE16 = (u16)((src[2 * k] << 8) | src[2 * k + 1]);
-  commande(0x0600, 0, 0, 0);
+  ferme_transfert();
 }
 static void attend_mped(u16 c1, u16 c2, u16 c3, u16 c4) {
   HIRQ = (u16)~MPED;
