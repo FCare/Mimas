@@ -104,6 +104,12 @@ def trames_son(es):
 
 def main():
     v = open(sys.argv[1], 'rb').read()
+    if len(v) % 2:
+        # flux vidéo de longueur impaire (ffmpeg) : avec la charge vidéo paire, le dernier octet ne partait
+        # jamais et la boucle ajoutait des paquets vides sans fin (15,7 Go de mémoire, puis l'OOM, le
+        # 19 décembre 2026 sur l'intro de WipeoutSaturn) ; un octet nul après le dernier code est permis
+        # (bourrage avant un code de début)
+        v += b'\x00'
     a = open(sys.argv[2], 'rb').read()
     ips = float(sys.argv[4])
     av, aa = images_video(v, ips), trames_son(a)
@@ -122,7 +128,10 @@ def main():
         out += p + bourrage(taille - len(p)) + bytes(PAQUET - taille)
         scr += 1 / PAR_S
     flux = {0xE0: [v, av, 0, 0, TAMPON_V, True], 0xC0: [a, aa, 0, 0, TAMPON_A, True]}   # es, aus, envoyé, iau, taille, 1er
+    limite = int((len(v) + len(a)) / 2000) + 75 * 60     # garde-fou : au plus une minute de paquets vides de plus
     while flux[0xE0][2] < len(v) or flux[0xC0][2] < len(a):
+        if len(out) // PAQUET > limite:
+            sys.exit(f"vcdmux : multiplexage bloqué (vidéo {flux[0xE0][2]}/{len(v)}, son {flux[0xC0][2]}/{len(a)})")
         choix, echeance = None, None
         if flux[0xC0][5] and flux[0xC0][2] < len(a):
             flux_ordre = [(0xC0, flux[0xC0])]            # premier paquet : le son, comme le disque réel
