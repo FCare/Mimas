@@ -44,7 +44,11 @@ else video="testsrc=size=$taille:rate=$cadence:duration=$duree"; fi
 # décodage (VDERR) sur console, la vidéo restant en reprise (relevé du 19 décembre). Rapport d'aspect
 # 4/3 (codes 8 en PAL, 12 en NTSC, ceux des vrais Video CD) et images B, comme eux.
 contraint="-aspect 4:3 -me_range 63 -bf 2"
-if [ "$source" = film ]; then
+if [ -n "${FLUX:-}" ]; then
+  # FLUX : flux système MPEG-1 déjà fait, en paquets de 2324 octets (ex. paquets d'un vrai Video CD, pour
+  # un disque témoin hors dépôt) ; recopié tel quel
+  cp "$FLUX" "$sortie/flux.mpg"
+elif [ "$source" = film ]; then
   # FILM : vidéo hors du dépôt (par défaut Big Buck Bunny, Blender Foundation, CC BY 3.0, téléchargée par
   # effets.sh dans ~/.cache/kronos-videos), FILM_DEBUT : début de l'extrait en secondes ; recadrée en 4/3
   film="${FILM:-$HOME/.cache/kronos-videos/bbb/BigBuckBunny_640x360.m4v}"
