@@ -550,10 +550,13 @@ static void copies(void) {
       for (x = 0; x < PW; x++) l[i][x] = ligne[x];
     }
   }
-  depose(10, NY, BUF_Y); depose(11, NC, BUF_CR); depose(12, NC, BUF_CB);
+  // un secteur de plus que nécessaire dans chaque partition : sur console, A8H ne finit pas sinon
+  // (mesure tests/mpeg/rom/formats.c, 19 décembre) ; la marge est vidée ensuite
+  depose(10, NY + 1, BUF_Y); depose(11, NC + 1, BUF_CR); depose(12, NC + 1, BUF_CB);
   commande(0xA600, 1, 0, 0);
   commande(0xA601, 1, IW, IH);
   attend_mped(0xA80A, 0x0B0C, 0x0101, 0);
+  for (i = 10; i < 13; i++) reglage(0x4800, 0, (u16)(i << 8), 0);   // marge restée dans 10 à 12
   lit_banc(1, BUF_Y, BUF_CR, BUF_CB);
   photo(1, BUF_Y, BUF_CR, BUF_CB);
   for (t = 0; t < 6 * ips; t++) {
@@ -569,11 +572,17 @@ static void copies(void) {
   // la copie du processeur effacée, puis relu (A9H) et montré en gris
   titre("8 TAMPON DE SECTEURS A9H AAH");
   commande(0x9404, 0x8080, 0x8000, 0);
-  depose(10, NY, BUF_Y);
-  attend_mped(0xAA0A, 0x0000, 0, NY);
+  // secteur par secteur : sur console, AAH sur plusieurs secteurs consomme tout puis reste en cours
+  // (mesure tests/mpeg/rom/formats.c, 19 décembre) ; un secteur à la fois finit
+  for (i = 0; i < NY; i++) {
+    depose(10, 1, BUF_Y + i * 2048);
+    attend_mped(0xAA0A, 0x0000, (u16)i, 1);
+  }
   for (i = 0; i < IW * IH; i++) BUF_Y[i] = 0;
-  attend_mped(0xA90D, 0, 0, NY);
-  prend(13, NY, BUF_Y);
+  for (i = 0; i < NY; i++) {
+    attend_mped(0xA90D, 0, (u16)i, 1);
+    prend(13, 1, BUF_Y + i * 2048);
+  }
   photo(2, BUF_Y, 0, 0);
   for (t = 0; t < 6 * ips; t++) {
     attente_vblank();

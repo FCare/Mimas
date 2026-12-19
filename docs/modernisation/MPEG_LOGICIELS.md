@@ -331,6 +331,16 @@ matrice de quantification non intra chargée / non, f_code 4 fixe / 1 à 3, PTS 
   flux. C'est la structure du Video CD réel (paquets vidéo de 2306 octets avec PTS/DTS = 2296 utiles,
   paquets son de 2304 octets) que reproduit `tests/mpeg/vcdmux.py`.
 
+Fin des relevés (19 décembre) : multiplexage par `tests/mpeg/vcdmux.py` (charges vidéo paires, taille
+P-STD) et lecture d'un mot sur deux de MPEGRGB quand `A5H` annonce une largeur double : sur la console PAL,
+la vidéo, l'écran externe et les copies vers le VDP1 de la démo des effets sont justes (parties 0 à 6).
+Parties 7 (`A8H`, écriture d'image) et 8 (`A9H`/`AAH`, tampon de secteurs) : mesurées par
+`tests/mpeg/rom/formats.c` (disque `formats-pal`). `A8H` ne finit que si chaque partition contient au moins
+un secteur de plus que nécessaire ; `AAH` n'aboutit qu'avec un secteur à la fois ; un travail resté en cours
+fait rejeter les commandes `A7H`-`AAH` suivantes. Formats (Y W × H, Cr et Cb séparés) conformes à ce que
+suppose Kronos. Démo corrigée en conséquence (marge d'un secteur, `AAH`/`A9H` secteur par secteur) ;
+détail dans `ECARTS_A_LA_DOC.md`, points 8 et 9.
+
 ## À corriger dans Kronos (pour que l'émulation montre ce que montre la console)
 
 **Fait le 19 décembre (branche `mpeg-console`)**, sauf DASEL (point 4). Résumé de ce qui a été
@@ -373,7 +383,10 @@ plus simple au plus long :
    vidéo est vide (état 6, `task-8.md`), ADERR/ASERR, et le **seuil de transfert automatique** (taille
    P-STD du flux + 16 Ko, documentation Sega) : c'est lui qui fait refuser le multiplexage de ffmpeg
    (flux réel remultiplexé par ffmpeg refusé sur console, 19 décembre).
-6. **Compteurs de 90H** : CR2 (compteur d'intervalles) et CR4 (état vidéo) diffèrent ; à aligner sur
+6. **Sortie hôte** : `A5H` doit annoncer en CR3 la largeur en points lumineux (double en résolution
+   normale) et MPEGRGB rendre deux mots par point, comme la console (Kronos : un mot par point,
+   CR3 = 0A00H).
+7. **Compteurs de 90H** : CR2 (compteur d'intervalles) et CR4 (état vidéo) diffèrent ; à aligner sur
    `video-and-audio.md` et sur ces relevés.
 
 ## Kronos, Mednafen, MiSTer

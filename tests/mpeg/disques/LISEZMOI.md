@@ -74,3 +74,10 @@ vrai VCD), pas de secteurs vides. `tests/mpeg/vcdmux.py` multiplexe désormais l
 ffmpeg comme le disque réel (deux paquets d'en-tête système, P-STD 46 Ko et 4 Ko, 75 paquets/s depuis SCR
 0,4 s, modèle des tampons, secteurs vides en sous-mode 60H canal 0). `temoin-croco-kmux-pal` (hors dépôt) :
 le flux de Crocodile Dundee passé par vcdmux.py, pour valider le multiplexeur sur console.
+
+Résultat (19 décembre, console PAL de Francois, carte MK-80310) : avec les charges vidéo paires de vcdmux.py,
+la vidéo Big Buck Bunny joue ; avec la lecture d'un mot sur deux de MPEGRGB quand A5H annonce une largeur
+double (CR3 = 01E0H pour 240 points), les copies vers le VDP1 (parties 1, 4 et 5) sont justes. Parties 0 à 6
+justes sur console. Restent fausses : la partie 7 (image miroir écrite par A8H puis relue : teinte verte,
+image dédoublée) et la partie 8 (tampon de secteurs AAH puis A9H : cadre noir) ; leurs formats viennent de
+la rétro-ingénierie et de l'émulation, pas encore de la console.

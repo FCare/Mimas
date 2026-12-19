@@ -78,7 +78,7 @@ implémenté, et où est l'écart à la doc.
   suivi d'un créneau CPU, décale l'ordre des lectures d'un groupe. Le réglage 5 doit aussi casser
   l'image. Le portage utilise maintenant le réglage 4.
 
-### Carte MPEG (Video CD Card MK-80310, PAL) : sept écarts relevés avec la démo des effets
+### Carte MPEG (Video CD Card MK-80310, PAL) : neuf écarts relevés avec la démo des effets
 
 - **Constaté** : console PAL de Francois avec la carte MK-80310, disque `tests/mpeg/disques/effets-pal`
   (programme `tests/mpeg/rom/effets.c`, diagnostic à l'écran), 17 au 19 décembre 2026. Détail, valeurs
@@ -93,9 +93,17 @@ implémenté, et où est l'écart à la doc.
   | 3 | Multiplexage du flux | « taille du tampon STD : données à avoir reçu avant la lecture » ; transfert auto à STD + 16 Ko ; 2296 / 2279 octets par secteur (ST-129) | flux sans taille P-STD (ffmpeg) : vidéo en reprise, VDERR ; **charge vidéo impaire** dans un paquet : flux décalé d'un octet, refusé (transfert par mots de 16 bits) | pl_mpeg décode tout |
   | 4 | Écran externe et CHCTLA | VDP2 table 2.2 : réglages de NBG1 utilisés pour l'écran externe | NBG1 à 16 couleurs (CHCTLA = 0) : bruit coloré ; 32 768 couleurs (3000H) : image juste | image juste quel que soit CHCTLA |
   | 5 | DASEL (EXTEN bit 1) | écran externe dans toute la zone standard | bandes de la couleur de fond en haut et en bas en PAL, comme le lecteur de la MK-80310 (EXTEN = 0003H) | ignoré |
-  | 6 | `A5H` et MPEGRGB (sortie hôte) | CDC MPEG part : nombre de mots à lire | la carte annonce en CR3 une **largeur double** (01E0H pour 240 points, compte F000H) et rend deux mots par point ; lire un mot sur deux | largeur et hauteur de la fenêtre, un mot par point, CR3 = 0A00H |
+  | 6 | `A5H` et MPEGRGB (sortie hôte) | CDC MPEG part : nombre de mots à lire | la carte annonce en CR3 une **largeur double** (01E0H pour 240 points, compte F000H) et rend deux mots par point ; lire un mot sur deux (vérifié : copies vers le VDP1 justes) | largeur et hauteur de la fenêtre, un mot par point, CR3 = 0A00H |
   | 7 | Indicateurs de 91H | — | VDERR, ADERR, ASERR apparaissent même avec un flux réel qui joue | jamais |
+  | 8 | `A8H` (écriture d'image) | CDC MPEG part : trois partitions Y, Cr, Cb vers le banc | **ne finit que si chaque partition contient au moins un secteur de plus que nécessaire** (sinon reste en cours, sans MPED, et fait rejeter les commandes suivantes, A7H-AAH : FFH) ; format Y de W × H octets, Cr et Cb séparés, identique à ce que relit `A7H` (motifs relus exacts) | finit avec le compte exact |
+  | 9 | `AAH` (tampon de secteurs) | partition, premier secteur, premier secteur MPEG, nombre | **n'aboutit qu'avec 1 secteur** : avec 2 ou 3, consomme tout puis reste en cours (A9H suivant rejeté) ; `AAH` puis `A9H` d'un secteur : données relues exactes | finit quel que soit le nombre |
 
+- **Mesure des copies** (points 8 et 9) : disque `tests/mpeg/disques/formats-pal` (programme
+  `tests/mpeg/rom/formats.c`, versions 1 à 3, photos de Francois du 19 décembre). Mesure 1 : A8H 64 × 32
+  avec un secteur par plan, en cours (Cr consommé, Y et Cb non) ; mesure 2 : Y 1/2/4 secteurs, chrominance
+  1/1/2 : seul Y 4, C 2 finit (consomme Y 2, Cr 1, Cb 1) ; mesure 3 : 2 secteurs par plan, finit, consomme 1
+  par plan, relecture A7H exacte (Y, Cr A0-AF, Cb 50-5F), fenêtre 64 × 64 relue : 2e moitié nulle.
+  La règle exacte de consommation reste à préciser (2 secteurs de Y consommés dans la mesure 2).
 - **À reproduire dans Kronos** : la liste et les fichiers à toucher sont dans `MPEG_LOGICIELS.md`,
   « À corriger dans Kronos » (fil « Corriger l'émulation de la carte MPEG »).
 - **Reproduit dans Kronos** (19 décembre, branche `mpeg-console`) : écarts 1, 2, 3, 4, 6 et 7 (tableau
