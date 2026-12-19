@@ -898,8 +898,23 @@ static void cmd_93(void) {
    LOG("93 : carte %s\n", on ? "en route" : "arrêtée");
 }
 
+/* KRONOS_MPEG_VERSION=1 ou 2 (outil d'étude, docs/modernisation/MPEG_LOGICIELS.md) : la carte
+   rend cette version à Get Hardware Info et 94H applique le contrôle du balayage du code SH-1 de
+   cette version (RE mpeg-firmware-revisions.md, « Video mode ») : version 1 (cartes NTSC) rejette
+   un balayage PAL (bit 1), version 2 (MK-80310, PAL) rejette un balayage NTSC. Sans la variable :
+   version 1 et aucun contrôle, comme avant. PROVISOIRE : ordre exact rejet / autres champs. */
+static int version_etude(void) {
+   static int v = -1;
+   if (v < 0) { const char *e = getenv("KRONOS_MPEG_VERSION"); v = e ? atoi(e) : 0; if (v != 1 && v != 2) v = 0; }
+   return v;
+}
+
 static void cmd_94(void) {
    u8 act = Cs2Area->reg.CR1 & 0xFF, tim = Cs2Area->reg.CR2 >> 8, out = Cs2Area->reg.CR2 & 0xFF, scan = Cs2Area->reg.CR3 >> 8;
+   if (version_etude() && !(scan & 0x80) && ((version_etude() == 1) == ((scan & 2) != 0))) {
+      LOG("94 : balayage %02x rejeté par le code de la carte version %d\n", scan, version_etude());
+      rejet(); return;
+   }
    if (!(act & 0x80)) {
       if (act == 2 || act > 4) { rejet(); return; }
       if (C.tampon_secteurs && act != 4) C.tampon_secteurs = 0;
@@ -1397,7 +1412,7 @@ static void cmd_e0(void) {
    Cs2Area->reg.CR2 = 0xFFFF; Cs2Area->reg.CR3 = 0xFFFF; Cs2Area->reg.CR4 = 0xFFFF;
    /* contrôles de la carte réussis, code de la carte chargé : version 1 (code version 1 des
       cartes connues sauf MK-80310). PROVISOIRE : MPED immédiat (les contrôles prennent du temps). */
-   C.version = 1;
+   C.version = version_etude() ? (u8)version_etude() : 1;
    C.statut_ac = (u16)((C.statut_ac & 0xFF00) | 0x0002);
    Cs2LeveIRQ(HIRQ_CMOK | HIRQ_MPED);
    LOG("E0 : carte reconnue\n");
