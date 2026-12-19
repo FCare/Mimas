@@ -529,6 +529,16 @@ static void copies(void) {
     lit_banc(k, BUF_Y, BUF_CR, BUF_CB);
     photo(k, BUF_Y, BUF_CR, BUF_CB);
   }
+  // relevé du banc 0 (dernier lu) : avec SOURCE=motif, Y vaut 16 + numéro de ligne, Cb 40H à gauche et
+  // C0H à droite, Cr 40H en haut et C0H en bas ; les octets lus disent comment la carte range l'image
+  ecrit(1, 2, 3, "YL0                                     "); for (i = 0; i < 6; i++) ecrit_hex(5 + i * 3, 2, 3, BUF_Y[i * IW + 8], 2);
+  ecrit(1, 3, 3, "YL120                                   "); for (i = 0; i < 6; i++) ecrit_hex(7 + i * 3, 3, 3, BUF_Y[(120 + i) * IW + 8], 2);
+  ecrit(1, 4, 3, "YC0-5                                   "); for (i = 0; i < 6; i++) ecrit_hex(7 + i * 3, 4, 3, BUF_Y[i], 2);
+  ecrit(1, 5, 3, "YC340                                   "); for (i = 0; i < 6; i++) ecrit_hex(7 + i * 3, 5, 3, BUF_Y[340 + i], 2);
+  ecrit(1, 6, 3, "CR0                                     "); for (i = 0; i < 8; i++) ecrit_hex(5 + i * 3, 6, 3, BUF_CR[i * 22], 2);
+  ecrit(1, 7, 3, "CRL80                                   "); for (i = 0; i < 8; i++) ecrit_hex(7 + i * 3, 7, 3, BUF_CR[80 * PW + i * 22], 2);
+  ecrit(1, 8, 3, "CB0                                     "); for (i = 0; i < 8; i++) ecrit_hex(5 + i * 3, 8, 3, BUF_CB[i * 22], 2);
+  ecrit(1, 9, 3, "CBL80                                   "); for (i = 0; i < 8; i++) ecrit_hex(7 + i * 3, 9, 3, BUF_CB[80 * PW + i * 22], 2);
   for (t = 0; t < 6 * ips; t++) {
     attente_vblank();
     fond(t);
