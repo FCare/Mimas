@@ -522,11 +522,22 @@ static void fond(int t) {
   v2w(0x0E, 0x030C); v2w(0x2A, 0x1200); v2w(0x3E, 0x0001); v2w(0xBC, 0x0003); v2w(0xBE, 0xF800);
   v2w(0xE6, 0x0001); v2w(0xFC, 0x0003); rbg0_angle(t / 2, 48);
 }
+// Avant A7H-AAH : le disque arrêté et le tampon du bloc CD vidé. Sur console (19 décembre), A7H d'une
+// image de 352 x 240 (42 + 11 + 11 secteurs) s'arrête à 34 secteurs de Y quand la lecture de la vidéo
+// continue de remplir les partitions 0 et 1 : plus de place, Cr et Cb jamais livrés.
+static void libere_tampon(void) {
+  int i;
+  reglage(0x3000, 0, 0xFF00, 0);                       // lecteur débranché des filtres
+  commande(0x11FF, 0xFFFF, 0, 0);                      // pause
+  for (i = 0; i < 16; i++) reglage(0x4800, 0, (u16)(i << 8), 0);   // partitions 0 à 15 vidées
+}
+
 static void copies(void) {
   const int ips = (TVSTAT & 1) ? 50 : 60;
   u8 ligne[IW];
   int t, k, i, x, y;
   v2w(0x02, (u16)(0 | exsync)); v2w(0x20, 0x0011); v2w(0xE0, 0x0020); v2w(0xEC, 0); v2w(0xD0, 0); v2w(0xD6, 0); v2w(0x110, 0);
+  libere_tampon();
   // filtres 13 à 15 sans condition vers les partitions 13 à 15
   for (i = 13; i < 16; i++) { commande(0x4400, 0, (u16)(i << 8), 0); commande(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
   commande(0x9401, 0x8080, 0x8000, 0);                 // image fixe
@@ -627,6 +638,7 @@ static void test_a7(void) {
   for (i = 1; i < 28; i++) ecrit(1, i, 0, "                                      ");
   ecrit(1, 1, 0, "TEST A7H : PRENDRE EN PHOTO");
   ecrit(1, 2, 0, "B A7 M  Y CR CB  Y0 Y1 CH CB GA DR");
+  libere_tampon();
   for (i = 13; i < 16; i++) { reglage(0x4400, 0, (u16)(i << 8), 0); reglage(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
   commande(0x9401, 0x8080, 0x8000, 0);
   ecrit(1, 3, 0, "IMAGE FIXE"); ecrit_hex(12, 3, 3, r[0] >> 8, 2);
