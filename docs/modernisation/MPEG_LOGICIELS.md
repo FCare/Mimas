@@ -355,6 +355,8 @@ détail dans `ECARTS_A_LA_DOC.md`, points 8 et 9.
 | 5 | VDERR (fautes de syntaxe du flux vidéo, trois octets nuls ou plus qui ne précèdent pas un code de départ), ADERR (trame son sans synchronisation, trames reprises à leur place), audio illégal, ASERR (paquet qui n'est pas du son, secteur son sans pack), un seul paquet par secteur, reprise dès la partition vide avec l'image en pause (0106H), seuil STD + 16 Ko avec une taille 0 sans P-STD, vidéo par mots de 16 bits | `mpeg_carte.c`, `mpeg_dec.c` |
 | 6 | 90H : bit « image affichée », champ seulement en balayage entrelacé | `mpeg_carte.c` (`MpegCarteIntervalle`) |
 | 7 | A5H en résolution normale : CR3 = largeur × 2, deux mots par point | `mpeg_carte.c` (`cmd_a5`) |
+| 8 | A8H sans secteur de marge et AAH de plusieurs secteurs restent en cours ; commandes A7H-AAH suivantes rejetées ; 93H efface (branche `mpeg-copies`) | `mpeg_carte.c` (`passe_a8`, `passe_aa`) |
+| 9 | 61H, 63H, 64H en WAIT tant que le transfert précédent est ouvert, puis jusqu'à EHST après 06H (branche `mpeg-copies`) | `cs2.c` (`cs2_porte_donnees`) |
 
 Disque témoin `temoin-croco-pal` dans Kronos (carte MK-80310, BIOS multinorm, `KRONOS_REGION=12`) :
 90H = 0344 077B 03C1 0103, 91H cumulé 2D0B1D (VDERR et ASERR viennent de secteurs nuls marqués vidéo ou
