@@ -66,3 +66,11 @@ console, la carte et le pilotage fonctionnent ; notre flux ffmpeg ne passe pas (
 couleurs étaient fausses : CHCTLA laissé à 0 (16 couleurs) ; NBG1 en 32 768 couleurs pour l'écran externe,
 comme Lunar. `temoin-croco-remux-ffmpeg-pal` : même flux réel remultiplexé par ffmpeg (`-target pal-vcd
 -c copy`), pour séparer le codeur et le multiplexeur de ffmpeg.
+
+Multiplexage (19 décembre) : le même flux réel remultiplexé par ffmpeg ne joue pas sur console ; c'est le
+multiplexage de ffmpeg qui est refusé. Différences avec le disque réel : pas de taille de tampon P-STD dans
+les premiers paquets de son et de vidéo, ordre et SCR irréguliers, paquets de son de 2324 octets (2304 sur un
+vrai VCD), pas de secteurs vides. `tests/mpeg/vcdmux.py` multiplexe désormais les flux élémentaires de
+ffmpeg comme le disque réel (deux paquets d'en-tête système, P-STD 46 Ko et 4 Ko, 75 paquets/s depuis SCR
+0,4 s, modèle des tampons, secteurs vides en sous-mode 60H canal 0). `temoin-croco-kmux-pal` (hors dépôt) :
+le flux de Crocodile Dundee passé par vcdmux.py, pour valider le multiplexeur sur console.

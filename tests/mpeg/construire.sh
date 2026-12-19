@@ -44,22 +44,30 @@ else video="testsrc=size=$taille:rate=$cadence:duration=$duree"; fi
 # décodage (VDERR) sur console, la vidéo restant en reprise (relevé du 19 décembre). Rapport d'aspect
 # 4/3 (codes 8 en PAL, 12 en NTSC, ceux des vrais Video CD) et images B, GOP de 12 images et 0,8 s
 # d'avance du multiplexage (Crocodile Dundee II : PTS de la 1re image 0,81 s), comme eux.
-contraint="-aspect 4:3 -me_range 63 -bf 2 -g 12 -muxpreload 0.8 -muxdelay 0.8"
+contraint="-aspect 4:3 -me_range 63 -bf 2 -g 12"
 if [ -n "${FLUX:-}" ]; then
   # FLUX : flux système MPEG-1 déjà fait, en paquets de 2324 octets (ex. paquets d'un vrai Video CD, pour
   # un disque témoin hors dépôt) ; recopié tel quel
   cp "$FLUX" "$sortie/flux.mpg"
-elif [ "$source" = film ]; then
-  # FILM : vidéo hors du dépôt (par défaut Big Buck Bunny, Blender Foundation, CC BY 3.0, téléchargée par
-  # effets.sh dans ~/.cache/kronos-videos), FILM_DEBUT : début de l'extrait en secondes ; recadrée en 4/3
-  film="${FILM:-$HOME/.cache/kronos-videos/bbb/BigBuckBunny_640x360.m4v}"
-  h=${taille#*x}
-  ffmpeg -loglevel error -y -ss "${FILM_DEBUT:-95}" -t "$duree" -i "$film" \
-    -vf "scale=-2:$h,crop=352:$h,fps=$cadence" -ac 2 -ar 44100 -target $cible $contraint "$sortie/flux.mpg"
 else
-ffmpeg -loglevel error -y -f lavfi -i "$video" \
-  -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=$duree" \
-  -target $cible $contraint "$sortie/flux.mpg"
+  # Flux élémentaires par ffmpeg, multiplexés par vcdmux.py : le multiplexage de ffmpeg (-target vcd) est
+  # refusé par la carte sur console (relevés du 19 décembre, docs/modernisation/MPEG_LOGICIELS.md)
+  if [ "$region" = pal ]; then ips=25; else ips=29.97; fi
+  if [ "$source" = film ]; then
+    # FILM : vidéo hors du dépôt (par défaut Big Buck Bunny, Blender Foundation, CC BY 3.0, téléchargée par
+    # effets.sh dans ~/.cache/kronos-videos), FILM_DEBUT : début de l'extrait en secondes ; recadrée en 4/3
+    film="${FILM:-$HOME/.cache/kronos-videos/bbb/BigBuckBunny_640x360.m4v}"
+    h=${taille#*x}
+    entree=(-ss "${FILM_DEBUT:-95}" -t "$duree" -i "$film")
+    filtre="scale=-2:$h,crop=352:$h,fps=$cadence"
+  else
+    entree=(-f lavfi -i "$video" -f lavfi -i "sine=frequency=440:sample_rate=44100:duration=$duree")
+    filtre="null"
+  fi
+  ffmpeg -loglevel error -y "${entree[@]}" -map 0:v -vf "$filtre" -c:v mpeg1video -b:v 1150k -minrate 1150k \
+    -maxrate 1150k -bufsize 327680 $contraint -f mpeg1video "$sortie/video.m1v" \
+    -map "$([ "$source" = film ] && echo 0:a || echo 1:a)" -c:a mp2 -b:a 224k -ar 44100 -ac 2 -f mp2 "$sortie/son.mp2"
+  python3 "$ici/vcdmux.py" "$sortie/video.m1v" "$sortie/son.mp2" "$sortie/flux.mpg" $ips >/dev/null
 fi
 # Secteurs de la piste 2 (elle suit le prégap de 150 secteurs déclaré par ode.py : FAD 150 + 4096 + 150).
 # EDC calculée par ode.py, comme sur un vrai Video CD (notre ancienne image la laissait à zéro).
@@ -79,10 +87,14 @@ def genre(i):
         if b"\x00\x00\x01\xe0" in paquets[j]: return "video"
     return "video"
 out = bytearray()
-der_v = max(i for i in range(n) if genre(i) == "video")
-der_a = max(i for i in range(n) if genre(i) == "son")
+vide = [paquets[i][:4] == b"\x00\x00\x00\x00" for i in range(n)]   # secteur vide du multiplexeur (vcdmux.py)
+der_v = max(i for i in range(n) if not vide[i] and genre(i) == "video")
+der_a = max(i for i in range(n) if not vide[i] and genre(i) == "son")
 for i in range(n):
     p = d[i * 2324:(i + 1) * 2324]
+    if vide[i]:                                             # comme le disque réel : canal 0, sous-mode 60H
+        out += ode.secteur_mode2_forme2(4096 + 150 + i, bytes([1, 0, 0x60, 0]), p)
+        continue
     sm, ci = (0x64, 0x7F) if genre(i) == "son" else (0x62, 0x0F)  # forme 2, temps réel, son ou vidéo
     if i in (der_v, der_a): sm |= 0x01                      # fin d'enregistrement : dernier secteur vidéo, dernier son
     if i == n - 1: sm |= 0x80                                # fin de fichier
