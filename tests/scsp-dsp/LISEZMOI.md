@@ -1,6 +1,6 @@
 # Banc de test du DSP du SCSP
 
-Compare le DSP du SCSP de Kronos (`yabause/src/sys/scsp/src/scspdsp.c`, appelé par
+Compare le DSP du SCSP de Janus (`yabause/src/sys/scsp/src/scspdsp.c`, appelé par
 `scsp.c`) à celui du cœur MiSTer (`rtl/Saturn/SCSP/SCSP.sv`, simulé par Verilator :
 `mister/dspsim`), qui fait foi, et à celui de Mednafen (`src/ss/scsp.inc`, extrait à la
 construction par `adapte.py`, jamais copié dans le dépôt), en second avis.
@@ -27,11 +27,11 @@ n'ont pas le temps de se poser et le DSP lit l'opérande du pas précédent.
 
 Le banc écrit les essais (`banc --ecrire-cas`), `dspsim` les joue, et le banc compare
 (`banc --mister`). MDEC_CT est comparé modulo la taille de l'anneau (MiSTer compte sur 16
-bits, Kronos modulo 2000H << RBL).
+bits, Janus modulo 2000H << RBL).
 
-## Écarts de Kronos (et de Mednafen) corrigés le 6 décembre 2026 d'après MiSTer
+## Écarts de Janus (et de Mednafen) corrigés le 6 décembre 2026 d'après MiSTer
 
-| Écart | Kronos et Mednafen | MiSTer |
+| Écart | Janus et Mednafen | MiSTer |
 |---|---|---|
 | Décaleur (SHFT = 01, 10) | décalage sur 32 bits, signe d'origine gardé pour la saturation | décalage dans les 26 bits du registre (bit 25 perdu), signe lu au bit 25 du résultat : la saturation part dans l'autre sens quand le bit 24 diffère du signe |
 | Accès à la mémoire du son | à chaque pas | seulement après un pas impair (le bus est aux voix pendant les autres) : MRD ou MWT sur un pas pair est perdu |
@@ -64,11 +64,11 @@ les coefficients, les adresses MADRS, TEMP, MEMS, RBL, RBP, MDEC_CT et la RAM du
 fait tourner six échantillons avec des entrées MIXS et EXTS nouvelles. On compare après
 chaque échantillon EFREG (les sorties), TEMP, MEMS et MDEC_CT, et à la fin la RAM du son.
 
-## Écarts de Kronos corrigés le 5 décembre 2026 (contre Mednafen)
+## Écarts de Janus corrigés le 5 décembre 2026 (contre Mednafen)
 
 Avant correction, 2 994 essais sur 3 000 différaient. Trois causes :
 
-| Écart | Kronos faisait | MiSTer et Mednafen |
+| Écart | Janus faisait | MiSTer et Mednafen |
 |---|---|---|
 | Bit NOFL (lecture et écriture mémoire sans conversion flottante) | lu au bit 15 de l'instruction | bit 8 |
 | Pas exécutés par échantillon | de 0 au dernier pas non nul | les 128 : une instruction nulle fait avancer le registre de décalage et termine un accès mémoire en attente |

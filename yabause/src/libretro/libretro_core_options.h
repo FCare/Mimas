@@ -28,7 +28,7 @@ extern "C" {
 
 struct retro_core_option_definition option_defs_us[] = {
    {
-      "kronos_force_hle_bios",
+      "janus_force_hle_bios",
       "Force HLE BIOS",
       "Use at your own risk, we only provide support for real BIOS. Requires a restart.",
       {
@@ -39,7 +39,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_videoformattype",
+      "janus_videoformattype",
       "Video format",
       "Select a video format for output. Requires a restart.",
       {
@@ -51,7 +51,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "auto"
    },
    {
-      "kronos_mpeg_card",
+      "janus_mpeg_card",
       "Video CD card (MPEG)",
       "Plug the Video CD / MPEG card into the Saturn (games with MPEG movies, Video CD). NTSC card (firmware version 1, the Japanese and US cards): what the games were made for. PAL MK-80310 (version 2): rejects an NTSC scan mode, so most games skip their MPEG movies with it. The card ROM (mpeg_card.bin in the system directory, mpeg_card_mk-80310.bin first for the MK-80310) is only needed for the built-in Video CD player. Requires a restart.",
       {
@@ -63,7 +63,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_skipframe",
+      "janus_skipframe",
       "Frameskip",
       "Skip rendering of X frames out of X+1",
       {
@@ -79,7 +79,7 @@ struct retro_core_option_definition option_defs_us[] = {
    },
 #ifdef USE_CACHE
    {
-      "kronos_usecache",
+      "janus_usecache",
       "SH-2 cache support (experimental)",
       "Support for SH-2's cache. Required for some games. Can kill performance",
       {
@@ -91,7 +91,7 @@ struct retro_core_option_definition option_defs_us[] = {
    },
 #endif
    {
-      "kronos_use_beetle_saves",
+      "janus_use_beetle_saves",
       "Share saves with beetle",
       "Use the same path as beetle-saturn for savefiles. Requires a restart.",
       {
@@ -102,7 +102,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_addon_cartridge",
+      "janus_addon_cartridge",
       "Addon Cartridge",
       "Select the addon cartridge. Requires a restart.",
       {
@@ -119,7 +119,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "512K_backup_ram"
    },
    {
-      "kronos_addon_cartridge_shared",
+      "janus_addon_cartridge_shared",
       "Shared backup cartridge",
       "Use one backup cartridge file for all games, like a real cartridge, instead of one file per game. Requires a restart.",
       {
@@ -130,7 +130,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_multitap_port1",
+      "janus_multitap_port1",
       "6Player Adaptor on Port 1",
       "Enable multitap in port 1",
       {
@@ -141,7 +141,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_multitap_port2",
+      "janus_multitap_port2",
       "6Player Adaptor on Port 2",
       "Enable multitap in port 2 (it is known for causing issues)",
       {
@@ -152,7 +152,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_resolution_mode",
+      "janus_resolution_mode",
       "Resolution",
       "Modify rendering resolution. Requires a restart.",
       {
@@ -165,7 +165,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "original"
    },
    {
-      "kronos_force_downsampling",
+      "janus_force_downsampling",
       "Output to original resolution",
       "Useful when using resolution higher than your screen's, will also replace meshed transparency by real transparency to avoid moiré effect",
       {
@@ -176,7 +176,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_meshmode",
+      "janus_meshmode",
       "Improved mesh",
       "Replace meshed transparency by real transparency.",
       {
@@ -187,7 +187,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_bandingmode",
+      "janus_bandingmode",
       "Improved banding",
       "Apply gouraud shading instead of flat shading, Vulkan renderer.",
       {
@@ -198,7 +198,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_video_filter_type",
+      "janus_video_filter_type",
       "Output Filter",
       "Smoothing (bilinear, bicubic), deinterlace filter (adaptative, bob) or scanlines.",
       {
@@ -213,7 +213,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "0"
    },
    {
-      "kronos_upscale_filter",
+      "janus_upscale_filter",
       "Upscale Filter",
       "Enlarge the picture with hq4x or xBRZ (Vulkan renderer). The core then outputs a 4x or 6x picture.",
       {
@@ -226,7 +226,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "none"
    },
    {
-      "kronos_wireframe_mode",
+      "janus_wireframe_mode",
       "Wireframe mode",
       "Wireframe mode, Vulkan renderer.",
       {
@@ -237,7 +237,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_service_enabled",
+      "janus_service_enabled",
       "ST-V Service/Test Buttons",
       "Enable Service/Test for ST-V, to enter cabinet settings.",
       {
@@ -248,7 +248,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "kronos_stv_favorite_region",
+      "janus_stv_favorite_region",
       "ST-V Favorite Region",
       "Choose favorite bios region for STV.",
       {
@@ -261,7 +261,7 @@ struct retro_core_option_definition option_defs_us[] = {
       "EU"
    },
    {
-      "kronos_language_id",
+      "janus_language_id",
       "Bios Language",
       "Choose your favorite language, will translate some games. Requires a restart.",
       {

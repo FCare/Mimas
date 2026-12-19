@@ -1,12 +1,12 @@
-# Lecteur Video CD et Photo CD de Kronos
+# Lecteur Video CD et Photo CD de Janus
 
 ROM libre pour la carte MPEG (Video CD) émulée : quand aucune ROM de carte Sega n'est fournie,
-Kronos sert celle-ci, et le BIOS lance notre lecteur quand on met un Video CD. Programme écrit pour
-Kronos (GPL v2 ou plus, comme le reste du dépôt), sans code ni données de Sega.
+Janus sert celle-ci, et le BIOS lance notre lecteur quand on met un Video CD. Programme écrit pour
+Janus (GPL v2 ou plus, comme le reste du dépôt), sans code ni données de Sega.
 
 ## Utilisation
 
-Carte cochée (option `kronos_mpeg_card`, ou « Carte Video CD (MPEG) » dans les réglages de
+Carte cochée (option `janus_mpeg_card`, ou « Carte Video CD (MPEG) » dans les réglages de
 l'interface autonome), aucune ROM de carte choisie, Video CD ou Photo CD dans le lecteur : le BIOS
 reconnaît le disque et lance le lecteur. Un Video CD avec contrôle de lecture (PSD, Video CD 2.0)
 démarre sur ses menus ; sinon la première piste se joue toute seule.

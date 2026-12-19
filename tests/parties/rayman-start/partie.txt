@@ -1,12 +1,12 @@
-# partie Kronos 1 (format : frontend/host/partie.h)
+# partie Janus 1 (format : frontend/host/partie.h)
 # Prolongée de 221 à 260 images (9 décembre 2026) : avec l'optimisation du temps de collecte du SMPC
 # (manettes lues 19 lignes avant V-BLANK-IN, comme le SMPC de MiSTer), le menu « CHOOSE A GAME »
 # arrive une vingtaine d'images plus tard qu'avant ; START marche toujours.
 disque /run/media/francois/Archives/Saturn/Saturn no redump/Rayman (Europe) (En,Fr,De) (6S)/Rayman (Europe) (En,Fr,De) (6S).cue
 depart depart.kss
-option kronos_mpeg_card=disabled
-option kronos_upscale_filter=none
-option kronos_video_filter_type=0
+option janus_mpeg_card=disabled
+option janus_upscale_filter=none
+option janus_video_filter_type=0
 port 0 pad
 port 1 pad
 images 260

@@ -1,11 +1,11 @@
-# partie Kronos 1 (format : frontend/host/partie.h)
+# partie Janus 1 (format : frontend/host/partie.h)
 disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Konami Antiques - MSX Collection Ultra Pack (Japan) (2M).zip
 depart depart.kss
-option kronos_addon_cartridge=none
-option kronos_addon_cartridge_shared=enabled
-option kronos_mpeg_card=disabled
-option kronos_upscale_filter=none
-option kronos_video_filter_type=0
+option janus_addon_cartridge=none
+option janus_addon_cartridge_shared=enabled
+option janus_mpeg_card=disabled
+option janus_upscale_filter=none
+option janus_video_filter_type=0
 port 0 pad
 port 1 pad
 images 863

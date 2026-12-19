@@ -2,7 +2,7 @@
     (rtl/Saturn/VDP1/VDP1.sv, MiSTer-devel commit 964714a), au niveau des points écrits.
 
     Référence du nouveau rendu VDP1 (docs/modernisation/VDP1_EXACT.md) : ce module ne dépend
-    de rien d'autre dans Kronos, pour servir aussi aux bancs sur l'hôte (tests/vdp1).
+    de rien d'autre dans Janus, pour servir aussi aux bancs sur l'hôte (tests/vdp1).
 
     Deux étages, comme dans le rendu GPU :
       - le marcheur (v1x_commande) suit l'automate d'une commande jusqu'au début de chaque

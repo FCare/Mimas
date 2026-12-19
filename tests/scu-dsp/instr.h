@@ -1,4 +1,4 @@
-/* Résultat d'un essai pour une mise en œuvre au niveau de l'instruction (Kronos, Mednafen) :
+/* Résultat d'un essai pour une mise en œuvre au niveau de l'instruction (Janus, Mednafen) :
    pas d'états intermédiaires, seulement l'état à l'arrêt du programme et les accès aux bus. */
 #ifndef INSTR_H
 #define INSTR_H
@@ -75,9 +75,9 @@ static inline int evenements_port(const Essai *e, EvPort ev[4]) {
 extern "C" {
 #endif
 void mednafen_executer(const Essai *e, ResI *r);
-void kronos_executer(const Essai *e, ResI *r);
-long kronos_vitesse(long instructions);
-unsigned long long kronos_vitesse_empreinte(void);
+void janus_executer(const Essai *e, ResI *r);
+long janus_vitesse(long instructions);
+unsigned long long janus_vitesse_empreinte(void);
 #ifdef __cplusplus
 }
 #endif

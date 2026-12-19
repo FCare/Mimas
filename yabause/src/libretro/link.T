@@ -1,5 +1,5 @@
 {
-   global: retro_*; kronos_*;
+   global: retro_*; janus_*;
    local: *;
 };
 

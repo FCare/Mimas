@@ -30,7 +30,7 @@
 #include "error.h"
 #include "memory.h"
 #include "yabause.h"
-#include "sh2int_kronos.h"
+#include "sh2int_janus.h"
 #include "sh2dyn.h"
 
 
@@ -42,7 +42,7 @@
 extern void SH2undecoded(SH2_struct * sh);
 extern void SH2InfiniteLoop(SH2_struct * sh);
 
-static void SH2KronosNotifyInterrupt(SH2_struct *context);
+static void SH2JanusNotifyInterrupt(SH2_struct *context);
 static void insertInterruptReturnHandling(SH2_struct *context);
 
 static void BUPDetectInit(SH2_struct *context);
@@ -66,7 +66,7 @@ void decode(SH2_struct *context);
 //////////////////////////////////////////////////////////////////////////////
 
 void SH2ExecCb(SH2_struct *context) {
-  if (SH2Core->id == SH2CORE_KRONOS_DEBUG_INTERPRETER) {
+  if (SH2Core->id == SH2CORE_JANUS_DEBUG_INTERPRETER) {
     SH2HandleBreakpoints(context);
     SH2HandleBackTrace(context);
     SH2HandleStepOverOut(context);
@@ -89,7 +89,7 @@ static void showCPUState(SH2_struct *context)
     YuiMsg("R[%d] = 0x%x\n", i, context->regs.R[i]);
 }
 
-void SH2KronosIOnFrame(SH2_struct *context) {
+void SH2JanusIOnFrame(SH2_struct *context) {
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -110,7 +110,7 @@ void SH2HandleInterrupts(SH2_struct *context)
     insertInterruptReturnHandling(context); //Insert a new interrupt handling once this one will have been executed
     // force the next PC (or PC+2?) to be decodeWithInterrupt so that next interrupt is evaluated when back from IT
     context->regs.PC = SH2MappedMemoryReadLong(context,context->regs.VBR + (context->intVector << 2));
-    if (SH2Core->id == SH2CORE_KRONOS_DEBUG_INTERPRETER) {
+    if (SH2Core->id == SH2CORE_JANUS_DEBUG_INTERPRETER) {
       //Show the interrupt as a JSR
       context->instruction = 0x400B;
       SH2HandleBackTrace(context);
@@ -255,7 +255,7 @@ static INLINE void cacheSet(int cpu, int cid, u32 idx, opcode_func f) {
       SH2DynCacheWrite(cpu, cid, idx, old, f);
   }
 }
-void SH2KronosCacheSet(int cpu, int zone, u32 idx, opcode_func f) { cacheSet(cpu, zone, idx, f); }
+void SH2JanusCacheSet(int cpu, int zone, u32 idx, opcode_func f) { cacheSet(cpu, zone, idx, f); }
 
 static void BUPInstallHooks(SH2_struct *context) {
 
@@ -276,7 +276,7 @@ static void BUPInstallHooks(SH2_struct *context) {
 
   //And finally execute the code
   context->instruction = opcode;
-  if (SH2Core->id == SH2CORE_KRONOS_DEBUG_INTERPRETER) {
+  if (SH2Core->id == SH2CORE_JANUS_DEBUG_INTERPRETER) {
     SH2HandleBackTrace(context);
     SH2HandleStepOverOut(context);
     SH2HandleTrackInfLoop(context);
@@ -299,7 +299,7 @@ static void BUPDetectInit(SH2_struct *context)
 
    //And finally execute the code
    context->instruction = krfetchlist[id](context, context->regs.PC);
-   if (SH2Core->id == SH2CORE_KRONOS_DEBUG_INTERPRETER) {
+   if (SH2Core->id == SH2CORE_JANUS_DEBUG_INTERPRETER) {
      SH2HandleBackTrace(context);
      SH2HandleStepOverOut(context);
      SH2HandleTrackInfLoop(context);
@@ -316,7 +316,7 @@ void decode(SH2_struct *context) {
 if (cacheId[id] == 7) YabErrorMsg("Decode intstructions from unxpected area @0x%x\n", context->regs.PC);
   cacheSet(context->isslave, cacheId[id], (context->regs.PC >> 1) & cacheMask[cacheId[id]], opcodeTable[opcode]);
   context->instruction = opcode;
-  if (SH2Core->id == SH2CORE_KRONOS_DEBUG_INTERPRETER) {
+  if (SH2Core->id == SH2CORE_JANUS_DEBUG_INTERPRETER) {
     SH2HandleBackTrace(context);
     SH2HandleStepOverOut(context);
     SH2HandleTrackInfLoop(context);
@@ -337,7 +337,7 @@ static void executeLastPC(SH2_struct *context) {
     cacheSet(context->isslave, cacheId[id], (context->regs.PC >> 1) & cacheMask[cacheId[id]], opcodeTable[opcode]);
   }
   context->instruction = opcode;
-  if (SH2Core->id == SH2CORE_KRONOS_DEBUG_INTERPRETER) {
+  if (SH2Core->id == SH2CORE_JANUS_DEBUG_INTERPRETER) {
     SH2HandleBackTrace(context);
     SH2HandleStepOverOut(context);
     SH2HandleTrackInfLoop(context);
@@ -347,7 +347,7 @@ static void executeLastPC(SH2_struct *context) {
 
 static void decodeInt(SH2_struct *context) {
   executeLastPC(context);
-  if (context->itTriggerCycles >= context->cycles) SH2KronosNotifyInterrupt(context);
+  if (context->itTriggerCycles >= context->cycles) SH2JanusNotifyInterrupt(context);
   else SH2HandleInterrupts(context);
 }
 
@@ -357,7 +357,7 @@ static void outOfInt(SH2_struct *context) {
 }
 
 // A hook is a table entry that is neither "not decoded yet" nor an instruction handler.
-int SH2KronosIsHook(opcode_func f)
+int SH2JanusIsHook(opcode_func f)
 {
   int i;
   if ((f == decodeInt) || (f == outOfInt) || (f == BUPDetectInit) || (f == BUPInstallHooks)) return 1;
@@ -365,17 +365,17 @@ int SH2KronosIsHook(opcode_func f)
   return 0;
 }
 
-FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs);
+FASTCALL void SH2JanusInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs);
 static sh2regs_struct aheadRegs;
-static void interpAhead(SH2_struct *context, u32 cycles) { SH2KronosInterpreterExecSave(context, cycles, &aheadRegs); }
-int SH2KronosInterpreterInit(void)
+static void interpAhead(SH2_struct *context, u32 cycles) { SH2JanusInterpreterExecSave(context, cycles, &aheadRegs); }
+int SH2JanusInterpreterInit(void)
 {
    SH2AheadExecHook = interpAhead;
    SH2LoadUseInit();
 
    int i,j;
    SH2SetExecSet(0);
-   if ((SH2Core->id == SH2CORE_KRONOS_INTERPRETER) || (SH2Core->id == SH2CORE_KRONOS_DYNAREC)) {
+   if ((SH2Core->id == SH2CORE_JANUS_INTERPRETER) || (SH2Core->id == SH2CORE_JANUS_DYNAREC)) {
      //Optimize while(1) loop
      opcodeTable[0xAFFE] = SH2InfiniteLoop;
   }
@@ -478,21 +478,21 @@ int SH2KronosInterpreterInit(void)
    return 0;
 }
 
-int SH2KronosInterpreterDebugInit(void)
+int SH2JanusInterpreterDebugInit(void)
 {
-  int ret = SH2KronosInterpreterInit();
+  int ret = SH2JanusInterpreterInit();
   SH2SetExecSet(1);
   return ret;
 }
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterDeInit(void)
+void SH2JanusInterpreterDeInit(void)
 {
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterReset(UNUSED SH2_struct *context)
+void SH2JanusInterpreterReset(UNUSED SH2_struct *context)
 {
 }
 
@@ -513,24 +513,24 @@ static INLINE void SH2UBCInterrupt(SH2_struct *context, u32 flag)
    context->onchip.BRCR |= flag;
 }
 
-/* KRONOS_ITRACE=<fichier> KRONOS_ITRACE_FRAME=<image> : une ligne par instruction exécutée par
+/* JANUS_ITRACE=<fichier> JANUS_ITRACE_FRAME=<image> : une ligne par instruction exécutée par
    l'interpréteur pendant cette image (temps de l'image, processeur, PC, R0-R15, SR), pour trouver
    la première instruction où deux ordonnancements divergent (mode exact contre référence). */
 static FILE *itraceFile; static int itraceOn = -1; static u32 itraceFrame;
 static char itraceAhead[1 << 20]; static int itraceAheadLen;
-/* KRONOS_DUMP_PC=<adresse> (hexadécimal, interpréteur) : au premier passage du maître sur cette adresse,
-   écrit KRONOS_DUMP_FICHIER (défaut kronos-dump.bin) : RAM haute puis RAM basse (1 Mo chacune, octets
+/* JANUS_DUMP_PC=<adresse> (hexadécimal, interpréteur) : au premier passage du maître sur cette adresse,
+   écrit JANUS_DUMP_FICHIER (défaut janus-dump.bin) : RAM haute puis RAM basse (1 Mo chacune, octets
    dans l'ordre de la Saturn), puis pour le maître et l'esclave R0-R15, PC, PR, SR, GBR, VBR, MACH, MACL
    (mots de 32 bits gros-boutistes). Sert à rejouer un passage sur le banc à deux SH7604 de MiSTer
-   (outils/temps-sh7604/scu/lancer_jeu.sh). Demande KRONOS_ITRACE (par exemple /dev/null) et KRONOS_SH2=interp. */
+   (outils/temps-sh7604/scu/lancer_jeu.sh). Demande JANUS_ITRACE (par exemple /dev/null) et JANUS_SH2=interp. */
 static void dump_pc(SH2_struct *c) {
   static int etat = -1; static u32 pc;
-  if (etat < 0) { const char *e = getenv("KRONOS_DUMP_PC"); etat = e ? 1 : 0; pc = e ? (u32)strtoul(e, NULL, 16) : 0; }
+  if (etat < 0) { const char *e = getenv("JANUS_DUMP_PC"); etat = e ? 1 : 0; pc = e ? (u32)strtoul(e, NULL, 16) : 0; }
   if (etat != 1 || c->isslave || c->regs.PC != pc) return;
   etat = 2;
   {
-    const char *n = getenv("KRONOS_DUMP_FICHIER");
-    FILE *f = fopen(n ? n : "kronos-dump.bin", "wb");
+    const char *n = getenv("JANUS_DUMP_FICHIER");
+    FILE *f = fopen(n ? n : "janus-dump.bin", "wb");
     u32 a; int k, i;
     if (!f) return;
     for (a = 0; a < 0x100000; a++) fputc(T2ReadByte(HighWram, a), f);
@@ -550,12 +550,12 @@ static void dump_pc(SH2_struct *c) {
 
 static void itrace(SH2_struct *c) {
   dump_pc(c);
-  if (itraceOn < 0) { const char *f = getenv("KRONOS_ITRACE"); itraceOn = f && (itraceFile = fopen(f, "w")); itraceFrame = getenv("KRONOS_ITRACE_FRAME") ? (u32)atoi(getenv("KRONOS_ITRACE_FRAME")) : 0; }
+  if (itraceOn < 0) { const char *f = getenv("JANUS_ITRACE"); itraceOn = f && (itraceFile = fopen(f, "w")); itraceFrame = getenv("JANUS_ITRACE_FRAME") ? (u32)atoi(getenv("JANUS_ITRACE_FRAME")) : 0; }
   if (!itraceOn) return;
-  /* KRONOS_PC_GUET=a,b,... (hexadécimal) : une ligne « image pc r4 r5 r6 r7 pr r0-r3 » (préfixe E pour l'esclave) à chaque passage du
+  /* JANUS_PC_GUET=a,b,... (hexadécimal) : une ligne « image pc r4 r5 r6 r7 pr r0-r3 » (préfixe E pour l'esclave) à chaque passage du
      maître ou de l'esclave sur ces adresses, toutes images (étude d'un programme) */
   { static int ng = -1; static u32 guet[32];
-    if (ng < 0) { const char *e = getenv("KRONOS_PC_GUET"); ng = 0;
+    if (ng < 0) { const char *e = getenv("JANUS_PC_GUET"); ng = 0;
       while (e && *e && ng < 32) { guet[ng++] = (u32)strtoul(e, (char **)&e, 16); if (*e == ',') e++; } }
     if (ng > 0) {
       int i;
@@ -564,10 +564,10 @@ static void itrace(SH2_struct *c) {
       return;
     }
   }
-  /* KRONOS_ITRACE_COMPLET=<dernière image> : de KRONOS_ITRACE_FRAME à cette image, une ligne par
+  /* JANUS_ITRACE_COMPLET=<dernière image> : de JANUS_ITRACE_FRAME à cette image, une ligne par
      instruction du maître avec l'instruction et tous les registres (étude du code d'un programme) */
   { static int complet = -2; static u32 fin;
-    if (complet == -2) { const char *e = getenv("KRONOS_ITRACE_COMPLET"); complet = e != NULL; fin = e ? (u32)atoi(e) : 0; }
+    if (complet == -2) { const char *e = getenv("JANUS_ITRACE_COMPLET"); complet = e != NULL; fin = e ? (u32)atoi(e) : 0; }
     if (complet) {
       int i;
       if (c->isslave || yabsys.frame_count < itraceFrame || yabsys.frame_count > fin) return;
@@ -599,7 +599,7 @@ void SH2ItraceAhead(int keep) {   // yabause.c : avance acquise (1) ou défaite 
    une centaine de cycles après la fin réelle du DMA. En mode exact, SH2ExactBreak a déjà fini la
    fenêtre (test placé après) : rien ne change. */
 #define SH2_INTERRUPTION_EN_COURS(c) do { if (UNLIKELY((c)->intPriority != 0) && !(c)->doNotInterrupt) SH2HandleInterrupts(c); } while (0)
-FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
+FASTCALL void SH2JanusInterpreterExec(SH2_struct *context, u32 cycles)
 {
   int units = 0;
   context->target_cycles = context->cycles + cycles;
@@ -624,13 +624,13 @@ FASTCALL void SH2KronosInterpreterExec(SH2_struct *context, u32 cycles)
     ITRACE(context);
     SH2InstrFetch(context, context->regs.PC);
     cacheCode[context->isslave][id][(context->regs.PC >> 1) & cacheMask[id]](context);
-    if (context->blockingMask & A_BUS_ACCESS) { SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
+    if (context->blockingMask & A_BUS_ACCESS) { SH2JanusInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
   }
   context->target_cycles = 0;
 }
 
 static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs);
-FASTCALL void SH2KronosInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs)
+FASTCALL void SH2JanusInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs)
 {
   context->target_cycles = context->cycles + cycles;
   SH2HandleInterrupts(context);
@@ -640,7 +640,7 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
 {
   int units = 0;
   while ((context->cycles < context->target_cycles) || (context->doNotInterrupt != 0)) {
-    if (g_exact_mode && !context->doNotInterrupt) {   // voir SH2KronosInterpreterExec
+    if (g_exact_mode && !context->doNotInterrupt) {   // voir SH2JanusInterpreterExec
       if (g_exact_break && units) break;
       context->timersEnd = context->cycles;
       units++;
@@ -648,7 +648,7 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
     SH2_INTERRUPTION_EN_COURS(context);
     const u8 dni0 = context->doNotInterrupt;   // avance privée défaite : la chaîne non interruptible reste à finir
     context->doNotInterrupt = 0;
-    if (UNLIKELY(context->aeVec != 0)) SH2AddressErrorTake(context);   // voir SH2KronosInterpreterExec
+    if (UNLIKELY(context->aeVec != 0)) SH2AddressErrorTake(context);   // voir SH2JanusInterpreterExec
     //NOTE: it can happen that next cachecode is generating a SH2HandleInterrupts which is normally forbidden when context->doNotInterrupt is not 0
     //Not sure it has a functionnal effect anyway
     memcpy(oldRegs, &context->regs, sizeof(sh2regs_struct));
@@ -704,7 +704,7 @@ static void execSaveLoop(SH2_struct *context, sh2regs_struct *oldRegs)
 /* Fin de la tranche en cours par ExecSave, sans nouvelle prise d'interruption : un DMA du SCU vient
    de démarrer pendant que le SH-2 tournait hors d'ExecSave (dynarec ou interpréteur simple). */
 static sh2regs_struct restRegs;
-void SH2KronosInterpreterExecSaveRest(SH2_struct *context)
+void SH2JanusInterpreterExecSaveRest(SH2_struct *context)
 {
   const u32 target = context->target_cycles;
   if ((s32)(target - context->cycles) <= 0) return;
@@ -712,7 +712,7 @@ void SH2KronosInterpreterExecSaveRest(SH2_struct *context)
   context->target_cycles = target;
 }
 
-FASTCALL void SH2KronosDebugInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs) {
+FASTCALL void SH2JanusDebugInterpreterExecSave(SH2_struct *context, u32 cycles, sh2regs_struct *oldRegs) {
   context->target_cycles = context->cycles + cycles;
 
     SH2HandleInterrupts(context);
@@ -831,7 +831,7 @@ FASTCALL void SH2KronosDebugInterpreterExecSave(SH2_struct *context, u32 cycles,
 }
 
 
-FASTCALL void SH2KronosDebugInterpreterExec(SH2_struct *context, u32 cycles)
+FASTCALL void SH2JanusDebugInterpreterExec(SH2_struct *context, u32 cycles)
 {
   context->target_cycles = context->cycles + cycles;
 
@@ -938,7 +938,7 @@ FASTCALL void SH2KronosDebugInterpreterExec(SH2_struct *context, u32 cycles)
 
 }
 
-FASTCALL void SH2KronosInterpreterTestExec(SH2_struct *context, u32 cycles)
+FASTCALL void SH2JanusInterpreterTestExec(SH2_struct *context, u32 cycles)
 {
   context->target_cycles = context->cycles + cycles;
   u32 id = cacheId[(context->regs.PC >> 20) & 0xFFF];
@@ -947,76 +947,76 @@ FASTCALL void SH2KronosInterpreterTestExec(SH2_struct *context, u32 cycles)
 }
 
 
-FASTCALL void SH2KronosInterpreterAddCycles(SH2_struct *context, u32 value)
+FASTCALL void SH2JanusInterpreterAddCycles(SH2_struct *context, u32 value)
 {
   context->cycles += value;
 }
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterGetRegisters(SH2_struct *context, sh2regs_struct *regs)
+void SH2JanusInterpreterGetRegisters(SH2_struct *context, sh2regs_struct *regs)
 {
    memcpy(regs, &context->regs, sizeof(sh2regs_struct));
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-u32 SH2KronosInterpreterGetGPR(SH2_struct *context, int num)
+u32 SH2JanusInterpreterGetGPR(SH2_struct *context, int num)
 {
     return context->regs.R[num];
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-u32 SH2KronosInterpreterGetSR(SH2_struct *context)
+u32 SH2JanusInterpreterGetSR(SH2_struct *context)
 {
     return context->regs.SR.all;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-u32 SH2KronosInterpreterGetGBR(SH2_struct *context)
+u32 SH2JanusInterpreterGetGBR(SH2_struct *context)
 {
     return context->regs.GBR;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-u32 SH2KronosInterpreterGetVBR(SH2_struct *context)
+u32 SH2JanusInterpreterGetVBR(SH2_struct *context)
 {
     return context->regs.VBR;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-u32 SH2KronosInterpreterGetMACH(SH2_struct *context)
+u32 SH2JanusInterpreterGetMACH(SH2_struct *context)
 {
     return context->regs.MACH;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-u32 SH2KronosInterpreterGetMACL(SH2_struct *context)
+u32 SH2JanusInterpreterGetMACL(SH2_struct *context)
 {
     return context->regs.MACL;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-u32 SH2KronosInterpreterGetPR(SH2_struct *context)
+u32 SH2JanusInterpreterGetPR(SH2_struct *context)
 {
     return context->regs.PR;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-u32 SH2KronosInterpreterGetPC(SH2_struct *context)
+u32 SH2JanusInterpreterGetPC(SH2_struct *context)
 {
     return context->regs.PC;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterSetRegisters(SH2_struct *context, const sh2regs_struct *regs)
+void SH2JanusInterpreterSetRegisters(SH2_struct *context, const sh2regs_struct *regs)
 {
    memcpy(&context->regs, regs, sizeof(sh2regs_struct));
    SH2HandleInterrupts(context);
@@ -1024,61 +1024,61 @@ void SH2KronosInterpreterSetRegisters(SH2_struct *context, const sh2regs_struct 
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterSetGPR(SH2_struct *context, int num, u32 value)
+void SH2JanusInterpreterSetGPR(SH2_struct *context, int num, u32 value)
 {
     context->regs.R[num] = value;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterSetSR(SH2_struct *context, u32 value)
+void SH2JanusInterpreterSetSR(SH2_struct *context, u32 value)
 {
     context->regs.SR.all = value;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterSetGBR(SH2_struct *context, u32 value)
+void SH2JanusInterpreterSetGBR(SH2_struct *context, u32 value)
 {
     context->regs.GBR = value;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterSetVBR(SH2_struct *context, u32 value)
+void SH2JanusInterpreterSetVBR(SH2_struct *context, u32 value)
 {
     context->regs.VBR = value;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterSetMACH(SH2_struct *context, u32 value)
+void SH2JanusInterpreterSetMACH(SH2_struct *context, u32 value)
 {
     context->regs.MACH = value;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterSetMACL(SH2_struct *context, u32 value)
+void SH2JanusInterpreterSetMACL(SH2_struct *context, u32 value)
 {
     context->regs.MACL = value;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterSetPR(SH2_struct *context, u32 value)
+void SH2JanusInterpreterSetPR(SH2_struct *context, u32 value)
 {
     context->regs.PR = value;
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-void SH2KronosInterpreterSetPC(SH2_struct *context, u32 value)
+void SH2JanusInterpreterSetPC(SH2_struct *context, u32 value)
 {
     context->regs.PC = value;
 }
 
-void SH2KronosUpdateInterruptReturnHandling(SH2_struct *context) {
+void SH2JanusUpdateInterruptReturnHandling(SH2_struct *context) {
   //Clear previous hook
   int addr = context->interruptReturnAddress>>1;
   int id = (addr >> 19) & 0xFFF;
@@ -1089,7 +1089,7 @@ void SH2KronosUpdateInterruptReturnHandling(SH2_struct *context) {
   id = (addr >> 19) & 0xFFF;
   cacheSet(context->isslave, cacheId[id], addr & cacheMask[cacheId[id]], outOfInt);
 }
-void SH2KronosUpdateInterruptDebugReturnHandling(SH2_struct *context) {
+void SH2JanusUpdateInterruptDebugReturnHandling(SH2_struct *context) {
   // while (context->branchDepth < 0) {
   //   //negative if coming from RTS
   //   //0 means we need to remove the trace of interrupt from RTS or RTE
@@ -1097,12 +1097,12 @@ void SH2KronosUpdateInterruptDebugReturnHandling(SH2_struct *context) {
   //   SH2HandleBackTrace(context);
   //   context->branchDepth++;
   // }
-  SH2KronosUpdateInterruptReturnHandling(context);
+  SH2JanusUpdateInterruptReturnHandling(context);
 }
 
 //////////////////////////////////////////////////////////////////////////////
 
-static void SH2KronosNotifyInterrupt(SH2_struct *context) {
+static void SH2JanusNotifyInterrupt(SH2_struct *context) {
   if (SH2MappedMemoryFetchWord(context, context->regs.PC) == 0x1B) {
     //SH2 on a sleep command, wake it up
     context->regs.PC+=2;
@@ -1135,7 +1135,7 @@ static void insertInterruptReturnHandling(SH2_struct *context) {
   }
 }
 
-/* Mesure (KRONOS_TIMING) : appels à l'invalidation du code décodé, appels qui ont touché
+/* Mesure (JANUS_TIMING) : appels à l'invalidation du code décodé, appels qui ont touché
    une page contenant du code décodé, entrées effacées. */
 static unsigned long long tm_notify_calls, tm_notify_pages, tm_notify_reset;
 void SH2TimingReport(void) {
@@ -1213,7 +1213,7 @@ static void notify(u32 start, u32 length) {
    `context` ne sert pas : l'appelant (SH2WriteNotify) n'appelle qu'une fois. */
 /* Une ligne entre dans le cache de ce processeur ou en sort (sh2core.c) : ce qui a été décodé
    pour ses 16 octets est oublié. */
-void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr) {
+void SH2JanusCodeLineChanged(SH2_struct *context, u32 addr) {
   const int cpu = context->isslave;
   int k;
   for (k = 0; k < 16; k += 2) {
@@ -1221,7 +1221,7 @@ void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr) {
     const int cid = cacheId[(a >> 20) & 0xFFF];
     const u32 idx = (a >> 1) & cacheMask[cid];
     const opcode_func f = cacheCode[cpu][cid][idx];
-    if (cid != 8 && f != decode && !SH2KronosIsHook(f)) cacheSet(cpu, cid, idx, decode);
+    if (cid != 8 && f != decode && !SH2JanusIsHook(f)) cacheSet(cpu, cid, idx, decode);
   }
 }
 
@@ -1253,7 +1253,7 @@ static int kindOfHook(opcode_func f) {
 }
 static INLINE u32 zonePages(int cid) { const u32 n = (u32)cacheSize[cid] >> CODE_PAGE_SHIFT; return n ? n : 1; }
 
-void SH2KronosStateHooks(SH2_struct *context, StateIO *io) {
+void SH2JanusStateHooks(SH2_struct *context, StateIO *io) {
   const int cpu = context->isslave;
   u32 count = 0, n = 0;
   int cid, pass;
@@ -1305,7 +1305,7 @@ void SH2KronosStateHooks(SH2_struct *context, StateIO *io) {
   }
 }
 
-void SH2KronosWriteNotify(SH2_struct *context, u32 start, u32 length){
+void SH2JanusWriteNotify(SH2_struct *context, u32 start, u32 length){
   int id = start>>29;
   if((id == 0x0) || (id == 0x1)) {
     //in case of standard access
@@ -1337,126 +1337,126 @@ void SH2KronosWriteNotify(SH2_struct *context, u32 start, u32 length){
 }
 
 //////////////////////////////////////////////////////////////////////////////
-SH2Interface_struct SH2KronosInterpreter = {
-   SH2CORE_KRONOS_INTERPRETER,
+SH2Interface_struct SH2JanusInterpreter = {
+   SH2CORE_JANUS_INTERPRETER,
    "SH2 Performance",
 
-   SH2KronosInterpreterInit,
-   SH2KronosInterpreterDeInit,
-   SH2KronosInterpreterReset,
-   SH2KronosInterpreterExec,
-   SH2KronosInterpreterExecSave,
-   SH2KronosInterpreterTestExec,
+   SH2JanusInterpreterInit,
+   SH2JanusInterpreterDeInit,
+   SH2JanusInterpreterReset,
+   SH2JanusInterpreterExec,
+   SH2JanusInterpreterExecSave,
+   SH2JanusInterpreterTestExec,
 
-   SH2KronosInterpreterGetRegisters,
-   SH2KronosInterpreterGetGPR,
-   SH2KronosInterpreterGetSR,
-   SH2KronosInterpreterGetGBR,
-   SH2KronosInterpreterGetVBR,
-   SH2KronosInterpreterGetMACH,
-   SH2KronosInterpreterGetMACL,
-   SH2KronosInterpreterGetPR,
-   SH2KronosInterpreterGetPC,
+   SH2JanusInterpreterGetRegisters,
+   SH2JanusInterpreterGetGPR,
+   SH2JanusInterpreterGetSR,
+   SH2JanusInterpreterGetGBR,
+   SH2JanusInterpreterGetVBR,
+   SH2JanusInterpreterGetMACH,
+   SH2JanusInterpreterGetMACL,
+   SH2JanusInterpreterGetPR,
+   SH2JanusInterpreterGetPC,
 
-   SH2KronosInterpreterSetRegisters,
-   SH2KronosInterpreterSetGPR,
-   SH2KronosInterpreterSetSR,
-   SH2KronosInterpreterSetGBR,
-   SH2KronosInterpreterSetVBR,
-   SH2KronosInterpreterSetMACH,
-   SH2KronosInterpreterSetMACL,
-   SH2KronosInterpreterSetPR,
-   SH2KronosInterpreterSetPC,
-   SH2KronosIOnFrame,
+   SH2JanusInterpreterSetRegisters,
+   SH2JanusInterpreterSetGPR,
+   SH2JanusInterpreterSetSR,
+   SH2JanusInterpreterSetGBR,
+   SH2JanusInterpreterSetVBR,
+   SH2JanusInterpreterSetMACH,
+   SH2JanusInterpreterSetMACL,
+   SH2JanusInterpreterSetPR,
+   SH2JanusInterpreterSetPC,
+   SH2JanusIOnFrame,
 
-   SH2KronosNotifyInterrupt,
+   SH2JanusNotifyInterrupt,
 
-   SH2KronosWriteNotify,
-   SH2KronosInterpreterAddCycles,
-   SH2KronosUpdateInterruptReturnHandling
+   SH2JanusWriteNotify,
+   SH2JanusInterpreterAddCycles,
+   SH2JanusUpdateInterruptReturnHandling
 };
 
 //////////////////////////////////////////////////////////////////////////////
 // Same core with compiled blocks (sh2dyn.c); everything but Init, DeInit and Exec is the interpreter.
-extern int SH2KronosDynarecInit(void);
-extern void SH2KronosDynarecDeInit(void);
-extern FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles);
+extern int SH2JanusDynarecInit(void);
+extern void SH2JanusDynarecDeInit(void);
+extern FASTCALL void SH2JanusDynarecExec(SH2_struct *context, u32 cycles);
 
-SH2Interface_struct SH2KronosDynarec = {
-   SH2CORE_KRONOS_DYNAREC,
+SH2Interface_struct SH2JanusDynarec = {
+   SH2CORE_JANUS_DYNAREC,
    "SH2 Dynarec",
 
-   SH2KronosDynarecInit,
-   SH2KronosDynarecDeInit,
-   SH2KronosInterpreterReset,
-   SH2KronosDynarecExec,
-   SH2KronosInterpreterExecSave,
-   SH2KronosInterpreterTestExec,
+   SH2JanusDynarecInit,
+   SH2JanusDynarecDeInit,
+   SH2JanusInterpreterReset,
+   SH2JanusDynarecExec,
+   SH2JanusInterpreterExecSave,
+   SH2JanusInterpreterTestExec,
 
-   SH2KronosInterpreterGetRegisters,
-   SH2KronosInterpreterGetGPR,
-   SH2KronosInterpreterGetSR,
-   SH2KronosInterpreterGetGBR,
-   SH2KronosInterpreterGetVBR,
-   SH2KronosInterpreterGetMACH,
-   SH2KronosInterpreterGetMACL,
-   SH2KronosInterpreterGetPR,
-   SH2KronosInterpreterGetPC,
+   SH2JanusInterpreterGetRegisters,
+   SH2JanusInterpreterGetGPR,
+   SH2JanusInterpreterGetSR,
+   SH2JanusInterpreterGetGBR,
+   SH2JanusInterpreterGetVBR,
+   SH2JanusInterpreterGetMACH,
+   SH2JanusInterpreterGetMACL,
+   SH2JanusInterpreterGetPR,
+   SH2JanusInterpreterGetPC,
 
-   SH2KronosInterpreterSetRegisters,
-   SH2KronosInterpreterSetGPR,
-   SH2KronosInterpreterSetSR,
-   SH2KronosInterpreterSetGBR,
-   SH2KronosInterpreterSetVBR,
-   SH2KronosInterpreterSetMACH,
-   SH2KronosInterpreterSetMACL,
-   SH2KronosInterpreterSetPR,
-   SH2KronosInterpreterSetPC,
-   SH2KronosIOnFrame,
+   SH2JanusInterpreterSetRegisters,
+   SH2JanusInterpreterSetGPR,
+   SH2JanusInterpreterSetSR,
+   SH2JanusInterpreterSetGBR,
+   SH2JanusInterpreterSetVBR,
+   SH2JanusInterpreterSetMACH,
+   SH2JanusInterpreterSetMACL,
+   SH2JanusInterpreterSetPR,
+   SH2JanusInterpreterSetPC,
+   SH2JanusIOnFrame,
 
-   SH2KronosNotifyInterrupt,
+   SH2JanusNotifyInterrupt,
 
-   SH2KronosWriteNotify,
-   SH2KronosInterpreterAddCycles,
-   SH2KronosUpdateInterruptReturnHandling
+   SH2JanusWriteNotify,
+   SH2JanusInterpreterAddCycles,
+   SH2JanusUpdateInterruptReturnHandling
 };
 
 //////////////////////////////////////////////////////////////////////////////
-SH2Interface_struct SH2KronosDebugInterpreter = {
-   SH2CORE_KRONOS_DEBUG_INTERPRETER,
+SH2Interface_struct SH2JanusDebugInterpreter = {
+   SH2CORE_JANUS_DEBUG_INTERPRETER,
    "SH2 Debug",
 
-   SH2KronosInterpreterDebugInit,
-   SH2KronosInterpreterDeInit,
-   SH2KronosInterpreterReset,
-   SH2KronosDebugInterpreterExec,
-   SH2KronosDebugInterpreterExecSave,
-   SH2KronosInterpreterTestExec,
+   SH2JanusInterpreterDebugInit,
+   SH2JanusInterpreterDeInit,
+   SH2JanusInterpreterReset,
+   SH2JanusDebugInterpreterExec,
+   SH2JanusDebugInterpreterExecSave,
+   SH2JanusInterpreterTestExec,
 
-   SH2KronosInterpreterGetRegisters,
-   SH2KronosInterpreterGetGPR,
-   SH2KronosInterpreterGetSR,
-   SH2KronosInterpreterGetGBR,
-   SH2KronosInterpreterGetVBR,
-   SH2KronosInterpreterGetMACH,
-   SH2KronosInterpreterGetMACL,
-   SH2KronosInterpreterGetPR,
-   SH2KronosInterpreterGetPC,
+   SH2JanusInterpreterGetRegisters,
+   SH2JanusInterpreterGetGPR,
+   SH2JanusInterpreterGetSR,
+   SH2JanusInterpreterGetGBR,
+   SH2JanusInterpreterGetVBR,
+   SH2JanusInterpreterGetMACH,
+   SH2JanusInterpreterGetMACL,
+   SH2JanusInterpreterGetPR,
+   SH2JanusInterpreterGetPC,
 
-   SH2KronosInterpreterSetRegisters,
-   SH2KronosInterpreterSetGPR,
-   SH2KronosInterpreterSetSR,
-   SH2KronosInterpreterSetGBR,
-   SH2KronosInterpreterSetVBR,
-   SH2KronosInterpreterSetMACH,
-   SH2KronosInterpreterSetMACL,
-   SH2KronosInterpreterSetPR,
-   SH2KronosInterpreterSetPC,
-   SH2KronosIOnFrame,
+   SH2JanusInterpreterSetRegisters,
+   SH2JanusInterpreterSetGPR,
+   SH2JanusInterpreterSetSR,
+   SH2JanusInterpreterSetGBR,
+   SH2JanusInterpreterSetVBR,
+   SH2JanusInterpreterSetMACH,
+   SH2JanusInterpreterSetMACL,
+   SH2JanusInterpreterSetPR,
+   SH2JanusInterpreterSetPC,
+   SH2JanusIOnFrame,
 
-   SH2KronosNotifyInterrupt,
+   SH2JanusNotifyInterrupt,
 
-   SH2KronosWriteNotify,
-   SH2KronosInterpreterAddCycles,
-   SH2KronosUpdateInterruptDebugReturnHandling
+   SH2JanusWriteNotify,
+   SH2JanusInterpreterAddCycles,
+   SH2JanusUpdateInterruptDebugReturnHandling
 };

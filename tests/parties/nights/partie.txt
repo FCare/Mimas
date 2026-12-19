@@ -1,4 +1,4 @@
-# partie Kronos 1 (format : frontend/host/partie.h)
+# partie Janus 1 (format : frontend/host/partie.h)
 # partie de départ par appuis programmés : tests/parties/programmer.py
 disque NiGHTS into Dreams. (USA, Brazil)
 depart allumage

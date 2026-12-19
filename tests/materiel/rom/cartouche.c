@@ -1,5 +1,5 @@
 // Cartouche du bus A : identifiant lu en 24FFFFFFH (octet bas du mot en 04FFFFFEH), puis vérifications selon
-// la cartouche branchée (kronos-run : option kronos_addon_cartridge, sauvegarde de 512 Ko par défaut ;
+// la cartouche branchée (janus-run : option janus_addon_cartridge, sauvegarde de 512 Ko par défaut ;
 // lancer.sh : CARTOUCHE=...). Pas de manuel dans les sources : Mednafen (cart/backup.cpp, cart/extram.cpp).
 // Sauvegarde : un octet par mot aux adresses impaires de 04000000H, octet haut relu FFH. Extension de RAM :
 // 1 Mo (ID 5AH : deux blocs de 512 Ko en 02400000H et 02600000H, repliés tous les 512 Ko) ou 4 Mo (5CH).

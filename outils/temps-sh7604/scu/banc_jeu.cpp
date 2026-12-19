@@ -1,5 +1,5 @@
 // Reprise d'un passage de jeu sur le banc à deux SH7604 de MiSTer (banc_jeu.sv, lancer_jeu.sh) :
-// RAM haute et RAM basse et registres des deux SH-2 relevés par Kronos (KRONOS_DUMP_PC), programme de
+// RAM haute et RAM basse et registres des deux SH-2 relevés par Janus (JANUS_DUMP_PC), programme de
 // reprise (prepare_jeu.py) en ROM. Journal : chaque écriture dans la zone suivie de la RAM haute (qui,
 // cycle, adresse, valeur) et chaque MINIT/SINIT. Cibles du bus B : lues 000AH (TVSTAT : bit ODD levé).
 // usage : banc_jeu <reprise.bin> <dump.bin> <début zone> <fin zone> <cycles>

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Tire des sauvegardes d'état (.yss) jointes aux tickets de Kronos les réglages du VDP2
+"""Tire des sauvegardes d'état (.yss) jointes aux tickets de Janus les réglages du VDP2
 que le banc matériel sait rejouer : fenêtres (positions, tables par ligne, réglage de chaque
 écran), type de sprites, priorités.
 
   tickets_yss.py <dossier des archives> [--c fichier.h]
 
 Les archives s'appellent <ticket>_<n>.zip (pièces jointes téléchargées des tickets GitHub de
-FCare/Kronos). Elles ne sont pas dans le dépôt. --c écrit la table C incluse par
+FCare/Janus). Elles ne sont pas dans le dépôt. --c écrit la table C incluse par
 rom/scenes.c (rom/tickets.h) : c'est elle qui est dans le dépôt.
 
 Format .yss : blocs « nom (4 octets), version, taille », le bloc VDP2 commence par la
-structure des registres de Kronos (yabause/src/sys/vdp2/include/vdp2.h), puis la VRAM.
+structure des registres de Janus (yabause/src/sys/vdp2/include/vdp2.h), puis la VRAM.
 Les décalages ci-dessous sont ceux de cette structure (registres de 0xC0 à 0xFC à leur
 adresse ; les autres deux octets plus bas).
 """
@@ -68,7 +68,7 @@ def extraire(dossier):
                      spctl=reg(r, 0xE0), sdctl=reg(r, 0xE2), ccctl=reg(r, 0xEC),
                      pris=[reg(r, 0xF0 + i * 2) for i in range(4)], prin=[reg(r, 0xF8), reg(r, 0xFA), reg(r, 0xFC)],
                      clofen=reg(r, 0x110), tables=[None, None])
-            # LWTA dans la structure de Kronos : union de 32 bits, mot bas d'abord en petit-boutiste
+            # LWTA dans la structure de Janus : union de 32 bits, mot bas d'abord en petit-boutiste
             for n in range(2):
                 tout = struct.unpack_from("<I", r, 0xD8 + n * 4)[0]
                 c["lwta"][n] = (tout >> 16, tout & 0xFFFF)
@@ -113,7 +113,7 @@ def main():
     if "--c" in args:
         with open(args[args.index("--c") + 1], "w") as f:
             f.write("// Réglages de fenêtres du VDP2 relevés dans les sauvegardes d'état jointes aux tickets de\n"
-                    "// FCare/Kronos. Fichier produit par outils/tickets_yss.py : ne pas modifier à la main.\n"
+                    "// FCare/Janus. Fichier produit par outils/tickets_yss.py : ne pas modifier à la main.\n"
                     "struct ticket_table { u16 lignes[224][2]; };\n")
             tables = []
             for c, r in retenus:

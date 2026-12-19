@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace kronos {
+namespace janus {
 
 enum SaturnButton {
   kSatUp, kSatDown, kSatLeft, kSatRight,
@@ -135,4 +135,4 @@ class InputManager {
   std::string message_;
 };
 
-}  // namespace kronos
+}  // namespace janus

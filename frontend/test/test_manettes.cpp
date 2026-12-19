@@ -10,7 +10,7 @@
 
 #include "app/input.h"
 
-using namespace kronos;
+using namespace janus;
 
 namespace {
 

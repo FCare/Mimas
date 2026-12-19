@@ -20,7 +20,7 @@ MiSTer-devel commit 964714a ; « VDP1.sv:N » renvoie à une ligne de ce fichier
   (anticrénelage). Deux lignes voisines se recouvrent dès qu'une arête est plus courte que
   `dmax` ou oblique : ces points sont écrits deux fois ou plus, et le calcul de couleur qui lit le
   tampon (demi-transparence, ombre, MSB) s'y applique autant de fois.
-- Kronos trace aujourd'hui chaque commande par une répartition sur sa boîte englobante : chaque
+- Janus trace aujourd'hui chaque commande par une répartition sur sa boîte englobante : chaque
   point cherche la dernière ligne qui le couvre et n'écrit qu'une fois, en flottants. Il ne peut
   donc reproduire ni l'anticrénelage exact, ni les écritures multiples, ni les arrondis entiers.
 - Proposition en trois étages. (1) Sur le processeur, un « marcheur » porte bit à bit
@@ -215,7 +215,7 @@ réelles peuvent être plus longues (`tests/materiel/ECARTS.md`, V1-5).
 
 Les arêtes (2.2) et la structure des lignes (2.3) sont communes à MiSTer et Mednafen.
 
-## 3. Kronos aujourd'hui
+## 3. Janus aujourd'hui
 
 - `vdp1_compute.c` découpe chaque quadrilatère sur le processeur (`drawQuad`) : Bresenham
   classique sur les deux arêtes (pas l'automate du VDP1), lignes réparties par un compteur, couleur
@@ -253,7 +253,7 @@ des commandes, sommets, arêtes (2.2), pas vertical de la texture, Gouraud d'ar�
 (divisions exactes du diviseur 17 bits, vérifiées sur les 32 × 4096 cas possibles), pré-découpe,
 échange des bouts, nombre de points de chaque ligne. Il ne calcule aucun point.
 
-Il tourne dans le fil des SH-2, là où Kronos lit déjà la liste de commandes et compte les cycles
+Il tourne dans le fil des SH-2, là où Janus lit déjà la liste de commandes et compte les cycles
 du VDP1 par ligne : il est à la fois la source du tracé et celle du temps (4.8), ce qui évite deux
 calculs qui pourraient diverger. Il est reprenable à la frontière de ligne (comme les
 `RESUME_*` de Mednafen) pour suivre le budget de cycles de chaque ligne d'affichage.
@@ -412,7 +412,7 @@ cycles (longueurs de ligne et pré-découpe, sans Gouraud ni texture).
    (listes aléatoires biaisées vers les cas limites : triangles, figures réduites, retournements,
    HSS, codes de fin, découpes à cheval, coordonnées locales, débordements sur 13 bits, 8 bits,
    rotation, double entrelacement, tous les CCB, maillage). Objectif : des dizaines de milliers
-   de commandes sans écart. Verilator tourne dans l'image Docker `kronos-verilator`.
+   de commandes sans écart. Verilator tourne dans l'image Docker `janus-verilator`.
 3. **Durées** : la même simulation compte les cycles passés dans chaque état par commande ; le
    modèle de temps du marcheur doit retrouver ces comptes exactement, commande par commande.
 4. **Formules fermées** contre les boucles du modèle C, de façon exhaustive (4.2).
@@ -426,7 +426,7 @@ cycles (longueurs de ligne et pré-découpe, sans Gouraud ni texture).
    tolérance près (elles sont aujourd'hui marquées `~*`).
 7. **Jeux** : `frontend/test/jeux.sh` sur les 36 jeux et les 8 de référence, comparaison point
    par point avant et après, chaque jeu dans son propre emplacement
-   de campagne (`kronos-verrou`) ; planche des différences à faire valider par Francois.
+   de campagne (`janus-verrou`) ; planche des différences à faire valider par Francois.
 
 ## 6. Estimation de performance
 
@@ -448,7 +448,7 @@ Comparaison : aujourd'hui une répartition et une barrière par commande, et un 
 proportionnel à (surface de la boîte × nombre de lignes) : un quadrilatère plein écran de
 224 lignes fait environ 16 millions de tests point-ligne. Avec la proposition, le coût suit le
 nombre d'écritures réelles et un lot ne fait que quatre répartitions. Mesures existantes à
-reprendre pour comparer : 0,20 ms par lot VDP1 sur VF2 (`KRONOS_TIMING=1`), environ 0,5 ms de GPU
+reprendre pour comparer : 0,20 ms par lot VDP1 sur VF2 (`JANUS_TIMING=1`), environ 0,5 ms de GPU
 par image au total.
 
 Le coût processeur est la seule charge nouvelle notable ; il est à mesurer sur les jeux les plus
@@ -494,7 +494,7 @@ garder l'ancien tracé en repli.
 | Durée de chaque commande | `v1x_couts` dans `vdp1_exact.c`, calée par `tests/vdp1/temps.py` | écart médian par commande de 1 à 6 % contre MiSTer simulé (90e centile 8 à 22 %) |
 | Sauvegardes d'état | section VDP1 version 5 (`g_v1x_etat`) | `frontend/test/savestate.sh` : Sega Rally (image 3200, en course) et Virtua Fighter 2 identiques après chargement |
 
-`KRONOS_VDP1=ancien` rend l'ancien tracé ; le tracé agrandi (2X, 4X) le garde aussi.
+`JANUS_VDP1=ancien` rend l'ancien tracé ; le tracé agrandi (2X, 4X) le garde aussi.
 
 ### Écarts à la proposition
 
@@ -542,7 +542,7 @@ Banc matériel après ces choix : 1331 conformes sur 1384.
 
 ### Mesures
 
-Script : `frontend/test/vdp1-mesure.sh <sortie> [images] [jeux]` (deux lancements par jeu sous `kronos-verrou`, tableau en sortie).
+Script : `frontend/test/vdp1-mesure.sh <sortie> [images] [jeux]` (deux lancements par jeu sous `janus-verrou`, tableau en sortie).
 
 Temps GPU des lots VDP1 et RBG (le travail RBG est le même des deux côtés), 4000 images, RTX 2060
 SUPER, ancien tracé → tracé exact, après la résolution linéaire (coupe à la dernière écriture qui
@@ -559,7 +559,7 @@ ne lit pas le fond, tri local jusqu'à 32 écritures, passe de groupe au-delà) 
 Processeur : le marcheur prend 0,1 à 0,4 ms par image dans le fil des SH-2 (Sega Rally : 1,44 s
 sur 4000 images). Sega Rally, boucle complète : 23,9 s contre 31,9 s avec l'ancien tracé, machine
 peu chargée. Sur une machine chargée, le fil des SH-2 attendait que le fil VDP1 vide sa file :
-messages raccourcis, attente mesurée (`KRONOS_TIMING`, « file de messages pleine »).
+messages raccourcis, attente mesurée (`JANUS_TIMING`, « file de messages pleine »).
 
 Campagne des 36 jeux (6000 images) : les 36 vont au bout avec les deux tracés ; images finales
 identiques sur 19 jeux, les autres diffèrent de quelques points ou, pour cinq jeux (Panzer Dragoon

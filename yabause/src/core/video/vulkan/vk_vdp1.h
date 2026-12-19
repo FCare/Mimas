@@ -1,5 +1,5 @@
-#ifndef KRONOS_VK_VDP1_H
-#define KRONOS_VK_VDP1_H
+#ifndef JANUS_VK_VDP1_H
+#define JANUS_VK_VDP1_H
 
 /*  Tampons du VDP1 en Vulkan (vk_vdp1.c) vus par le reste du rendu Vulkan.
 

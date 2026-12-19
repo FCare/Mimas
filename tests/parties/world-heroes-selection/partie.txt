@@ -1,4 +1,4 @@
-# partie Kronos 1 (format : frontend/host/partie.h)
+# partie Janus 1 (format : frontend/host/partie.h)
 # partie programmée : allumage, A sur le menu, A sur LEVEL SELECT, écran de sélection des personnages.
 # Le jeu règle une seule fois un DMA de la SCU (niveau 0, départ à VBLANK-IN) qui recopie sa liste
 # VDP1 à chaque image : sans lui, aucun personnage (DxEN qui retombait après le premier départ).

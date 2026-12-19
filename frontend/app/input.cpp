@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <ostream>
 
-namespace kronos {
+namespace janus {
 
 namespace {
 
@@ -158,12 +158,12 @@ void PlayerConfig::reset_pad() {
 void PlayerConfig::reset_keys(unsigned player) {
   for (auto& k : key) k = {};
   if (player != 0) return;
-  key[kSatUp] = kronos::key(SDL_SCANCODE_UP), key[kSatDown] = kronos::key(SDL_SCANCODE_DOWN);
-  key[kSatLeft] = kronos::key(SDL_SCANCODE_LEFT), key[kSatRight] = kronos::key(SDL_SCANCODE_RIGHT);
-  key[kSatA] = kronos::key(SDL_SCANCODE_Z), key[kSatB] = kronos::key(SDL_SCANCODE_X), key[kSatC] = kronos::key(SDL_SCANCODE_C);
-  key[kSatX] = kronos::key(SDL_SCANCODE_A), key[kSatY] = kronos::key(SDL_SCANCODE_S), key[kSatZ] = kronos::key(SDL_SCANCODE_D);
-  key[kSatL] = kronos::key(SDL_SCANCODE_Q), key[kSatR] = kronos::key(SDL_SCANCODE_E);
-  key[kSatStart] = kronos::key(SDL_SCANCODE_RETURN);
+  key[kSatUp] = janus::key(SDL_SCANCODE_UP), key[kSatDown] = janus::key(SDL_SCANCODE_DOWN);
+  key[kSatLeft] = janus::key(SDL_SCANCODE_LEFT), key[kSatRight] = janus::key(SDL_SCANCODE_RIGHT);
+  key[kSatA] = janus::key(SDL_SCANCODE_Z), key[kSatB] = janus::key(SDL_SCANCODE_X), key[kSatC] = janus::key(SDL_SCANCODE_C);
+  key[kSatX] = janus::key(SDL_SCANCODE_A), key[kSatY] = janus::key(SDL_SCANCODE_S), key[kSatZ] = janus::key(SDL_SCANCODE_D);
+  key[kSatL] = janus::key(SDL_SCANCODE_Q), key[kSatR] = janus::key(SDL_SCANCODE_E);
+  key[kSatStart] = janus::key(SDL_SCANCODE_RETURN);
 }
 
 InputConfig::InputConfig() {
@@ -405,4 +405,4 @@ PortState InputManager::state(unsigned player, bool with_keyboard) const {
   return s;
 }
 
-}  // namespace kronos
+}  // namespace janus

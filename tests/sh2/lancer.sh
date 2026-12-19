@@ -7,7 +7,7 @@
 # 2. Garde-fou facultatif : le modèle rejoué contre SingleStepTests/sh4, si ce jeu de tests
 #    est présent. Il ne sert qu'à détecter une faute de transcription du listing du manuel ;
 #    en cas de désaccord, c'est le manuel qui fait foi.
-# 3. Interpréteur de Kronos contre le modèle : les 65 536 codes, puis les séquences.
+# 3. Interpréteur de Janus contre le modèle : les 65 536 codes, puis les séquences.
 #
 # L'interpréteur a des écarts connus avec le modèle (voir LISEZMOI.md). Le banc ne réussit
 # donc pas sur « zéro écart » mais sur « rien n'a changé » : l'empreinte de tous les
@@ -46,7 +46,7 @@ echo
 # par le code natif), et compiler à la deuxième visite ce que l'interpréteur a décodé (le
 # régime de l'émulateur). Les deux doivent donner l'empreinte de l'interpréteur.
 dyn=0
-if [ $# -eq 0 ] && [ -f "$racine/yabause/src/core/sh2/sh2_kronos/src/sh2dyn.c" ]; then
+if [ $# -eq 0 ] && [ -f "$racine/yabause/src/core/sh2/sh2_janus/src/sh2dyn.c" ]; then
   dyn=1
   BANC_SH2=dynarec "$sortie/banc" > "$sortie/rapport-dynarec.txt" 2>&1 &
   BANC_SH2=dynarec BANC_DYN_SEUIL=2 "$sortie/banc" > "$sortie/rapport-dynarec-seuil.txt" 2>&1 &

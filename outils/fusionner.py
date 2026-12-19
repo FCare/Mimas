@@ -8,7 +8,7 @@ toutes les fusions arrivées entre-temps. Voir docs/modernisation/VERIFICATION.m
     outils/fusionner.sh --verifier    vérifie la tête de modernisation sans rien fusionner (fusion faite à la main)
     outils/fusionner.sh --etat        dernier commit vérifié, fusions pas encore vérifiées, derniers verdicts
 
-Une seule vérification à la fois (verrou ~/.cache/kronos-fusion/verification.lock). Un fil qui fusionne
+Une seule vérification à la fois (verrou ~/.cache/janus-fusion/verification.lock). Un fil qui fusionne
 pendant une vérification attend la suivante, qui prend la tête du moment et couvre donc toutes les
 fusions faites pendant l'attente. En cas d'écart, les commits du lot (premier parent, depuis le dernier
 commit vérifié) sont départagés par dichotomie, en ne rejouant que les parties et le banc en écart :
@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 
 CIBLE = "modernisation"
-ETAT = Path.home() / ".cache" / "kronos-fusion"
+ETAT = Path.home() / ".cache" / "janus-fusion"
 SRC = ETAT / "src"              # worktree détaché où l'on compile et vérifie les têtes
 VERDICTS = ETAT / "verdicts"     # <commit>.json
 VERIFIE = ETAT / "verifie"       # dernier commit de modernisation vérifié sans écart
@@ -120,8 +120,8 @@ def tester(depot, commit, parties=None, banc=True):
     if e:
         res["erreur"] = e
         return res
-    env = dict(os.environ, KRONOS_FIL="fusion")
-    env.pop("KRONOS_BIN", None)
+    env = dict(os.environ, JANUS_FIL="fusion")
+    env.pop("JANUS_BIN", None)
     existantes = sorted(p.parent.name for p in (SRC / "tests/parties").glob("*/partie.txt"))
     choix = existantes if parties is None else [p for p in parties if p in existantes]
     ok = True

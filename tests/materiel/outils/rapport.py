@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lit le bloc de résultats du banc matériel (fichier .bin écrit par kronos-run --banc).
+"""Lit le bloc de résultats du banc matériel (fichier .bin écrit par janus-run --banc).
 
   rapport.py <bloc.bin> [--tsv fichier] [--releves] [--scenes préfixe] [--modele vdp2ref]
 
@@ -86,7 +86,7 @@ def lance_modele(prog, etat, sortie):
         _empreintes[prog] = hashlib.sha256(open(prog, "rb").read()).hexdigest()
     cle = hashlib.sha256((_empreintes[prog] + hashlib.sha256(open(etat, "rb").read()).hexdigest()).encode()).hexdigest()
     # cache commun à toutes les copies du dépôt (les clés sont des empreintes de contenu)
-    cache = os.environ.get("BANC_CACHE") or os.path.expanduser("~/.cache/kronos-banc-attendus")
+    cache = os.environ.get("BANC_CACHE") or os.path.expanduser("~/.cache/janus-banc-attendus")
     ppm, txt = os.path.join(cache, cle + ".ppm"), os.path.join(cache, cle + ".txt")
     # une entrée vide ou tronquée (écriture interrompue) est refaite, jamais reprise
     if os.path.exists(ppm) and os.path.exists(txt) and ppm_valide(ppm):
@@ -252,7 +252,7 @@ def _comparer_une_scene(prefixe, modele, n):
             image[i * 3: i * 3 + 3] = bytes(v // 3 for v in points[i * 3: i * 3 + 3])
     r["ecarts"] = ecarts
     if ecarts:
-        # le quart haut gauche est donné à part : RBG0 de Kronos perd un point passé le milieu de l'écran,
+        # le quart haut gauche est donné à part : RBG0 de Janus perd un point passé le milieu de l'écran,
         # ce qui masque tout autre écart dans les trois autres quarts
         r["detail"] = "%d points (dont %d dans le quart haut gauche), de (%d,%d) à (%d,%d) ; premier en (%d,%d) : attendu %s, obtenu %s" % (
             (ecarts, quart, x0, y0, x1, y1) + premier)
@@ -266,8 +266,8 @@ def _comparer_une_scene(prefixe, modele, n):
 def comparer_scenes(prefixe, modele=None):
     """Rend une liste de dictionnaires, un par scène capturée. Les scènes sont comparées en parallèle,
     un processus par scène (modèles simulés et comparaison point à point), BANC_TRAVAUX à la fois
-    (2 par défaut, soit le poids d'un kronos : lancer.sh fait tourner ce rapport dans un emplacement
-    de kronos-verrou, pour qu'il compte dans le quota du projet)."""
+    (2 par défaut, soit le poids d'un janus : lancer.sh fait tourner ce rapport dans un emplacement
+    de janus-verrou, pour qu'il compte dans le quota du projet)."""
     import concurrent.futures
     import glob
     import os

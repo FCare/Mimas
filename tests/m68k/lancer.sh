@@ -1,5 +1,5 @@
 #!/bin/bash
-# Banc du 68000 de Kronos (Moira, m68kbus) contre FX68K, le 68000 du cœur MiSTer simulé.
+# Banc du 68000 de Janus (Moira, m68kbus) contre FX68K, le 68000 du cœur MiSTer simulé.
 #
 #   tests/m68k/lancer.sh [--enregistrer] [--mister] [racine des sources]
 #

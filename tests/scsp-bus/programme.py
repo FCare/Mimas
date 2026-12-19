@@ -167,7 +167,7 @@ if __name__ == "__main__":
 def occupation_prevue(nom):
     """Cycles de la mémoire pris par le générateur et le DSP dans un échantillon, d'après le
     scénario : voix s aux cycles 4 (s + 2) + 1 et + 3 ; pas impair k du DSP qui lit ou écrit au
-    cycle k + 25 (modulo 128). Relevé sur SCSP.sv ; c'est ce que Kronos calcule (scsp.c)."""
+    cycle k + 25 (modulo 128). Relevé sur SCSP.sv ; c'est ce que Janus calcule (scsp.c)."""
     v, d, a, m = nom.split("-")
     slots = list(range(int(v))) if not v.startswith("s") else [int(x) for x in v[1:].split("+")]
     pcm = set()

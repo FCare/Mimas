@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare les résultats d'une passe à la référence enregistrée, ou enregistre la référence.
 
-Une ligne de référence dont la dernière colonne vaut « ~ » est instable : Kronos n'y donne pas deux
+Une ligne de référence dont la dernière colonne vaut « ~ » est instable : Janus n'y donne pas deux
 fois le même résultat (voir ECARTS.md, « Scènes instables », et le relevé du FRT). On n'y compare
 que le statut, pas la dernière valeur ; à l'enregistrement, ce marqueur est gardé. Avec « ~* », même le
 statut n'est pas comparé (verdict qui change d'un lancement à l'autre, comme les minuteries du SCSP).

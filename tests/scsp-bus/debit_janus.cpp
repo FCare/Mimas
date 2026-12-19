@@ -1,8 +1,8 @@
-// Débit du 68000 sur le bus du son avec les pièces de Kronos seules : le 68000 (m68kbus, Moira) et
+// Débit du 68000 sur le bus du son avec les pièces de Janus seules : le 68000 (m68kbus, Moira) et
 // l'arbitre (scspbus.c), sans le reste de l'émulateur. Mêmes programmes que debit.py (programme.py) ;
 // rend le nombre moyen de cycles par tour, à comparer à SCSP.sv et FX68K simulés.
 //
-//   debit_kronos <image.bin> <voix> <pas du DSP lus, séparés par des virgules ou 0> [cycles] [--refresh]
+//   debit_janus <image.bin> <voix> <pas du DSP lus, séparés par des virgules ou 0> [cycles] [--refresh]
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -44,7 +44,7 @@ static void occupation(int64_t, ScspBusMasque *pcm, ScspBusMasque *dsp) {
 }
 
 int main(int argc, char **argv) {
-  if (argc < 4) { fprintf(stderr, "usage : debit_kronos <image.bin> <voix> <pas du DSP> [cycles] [--refresh]\n"); return 2; }
+  if (argc < 4) { fprintf(stderr, "usage : debit_janus <image.bin> <voix> <pas du DSP> [cycles] [--refresh]\n"); return 2; }
   FILE *f = fopen(argv[1], "rb"); if (!f) { perror(argv[1]); return 2; }
   if (fread(ram, 1, sizeof ram, f) == 0) return 2;
   fclose(f);

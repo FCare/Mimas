@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Lit une mémoire de sauvegarde Saturn telle que Kronos l'écrit sur disque.
+"""Lit une mémoire de sauvegarde Saturn telle que Janus l'écrit sur disque.
 
 Fichiers : mémoire interne (<jeu>.ram, 32 Ko, blocs de 64 octets), cartouches (<jeu>-ext512K.ram ...,
-blocs de 512 octets pour 512 Ko, 1024 au-delà), format Beetle (.bkr, .bcr). Kronos range un octet
+blocs de 512 octets pour 512 Ko, 1024 au-delà), format Beetle (.bkr, .bcr). Janus range un octet
 de données par octet du fichier (les octets impairs du bus, sans les octets pairs relus FFH).
 
-Disposition (celle de la bibliothèque de sauvegarde du BIOS, comme bios.c de Kronos et bup.c de
+Disposition (celle de la bibliothèque de sauvegarde du BIOS, comme bios.c de Janus et bup.c de
 libyaul) : blocs 0 et 1 réservés, l'en-tête « BackUpRam Format » répété dans le bloc 0 ; un fichier
 commence par un bloc dont le premier mot vaut 80000000H, suivi du nom (11 octets + 0), de la langue
 (1), du commentaire (10), de la date (4, minutes depuis 1980), de la taille (4), de la table des blocs

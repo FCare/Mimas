@@ -1,7 +1,7 @@
-# partie Kronos 1 (format : frontend/host/partie.h)
+# partie Janus 1 (format : frontend/host/partie.h)
 # Jissen Mahjong restait noir après le BIOS depuis 163a62727 (INTBACK en plusieurs paquets). Le jeu
 # lance l'INTBACK (état puis manettes, optimisation du temps de collecte demandée) juste après
-# V-BLANK-OUT ; son interruption du SMPC prend les données des manettes si SR bit 7 est à 1. Kronos
+# V-BLANK-OUT ; son interruption du SMPC prend les données des manettes si SR bit 7 est à 1. Janus
 # rendait les manettes aussitôt la suite demandée : l'interruption d'état voyait déjà les données,
 # la suivante les relisait et le jeu bouclait, interruptions masquées. Le SMPC du cœur MiSTer simulé
 # commence la collecte optimisée 19 lignes avant V-BLANK-IN. Part de l'allumage, va dans la vidéo.

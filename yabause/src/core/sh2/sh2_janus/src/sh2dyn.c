@@ -1,24 +1,24 @@
 /*  Copyright 2026 Francois Caron
 
-    This file is part of Kronos.
+    This file is part of Janus.
 
-    Kronos is free software; you can redistribute it and/or modify
+    Janus is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation; either version 2 of the License, or
     (at your option) any later version.
 
-    Kronos is distributed in the hope that it will be useful,
+    Janus is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
 
     You should have received a copy of the GNU General Public License
-    along with Kronos; if not, write to the Free Software
+    along with Janus; if not, write to the Free Software
     Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
 */
 
 /*! \file sh2dyn.c
-    \brief SH-2 dynamic recompiler on top of the Kronos interpreter.
+    \brief SH-2 dynamic recompiler on top of the Janus interpreter.
 
     The interpreter stays the reference: the dynarec only runs, as native code, runs of
     instructions that the interpreter has already decoded, and it must leave the machine in
@@ -46,7 +46,7 @@
 
 #include "sh2core.h"
 #include "memory.h"
-#include "sh2int_kronos.h"
+#include "sh2int_janus.h"
 #include "sh2dyn.h"
 
 int (*SH2DynPeekHook)(u32 addr, u16 *op) = NULL;
@@ -59,7 +59,7 @@ SH2DynMemFast SH2DynMem = { 0xFFFFFFFFu, 0, NULL, { 0 } };
 
 #include <sys/mman.h>
 
-extern void FASTCALL SH2KronosInterpreterExec(SH2_struct *context, u32 cycles);
+extern void FASTCALL SH2JanusInterpreterExec(SH2_struct *context, u32 cycles);
 
 /* ------------------------------------------------------------------ state ------ */
 
@@ -196,7 +196,7 @@ void SH2DynCacheWrite(int cpu, int zone, u32 idx, opcode_func old, opcode_func n
       const opcode_func expected = opcodeTable[b->ops[idx - b->lo]];
       const int wasOk = (old == expected), isOk = (nw == expected);
       if (isOk) { if (!wasOk) (*b->mm)--; }
-      else if ((nw != decode) && !SH2KronosIsHook(nw)) killBlock(b); /* other instruction */
+      else if ((nw != decode) && !SH2JanusIsHook(nw)) killBlock(b); /* other instruction */
       else if (wasOk) (*b->mm)++;                                   /* hook or not decoded: interpreter */
       dyn[cpu]->exitFlag = 1;
       SH2DynStat.mismatchEvents++;
@@ -316,10 +316,10 @@ static INLINE void dynReadKind(SH2_struct *sh, u32 addr) {
   else dyn[sh->isslave]->slowReads++;
 }
 /* Cache émulé allumé : un succès est servi par SH2CacheReadFast (même effet que le chemin ordinaire,
-   sans son aiguillage) ; KRONOS_SH2DYN_NOFAST=1 garde le chemin ordinaire (mesure). */
+   sans son aiguillage) ; JANUS_SH2DYN_NOFAST=1 garde le chemin ordinaire (mesure). */
 static int dynFast = -1;
 #define DYN_FAST_READ(sh, addr, size) do { u32 v_; \
-    if (dynFast < 0) dynFast = getenv("KRONOS_SH2DYN_NOFAST") == NULL; \
+    if (dynFast < 0) dynFast = getenv("JANUS_SH2DYN_NOFAST") == NULL; \
     if (dynFast && !((addr) & ((size) - 1)) && (sh)->cacheOn && ((addr) >> 29) == 0 && !SH2_BUS_STALLED(sh) && SH2CacheReadFast((sh), (addr), (size), &v_)) return v_; } while (0)
 static u8 FASTCALL dynReadByte(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); DYN_FAST_READ(sh, addr, 1); return SH2MappedMemoryReadByte(sh, addr); }
 static u16 FASTCALL dynReadWord(SH2_struct *sh, u32 addr) { dynReadKind(sh, addr); DYN_FAST_READ(sh, addr, 2); return SH2MappedMemoryReadWord(sh, addr); }
@@ -347,7 +347,7 @@ static void wrCall(int size) {
 }
 static void sext(int size) { if (size == 1) be_sext8(T0, T0); else if (size == 2) be_sext16(T0, T0); }
 
-/* Attente d'une lecture mémoire (sh2int_kronos.h) : comptée par la lecture, comme dans
+/* Attente d'une lecture mémoire (sh2int_janus.h) : comptée par la lecture, comme dans
    l'interpréteur. L'instruction suivante est connue à la compilation quand elle est dans le
    bloc (hors case de retard) ; sinon (dernière instruction du bloc, case de retard) elle est
    lue à l'exécution, à l'adresse où ira le processeur. */
@@ -713,7 +713,7 @@ static void SH2DynWait(SH2_struct *sh, u32 keyLo, u32 keyHi) {
     const u32 D = d->waitHistCyc[i0] - d->waitHistCyc[i1];
     int k, frt = 0;
     u32 m;
-    static int nowait = -1;   /* KRONOS_SH2DYN_NOWAIT=1 : ne rien sauter (pour mesurer et comparer) */
+    static int nowait = -1;   /* JANUS_SH2DYN_NOWAIT=1 : ne rien sauter (pour mesurer et comparer) */
     if (D == 0 || d->waitHistBus[i0] != d->waitHistBus[i1] || d->waitHistBus[i1] != d->waitHistBus[i2]
         || d->waitHistCyc[i1] - d->waitHistCyc[i2] != D) continue;
     m = (sh->target_cycles - 1 - now) / D;
@@ -727,7 +727,7 @@ static void SH2DynWait(SH2_struct *sh, u32 keyLo, u32 keyHi) {
       if ((sh->frtWake == 0) || ((s32)(event - now) <= 1)) m = 0;
       else { const u32 mf = (event - 1 - now) / D; if (mf < m) m = mf; }
     }
-    if (nowait < 0) nowait = getenv("KRONOS_SH2DYN_NOWAIT") != NULL;
+    if (nowait < 0) nowait = getenv("JANUS_SH2DYN_NOWAIT") != NULL;
     if (nowait) m = 0;
     if (m) {
       sh->cycles = now + m * D;
@@ -816,7 +816,7 @@ static void emitDelay(u32 slotpc, u16 slotop, int dynDest, int tail, int *dni) {
   be_setcci(T3, T0, slotop, CC_EQ);
   pok = be_jnz(T3);
   be_mov(T2, T0); be_movi(T1, slotpc);
-  be_call((void *)SH2KronosDelaySlotExecNoFetch); be_cyc_load(); be_sr_load();
+  be_call((void *)SH2JanusDelaySlotExecNoFetch); be_cyc_load(); be_sr_load();
   emitTail(tail);
   addFix(be_jmp(), FX_DYN, 0, 0);
   be_bind(pok, E);
@@ -836,7 +836,7 @@ static void emitDelayC(u32 slotpc, int tail) {
   be_movi(T1, slotpc);
   be_cyc_store(); be_sr_store(); be_call((void *)krfetchlist[(slotpc >> 20) & 0xFFF]); tr.hadCall = 1;
   be_zext16(T2, T0); be_movi(T1, slotpc);
-  be_call((void *)SH2KronosDelaySlotExecNoFetch); be_cyc_load(); be_sr_load();
+  be_call((void *)SH2JanusDelaySlotExecNoFetch); be_cyc_load(); be_sr_load();
   emitTail(tail);
 }
 
@@ -979,7 +979,7 @@ static Block *compileBlock(SH2_struct *ctx, u32 pc) {
     if ((a >> 20) != (pc >> 20)) break;
     if (!peek(a, &op)) break;
     entry = cacheCode[cpu][zone][lo + n];
-    if (entry == decode && SH2DynForce) { SH2KronosCacheSet(cpu, zone, lo + n, opcodeTable[op]); entry = opcodeTable[op]; }
+    if (entry == decode && SH2DynForce) { SH2JanusCacheSet(cpu, zone, lo + n, opcodeTable[op]); entry = opcodeTable[op]; }
     if (entry != opcodeTable[op]) break;
     k = kindOf(op);
     if (hasDelay(k) && ((((a + 2) >> 20) != (pc >> 20)) || !peek(a + 2, &slot))) break;
@@ -1099,24 +1099,24 @@ static Block *compileBlock(SH2_struct *ctx, u32 pc) {
 /* ------------------------------------------------------------- execution ------ */
 
 static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles);
-FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles) {
+FASTCALL void SH2JanusDynarecExec(SH2_struct *context, u32 cycles) {
 #ifdef SH2DYN_PROFILE
   static int nul = -1;
-  if (nul < 0) nul = getenv("KRONOS_SH2DYN_NUL") != NULL;
+  if (nul < 0) nul = getenv("JANUS_SH2DYN_NUL") != NULL;
   profExecCalls++;
   if (nul) { context->cycles += cycles; return; } /* mesure du coût hors SH-2 : rien n'est exécuté */
 #endif
   PROF_T0();
-  /* mode exact (yabause.c) : KRONOS_SCHED_INTERP=1 garde l'interpréteur ; sinon le recompilateur, qui
+  /* mode exact (yabause.c) : JANUS_SCHED_INTERP=1 garde l'interpréteur ; sinon le recompilateur, qui
      s'arrête comme lui sur g_exact_break (SH2ExactBreak lève exitFlag) */
-  { static int interp = -1; if (interp < 0) interp = getenv("KRONOS_SCHED_INTERP") != NULL;
-    if (g_exact_mode && interp) { SH2KronosInterpreterExec(context, cycles); PROF_ADD(profExec); return; } }
+  { static int interp = -1; if (interp < 0) interp = getenv("JANUS_SCHED_INTERP") != NULL;
+    if (g_exact_mode && interp) { SH2JanusInterpreterExec(context, cycles); PROF_ADD(profExec); return; } }
   dynExecInner(context, cycles);
   PROF_ADD(profExec);
 }
 static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
   Dyn *d = dyn[context->isslave];
-  if (arena == NULL) { SH2KronosInterpreterExec(context, cycles); return; } /* no executable memory */
+  if (arena == NULL) { SH2JanusInterpreterExec(context, cycles); return; } /* no executable memory */
   d->spanId++;
   context->target_cycles = context->cycles + cycles;
   if (context->intPriority != 0) SH2HandleInterrupts(context); /* it does nothing otherwise */
@@ -1149,7 +1149,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
       SH2InstrFetch(context, pc);
       id = cacheId[(pc >> 20) & 0xFFF];
       cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
-      if (context->blockingMask & A_BUS_ACCESS) { SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
+      if (context->blockingMask & A_BUS_ACCESS) { SH2JanusInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
       if (g_exact_break && g_exact_mode && !context->doNotInterrupt) break;   // mode exact : fin de fenêtre
       continue;
     }
@@ -1180,7 +1180,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
       d->fromNative = 1;
       SH2DynStat.enters++;
       { PROF_T0(); dynEnter(context, d, entry); PROF_ADD(profNative); }
-      if (context->blockingMask & A_BUS_ACCESS) { d->resBlk = NULL; SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
+      if (context->blockingMask & A_BUS_ACCESS) { d->resBlk = NULL; SH2JanusInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
       if (g_exact_break && g_exact_mode && !context->doNotInterrupt) break;   // mode exact : fin de fenêtre
       continue;
     }
@@ -1191,7 +1191,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     SH2InstrFetch(context, pc);   /* comme la boucle de l'interpréteur */
     id = cacheId[(pc >> 20) & 0xFFF];
     cacheCode[context->isslave][id][(pc >> 1) & cacheMask[id]](context);
-    if (context->blockingMask & A_BUS_ACCESS) { SH2KronosInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
+    if (context->blockingMask & A_BUS_ACCESS) { SH2JanusInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
     if (g_exact_break && g_exact_mode && !context->doNotInterrupt) break;   // mode exact : fin de fenêtre
   }
   d->link = NULL;
@@ -1211,13 +1211,13 @@ static void printStats(void) {
 extern void (*SH2CacheStateHook)(SH2_struct *context);
 static void dynCacheState(SH2_struct *context) { if (dyn[context->isslave]) dyn[context->isslave]->exitFlag = 1; }
 
-int SH2KronosDynarecInit(void) {
+int SH2JanusDynarecInit(void) {
   static const int zones[3] = { 0, 1, 6 };
   int c, z;
   const char *e;
-  if (SH2KronosInterpreterInit() != 0) return -1;
+  if (SH2JanusInterpreterInit() != 0) return -1;
   SH2CacheStateHook = dynCacheState;
-  if ((e = getenv("KRONOS_SH2DYN_THRESHOLD")) != NULL) SH2DynThreshold = atoi(e);
+  if ((e = getenv("JANUS_SH2DYN_THRESHOLD")) != NULL) SH2DynThreshold = atoi(e);
   if (SH2DynThreshold < 1) SH2DynThreshold = 1;
   if (SH2DynThreshold > 255) SH2DynThreshold = 255;
   if (arena == NULL) {
@@ -1241,7 +1241,7 @@ int SH2KronosDynarecInit(void) {
         sh2dynPageUse[c][zones[z]] = calloc(pages, sizeof(u16));
       }
     }
-    if (getenv("KRONOS_SH2DYN_STATS") != NULL && !statsAtExit) { statsAtExit = 1; atexit(printStats); }
+    if (getenv("JANUS_SH2DYN_STATS") != NULL && !statsAtExit) { statsAtExit = 1; atexit(printStats); }
   }
   SH2DynMemRefresh();
   flushAll();
@@ -1250,9 +1250,9 @@ int SH2KronosDynarecInit(void) {
   return 0;
 }
 
-void SH2KronosDynarecDeInit(void) {
+void SH2JanusDynarecDeInit(void) {
   int c, z;
-  SH2KronosInterpreterDeInit();
+  SH2JanusInterpreterDeInit();
   if (arena == NULL) return;
   for (c = 0; c < 2; c++) {
     for (z = 0; z < 9; z++) {
@@ -1267,11 +1267,11 @@ void SH2KronosDynarecDeInit(void) {
 
 #else /* no code generator for this host: the dynarec core is the interpreter */
 
-extern void FASTCALL SH2KronosInterpreterExec(SH2_struct *context, u32 cycles);
+extern void FASTCALL SH2JanusInterpreterExec(SH2_struct *context, u32 cycles);
 void SH2DynCacheWrite(int cpu, int zone, u32 idx, opcode_func old, opcode_func nw) { (void)cpu; (void)zone; (void)idx; (void)old; (void)nw; }
-FASTCALL void SH2KronosDynarecExec(SH2_struct *context, u32 cycles) { SH2KronosInterpreterExec(context, cycles); }
+FASTCALL void SH2JanusDynarecExec(SH2_struct *context, u32 cycles) { SH2JanusInterpreterExec(context, cycles); }
 
-int SH2KronosDynarecInit(void) { return SH2KronosInterpreterInit(); }
-void SH2KronosDynarecDeInit(void) { SH2KronosInterpreterDeInit(); }
+int SH2JanusDynarecInit(void) { return SH2JanusInterpreterInit(); }
+void SH2JanusDynarecDeInit(void) { SH2JanusInterpreterDeInit(); }
 
 #endif

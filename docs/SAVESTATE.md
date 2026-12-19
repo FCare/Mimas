@@ -12,12 +12,12 @@ ne sont plus ni écrits ni lus par l'émulateur ; `outils/yss2kss.py` en convert
 
 ```bash
 # Savoir d'où vient un fichier (commit à extraire, arbre sale, jeu, instant) : sans le cœur
-build/frontend/kronos-run --state-info bug.kss
+build/frontend/janus-run --state-info bug.kss
 outils/kss.py info bug.kss
 
 # Sauver après l'image N ; recharger et continuer (images numérotées à partir de N + 1)
-build/frontend/kronos-run --core ... --bios ... --disc ... --frames N --state-save bug.kss --state-save-at N
-build/frontend/kronos-run --core ... --bios ... --disc ... --state-load bug.kss --frame-base N --frames 600
+build/frontend/janus-run --core ... --bios ... --disc ... --frames N --state-save bug.kss --state-save-at N
+build/frontend/janus-run --core ... --bios ... --disc ... --state-load bug.kss --frame-base N --frames 600
 
 # Diagnostic : sections qui diffèrent entre deux états, octet par octet ; charges utiles brutes
 outils/kss.py diff a.kss b.kss
@@ -34,9 +34,9 @@ outils/yss2kss.py ancien.yss modele.kss sortie.kss
 Le test échoue sur tout écart, y compris la première image après le chargement : chaque
 ligne compare l'empreinte de chaque section, de l'image affichée et du son.
 
-Les frontaux libretro passent par `retro_serialize` / `retro_unserialize`. `kronos-run
+Les frontaux libretro passent par `retro_serialize` / `retro_unserialize`. `janus-run
 --state-trace <fichier>` écrit à chaque image l'empreinte de l'état par section, de l'image
-et du son (symbole `kronos_state_fingerprint` du cœur, hors API libretro).
+et du son (symbole `janus_state_fingerprint` du cœur, hors API libretro).
 
 ## Format KSS, version 1
 
@@ -48,7 +48,7 @@ l'en-tête sans l'émulateur).
 
 | Décalage | Taille | Champ |
 |---|---|---|
-| 0 | 8 | magie `KRONOSST` |
+| 0 | 8 | magie `JANUSST` |
 | 8 | 4 | version du format (incrémentée à toute rupture de l'en-tête ou du conteneur) |
 | 12 | 4 | taille de l'en-tête |
 | 16 | 20 | hash git complet du commit |
@@ -74,7 +74,7 @@ l'en-tête sans l'émulateur).
 | 148 | 8 | réservé (« YSS » : fichier converti par `outils/yss2kss.py`) |
 | 156 | 4 | CRC32 des 156 octets précédents |
 
-Identité git : `outils/git-info.sh`, lancé par la cible CMake `kronos_git_info` **à chaque
+Identité git : `outils/git-info.sh`, lancé par la cible CMake `janus_git_info` **à chaque
 compilation** (le fichier généré n'est réécrit que s'il change). « Sale » ne regarde que
 `yabause/`, `frontend/` et `CMakeLists.txt`, c'est-à-dire ce qui entre dans le binaire ;
 l'empreinte couvre le diff des fichiers suivis et le contenu des fichiers non suivis de ces
@@ -118,7 +118,7 @@ est refusé. La version du **format** ne change que si l'en-tête ou le conteneu
 
 - **Point de sauvegarde** : entre deux images (ligne 0), fil son au repos au rendez-vous
   (`ScspHorizonIdle`), tracé du VDP1 terminé (`vk_vdp1_sync`).
-- **Écrire un état ne change rien à la machine** : `kronos-run --state-trace` le fait à
+- **Écrire un état ne change rien à la machine** : `janus-run --state-trace` le fait à
   chaque image dans le test.
 - **Première image exacte** : la première image après un chargement est celle de
   l'exécution qui a continué. Trois choses du rendu y contribuent :
@@ -250,7 +250,7 @@ première image comprise, et aller-retour sauver → charger → sauver.
 
 Taille : 0,7 à 3,6 Mo, typiquement 1,7 à 2,3 Mo en jeu (1 Mo pendant l'animation du BIOS) ;
 les plus grosses sections compressées sont le SCSP (RAM son), la RAM, le VDP1 (textures) et
-le VDP2. Mémoire d'un kronos-run : 1,3 Go au plus, que l'on sauve, charge ou trace (comme
+le VDP2. Mémoire d'un janus-run : 1,3 Go au plus, que l'on sauve, charge ou trace (comme
 `modernisation` b6fd2a833 sans sauvegarde).
 
 Non-régression : les 8 jeux du tableau de référence (6000 images) ont l'empreinte de

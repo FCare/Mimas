@@ -31,7 +31,7 @@ index 4d16409b5..09c344347 100644
 +static double an_period = 1.0;
 +static unsigned an_seq;
 +int g_an_type = -1;
-+static int an_on(void) { static int on = -1; if (on < 0) on = getenv("KRONOS_AN_FILE") != NULL; return on; }
++static int an_on(void) { static int on = -1; if (on < 0) on = getenv("JANUS_AN_FILE") != NULL; return on; }
 +static void an_begin(int bi, VkCommandBuffer cmd) {
 +  if (!an_on()) return;
 +  if (!an_pool[bi]) {
@@ -68,7 +68,7 @@ index 4d16409b5..09c344347 100644
 +}
 +static void an_harvest(int bi) {
 +  if (!an_on() || an_n[bi] <= 1) { an_n[bi] = 0; an_cnt_used[bi] = 0; return; }
-+  if (!an_f) an_f = fopen(getenv("KRONOS_AN_FILE"), "w");
++  if (!an_f) an_f = fopen(getenv("JANUS_AN_FILE"), "w");
 +  static uint64_t v[AN_MAXQ];
 +  if (vkGetQueryPoolResults(g_vk.device, an_pool[bi], 0, (uint32_t)an_n[bi], sizeof(v), v, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS) {
 +    an_seq++;

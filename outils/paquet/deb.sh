@@ -1,13 +1,13 @@
 #!/bin/bash
-# Construit un paquet Debian/Ubuntu (.deb) de Kronos à partir de l'arbre git courant :
-# interface autonome (kronos), cœur libretro (kronos_libretro.so), kronos-run, entrée de menu
+# Construit un paquet Debian/Ubuntu (.deb) de Janus à partir de l'arbre git courant :
+# interface autonome (janus), cœur libretro (janus_libretro.so), janus-run, entrée de menu
 # et icône. Ni BIOS ni jeux : l'utilisateur les fournit (Réglages de l'interface).
 #
 #   outils/paquet/deb.sh [--build <dossier>] [--sortie <dossier>] [--propre]
 #
-#   --build   dossier de compilation (défaut ~/.cache/kronos-paquet/build, réutilisé d'un appel
+#   --build   dossier de compilation (défaut ~/.cache/janus-paquet/build, réutilisé d'un appel
 #             à l'autre ; --propre le vide d'abord)
-#   --sortie  où écrire le .deb (défaut ~/.cache/kronos-paquet)
+#   --sortie  où écrire le .deb (défaut ~/.cache/janus-paquet)
 #
 # Version : tirée de git describe (dernière étiquette *_official_release) et de l'Ubuntu de
 # construction, par exemple 2.7.0+git748.ef2190746~ubuntu26.04 ; « +sale<empreinte> » si yabause/, frontend/ ou CMakeLists.txt ont
@@ -16,16 +16,16 @@
 # PulseAudio, ALSA… à l'exécution : ces bibliothèques sont déclarées en Recommends.
 #
 # Disposition :
-#   /usr/lib/kronos/{kronos,kronos-run,kronos_libretro.so}   (l'interface trouve le cœur à côté d'elle)
-#   /usr/bin/kronos, /usr/bin/kronos-run                     (liens symboliques)
-#   /usr/share/applications/kronos.desktop, /usr/share/icons/hicolor/scalable/apps/kronos.svg
-#   /usr/share/doc/kronos/copyright
+#   /usr/lib/janus/{janus,janus-run,janus_libretro.so}   (l'interface trouve le cœur à côté d'elle)
+#   /usr/bin/janus, /usr/bin/janus-run                     (liens symboliques)
+#   /usr/share/applications/janus.desktop, /usr/share/icons/hicolor/scalable/apps/janus.svg
+#   /usr/share/doc/janus/copyright
 set -euo pipefail
 
 ici=$(cd "$(dirname "$0")" && pwd)
 racine=$(cd "$ici/../.." && pwd)
-build="$HOME/.cache/kronos-paquet/build"
-sortie="$HOME/.cache/kronos-paquet"
+build="$HOME/.cache/janus-paquet/build"
+sortie="$HOME/.cache/janus-paquet"
 propre=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -65,63 +65,63 @@ fi
 distro=$( . /etc/os-release && echo "${ID:-linux}${VERSION_ID:-}" )
 version="${version}~${distro}"
 arch=$(dpkg --print-architecture)
-nom="kronos_${version}_${arch}"
-echo "== Kronos $version ($arch)"
+nom="janus_${version}_${arch}"
+echo "== Janus $version ($arch)"
 
 # --- compilation -------------------------------------------------------------------------
 [ "$propre" = 1 ] && rm -rf "$build"
 mkdir -p "$build" "$sortie"
 cmake -S "$racine" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo >/dev/null
-cmake --build "$build" --target kronos kronos-run kronos_libretro
+cmake --build "$build" --target janus janus-run janus_libretro
 
-app="$build/frontend/kronos"
-run="$build/frontend/kronos-run"
-so="$build/yabause/src/libretro/kronos_libretro.so"
+app="$build/frontend/janus"
+run="$build/frontend/janus-run"
+so="$build/yabause/src/libretro/janus_libretro.so"
 for f in "$app" "$run" "$so"; do [ -f "$f" ] || { echo "manquant après compilation : $f" >&2; exit 1; }; done
 
 # --- arborescence du paquet --------------------------------------------------------------
 travail=$(mktemp -d "$sortie/.paquet.XXXXXX")
 trap 'rm -rf "$travail"' EXIT
 pk="$travail/$nom"
-install -d "$pk/DEBIAN" "$pk/usr/lib/kronos" "$pk/usr/bin" "$pk/usr/share/applications" \
-           "$pk/usr/share/icons/hicolor/scalable/apps" "$pk/usr/share/doc/kronos"
-install -m 755 "$app" "$run" "$pk/usr/lib/kronos/"
-install -m 644 "$so" "$pk/usr/lib/kronos/"
-strip --strip-unneeded "$pk/usr/lib/kronos/kronos" "$pk/usr/lib/kronos/kronos-run" "$pk/usr/lib/kronos/kronos_libretro.so"
-ln -s ../lib/kronos/kronos "$pk/usr/bin/kronos"
-ln -s ../lib/kronos/kronos-run "$pk/usr/bin/kronos-run"
-install -m 644 "$ici/kronos.desktop" "$pk/usr/share/applications/kronos.desktop"
-install -m 644 "$ici/kronos.svg" "$pk/usr/share/icons/hicolor/scalable/apps/kronos.svg"
+install -d "$pk/DEBIAN" "$pk/usr/lib/janus" "$pk/usr/bin" "$pk/usr/share/applications" \
+           "$pk/usr/share/icons/hicolor/scalable/apps" "$pk/usr/share/doc/janus"
+install -m 755 "$app" "$run" "$pk/usr/lib/janus/"
+install -m 644 "$so" "$pk/usr/lib/janus/"
+strip --strip-unneeded "$pk/usr/lib/janus/janus" "$pk/usr/lib/janus/janus-run" "$pk/usr/lib/janus/janus_libretro.so"
+ln -s ../lib/janus/janus "$pk/usr/bin/janus"
+ln -s ../lib/janus/janus-run "$pk/usr/bin/janus-run"
+install -m 644 "$ici/janus.desktop" "$pk/usr/share/applications/janus.desktop"
+install -m 644 "$ici/janus.svg" "$pk/usr/share/icons/hicolor/scalable/apps/janus.svg"
 {
   echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
-  echo "Upstream-Name: Kronos"
+  echo "Upstream-Name: Janus"
   echo "Source: https://github.com/FCare/Kronos"
   echo
   echo "Files: *"
   echo "License: GPL-2+"
-  echo " Kronos est dérivé de Yabause. Texte complet de la licence :"
+  echo " Janus est dérivé de Yabause. Texte complet de la licence :"
   echo " /usr/share/common-licenses/GPL-2"
   echo
   echo "Files: moira (68000)"
   echo "License: MIT"
   sed 's/^/ /; s/^ $/ ./' "$racine/yabause/src/core/m68k/moira/LICENSE.txt"
-} > "$pk/usr/share/doc/kronos/copyright"
-chmod 644 "$pk/usr/share/doc/kronos/copyright"
+} > "$pk/usr/share/doc/janus/copyright"
+chmod 644 "$pk/usr/share/doc/janus/copyright"
 find "$pk" -type d -exec chmod 755 {} +   # mktemp et l'umask laissent 775 ou 700
 
 # --- dépendances -------------------------------------------------------------------------
 # dpkg-shlibdeps veut un debian/control : on lui en donne un minimal, à côté.
 mkdir -p "$travail/debian"
-printf 'Source: kronos\n\nPackage: kronos\nArchitecture: any\n' > "$travail/debian/control"
-deps=$(cd "$travail" && dpkg-shlibdeps -O -e"$pk/usr/lib/kronos/kronos" -e"$pk/usr/lib/kronos/kronos-run" \
-         -e"$pk/usr/lib/kronos/kronos_libretro.so" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')
+printf 'Source: janus\n\nPackage: janus\nArchitecture: any\n' > "$travail/debian/control"
+deps=$(cd "$travail" && dpkg-shlibdeps -O -e"$pk/usr/lib/janus/janus" -e"$pk/usr/lib/janus/janus-run" \
+         -e"$pk/usr/lib/janus/janus_libretro.so" 2>/dev/null | sed -n 's/^shlibs:Depends=//p')
 [ -n "$deps" ] || { echo "dpkg-shlibdeps n'a rien rendu" >&2; exit 1; }
 # Pilote Vulkan : sans lui, libvulkan1 ne trouve aucun GPU.
 deps="$deps, mesa-vulkan-drivers | vulkan-icd"
 taille=$(du -sk "$pk/usr" | cut -f1)
 
 cat > "$pk/DEBIAN/control" <<FIN
-Package: kronos
+Package: janus
 Version: $version
 Architecture: $arch
 Maintainer: FCare <FCare@users.noreply.github.com>
@@ -134,9 +134,9 @@ Section: games
 Priority: optional
 Homepage: https://github.com/FCare/Kronos
 Description: émulateur Sega Saturn et ST-V (Vulkan)
- Kronos émule la Sega Saturn et le ST-V. Ce paquet contient l'interface
- autonome (SDL3 et Dear ImGui), le cœur libretro kronos_libretro.so et
- l'outil sans fenêtre kronos-run. Le rendu passe par Vulkan.
+ Janus émule la Sega Saturn et le ST-V. Ce paquet contient l'interface
+ autonome (SDL3 et Dear ImGui), le cœur libretro janus_libretro.so et
+ l'outil sans fenêtre janus-run. Le rendu passe par Vulkan.
  .
  Aucun BIOS ni jeu n'est fourni : choisir le BIOS dans les Réglages.
 FIN

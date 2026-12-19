@@ -5,7 +5,7 @@
 #include <cfloat>
 #include <string>
 
-namespace kronos {
+namespace janus {
 
 namespace {
 
@@ -119,4 +119,4 @@ void draw_input_window(InputManager& input, bool* open) {
   ImGui::End();
 }
 
-}  // namespace kronos
+}  // namespace janus

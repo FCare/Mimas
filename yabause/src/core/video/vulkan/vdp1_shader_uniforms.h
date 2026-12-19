@@ -3,7 +3,7 @@
 
 /*  Déclarations des uniformes des shaders VDP1, propres à chaque rendu.
     OpenGL : uniformes isolés à emplacement fixe (texte d'origine inchangé).
-    Vulkan (KRONOS_VK_BUILD, seconde compilation de vdp1_compute.c) : un bloc de
+    Vulkan (JANUS_VK_BUILD, seconde compilation de vdp1_compute.c) : un bloc de
     constantes poussées anonyme, mêmes noms ; dispositions reprises par les
     structures Kvk1*Push de vulkan/vk_vdp1.h. */
 

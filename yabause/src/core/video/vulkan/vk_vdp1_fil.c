@@ -15,7 +15,7 @@
 
     Dans vdp1_compute_vk.c et vk_vdp1.c, Vdp1Regs, Vdp1Ram, Vdp2Regs et le suivi de la
     VRAM à envoyer sont renvoyés vers l'état propre au fil VDP1 (vk_vdp1_fil.h).
-    KRONOS_VDP1_FIL=0 : tracé dans le fil principal (comportement d'avant). */
+    JANUS_VDP1_FIL=0 : tracé dans le fil principal (comportement d'avant). */
 #include <stdlib.h>
 #include <time.h>
 #include <string.h>
@@ -76,11 +76,11 @@ static int dernier_depart_agrandi = 0;  /* tracé agrandi (2X, 4X) : ancien trac
 
 /* Fin de la liste de commandes du VDP1 : le lot part tout de suite vers le GPU, qui trace
    pendant que les SH-2 continuent, au lieu d'attendre la composition en fin d'image (la
-   charge du GPU s'étale dans l'image). KRONOS_VDP1_FLUSH=0 : envoi à la composition. */
+   charge du GPU s'étale dans l'image). JANUS_VDP1_FLUSH=0 : envoi à la composition. */
 extern void vk1_flush(int wait);
 static void early_flush(void) {
   static int on = -1;
-  if (on < 0) { const char* e = getenv("KRONOS_VDP1_FLUSH"); on = !(e && *e == '0'); }
+  if (on < 0) { const char* e = getenv("JANUS_VDP1_FLUSH"); on = !(e && *e == '0'); }
   if (on) vk1_flush(0);
 }
 
@@ -153,7 +153,7 @@ static void ram_hook(int size, u32 addr, u32 val, int en_cours);
 void vk_vdp1_resync_ram(void);
 static int enabled(void) {
   if (fil_on < 0) {
-    const char* e = getenv("KRONOS_VDP1_FIL");
+    const char* e = getenv("JANUS_VDP1_FIL");
     fil_on = !(e && *e == '0');
   }
   return fil_on;
@@ -181,7 +181,7 @@ static void ensure(void) {
 
 /* Fil principal : réserve une place (attend si la file est pleine). */
 static void v1_wake(void);
-unsigned long long g_tm_vdp1_file_pleine_ns;   /* mesure (KRONOS_TIMING) : fil principal bloqué, file pleine */
+unsigned long long g_tm_vdp1_file_pleine_ns;   /* mesure (JANUS_TIMING) : fil principal bloqué, file pleine */
 static V1Msg* reserve(void) {
   if (ring_head - __atomic_load_n(&ring_tail, __ATOMIC_ACQUIRE) >= V1_RING) {
     struct timespec a, b;
@@ -285,7 +285,7 @@ void vk_vdp1_resync_ram(void) {
 }
 
 /* Tracé exact : enregistrements du marcheur (fil des SH-2, sys/vdp1/src/vdp1.c), dans l'ordre
-   des écritures en VRAM. KRONOS_VDP1=ancien : ancien tracé (par commande, en flottants). */
+   des écritures en VRAM. JANUS_VDP1=ancien : ancien tracé (par commande, en flottants). */
 static void post_x(int type, const V1xCmd* c, const V1xLigne* l) {
   ensure();
   if (!started || in_worker) {
@@ -304,7 +304,7 @@ static void hook_cmd(const V1xCmd* c) { post_x(V1_XCMD, c, NULL); }
 static void hook_ligne(const V1xLigne* l) { post_x(V1_XLIGNE, NULL, l); }
 static int exact_actif(void) {
   static int on = -1;
-  if (on < 0) { const char* e = getenv("KRONOS_VDP1"); on = !(e && !strcmp(e, "ancien")); }
+  if (on < 0) { const char* e = getenv("JANUS_VDP1"); on = !(e && !strcmp(e, "ancien")); }
   return on && !dernier_depart_agrandi;
 }
 extern void (*g_v1x_cmd_hook)(const V1xCmd*);

@@ -6,14 +6,14 @@
         .section .text
         .ascii "SEGA SEGASATURN "       ! identifiant matériel
         .ascii "SEGA TP KAISHA-A"       ! fabricant
-        .ascii "KRONOS-BM "             ! produit
+        .ascii "JANUS-BM "             ! produit
         .ascii "V1.000"                 ! version
         .ascii "20261204"               ! date
         .ascii "CD-1/1  "               ! support
         .ascii "JTUE      "             ! zones
         .ascii "      "
         .ascii "J               "       ! périphériques
-        .ascii "BANC MATERIEL KRONOS            "
+        .ascii "BANC MATERIEL JANUS            "
         .ascii "                                "
         .ascii "                                "
         .ascii "                "

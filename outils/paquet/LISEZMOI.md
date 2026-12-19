@@ -1,18 +1,18 @@
 # Paquet Debian/Ubuntu
 
-`outils/paquet/deb.sh` compile l'arbre git courant (dans `~/.cache/kronos-paquet/build`) et écrit
-`~/.cache/kronos-paquet/kronos_<version>_<arch>.deb`.
+`outils/paquet/deb.sh` compile l'arbre git courant (dans `~/.cache/janus-paquet/build`) et écrit
+`~/.cache/janus-paquet/janus_<version>_<arch>.deb`.
 
 ```bash
 outils/paquet/deb.sh                       # compile au besoin et construit le paquet
 outils/paquet/deb.sh --propre              # recompile tout
-sudo apt install ~/.cache/kronos-paquet/kronos_*.deb
+sudo apt install ~/.cache/janus-paquet/janus_*.deb
 ```
 
-- **Contenu** : `/usr/lib/kronos/` (interface `kronos`, cœur `kronos_libretro.so`, `kronos-run`),
-  liens dans `/usr/bin`, entrée de menu `kronos.desktop`, icône `kronos.svg` (dessin propre au projet).
+- **Contenu** : `/usr/lib/janus/` (interface `janus`, cœur `janus_libretro.so`, `janus-run`),
+  liens dans `/usr/bin`, entrée de menu `janus.desktop`, icône `janus.svg` (dessin propre au projet).
   L'interface trouve le cœur à côté de son exécutable réel. Aucun BIOS ni jeu : le BIOS se choisit
-  dans les Réglages, les réglages vont dans `~/.config/kronos`.
+  dans les Réglages, les réglages vont dans `~/.config/janus`.
 - **Version** : `git describe` sur la dernière étiquette `*_official_release`, par exemple
   `2.7.0+git748.ef2190746` ; suffixe `+sale<empreinte>` si `yabause/`, `frontend/` ou `CMakeLists.txt`
   ont des modifications non commitées. Le nombre de commits fait croître la version d'un paquet à l'autre.
@@ -28,9 +28,9 @@ sudo apt install ~/.cache/kronos-paquet/kronos_*.deb
 outils/paquet/conteneur.sh                 # Ubuntu 22.04 et 24.04 (Docker), ou : outils/paquet/conteneur.sh 22.04
 ```
 
-  Image `kronos-paquet:<version>` (`conteneur/Dockerfile` : outils, en-têtes des dorsaux de SDL3, et
+  Image `janus-paquet:<version>` (`conteneur/Dockerfile` : outils, en-têtes des dorsaux de SDL3, et
   en-têtes Vulkan 1.4.304 car `libvulkan-dev` de ces Ubuntu est trop ancien pour le code ; la bibliothèque
-  libvulkan1 reste celle du système). Compilations dans `~/.cache/kronos-paquet/build-ubuntu<version>`,
-  paquets `kronos_<version>~ubuntu22.04_amd64.deb` (libc ≥ 2.34) et `~ubuntu24.04` (libc ≥ 2.38).
+  libvulkan1 reste celle du système). Compilations dans `~/.cache/janus-paquet/build-ubuntu<version>`,
+  paquets `janus_<version>~ubuntu22.04_amd64.deb` (libc ≥ 2.34) et `~ubuntu24.04` (libc ≥ 2.38).
   Vérifié le 15 décembre 2026 : `apt install` réussit dans un conteneur nu de chaque version, et le
-  kronos-run de chaque paquet donne la même empreinte que celui compilé sur 26.04 (Panzer Dragoon, 900 images).
+  janus-run de chaque paquet donne la même empreinte que celui compilé sur 26.04 (Panzer Dragoon, 900 images).

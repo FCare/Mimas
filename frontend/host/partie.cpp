@@ -9,12 +9,12 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace kronos {
+namespace janus {
 
 namespace {
 
 // Manette numérique Saturn vue par le cœur (libretro.c) : A = B libretro, B = A, C = R, X = Y, Y = X, Z = L.
-// Même table que kronos-run --tap.
+// Même table que janus-run --tap.
 const std::pair<const char*, unsigned> kNoms[] = {
     {"a", RETRO_DEVICE_ID_JOYPAD_B},      {"b", RETRO_DEVICE_ID_JOYPAD_A},    {"c", RETRO_DEVICE_ID_JOYPAD_R},
     {"x", RETRO_DEVICE_ID_JOYPAD_Y},      {"y", RETRO_DEVICE_ID_JOYPAD_X},    {"z", RETRO_DEVICE_ID_JOYPAD_L},
@@ -120,7 +120,7 @@ bool Partie::lire(const std::string& chemin, std::string* erreur) {
 bool Partie::ecrire(const std::string& chemin) const {
   std::FILE* f = std::fopen(chemin.c_str(), "w");
   if (!f) return false;
-  std::fprintf(f, "# partie Kronos 1 (format : frontend/host/partie.h)\n");
+  std::fprintf(f, "# partie Janus 1 (format : frontend/host/partie.h)\n");
   std::fprintf(f, "disque %s\n", disque.c_str());
   std::fprintf(f, "depart %s\n", depart.empty() ? "allumage" : depart.c_str());
   if (rtc) std::fprintf(f, "rtc %u\n", rtc);
@@ -151,4 +151,4 @@ void LecteurPartie::etat(unsigned image, Partie::Appui out[2]) {
   out[1] = courant_[1];
 }
 
-}  // namespace kronos
+}  // namespace janus

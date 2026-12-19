@@ -1,5 +1,5 @@
 // Modèle de référence de la sortie du VDP2, écrit d'après le manuel (ST-058-R2, version
-// corrigée « Kronos Team Fixes » v1.0). Aucun émulateur n'a servi de modèle.
+// corrigée « Janus Team Fixes » v1.0). Aucun émulateur n'a servi de modèle.
 //
 //   vdp2ref <état de scène> <image.ppm>
 //

@@ -1,6 +1,6 @@
-# partie Kronos 1 (format : frontend/host/partie.h)
+# partie Janus 1 (format : frontend/host/partie.h)
 # Wipeout Saturn (portage libyaul de Francois), binaire de banc qui se pilote seul (menus puis course).
-# Gel vers l'écran titre (image 751) tant que Kronos prenait une interruption au début de sa tranche
+# Gel vers l'écran titre (image 751) tant que Janus prenait une interruption au début de sa tranche
 # suivante : la fin du DMA SCU de la liste VDP1, attendue par _vdp1_sync_put, tombait une centaine de
 # cycles trop tard, au milieu d'une lecture-écriture non protégée de _state.vdp1 dans
 # vdp1_sync_interval_set (libyaul), qui effaçait VDP1_FLAG_LIST_XFERRED. Corrigé : interruption prise
@@ -9,7 +9,7 @@
 disque /home/francois/workspace/WipeoutSaturn/build-gel/gel.cue
 depart allumage
 rtc 915148800
-option kronos_addon_cartridge=4M_extended_ram
+option janus_addon_cartridge=4M_extended_ram
 port 0 pad
 port 1 pad
 images 3000

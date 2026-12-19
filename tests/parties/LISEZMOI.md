@@ -1,6 +1,6 @@
 # Campagne de non-régression par parties rejouées
 
-Kronos est déterministe : une partie jouée une fois (appuis manette image par image, état de
+Janus est déterministe : une partie jouée une fois (appuis manette image par image, état de
 départ, disque) se rejoue à l'identique sans fenêtre et sans limite de vitesse. La campagne
 rejoue toutes les parties de ce dossier et compare des empreintes à des attendus versionnés.
 
@@ -8,15 +8,15 @@ rejoue toutes les parties de ce dossier et compare des empreintes à des attendu
 tests/campagne.sh                      # tout : compile, rejoue, compare, rapport ; code 0 / 1 (régression) / 2 (erreur)
 tests/campagne.sh nights daytona       # seulement ces parties
 tests/campagne.sh --accepter [partie...]   # changement voulu : rejoue en entier et remplace attendu.txt (à committer)
-tests/campagne.sh --sans-compiler      # binaires de build/ tels quels (ou KRONOS_BIN=<dossier>)
+tests/campagne.sh --sans-compiler      # binaires de build/ tels quels (ou JANUS_BIN=<dossier>)
 tests/campagne.sh --parallele N        # parties en même temps (défaut : mémoire libre / 4 Go, au plus 8)
 tests/campagne.sh --sans-cache         # rejouer même les parties déjà jouées par ces binaires
-KRONOS_BIN=$(tests/parties/binaires.py modernisation) tests/campagne.sh   # « avant » : binaires de modernisation
+JANUS_BIN=$(tests/parties/binaires.py modernisation) tests/campagne.sh   # « avant » : binaires de modernisation
 ```
 
 **Résultats gardés.** Une partie déjà jouée en entier par les mêmes binaires (empreinte sha256) avec
-les mêmes entrées (fichiers de la partie hors attendus, disque, variables `KRONOS_*`) n'est pas
-rejouée : ses empreintes sont reprises de `~/.cache/kronos-campagne/resultats` et comparées aux
+les mêmes entrées (fichiers de la partie hors attendus, disque, variables `JANUS_*`) n'est pas
+rejouée : ses empreintes sont reprises de `~/.cache/janus-campagne/resultats` et comparées aux
 attendus du moment (statut suivi de « résultat gardé » dans le rapport). Après compilation de sources
 sans modification, la campagne utilise les binaires canoniques de ces sources (`binaires.py`), si
 bien qu'un autre worktree au même état profite des mêmes résultats. Détail et file de fusion :
@@ -25,12 +25,12 @@ bien qu'un autre worktree au même état profite des mêmes résultats. Détail 
 Quinze parties (neuf de 6000 images, plus `rayman-start`, `akumajou-demarrage`, `konami-antiques-menu`, `aquazone-chargement`, `world-heroes-selection` et `yuno-intro`) : 1 min 25 s sur la machine de Francois quand elles passent,
 4 à 5 min avec l'analyse de huit écarts et la reconstruction des binaires de référence.
 
-Résultats hors dépôt : `~/.cache/kronos-campagne/<date>/rapport.html` (lien `dernier`, les 10
+Résultats hors dépôt : `~/.cache/janus-campagne/<date>/rapport.html` (lien `dernier`, les 10
 dernières campagnes sont gardées). Pas dans `/tmp`, qui est en RAM.
 
 ## Ce qui est comparé
 
-`kronos-run --partie` écrit une ligne par image clé (toutes les `cle` images, 60 par défaut) :
+`janus-run --partie` écrit une ligne par image clé (toutes les `cle` images, 60 par défaut) :
 l'enchaînement des empreintes de chaque image affichée et du son de chaque image depuis la clé
 précédente, puis l'état émulé par section (`SYS`, `MEM`, `MSH2`, `SCSP`, `VDP1`...). Avec
 `--attendus`, il s'arrête à la première image clé qui diffère : c'est le garde-fou d'une partie
@@ -38,19 +38,19 @@ désynchronisée (gel, boucle), compté en images et non en temps.
 
 En cas d'écart, la campagne rejoue la fenêtre entre la dernière image clé identique et la
 première différente, avec les binaires actuels et ceux qui ont produit les attendus, en relevant
-image, son et état à chaque image (`kronos-run --fenetre A B`). Le rapport donne :
+image, son et état à chaque image (`janus-run --fenetre A B`). Le rapport donne :
 
 - la **première image en écart** (état, image ou son) et les sections qui diffèrent ;
 - le premier écran différent (l'état peut diverger plus tôt sans se voir) ;
 - une planche : référence en haut, actuel au milieu, différence en rouge en bas ;
 - deux extraits WAV (référence, actuel) d'une demi-seconde avant à une seconde après.
 - des sauvegardes d'état : `etat-<K0>-*.kss` à la dernière image clé identique (même état pour les
-  deux binaires : point de départ pour déboguer, `kronos-run --state-load`), et `etat-<F>-reference.kss`
+  deux binaires : point de départ pour déboguer, `janus-run --state-load`), et `etat-<F>-reference.kss`
   / `etat-<F>-actuel.kss` à la première image en écart, à comparer avec `outils/kss.py diff`.
 
-Les binaires de référence sont cherchés dans `~/.cache/kronos-campagne/binaires/<commit>` (rangés
+Les binaires de référence sont cherchés dans `~/.cache/janus-campagne/binaires/<commit>` (rangés
 à chaque `--accepter`), puis parmi les binaires canoniques, sinon reconstruits depuis le commit noté
-dans `attendu.txt` (`binaires.py`, copie de travail `~/.cache/kronos-campagne/reference-src`, un fil
+dans `attendu.txt` (`binaires.py`, copie de travail `~/.cache/janus-campagne/reference-src`, un fil
 à la fois, quelques minutes la première fois). Des attendus acceptés
 sur un arbre modifié ne se reconstruisent pas : seule l'image clé en écart est alors donnée.
 Accepter de préférence sur un arbre commité.
@@ -85,7 +85,7 @@ réenregistrer, ou faire partir la partie de l'allumage.
 
 ## Que faire d'un résultat
 
-Ouvrir `~/.cache/kronos-campagne/dernier/rapport.html`. Une ligne par partie, avec son statut :
+Ouvrir `~/.cache/janus-campagne/dernier/rapport.html`. Une ligne par partie, avec son statut :
 
 - **identique** : rien à faire.
 - **divergence** (code 1) : lire la première image en écart et les sections qui diffèrent, regarder
@@ -94,17 +94,17 @@ Ouvrir `~/.cache/kronos-campagne/dernier/rapport.html`. Une ligne par partie, av
     `tests/campagne.sh --accepter <partie...>` et committer les `attendu.txt`. Accepter sur un arbre
     commité, sinon la référence ne pourra pas être reconstruite plus tard.
   - Régression : partir de `etat-<K0>-*.kss` (dernière image clé identique) avec
-    `kronos-run --state-load`, et comparer les deux états de la première image en écart :
+    `janus-run --state-load`, et comparer les deux états de la première image en écart :
     `outils/kss.py diff etat-<F>-reference.kss etat-<F>-actuel.kss`.
 - **nouveau** : partie sans attendus, lancer `tests/campagne.sh --accepter <partie>`.
-- **erreur** (code 2) : disque introuvable, partie illisible ou kronos-run planté ; le journal est
-  dans `<partie>/kronos-run.log` du dossier de résultats.
+- **erreur** (code 2) : disque introuvable, partie illisible ou janus-run planté ; le journal est
+  dans `<partie>/janus-run.log` du dossier de résultats.
 
 ## Ajouter un jeu en y jouant
 
 1. Lancer le jeu dans l'interface, depuis le dossier du dépôt :
    ```bash
-   build/frontend/kronos "<chemin du disque>"
+   build/frontend/janus "<chemin du disque>"
    ```
    Le disque peut être n'importe où : F9 note son chemin complet dans `partie.txt`, et la campagne
    le relit là (il doit donc y rester). Un nom sans chemin désigne une archive du dossier redump.
@@ -114,11 +114,11 @@ Ouvrir `~/.cache/kronos-campagne/dernier/rapport.html`. Une ligne par partie, av
 3. Jouer normalement, à la manette ou au clavier. Ne pas charger d'état (F7) ni réinitialiser
    (Ctrl+R) : l'enregistrement s'arrêterait. Ne pas changer les options du cœur en route.
 4. Appuyer de nouveau sur **F9**. Le message donne le dossier :
-   `~/.config/kronos/parties/<jeu>-<date>/` (`partie.txt` et `depart.kss`).
+   `~/.config/janus/parties/<jeu>-<date>/` (`partie.txt` et `depart.kss`).
 5. Le ranger dans le dépôt sous un nom court (minuscules, tirets), faire ses attendus, vérifier
    qu'il se rejoue à l'identique, et committer :
    ```bash
-   cp -r ~/.config/kronos/parties/<jeu>-<date> tests/parties/<nom-court>
+   cp -r ~/.config/janus/parties/<jeu>-<date> tests/parties/<nom-court>
    tests/campagne.sh --accepter <nom-court>
    tests/campagne.sh <nom-court>          # doit dire « identique »
    git add tests/parties/<nom-court> && git commit -m "Campagne : partie <nom-court>"

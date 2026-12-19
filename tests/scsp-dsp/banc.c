@@ -1,4 +1,4 @@
-/* Banc du DSP du SCSP : celui de Kronos (scspdsp.c) contre celui de Mednafen, sur des
+/* Banc du DSP du SCSP : celui de Janus (scspdsp.c) contre celui de Mednafen, sur des
    programmes tirés au hasard.
 
    Chaque essai tire un programme de 128 pas, les coefficients, les adresses, les mémoires
@@ -6,12 +6,12 @@
    et EXTS nouvelles à chaque fois. On compare après chaque échantillon : EFREG (les sorties
    du DSP), TEMP, MEMS, le compteur MDEC_CT, et à la fin la RAM du son.
 
-   Kronos est appelé comme le fait scsp.c : les 128 pas à chaque échantillon (avec
-   -DKRONOS_DSP_TRONQUE, comme avant la correction : arrêt au dernier pas non nul).
+   Janus est appelé comme le fait scsp.c : les 128 pas à chaque échantillon (avec
+   -DJANUS_DSP_TRONQUE, comme avant la correction : arrêt au dernier pas non nul).
 
      banc [--essais N] [--echantillons N] [--detail N]
 
-   Dernière ligne : empreinte des résultats de Kronos. */
+   Dernière ligne : empreinte des résultats de Janus. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,13 +32,13 @@ static uint16_t ram0[262144], ramk[262144], ramm[262144];
 enum { NB_CHAMPS = 5 };
 static const char *const nom_champ[NB_CHAMPS] = { "EFREG", "TEMP", "MEMS", "MDEC_CT", "RAM du son" };
 
-/* Un échantillon de Kronos, comme dans scsp.c. */
-static void kronos_echantillon(const EtatDsp *e) {
+/* Un échantillon de Janus, comme dans scsp.c. */
+static void janus_echantillon(const EtatDsp *e) {
   int i;
   scsp_dsp.rbp = e->rbp; scsp_dsp.rbl = e->rbl;
   scsp_dsp.exts[0] = (s16)e->exts[0]; scsp_dsp.exts[1] = (s16)e->exts[1];
   for (i = 0; i < 16; i++) scsp_dsp.mixs[i] = (s32)e->mixs[i];
-#ifdef KRONOS_DSP_TRONQUE
+#ifdef JANUS_DSP_TRONQUE
   /* Copies des sources d'avant la correction : arrêt au dernier pas non nul. */
   if (scsp_dsp.updated) {
     for (i = 127; i >= 0; --i) if (scsp_dsp.mpro[i] != 0) break;
@@ -117,11 +117,11 @@ int main(int argc, char **argv) {
       for (i = 0; i < 16; i++) e.mixs[i] = (uint32_t)alea() & 0xFFFFF;
       e.exts[0] = (uint16_t)alea(); e.exts[1] = (uint16_t)alea();
       if (cas_f) { fwrite(e.mixs, 4, 16, cas_f); fwrite(e.exts, 2, 2, cas_f); }
-      kronos_echantillon(&e);
+      janus_echantillon(&e);
       mednafen_echantillon(&e);
       mednafen_relever(&rm, ramm);
       if (mister_f) {
-        /* MiSTer fait foi ; MDEC_CT de MiSTer compte sur 16 bits, celui de Kronos modulo la taille de l'anneau */
+        /* MiSTer fait foi ; MDEC_CT de MiSTer compte sur 16 bits, celui de Janus modulo la taille de l'anneau */
         uint16_t ef[16]; uint32_t te[128], me[32], md; unsigned mk = 0, mm = 0;
         const uint32_t taille = 0x2000u << e.rbl;
         if (fread(ef, 2, 16, mister_f) != 16 || fread(te, 4, 128, mister_f) != 128 || fread(me, 4, 32, mister_f) != 32 || fread(&md, 4, 1, mister_f) != 1) { fprintf(stderr, "resultats MiSTer trop courts\n"); return 2; }
@@ -134,9 +134,9 @@ int main(int argc, char **argv) {
           montres_mister++;
           printf("  MiSTer, essai %ld echantillon %d :", n, k);
           for (i = 0; i < 4; i++) if (mk >> i & 1) printf(" %s", nom_champ[i]);
-          for (i = 0; i < 16; i++) if ((uint16_t)scsp_dsp.efreg[i] != ef[i]) { printf(" EFREG[%d] Kronos %04X MiSTer %04X", i, (uint16_t)scsp_dsp.efreg[i], ef[i]); break; }
-          for (i = 0; i < 128; i++) if (((uint32_t)scsp_dsp.temp[i] & 0xFFFFFF) != te[i]) { printf(" TEMP[%d] Kronos %06X MiSTer %06X", i, (uint32_t)scsp_dsp.temp[i] & 0xFFFFFF, te[i]); break; }
-          for (i = 0; i < 32; i++) if (((uint32_t)scsp_dsp.mems[i] & 0xFFFFFF) != me[i]) { printf(" MEMS[%d] Kronos %06X MiSTer %06X", i, (uint32_t)scsp_dsp.mems[i] & 0xFFFFFF, me[i]); break; }
+          for (i = 0; i < 16; i++) if ((uint16_t)scsp_dsp.efreg[i] != ef[i]) { printf(" EFREG[%d] Janus %04X MiSTer %04X", i, (uint16_t)scsp_dsp.efreg[i], ef[i]); break; }
+          for (i = 0; i < 128; i++) if (((uint32_t)scsp_dsp.temp[i] & 0xFFFFFF) != te[i]) { printf(" TEMP[%d] Janus %06X MiSTer %06X", i, (uint32_t)scsp_dsp.temp[i] & 0xFFFFFF, te[i]); break; }
+          for (i = 0; i < 32; i++) if (((uint32_t)scsp_dsp.mems[i] & 0xFFFFFF) != me[i]) { printf(" MEMS[%d] Janus %06X MiSTer %06X", i, (uint32_t)scsp_dsp.mems[i] & 0xFFFFFF, me[i]); break; }
           printf("\n");
         }
         masque_mister |= mk; masque_med_mister |= mm;
@@ -156,7 +156,7 @@ int main(int argc, char **argv) {
         masque_mister |= 16;
         if (montres_mister < detail) {
           montres_mister++;
-          for (i = 0; i < 262144; i++) if (ramk[i] != ramm2[i]) { printf("  MiSTer, essai %ld : RAM[%05X] depart %04X Kronos %04X MiSTer %04X\n", n, i, ram0[i], ramk[i], ramm2[i]); break; }
+          for (i = 0; i < 262144; i++) if (ramk[i] != ramm2[i]) { printf("  MiSTer, essai %ld : RAM[%05X] depart %04X Janus %04X MiSTer %04X\n", n, i, ram0[i], ramk[i], ramm2[i]); break; }
         }
       }
       if (memcmp(ramm, ramm2, sizeof ramm)) masque_med_mister |= 16;
@@ -179,10 +179,10 @@ int main(int argc, char **argv) {
   }
   if (cas_f) fclose(cas_f);
   if (mister_f) {
-    printf("DSP du SCSP : Kronos contre MiSTer (SCSP.sv simule), %ld essais de %d echantillons : %ld en ecart (Mednafen contre MiSTer : %ld)\n", essais, echantillons, ecarts_mister, ecarts_med_mister);
+    printf("DSP du SCSP : Janus contre MiSTer (SCSP.sv simule), %ld essais de %d echantillons : %ld en ecart (Mednafen contre MiSTer : %ld)\n", essais, echantillons, ecarts_mister, ecarts_med_mister);
     for (i = 0; i < NB_CHAMPS; i++) printf("  %-12s %ld\n", nom_champ[i], par_champ_mister[i]);
   }
-  printf("DSP du SCSP : Kronos contre Mednafen, %ld essais de %d echantillons : %ld en ecart\n", essais, echantillons, ecarts);
+  printf("DSP du SCSP : Janus contre Mednafen, %ld essais de %d echantillons : %ld en ecart\n", essais, echantillons, ecarts);
   for (i = 0; i < NB_CHAMPS; i++) printf("  %-12s %ld\n", nom_champ[i], par_champ[i]);
   printf("%016llX\n", (unsigned long long)empreinte);
   return ecarts != 0 || ecarts_mister != 0;

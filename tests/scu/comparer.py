@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Compare les résultats de la SCU de Kronos à ceux des références.
+"""Compare les résultats de la SCU de Janus à ceux des références.
 
-  comparer.py <scripts.bin> <résultats MiSTer> <résultats Kronos> [résultats Mednafen] [détail]
+  comparer.py <scripts.bin> <résultats MiSTer> <résultats Janus> [résultats Mednafen] [détail]
 
 Chaque script est rangé dans une de ces classes :
-  conforme        Kronos rend les valeurs et prend les interruptions de la SCU de MiSTer simulée ;
-  second avis     la SCU de MiSTer ne finit pas le script ou rend autre chose, et Kronos rend
+  conforme        Janus rend les valeurs et prend les interruptions de la SCU de MiSTer simulée ;
+  second avis     la SCU de MiSTer ne finit pas le script ou rend autre chose, et Janus rend
                   les adresses et la mémoire du moteur de DMA de Mednafen (DMA seulement, voir
                   LISEZMOI.md : transferts non alignés, pas d'écriture de 2 vers la RAM haute,
                   adresse d'écriture finale, bus B vers bus A) ;
@@ -72,8 +72,8 @@ for nom, prog, (rv, ri), (kv, ki), m in zip(noms, progs, ref, kro, med):
         if rv is None: txt += " | simulation non terminée"
         else:
             pos = next((i for i, (a, b) in enumerate(zip(rv, kv)) if a != b), None)
-            if pos is not None: txt += " | valeur n°%d : MiSTer %08X, Kronos %08X" % (pos, rv[pos], kv[pos])
-            if ri != ki: txt += " | interruptions MiSTer %s, Kronos %s" % (" ".join("%02X" % x for x in ri[:8]), " ".join("%02X" % x for x in ki[:8]))
+            if pos is not None: txt += " | valeur n°%d : MiSTer %08X, Janus %08X" % (pos, rv[pos], kv[pos])
+            if ri != ki: txt += " | interruptions MiSTer %s, Janus %s" % (" ".join("%02X" % x for x in ri[:8]), " ".join("%02X" % x for x in ki[:8]))
         f["ex"].append(txt)
 print("%-20s %8s %9s %12s %7s   %s" % ("famille", "scripts", "conformes", "second avis", "écarts", "(non terminés par MiSTer)"))
 tot = collections.Counter()

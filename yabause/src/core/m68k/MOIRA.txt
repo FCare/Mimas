@@ -1,8 +1,8 @@
 Moira (Dirk W. Hoffmann, licence MIT, LICENSE.txt), dossier Moira/ de
 https://github.com/dirkwhoffmann/Moira, commit 8668f3d831be3c7c23f50ccbc20e929adcc9eadd (9 décembre 2026),
-copié tel quel. Réglages de Kronos : m68kbus.cpp (définitions avant Moira.h).
+copié tel quel. Réglages de Janus : m68kbus.cpp (définitions avant Moira.h).
 
-Modifications de Kronos dans Moira (repérées par « KRONOS » dans le code), toutes d'après FX68K
+Modifications de Janus dans Moira (repérées par « JANUS » dans le code), toutes d'après FX68K
 (68000 du cœur MiSTer, tiré du microcode du vrai 68000), mesurées par tests/m68k/bus_banc et
 tests/m68k/irq_moira :
 - MoiraExec_cpp.h, MOVEM.l mémoire vers registres : pas de lecture anticipée ; le mot de trop

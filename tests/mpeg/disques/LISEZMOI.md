@@ -22,10 +22,10 @@ peut défaire les réglages suivants ou débrancher le lecteur (ce que montraien
 Lignes 2 et 3 de l'écran (jaune), à photographier si la vidéo ne démarre pas : statut de 93H et de 94H
 (01 accepté, FF rejeté), 31H (filtre relié au lecteur, FF = aucun), secteurs des partitions 0 et 1 vingt
 images après le lancement de la lecture, statut de 9AH, puis l'état de la carte par 90H (octet bas de
-CR1 et CR3) dix images plus tard. Dans Kronos (carte PAL simulée) : 93 01, 94 01, 31 00, P0 0028,
+CR1 et CR3) dix images plus tard. Dans Janus (carte PAL simulée) : 93 01, 94 01, 31 00, P0 0028,
 P1 0005, 9A 03, 90 44 / 02C1.
-Vérifié dans Kronos : disque PAL avec la carte PAL simulée (`KRONOS_MPEG_VERSION=2`, BIOS européen),
-disque NTSC avec une carte NTSC (`KRONOS_MPEG_VERSION=1`) : vidéo et effets, aucun rejet.
+Vérifié dans Janus : disque PAL avec la carte PAL simulée (`JANUS_MPEG_VERSION=2`, BIOS européen),
+disque NTSC avec une carte NTSC (`JANUS_MPEG_VERSION=1`) : vidéo et effets, aucun rejet.
 
 Huit parties, chacune légendée en bas de l'image en cinq mots : 0 la vidéo sur l'écran externe, 1 la
 planète (fenêtre de sprite puis morceaux texturés), 2 la vidéo transparente sur RBG0, 3 la fenêtre par
@@ -48,7 +48,7 @@ puis état son en haut et vidéo en bas : 1 arrêt, 2-3 préparation, 4 transfer
 cumulés, nombre de relevés avec la vidéo en transfert (V4) et en reprise (V6). Premier relevé console
 (19 décembre, DASEL) : secteurs bien arrivés (31H = 00, P0 = 26H), mais 90H à 36H : vidéo en reprise.
 
-Registres du VDP2 relevés (Kronos) pendant la vidéo : lecteur MK-80310 RAMCTL 22B0H, CYCA0 4444H FFFFH, autres
+Registres du VDP2 relevés (Janus) pendant la vidéo : lecteur MK-80310 RAMCTL 22B0H, CYCA0 4444H FFFFH, autres
 cycles FFFFH, CHCTLA 0012H ; Lunar RAMCTL 1300H, CYCA0 0C23H FF66H, CYCA1 7FFFH FF66H, CHCTLA 3011H ; la démo
 RAMCTL 0300H, CYCA0 04FFH FFFFH. Aucun ne réserve d'accès VRAM à NBG1 : l'écran externe ne lit pas la VRAM.
 

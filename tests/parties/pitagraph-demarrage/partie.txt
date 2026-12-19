@@ -1,7 +1,7 @@
-# partie Kronos 1 (format : frontend/host/partie.h)
+# partie Janus 1 (format : frontend/host/partie.h)
 # Shichuu Suimei Pitagraph restait sur le logo SEGA (image 769) : après une lecture de 3 secteurs, le jeu
 # envoie Reset Selector, Seek pause (11H, FFFFFFH), Reset Selector, puis attend que l'état du lecteur
-# quitte PAUSE. Kronos repassait de BUSY à PAUSE au pas suivant de Cs2Exec : en pause, le rapport
+# quitte PAUSE. Janus repassait de BUSY à PAUSE au pas suivant de Cs2Exec : en pause, le rapport
 # périodique partait à chaque pas au lieu de toutes les 16,7 ms (Mednafen : PeriodicIdleCounter ;
 # trace CDB de Mednafen : BUSY tenu jusqu'au rapport suivant). Même cause pour Fully Cowled Mini Yonku.
 # Part de l'allumage, va jusqu'aux logos DATAM et InVision.

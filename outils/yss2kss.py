@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Convertit une ancienne sauvegarde d'état .yss (format hérité de Yabause, que Kronos ne lit
+"""Convertit une ancienne sauvegarde d'état .yss (format hérité de Yabause, que Janus ne lit
 plus) en sauvegarde .kss (docs/SAVESTATE.md). Outil à part : l'émulateur ne lit pas les .yss.
 
   outils/yss2kss.py <ancien.yss> <modele.kss> <sortie.kss>
   outils/yss2kss.py --essai <dossier des archives des tickets> <dossier de modèles>
 
 Le .yss écrivait des structures C brutes dont la disposition a changé d'une version de
-Kronos à l'autre : on n'en reprend que ce qui se lit sans ambiguïté, par-dessus un modèle,
-c'est-à-dire une vraie sauvegarde .kss du MÊME jeu faite par kronos-run (qui fournit
+Janus à l'autre : on n'en reprend que ce qui se lit sans ambiguïté, par-dessus un modèle,
+c'est-à-dire une vraie sauvegarde .kss du MÊME jeu faite par janus-run (qui fournit
 l'en-tête, le jeu, et tout l'état non converti) :
 
   - RAM haute et RAM basse (bloc OTHR) ;

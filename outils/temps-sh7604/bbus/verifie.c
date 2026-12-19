@@ -1,4 +1,4 @@
-/* Vérifie le modèle de vdp2.c (vdp2bus.inc, le code même de Kronos) contre les mesures du VDP2 de
+/* Vérifie le modèle de vdp2.c (vdp2bus.inc, le code même de Janus) contre les mesures du VDP2 de
    MiSTer simulé : cc -O2 -o obj/verifie verifie.c && obj/verifie obj/bbus.txt
    Neuf réglages, ceux de bbus.cpp ; la ligne mesurée est une ligne affichée (50). */
 #include <stdio.h>
@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
     if (s == 9) continue;
     regs.TVMD = 0x8000; regs.BGON = scen[s].bgon; regs.RAMCTL = scen[s].ramctl;
     memcpy(&regs.CYCA0L, scen[s].cyc, sizeof scen[s].cyc);
-    /* début de la ligne 50 de Kronos à l'instant 0 : le point 0 de MiSTer y est 32 points plus loin */
+    /* début de la ligne 50 de Janus à l'instant 0 : le point 0 de MiSTer y est 32 points plus loin */
     Vdp2BusLineStart(0, 50);
     { const u32 t = (u32)k + (427 - 32) * 4;   // point d = k/4 de la ligne de MiSTer
       const u32 w = Vdp2VramReadWait(t, 0x100);

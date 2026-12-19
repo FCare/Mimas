@@ -3,8 +3,8 @@
 
 #include "input.h"
 
-namespace kronos {
+namespace janus {
 
 void draw_input_window(InputManager& input, bool* open);
 
-}  // namespace kronos
+}  // namespace janus

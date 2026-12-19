@@ -1,5 +1,5 @@
-/* Interface entre le banc (banc.c) et l'interpréteur testé (kronos_glue.c).
-   Le banc ne voit aucun en-tête de Kronos ; la colle ne voit que cette interface. */
+/* Interface entre le banc (banc.c) et l'interpréteur testé (janus_glue.c).
+   Le banc ne voit aucun en-tête de Janus ; la colle ne voit que cette interface. */
 #ifndef BANC_DUT_H
 #define BANC_DUT_H
 

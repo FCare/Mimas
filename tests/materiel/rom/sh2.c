@@ -3,7 +3,7 @@
 // (sh7095.inc, relevés sur console), MiSTer (SH7604 simulé) n'étant pas encore branché ici.
 #include "banc.h"
 
-// Kronos s'arrête net (division entière de l'hôte : SIGFPE) sur 80000000H / FFFFFFFFH, en 32 et en
+// Janus s'arrête net (division entière de l'hôte : SIGFPE) sur 80000000H / FFFFFFFFH, en 32 et en
 // 64 bits : ces deux cas ne sont joués qu'avec la tranche 1024 (BANC_TRANCHES), sinon la passe entière
 // est perdue. Voir ECARTS.md.
 #ifndef BM_TRANCHES
@@ -145,7 +145,7 @@ static void dmac(void) {
   DMAOR = 0;
   // durée : 256 mots longs RAM haute -> RAM haute, vol de cycle (CHCR 5A01), de l'écriture de CHCR à TE
   // vu par le processeur : 2898 cycles sur le SH7604 de MiSTer simulé (outils/temps-sh7604/scu, prog_dma.S,
-  // essai 55), soit 11,3 cycles par unité (lecture puis écriture). Kronos doublait la tranche du DMAC en
+  // essai 55), soit 11,3 cycles par unité (lecture puis écriture). Janus doublait la tranche du DMAC en
   // adressage double et allait deux fois trop vite. Mesure au FRT (φ/8), tolérance 3 %.
   {
     u16 f0, f1;

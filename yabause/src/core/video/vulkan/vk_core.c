@@ -16,7 +16,7 @@
 #define kvk_getpid getpid
 #endif
 
-KronosVk g_vk;
+JanusVk g_vk;
 static int g_glslang_ready = 0;
 
 /* ------------------------------------------------------------------------- */
@@ -28,7 +28,7 @@ static int g_glslang_ready = 0;
      une compilation) ;
    - VkPipelineCache du pilote, relu à l'initialisation et réécrit à la fin, s'il vient du
      même GPU et du même pilote.
-   Écritures dans un fichier temporaire puis renommage : plusieurs kronos-run peuvent partager
+   Écritures dans un fichier temporaire puis renommage : plusieurs janus-run peuvent partager
    le dossier. (Khronos, « Pipeline Management » : créer les pipelines tôt, garder le cache
    d'une session à l'autre.) */
 static char g_cache_dir[1024];
@@ -38,14 +38,14 @@ unsigned long long g_tm_glsl_ns, g_glsl_compiled, g_glsl_cached;
 static int cache_on(void) {
   static int on = -1;
   if (on < 0) {
-    const char* e = getenv("KRONOS_VK_CACHE");
+    const char* e = getenv("JANUS_VK_CACHE");
     on = !(e && *e == '0');
   }
   return on && g_cache_dir[0];
 }
 
 void kvk_set_cache_dir(const char* dir) {
-  const char* e = getenv("KRONOS_VK_CACHE_DIR");  /* kronos-run : son dossier de sauvegarde est temporaire */
+  const char* e = getenv("JANUS_VK_CACHE_DIR");  /* janus-run : son dossier de sauvegarde est temporaire */
   if (e && *e) dir = e;
   if (!dir) dir = "";
   snprintf(g_cache_dir, sizeof(g_cache_dir), "%s", dir);
@@ -358,7 +358,7 @@ static double timer_period = 1.0;
 static unsigned long long timer_ns[2], timer_n[2], timer_max[2];
 static void timer_init(void) {
   if (timer_on >= 0) return;
-  timer_on = getenv("KRONOS_TIMING") != NULL;
+  timer_on = getenv("JANUS_TIMING") != NULL;
   VkPhysicalDeviceProperties pp;
   vkGetPhysicalDeviceProperties(g_vk.gpu, &pp);
   timer_period = pp.limits.timestampPeriod;

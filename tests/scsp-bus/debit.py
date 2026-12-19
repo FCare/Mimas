@@ -3,13 +3,13 @@
 DUREES ») : pour chaque programme de débit (programme.py, programme_debit), nombre moyen de cycles
 du 68000 par tour de boucle, une fois les voix et le DSP lancés,
   - mesuré sur SCSP.sv et FX68K du cœur MiSTer simulés (mister/bussim) ;
-  - calculé par le 68000 et l'arbitre de Kronos seuls (debit_kronos), qui doivent donner la même
+  - calculé par le 68000 et l'arbitre de Janus seuls (debit_janus), qui doivent donner la même
     chose sans le rafraîchissement du manuel (MiSTer ne le réserve pas) ;
   - et avec ce rafraîchissement : c'est l'attendu du banc (règle de Francois : le manuel l'emporte
     sur MiSTer quand il est clair ; il demande deux cycles libres par échantillon).
 Écrit l'en-tête C des programmes et des attendus.
 
-  debit.py <bussim> <debit_kronos> <sortie.h> [--verifier]
+  debit.py <bussim> <debit_janus> <sortie.h> [--verifier]
   --verifier : ne réécrit pas l'en-tête, vérifie que ses programmes et ses attendus sont à jour."""
 import os, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -27,7 +27,7 @@ def mesure(bussim, nom):
     tours = tours[len(tours) // 4:]          # régime établi : voix et DSP lancés
     return (tours[-1] - tours[0]) / 2 / (len(tours) - 1), len(tours)
 
-def kronos(prog, nom, refresh):
+def janus(prog, nom, refresh):
     v, d, m = nom.split("-")
     pas = ",".join(str(k) for k in range(1, 2 * int(d[3:]), 2)) if d.startswith("mrd") else "0"
     with tempfile.TemporaryDirectory() as dd:
@@ -41,18 +41,18 @@ def main():
     lignes = ["/* Produit par tests/scsp-bus/debit.py : programmes du 68000 (chargés en 400H, compteur de tours",
               "   en 1000H) et nombre moyen de cycles du 68000 par tour (x 1000) : SCSP.sv et FX68K du cœur MiSTer",
               "   simulés (tests/scsp-bus/mister/bussim), plus les deux cycles de rafraîchissement par échantillon du",
-              "   manuel (68000 et arbitre de Kronos seuls, égaux à MiSTer sans eux). Ne pas modifier à la main. */",
+              "   manuel (68000 et arbitre de Janus seuls, égaux à MiSTer sans eux). Ne pas modifier à la main. */",
               "typedef struct { const char *nom; const unsigned short *prog; unsigned mots; unsigned cycles_x1000; } DebitSon;"]
     tab = []
     for k, nom in enumerate(DEBITS):
         c, n = mesure(bussim, nom)
-        ck, cr = kronos(prog_k, nom, False), kronos(prog_k, nom, True)
+        ck, cr = janus(prog_k, nom, False), janus(prog_k, nom, True)
         if abs(ck - c) > c * 0.001:   # fenêtre de mesure pas tout à fait un multiple de la période
-            print(f"{nom} : KRONOS DIFFÈRE DE MISTER : {ck:.3f} contre {c:.3f}"); sys.exit(1)
+            print(f"{nom} : JANUS DIFFÈRE DE MISTER : {ck:.3f} contre {c:.3f}"); sys.exit(1)
         mots = programme_debit(nom)
         lignes.append(f"static const unsigned short debit_prog_{k}[] = {{" + ", ".join(f"0x{m:04X}" for m in mots) + "};")
         tab.append(f'  {{ "SON 68000 {nom.upper()}", debit_prog_{k}, {len(mots)}, {round(cr * 1000)} }},   /* MiSTer {c:.3f} ({n} tours) ; avec le rafraîchissement {cr:.3f} */')
-        print(f"{nom} : MiSTer {c:.3f} cycles par tour ({n} tours), Kronos sans rafraîchissement {ck:.3f}, avec {cr:.3f}")
+        print(f"{nom} : MiSTer {c:.3f} cycles par tour ({n} tours), Janus sans rafraîchissement {ck:.3f}, avec {cr:.3f}")
     lignes.append("static const DebitSon debits_son[] = {")
     lignes += tab
     lignes.append("};")

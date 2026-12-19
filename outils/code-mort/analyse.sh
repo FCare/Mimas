@@ -1,20 +1,20 @@
 #!/bin/bash
-# Recherche du code mort de Kronos (cœur libretro + frontaux), outils libres.
+# Recherche du code mort de Janus (cœur libretro + frontaux), outils libres.
 #   outils/code-mort/analyse.sh <sortie hors dépôt>
-# Outils (versions figées) installés par pip dans ${KRONOS_CODE_MORT_CACHE:-~/.cache/kronos-code-mort}.
-# KRONOS_DEPS=<build>/_deps évite de retélécharger volk, glslang, SDL3, imgui.
+# Outils (versions figées) installés par pip dans ${JANUS_CODE_MORT_CACHE:-~/.cache/janus-code-mort}.
+# JANUS_DEPS=<build>/_deps évite de retélécharger volk, glslang, SDL3, imgui.
 set -euo pipefail
 SORTIE=$(realpath -m "${1:?dossier de sortie}"); mkdir -p "$SORTIE"
 DEPOT=$(cd "$(dirname "$0")/../.." && pwd); cd "$DEPOT"
-C=${KRONOS_CODE_MORT_CACHE:-$HOME/.cache/kronos-code-mort}/py
+C=${JANUS_CODE_MORT_CACHE:-$HOME/.cache/janus-code-mort}/py
 [ -x "$C/bin/cppcheck" ] || pip install -q --target "$C" cppcheck==1.5.3 clang-tidy==23.1.6
 export PYTHONPATH=$C
 B=$SORTIE/build
 W="-Wunused -Wunused-function -Wunused-variable -Wunused-macros -Wunused-but-set-variable -Wunused-const-variable=1 -ffunction-sections -fdata-sections"
 L="-Wl,--gc-sections -Wl,--print-gc-sections"
 DEPS=()
-if [ -n "${KRONOS_DEPS:-}" ]; then
-  for d in volk glslang sdl3 imgui; do DEPS+=("-DFETCHCONTENT_SOURCE_DIR_${d^^}=$KRONOS_DEPS/$d-src"); done
+if [ -n "${JANUS_DEPS:-}" ]; then
+  for d in volk glslang sdl3 imgui; do DEPS+=("-DFETCHCONTENT_SOURCE_DIR_${d^^}=$JANUS_DEPS/$d-src"); done
 fi
 cmake -S . -B "$B" -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "${DEPS[@]}" \
   -DCMAKE_C_FLAGS="$W" -DCMAKE_CXX_FLAGS="$W" -DCMAKE_MODULE_LINKER_FLAGS="$L" \
@@ -25,8 +25,8 @@ ninja -C "$B" -j"${JOBS:-8}" > "$SORTIE/build.log" 2>&1
 # 1. Avertissements du compilateur (hors dépendances téléchargées)
 grep "warning:" "$SORTIE/build.log" | grep -v "/_deps/" | sort -u > "$SORTIE/avertissements.txt" || true
 # 2. Sections retirées par l'éditeur de liens dans le cœur (fonctions/données jamais atteintes)
-grep "removing unused section" "$SORTIE/build.log" | grep "kronos_libretro.dir" \
-  | sed -E "s/.*section '([^']*)' in file '([^']*)'.*/\2 \1/; s|.*kronos_libretro.dir/yabause/src/libretro/__/|yabause/src/|; s|\.o | |" \
+grep "removing unused section" "$SORTIE/build.log" | grep "janus_libretro.dir" \
+  | sed -E "s/.*section '([^']*)' in file '([^']*)'.*/\2 \1/; s|.*janus_libretro.dir/yabause/src/libretro/__/|yabause/src/|; s|\.o | |" \
   | sort -u > "$SORTIE/sections-retirees.txt" || true
 # 3. Sources suivies par git jamais compilées ni incluses par le build
 ninja -C "$B" -t deps > "$SORTIE/deps.txt"

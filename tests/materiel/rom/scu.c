@@ -129,7 +129,7 @@ static void dma_facteur_repete(volatile u32 *src) {
 // Cache allumé, la suite est d'abord passée une fois sans DMA pour être dans le cache (sinon la lecture
 // d'une instruction attend déjà le bus et l'interruption tombe juste après le départ).
 // L'interruption doit tomber dans les quelques instructions qui suivent cette écriture : le gestionnaire
-// relève le PC empilé. Kronos la prenait au début de sa tranche suivante, jusqu'à 128 cycles plus tard :
+// relève le PC empilé. Janus la prenait au début de sa tranche suivante, jusqu'à 128 cycles plus tard :
 // le portage de Wipeout (libyaul) se figeait, la fin du DMA de la liste VDP1 tombant au milieu d'une
 // lecture-écriture non protégée faite une centaine de cycles après la fin réelle.
 static volatile u32 it_dma_pc;

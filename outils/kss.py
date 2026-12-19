@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Outil de diagnostic des sauvegardes d'état de Kronos (docs/SAVESTATE.md).
+"""Outil de diagnostic des sauvegardes d'état de Janus (docs/SAVESTATE.md).
 
   outils/kss.py info <fichier>                 en-tête et table des sections
   outils/kss.py extraire <fichier> <dossier>   une charge utile décompressée par section
@@ -12,13 +12,13 @@ import struct
 import sys
 import zlib
 
-MAGIC = b"KRONOSST"
+MAGIC = b"JANUSST"
 
 
 def lire(chemin):
     d = open(chemin, "rb").read()
     if d[:8] != MAGIC:
-        sys.exit(f"{chemin} : ce n'est pas une sauvegarde d'état Kronos")
+        sys.exit(f"{chemin} : ce n'est pas une sauvegarde d'état Janus")
     version, taille_entete = struct.unpack_from("<II", d, 8)
     if version != 1:
         sys.exit(f"{chemin} : format version {version}, cet outil lit la version 1")

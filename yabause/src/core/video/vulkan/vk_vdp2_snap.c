@@ -10,7 +10,7 @@
     À chaque fin de ligne : registres de la ligne et blocs de VRAM écrits pour les plans
     calculés par le GPU (vk_nbg.c), paramètres de rotation, écran de fond, écran de couleur
     de ligne et fenêtres (vidcs.c, vk_line_capture). La composition attend la fin d'image.
-    KRONOS_VDP2_SYNC=1 : messages traités dans le fil principal.
+    JANUS_VDP2_SYNC=1 : messages traités dans le fil principal.
 
     Ce fichier n'inclut pas vk_snap_names.h : il voit l'état vivant. */
 #include <stdlib.h>
@@ -73,7 +73,7 @@ void vk_vdp2_set_line_callback(void (*line)(int)) { cb_line = line; }
 
 static int sync_mode = -1;
 static void read_env(void) {
-  if (sync_mode < 0) sync_mode = getenv("KRONOS_VDP2_SYNC") != NULL;
+  if (sync_mode < 0) sync_mode = getenv("JANUS_VDP2_SYNC") != NULL;
 }
 
 /* --- Fil VDP2 --- */
@@ -226,7 +226,7 @@ static void push(u8 type, u8 size, u16 line, u32 addr, u32 val) {
   __atomic_store_n(&ring_head, head + 1, __ATOMIC_RELEASE);
 }
 
-/* Rendu oracle (vk_oracle.c, KRONOS_ORACLE) : il reçoit les mêmes commandes, relevées ici. */
+/* Rendu oracle (vk_oracle.c, JANUS_ORACLE) : il reçoit les mêmes commandes, relevées ici. */
 extern int vk_oracle_actif(void);
 extern void vk_oracle_ecriture(int cram, int size, u32 addr, u32 val);
 extern int vk_oracle_veut_resync(void);

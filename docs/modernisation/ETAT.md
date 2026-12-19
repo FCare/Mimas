@@ -4,7 +4,7 @@ Dernière mise à jour : 17 décembre 2026.
 
 ## Fait
 
-- Clone propre de FCare/Kronos (`extui-align`), branche `modernisation`, remotes `github`
+- Clone propre de FCare/Janus (`extui-align`), branche `modernisation`, remotes `github`
   (lecture seule) et `caronboulme`.
 - La branche ne compilait pas : `vidcs.c` ramené avant le commit 1d32cadb1, qui utilise des
   champs jamais déclarés (`Vdp1.userclipMode`, `vdp2draw_struct.bitmap_base`,
@@ -12,10 +12,10 @@ Dernière mise à jour : 17 décembre 2026.
 - Cœur libretro construit sous Linux (`make generate-files` d'abord : la génération du 68000
   n'est pas une dépendance du Makefile et une compilation parallèle échoue sans elle).
 
-- **Frontal de test** `frontend/test/kronos_run.cpp` (`kronos-run`) : charge le cœur libretro,
+- **Frontal de test** `frontend/test/janus_run.cpp` (`janus-run`) : charge le cœur libretro,
   contexte OpenGL 4.3 hors écran (EGL sans surface), N images, Start pressé à intervalles,
   captures PPM, empreinte de la dernière image. Trois exécutions identiques donnent la même
-  empreinte : le Kronos actuel est déterministe sur cet essai.
+  empreinte : le Janus actuel est déterministe sur cet essai.
 - **Tableau de référence** `frontend/test/reference.sh <sortie> [images]` : huit jeux en
   parallèle (environ 2 minutes pour 6000 images), planche et empreintes.
 
@@ -23,15 +23,15 @@ Dernière mise à jour : 17 décembre 2026.
   tampon d'image OpenGL hors écran, manettes, son, options. Il déclare la manette numérique sur
   les ports 1 et 2 (`retro_set_controller_port_device`) : sans cela le cœur ignorait les
   boutons. Start fait maintenant sortir des écrans titre.
-- **Interface autonome** `frontend/app` (exécutable `kronos`) : SDL3 et Dear ImGui téléchargés
+- **Interface autonome** `frontend/app` (exécutable `janus`) : SDL3 et Dear ImGui téléchargés
   et compilés par CMake. Menus Fichier (ouvrir, récents), Émulation (pause, réinitialiser,
   arrêter), Affichage (plein écran, échelle entière, images par seconde), Réglages (BIOS,
   cœur), Son (volume 0-100 %, Ctrl+M pour couper, mémorisés : clés `volume`, `mute` ; aussi dans la fenêtre des réglages), glisser-déposer
   d'un disque, clavier et manettes, son par flux SDL. Le volume est le gain du flux SDL
-  (`SDL_SetAudioStreamGain`) : le SCSP et la copie `KRONOS_WAV`, prise avant, n'en voient rien. Réglages dans
-  `~/.config/kronos/kronos.ini` ; le BIOS est lié (pas copié) dans `~/.config/kronos/system`.
+  (`SDL_SetAudioStreamGain`) : le SCSP et la copie `JANUS_WAV`, prise avant, n'en voient rien. Réglages dans
+  `~/.config/janus/janus.ini` ; le BIOS est lié (pas copié) dans `~/.config/janus/system`.
   Latence d'entrée mesurée le 7 décembre 2026 (`docs/modernisation/LATENCE.md`, outil
-  `KRONOS_LATENCE`) : 1,6 à 2,4 images de plus que la console en MAILBOX, machine calme (estimé).
+  `JANUS_LATENCE`) : 1,6 à 2,4 images de plus que la console en MAILBOX, machine calme (estimé).
   Sondage tardif des manettes (à chaque INTBACK) et réglage `presentation` (auto = FIFO sur écran
   au moins 1,5 fois plus rapide que l'émulation), branche `latence-manettes`.
   Vérifié sur Sega Rally (capture après 1500 images).
@@ -44,8 +44,8 @@ Dernière mise à jour : 17 décembre 2026.
     quand il est tenu. Périphérique par port : manette numérique, manette 3D (stick gauche et
     gâchettes analogiques, zone morte réglable) ou rien ; l'hôte sait maintenant servir
     `RETRO_DEVICE_ANALOG` et changer de périphérique en cours de jeu. Tout est dans
-    `kronos.ini` (clés `input.*`) ; un `gamecontrollerdb.txt` posé dans `~/.config/kronos`
-    est chargé au démarrage pour les manettes que SDL ne connaît pas. `kronos --manettes`
+    `janus.ini` (clés `input.*`) ; un `gamecontrollerdb.txt` posé dans `~/.config/janus`
+    est chargé au démarrage pour les manettes que SDL ne connaît pas. `janus --manettes`
     ouvre la fenêtre au démarrage.
     Test sans fenêtre ni matériel : `test-manettes` (manettes virtuelles de SDL, 43
     vérifications). **Non vérifié** : aucune vraie manette n'était branchée sur la machine ;
@@ -54,7 +54,7 @@ Dernière mise à jour : 17 décembre 2026.
   - Pas de synchronisation verticale : sur ce bureau, une fenêtre non visible bloquait
     l'échange d'images plusieurs secondes. Le rythme vient de l'horloge (`SDL_DelayPrecise`).
   - Repli sur X11 quand la session Wayland n'annonce aucun écran à SDL.
-  - `kronos --capture N fichier.ppm <disque>` : capture la fenêtre après N images et quitte.
+  - `janus --capture N fichier.ppm <disque>` : capture la fenêtre après N images et quitte.
 
 - **Build unique** : `CMakeLists.txt` à la racine, qui construit le cœur
   (`yabause/src/libretro/CMakeLists.txt`, mêmes sources et options que le Makefile libretro) et
@@ -69,7 +69,7 @@ Dernière mise à jour : 17 décembre 2026.
 
 ## Tableau de référence (6000 images, Start toutes les 300 images)
 
-Planche de l'étape 3 : `/home/francois/workspace/kronos-deps/captures/reference-etape3.png`
+Planche de l'étape 3 : `/home/francois/workspace/janus-deps/captures/reference-etape3.png`
 (hors dépôt). Empreintes : `docs/modernisation/empreintes-reference.txt`. Une empreinte qui
 change n'est pas forcément une régression : comparer les planches.
 
@@ -97,13 +97,13 @@ change n'est pas forcément une régression : comparer les planches.
     Le reste de l'émulation tourne normalement derrière.
   - `HAVE_VULKAN` : défini par le build CMake (volk et glslang téléchargés). Le Makefile
     libretro construit sans Vulkan (À FAIRE).
-  - Hôte libretro et `kronos-run --vulkan` (instance sans fenêtre, relecture de l'image).
+  - Hôte libretro et `janus-run --vulkan` (instance sans fenêtre, relecture de l'image).
   - Vérifié : mire présentée en Vulkan ; en OpenGL, empreinte inchangée (cœur CMake et Makefile).
 
-- **Interface autonome en Vulkan** : `kronos --vulkan` (ou `renderer=vulkan` dans
-  `kronos.ini`) ouvre une fenêtre Vulkan (SDL3 + ImGui Vulkan, présentation MAILBOX ou
+- **Interface autonome en Vulkan** : `janus --vulkan` (ou `renderer=vulkan` dans
+  `janus.ini`) ouvre une fenêtre Vulkan (SDL3 + ImGui Vulkan, présentation MAILBOX ou
   IMMEDIATE pour ne pas bloquer) et partage son périphérique avec le cœur. Depuis le jalon 5,
-  Vulkan est le rendu par défaut de l'interface (`renderer=opengl` dans `kronos.ini` ou `--gl`
+  Vulkan est le rendu par défaut de l'interface (`renderer=opengl` dans `janus.ini` ou `--gl`
   pour revenir à OpenGL). La texture de l'image du cœur est reconstruite quand la taille de
   l'image change (le cœur recrée alors son image et la nouvelle vue peut reprendre la valeur
   de l'ancienne : écran noir avant cette correction).
@@ -115,7 +115,7 @@ change n'est pas forcément une régression : comparer les planches.
   des listes de quadrilatères (`YglQuad*`, `YglCachedQuad*`, `YglQuadRbg0`, `YglGetProgram`).
   Les deux seules opérations propres au rendu passent par `g_ygl_backend`
   (`core/video/common/ygl_backend.h`) : agrandir l'atlas, changer de programme de tracé.
-- **(Résolu à l'étape 5, voir plus bas) Kronos n'était pas déterministe sous charge** : Virtua Fighter 2 et Guardian Heroes donnent
+- **(Résolu à l'étape 5, voir plus bas) Janus n'était pas déterministe sous charge** : Virtua Fighter 2 et Guardian Heroes donnent
   des images différentes selon le nombre de jeux lancés en même temps (trois exécutions
   identiques en parallèle donnent la même empreinte, mais huit jeux en parallèle une autre).
   Guardian Heroes atteint le niveau 1 dans une exécution et reste sur un écran noir dans une
@@ -125,7 +125,7 @@ change n'est pas forcément une régression : comparer les planches.
 
 - **Vulkan, jalon 2 : `vidcs.c` compilé une seconde fois** (`core/video/vulkan/vidcs_vk.c`).
   `vk_rename.h` renomme ses symboles globaux et ceux du socle en `vk_*` (`_Ygl` reste partagé) ;
-  `KRONOS_VK_BUILD` garde les deux appels OpenGL de `vidcs.c`. Le socle Vulkan
+  `JANUS_VK_BUILD` garde les deux appels OpenGL de `vidcs.c`. Le socle Vulkan
   `core/video/vulkan/vk_backend.c` remplace commongl.c/yglcs.c : atlas en mémoire processeur
   transféré à chaque image (lignes utilisées), CRAM par ligne et table de lignes en tampons de
   stockage, un passage de rendu par plan NBG avec les mêmes quadrilatères et la même lecture de
@@ -167,7 +167,7 @@ change n'est pas forcément une régression : comparer les planches.
 
 - **Vulkan, jalon 5 : plans de rotation (RBG).** `rbg_compute.cpp` est compilé deux fois
   (`vulkan/rbg_compute_vk.cpp`, classe renommée `vk_RBGGenerator`) ; ses appels OpenGL sont
-  isolés (`#ifdef KRONOS_VK_BUILD`), la partie Vulkan est `vulkan/vk_rbg.c` : mêmes programmes
+  isolés (`#ifdef JANUS_VK_BUILD`), la partie Vulkan est `vulkan/vk_rbg.c` : mêmes programmes
   compute, créés au premier usage, données de chaque calcul dans l'anneau du VDP1 (décalages
   dynamiques), VRAM en mémoire de la carte. La partie commune appelle le générateur par
   `g_ygl_backend.rbg_update`. Les plans RBG sont tracés avec les mêmes quadrilatères en lisant
@@ -189,7 +189,7 @@ change n'est pas forcément une régression : comparer les planches.
     Vulkan qu'en OpenGL après 2000 images ; en 4X, Guardian Heroes (1280x896) aussi. Sega Rally
     en 2X : l'empreinte Vulkan égale celle d'une des exécutions OpenGL (OpenGL varie d'une
     exécution à l'autre sur ce jeu).
-  - `KRONOS_VK_TRACE=1` écrit les recréations de cibles et de tampons VDP1.
+  - `JANUS_VK_TRACE=1` écrit les recréations de cibles et de tampons VDP1.
 
 - **Vulkan, jalon 7 : filtres de sortie.** Les filtres de désentrelacement de
   `YglBlitFramebuffer` (option libretro « Deinterlace Filter » : adaptatif, bob) passent en
@@ -209,10 +209,10 @@ change n'est pas forcément une régression : comparer les planches.
     (`g_scsp_sync`, `ScspSyncRun`) : même travail par échantillon (256 cycles du 68000 puis le
     SCSP, fin d'image après `framecnt` cycles), mais exécuté par la boucle principale, au
     prorata de chaque tranche (déciligne) des SH-2. L'ancien fil reste disponible pour
-    comparaison avec `KRONOS_SCSP_THREAD=1`. PROVISOIRE : l'entrelacement à la déciligne
+    comparaison avec `JANUS_SCSP_THREAD=1`. PROVISOIRE : l'entrelacement à la déciligne
     n'est pas encore au cycle ; c'est l'objet de la suite de l'étape 5.
   - l'horloge de la Saturn démarrait à l'heure réelle (`time(NULL)`) : deux exécutions ne
-    voyaient pas la même date. `KRONOS_RTC` (secondes depuis 1970) la fixe ; `reference.sh`
+    voyaient pas la même date. `JANUS_RTC` (secondes depuis 1970) la fixe ; `reference.sh`
     la règle au 1er janvier 1999. L'horloge avance ensuite avec les images (déjà le cas).
   - Vérifié : `frontend/test/determinisme.sh` (référence lancée deux fois, huit jeux en même
     temps) donne les mêmes empreintes pour les huit jeux. Guardian Heroes atteint toujours le
@@ -224,16 +224,16 @@ change n'est pas forcément une régression : comparer les planches.
 - **Filtres de l'ancienne interface (demande de Francois) : hq4x, 4xBRZ, 6xBRZ, lignes de
   balayage**, en Vulkan, avec les mêmes shaders qu'OpenGL : leurs déclarations (uniformes,
   entrées et sorties) passent par `upscale_shader_decl.h`, une variante par rendu, texte
-  OpenGL inchangé. Option du cœur `kronos_upscale_filter` (none, hq4x, 4xbrz, 6xbrz) et valeur
-  « Scanlines » (6) de `kronos_video_filter_type` ; menu Affichage de l'interface
-  (Agrandissement, Filtre de sortie), gardés dans `kronos.ini`. Le cœur présente alors une
+  OpenGL inchangé. Option du cœur `janus_upscale_filter` (none, hq4x, 4xbrz, 6xbrz) et valeur
+  « Scanlines » (6) de `janus_video_filter_type` ; menu Affichage de l'interface
+  (Agrandissement, Filtre de sortie), gardés dans `janus.ini`. Le cœur présente alors une
   image agrandie (4x ou 6x ; 2x pour les lignes de balayage hors entrelacé, sinon elles ne se
   voient pas) et donne cette taille au frontal (`vk_output_size`). Les passes plein écran
   s'enchaînent avec des dépendances de sous-passe explicites.
   - Vérifié (sur llvmpipe, voir ci-dessous) : 4xBRZ et 6xBRZ lissent comme attendu, lignes de
     balayage visibles, interface autonome en 4xBRZ.
   - **Bilinéaire et bicubique** (6 décembre 2026, branche `filtres-reductions`) : valeurs 1 et 2
-    de `kronos_video_filter_type` (anciens `AA_BILINEAR_FILTER`, `AA_BICUBIC_FILTER` d'OpenGL),
+    de `janus_video_filter_type` (anciens `AA_BILINEAR_FILTER`, `AA_BICUBIC_FILTER` d'OpenGL),
     menu Affichage > Filtre de sortie de l'interface. Interpolation faite dans le shader
     (`output_glsl.c` : 4 ou 16 points lus par texelFetch, l'échantillonneur reste au plus
     proche) ; bicubique = noyau de Mitchell-Netravali B = 0, C = 0,75 de l'ancien filtre
@@ -273,7 +273,7 @@ change n'est pas forcément une régression : comparer les planches.
     vers le frontal se fait dans le fil principal en fin d'image (règle libretro).
   - Journal des SH-2 borné à 65 536 écritures, appliqué tout de suite au-delà : VF2 écrit des
     millions de fois le registre 0x408 en une ligne (rafale de DMA) ; sans borne, un
-    kronos-run est monté à 58 Go et le noyau a tué la session. `reference.sh` plafonne
+    janus-run est monté à 58 Go et le noyau a tué la session. `reference.sh` plafonne
     désormais chaque exécution à 6 Go de mémoire virtuelle.
   - Rendez-vous par attente active sur compteurs atomiques (un réveil par sémaphore coûtait
     autant qu'une ligne émulée). Le fil son attend en boucle la plupart du temps (le 68000
@@ -283,7 +283,7 @@ change n'est pas forcément une régression : comparer les planches.
     Déterminisme : huit jeux stables sur 6000 images ; sept ont la même empreinte qu'en mode
     synchrone ; VF2 voit le combat entre les deux joueurs de l'ordinateur tourner autrement
     à partir de l'image 3000 (même minuteur, l'IA réagit au rythme). Nouvelle référence.
-  - Modes : `KRONOS_SCSP_SYNC=1` (tout dans la boucle principale), `KRONOS_SCSP_THREAD=1`
+  - Modes : `JANUS_SCSP_SYNC=1` (tout dans la boucle principale), `JANUS_SCSP_THREAD=1`
     (ancien fil, non déterministe).
 - **Profil du fil principal** (`frontend/test/profil/profil.sh`, échantillonneur sans
   privilèges, `perf` étant interdit) sur VF2 : 26 % décompression du ZIP au chargement (piste
@@ -295,16 +295,16 @@ change n'est pas forcément une régression : comparer les planches.
   pré-décodées (`notify`) : 568 millions d'appels, 35 144 entrées réellement effacées ; un
   filtre par bit d'instruction ne change rien au temps (3 × 3000 images sur un cœur, à 2 %
   près) : annulé, ce n'est pas un goulet malgré ce que suggérait l'échantillonneur.
-  Attentes du GPU par le fil principal dues au VDP1 (`KRONOS_VK_TRACE=1`) : VF2 43 attentes
+  Attentes du GPU par le fil principal dues au VDP1 (`JANUS_VK_TRACE=1`) : VF2 43 attentes
   (16 relectures) pour 0,03 s, Sega Rally et Daytona 10 à 11 attentes, 0,00 s. Le fil
   principal ne bloque donc pas sur le GPU : il calcule (SH-2 interprétés, SCU, préparation
   des plans), à part le rendez-vous avec le fil son (~5 %).
 
 - **Hôte : deux images en vol** (demande de Francois de mieux charger CPU et GPU).
-  Chronométrage VF2, 3000 images (`KRONOS_TIMING=1`) : SH-2+SCU 10,7 s, événements VDP 5,3 s,
+  Chronométrage VF2, 3000 images (`JANUS_TIMING=1`) : SH-2+SCU 10,7 s, événements VDP 5,3 s,
   son 1,5 s, SMPC+CD 0,3 s, et 8,5 s d'attente du GPU par l'hôte, qui faisait
   `vkQueueWaitIdle` à chaque image. Désormais une barrière par index de synchronisation :
-  29,0 s → 19,8 s, même image. Vaut pour `kronos-run` et l'interface autonome (même hôte).
+  29,0 s → 19,8 s, même image. Vaut pour `janus-run` et l'interface autonome (même hôte).
   RetroArch gérait déjà ses images en vol.
 
 - **VDP2 : préparation des plans dans son fil** (rendu Vulkan ; demande de Francois de sortir
@@ -317,7 +317,7 @@ change n'est pas forcément une régression : comparer les planches.
   demandés par la préparation sont mis en file et rejoués par le fil principal
   (`vkrbg_flush`). La composition se fait à une ligne fixe (MaxLineCount-2, avant VBlankOUT
   et l'échange des tampons VDP1) au lieu de « dès que les cellules sont prêtes » : moment
-  indépendant de la vitesse des fils. `KRONOS_VDP2_SYNC=1` : préparation dans le fil
+  indépendant de la vitesse des fils. `JANUS_VDP2_SYNC=1` : préparation dans le fil
   principal.
   - Vérifié : huit jeux stables et identiques à la référence sur 6000 images ; OpenGL
     inchangé (VF2 1500 images) ; Makefile compile.
@@ -346,7 +346,7 @@ change n'est pas forcément une régression : comparer les planches.
   lignes < L (ciseau au tracé, `YglProgram.band_y0/y1`), la suite est refaite, en ne
   préparant que les motifs des lignes de la bande. Fond, couleur de ligne, fenêtres et RBG
   restent préparés en fin d'image. Si TVMD change en cours d'image, tout est refait en fin
-  d'image. `KRONOS_VDP2_BANDES=0` : tout en fin d'image (référence) ; `KRONOS_VDP2_SYNC=1` :
+  d'image. `JANUS_VDP2_BANDES=0` : tout en fin d'image (référence) ; `JANUS_VDP2_SYNC=1` :
   messages traités dans le fil principal. Les cellules ne passent plus par le fil
   `Vdp2DrawCell_in_async` en Vulkan.
   - Vérifié : huit jeux de référence identiques, avec et sans bandes (6000 images).
@@ -361,7 +361,7 @@ change n'est pas forcément une régression : comparer les planches.
   - Coupures limitées aux plans touchés : table registre → plans (`planes_changed`,
     vk_vdp2_snap.c, d'après les registres lus par chaque NBG dans vidcs.c) ; une écriture qui
     ne change pas la valeur ne coupe rien.
-  - Garde-fou : un plan coupé plus de 16 fois dans l'image (`KRONOS_VDP2_MAX_CUTS`) ou un
+  - Garde-fou : un plan coupé plus de 16 fois dans l'image (`JANUS_VDP2_MAX_CUTS`) ou un
     atlas au-delà de 8192 rangées est refait en entier en fin d'image.
   - RBG aussi par bandes (4 décembre) : préparés dès la ligne 0, coupés sur changement de
     leurs registres ou sur écriture VRAM dans une banque qui leur est réservée (RAMCTL ;
@@ -384,7 +384,7 @@ change n'est pas forcément une régression : comparer les planches.
     encore lu coupe la bande. Les couleurs des NBG restent lues par ligne à la composition.
     Vérifié : huit jeux de référence et 36 jeux identiques.
   - PROVISOIRE : fond et couleur de ligne en fin d'image.
-  - Jeux de test élargis : `JEUX_DE_TEST.md` (36 jeux tirés de l'historique de Kronos).
+  - Jeux de test élargis : `JEUX_DE_TEST.md` (36 jeux tirés de l'historique de Janus).
 - **Banc de test du jeu d'instructions SH-2** (`tests/sh2`, voir son `LISEZMOI.md`) :
   l'interpréteur contre les manuels Hitachi, seule source de vérité (décision de Francois).
   Le modèle de référence est le listing C du manuel de programmation SH-1/SH-2, compilé tel
@@ -402,9 +402,9 @@ change n'est pas forcément une régression : comparer les planches.
   l'empreinte au banc doit redevenir celle de `tests/sh2/reference`.
 - **Vitesse des SH-2** (plan `SH2_VITESSE.md`, branche `sh2-vitesse`, demande de Francois).
   Comportement émulé inchangé à chaque étape.
-  - Étape 0, mesures : `KRONOS_TIMING=1` donne en plus le temps processeur du fil
+  - Étape 0, mesures : `JANUS_TIMING=1` donne en plus le temps processeur du fil
     principal, le nombre de tranches, l'attente active du fil son et les compteurs de
-    l'invalidation ; `KRONOS_TIMING=2` le temps processeur par famille (ralentit). Le fil
+    l'invalidation ; `JANUS_TIMING=2` le temps processeur par famille (ralentit). Le fil
     principal calcule : il n'attend presque pas (VF2 : 17,8 s de processeur pour 19,7 s).
   - Étape 1, invalidation du code décodé à la page (`sh2int.c`, `codePages`, `cacheSet`) :
     un compte par page de 4 Ko, par processeur et par zone, des entrées de `cacheCode` qui
@@ -419,8 +419,8 @@ change n'est pas forcément une régression : comparer les planches.
     gardé dans le code (détail et mesures dans `SH2_VITESSE.md`, code dans l'historique).
   - Étape 5, fil son : après l'attente active, le fil son s'endort sur un futex s'il n'a
     rien reçu depuis 2 ms ; le fil principal ne dort pas (`scsp.c`, `hz_wait_until`).
-    `KRONOS_SCSP_SPIN=1` : jamais de sommeil. Un sommeil sans délai ralentissait trois fois
-    une machine surchargée (deux réveils du noyau par ligne). `kronos-run --pace` : 60
+    `JANUS_SCSP_SPIN=1` : jamais de sommeil. Un sommeil sans délai ralentissait trois fois
+    une machine surchargée (deux réveils du noyau par ligne). `janus-run --pace` : 60
     images par seconde, pour mesurer le processeur au rythme réel.
   - Mesures (3000 images, Vulkan, machine calme), temps « SH-2 + SCU » avant → après :
     VF2 11,7 s → 8,3 s ; Sega Rally 14,8 s → 11,3 s ; Burning Rangers 13,7 s → 10,6 s
@@ -437,7 +437,7 @@ change n'est pas forcément une régression : comparer les planches.
     l'ordonnanceur à horizons), chemin mémoire ; voir la fin de `SH2_VITESSE.md`.
 
 - **Composition : attente du GPU et course dans le suivi des bandes** (4 décembre).
-  - KRONOS_TIMING détaille la composition (`g_tm_render_ns`) : tracé VDP1 en attente,
+  - JANUS_TIMING détaille la composition (`g_tm_render_ns`) : tracé VDP1 en attente,
     attente de l'image GPU (`wait_sync_index`), données par ligne, plans + composition.
     L'attente de l'image d'il y a deux images dominait.
   - Hôte (`frontend/host`) : trois images en vol au lieu de deux (`kVkFrames`) ; VF2 3000
@@ -459,7 +459,7 @@ change n'est pas forcément une régression : comparer les planches.
   envoyer renvoient à l'état du fil (`vk_vdp1_fil.h`). Tout ce qui touche au framebuffer
   VDP1 ou au lot de commandes GPU depuis le fil principal (lecture/écriture du framebuffer
   par le CPU, effacement, échange, composition, calculs RBG) attend d'abord le fil VDP1
-  (`vk_vdp1_sync`). Le fil n'est réveillé que s'il dort. `KRONOS_VDP1_FIL=0` : tracé dans le
+  (`vk_vdp1_sync`). Le fil n'est réveillé que s'il dort. `JANUS_VDP1_FIL=0` : tracé dans le
   fil principal.
   - Vérifié : determinisme.sh (huit jeux stables, identiques à la référence) ; 36 jeux
     identiques avec et sans fil VDP1.
@@ -491,7 +491,7 @@ change n'est pas forcément une régression : comparer les planches.
 - **Effacement, ombre du fond et fenêtres : écarts du banc corrigés** (4 décembre, demande de
   Francois ; chaque attendu revérifié sur les manuels VDP1 et VDP2 corrigés) :
   - effacement (VDP1 §4.4) : si X1 ≥ X3 ou Y1 > Y3, un point est effacé en (X1, Y1) (8 en
-    rotation 8 bits) ; Kronos n'effaçait rien, et EWRR = 0 était écarté (« valeur interdite,
+    rotation 8 bits) ; Janus n'effaçait rien, et EWRR = 0 était écarté (« valeur interdite,
     Quake »). Calcul de la zone mis en commun : `Vdp1EraseLimits` (sys/vdp1), utilisé par
     OpenGL, Vulkan et le minutage de l'effacement. **À vérifier sur Quake** (premiers écrans).
   - ombre sur l'écran de fond (VDP2 ch. 14, BKSDEN) : le fond était bien assombri mais la
@@ -503,7 +503,7 @@ change n'est pas forcément une régression : comparer les planches.
     tout le motif. Elle examine maintenant chaque ligne du motif (fenêtres par ligne
     comprises) et n'écarte rien en ET quand la fenêtre de sprites est utilisée.
   - logique ET (WCTL, xxLOG) : sans fenêtre utilisée, tout l'écran est zone active en ET
-    (Kronos : rien) ; la fenêtre de sprites était inversée en ET.
+    (Janus : rien) ; la fenêtre de sprites était inversée en ET.
   - Banc : 3 écarts restants sur 313, OpenGL et Vulkan. T1327 : le banc lit le tampon dès
     la fin du VBLANK (ligne 261) alors que l'échange des tampons se fait au HBlank suivant
     (ligne 262), comme dans Mednafen ; c'est la vérification qui est trop tôt (signalé au fil
@@ -511,7 +511,7 @@ change n'est pas forcément une régression : comparer les planches.
     (provisoires).
   - Correction du 5 décembre (Francois, sur le vrai jeu) : Sonic R montrait des reflets nets
     dans l'eau au lieu de reflets estompés. RBG0 y est en ET avec la seule fenêtre de sprites
-    (R0SWE = 1) alors que SPWINEN = 0 ; Kronos la tenait pour absente, donc « aucune fenêtre »,
+    (R0SWE = 1) alors que SPWINEN = 0 ; Janus la tenait pour absente, donc « aucune fenêtre »,
     donc tout RBG0 transparent. Elle compte maintenant comme utilisée mais vide. **Écart à la
     doc vérifié en jeu** : `docs/modernisation/ECARTS_A_LA_DOC.md`.
   - Images (8 jeux de référence et 36 jeux, 6000 images, après la correction du 5 décembre) :
@@ -525,7 +525,7 @@ change n'est pas forcément une régression : comparer les planches.
 
 - **OpenGL retiré** (5 décembre 2026, demande de Francois ; détail en tête de `VULKAN.md`).
   Le cœur ne demande plus qu'un contexte Vulkan (`RETRO_HW_CONTEXT_VULKAN`) ; sans lui il
-  refuse de démarrer avec un message. `kronos-run` et l'interface n'ont plus d'option de
+  refuse de démarrer avec un message. `janus-run` et l'interface n'ont plus d'option de
   rendu (`--vulkan` est accepté et sans effet). Le cœur et les frontaux ne sont plus liés à
   libGL ni à EGL.
   - Vérifié : huit jeux de référence identiques sur 6000 images avant et après ; banc
@@ -534,7 +534,7 @@ change n'est pas forcément une régression : comparer les planches.
     et `jni/` (Android.mk, qui ne compilait plus) sont supprimés. À FAIRE : build Android par
     CMake et le NDK ; recette du buildbot libretro si le cœur y retourne.
   - Perdu : la capture de l'interface sans fenêtre (`SDL_VIDEO_DRIVER=offscreen --gl`), le
-    pilote offscreen de SDL ne faisant pas de Vulkan. `kronos-run` reste le test sans fenêtre.
+    pilote offscreen de SDL ne faisant pas de Vulkan. `janus-run` reste le test sans fenêtre.
   - Les notes plus haut qui comparent à OpenGL sont de l'historique.
 
 - **Rendu par ligne sur GPU** (5 décembre 2026, demande de Francois : exploiter le GPU, éviter
@@ -545,15 +545,15 @@ change n'est pas forcément une régression : comparer les planches.
     blocs de 256 octets, une bande de lignes par fin de ligne où la VRAM a changé). Calcul
     d'après le manuel corrigé et MiSTer, comme le modèle du banc (`vdp2ref.c`) : troncature
     des coordonnées, fractions de défilement, tables par ligne et par colonne, mosaïque. Les
-    règles de Kronos sur les cycles d'accès VRAM sont gardées. Le tracé des cellules par le
-    processeur reste disponible (`KRONOS_VDP2_NBG=cpu`) comme référence de comparaison.
+    règles de Janus sur les cycles d'accès VRAM sont gardées. Le tracé des cellules par le
+    processeur reste disponible (`JANUS_VDP2_NBG=cpu`) comme référence de comparaison.
   - Fond, couleur de ligne et fenêtres relevés à la fin de chaque ligne (`vk_line_capture`,
     vidcs.c) ; composition tracée par bandes de lignes au même état (`compose_state`,
-    vk_backend.c ; `KRONOS_VDP2_COMPOSE=image` pour une seule bande).
+    vk_backend.c ; `JANUS_VDP2_COMPOSE=image` pour une seule bande).
   - Convention : la rangée r de l'image prend l'état relevé à la ligne r + 1 de l'émulation
     (225 lignes relevées pour 224 affichées). Vérifié par les scènes « T ... LIGNE n » du banc.
-  - Lot du VDP1 envoyé au GPU dès la fin de sa liste de commandes (`KRONOS_VDP1_FLUSH=0` pour
-    l'envoyer à la composition). `KRONOS_TIMING=1` donne le temps GPU par tampon de
+  - Lot du VDP1 envoyé au GPU dès la fin de sa liste de commandes (`JANUS_VDP1_FLUSH=0` pour
+    l'envoyer à la composition). `JANUS_TIMING=1` donne le temps GPU par tampon de
     commandes (horodatages Vulkan).
   - Vérifié : banc matériel complet (branche `banc-materiel` fusionnée dans un worktree
     d'essai) : 824 vérifications conformes sur 1139 avec l'ancien tracé, 945 avec le nouveau,
@@ -579,10 +579,10 @@ change n'est pas forcément une régression : comparer les planches.
     (`vknbg_rot_line`), Xst, Yst et l'adresse des coefficients accumulés ligne après ligne ;
     coefficients par ligne ou par point, en VRAM ou en CRAM ; modes de paramètres 0 à 3 ;
     hors zone (répétition, motif de dépassement, transparent, zone 512) ; bitmap ; couleur
-    de ligne tirée des coefficients. `KRONOS_VDP2_RBG=cpu` : ancien calcul (préparation par
+    de ligne tirée des coefficients. `JANUS_VDP2_RBG=cpu` : ancien calcul (préparation par
     le processeur puis compute), gardé comme référence.
   - Le tracé des cellules des NBG par le processeur est retiré de `vidcs.c` (4900 → 2650
-    lignes) avec ses quadrilatères et son cache de motifs ; `KRONOS_VDP2_NBG` n'existe plus.
+    lignes) avec ses quadrilatères et son cache de motifs ; `JANUS_VDP2_NBG` n'existe plus.
   - Vérifié : banc matériel complet 945 → 1016 conformes sur 1139 (1019 sur 1148 en PAL),
     aucune perdue ; les 66 scènes de rotation et de coefficients, toutes en écart avant, sont
     conformes. Jeux : NiGHTS, VF2, Sega Rally, 3D Baseball changent d'un point au loin
@@ -625,7 +625,7 @@ Corrigé ensuite sur cette branche (sources : MiSTer `VDP1.sv` et `VDP2.sv`, Med
 - DIE et DIL pris au départ du tracé, comme MiSTer (`Vdp1Regs->drawFBCR`, section VDP1 des sauvegardes
   KSS en version 4) ;
 - composition entrelacée : la trame ODD = 1 va sur les rangées paires (MiSTer `WSCRNY = {SCRNY, ~ODD}`,
-  Mednafen `InterlaceField = !Odd`). Kronos les avait inversées, sans effet visible tant que le VDP1
+  Mednafen `InterlaceField = !Odd`). Janus les avait inversées, sans effet visible tant que le VDP1
   traçait toutes les lignes ; avec le tracé exact, VF2 montrait ses rangées 2k et 2k + 1 échangées.
 
 Résultats :
@@ -634,7 +634,7 @@ Résultats :
   l'écart du tracé VDP1 hors entrelacement (mêmes ordres de grandeur que `V1 POLYGONES`, `V1 DEFORMES`,
   `V1 LIGNES`). Aucune autre vérification ne bouge ;
 - 8 jeux de référence : 7 identiques ; VF2 (704 x 448) change sur les combattants, image équivalente à
-  l'œil (planche `~/workspace/kronos-deps/captures/double-entrelacement-avant-apres.png`) ;
+  l'œil (planche `~/workspace/janus-deps/captures/double-entrelacement-avant-apres.png`) ;
 - 36 jeux : 34 identiques ; True Pinball (640 x 512) réparé (la table était coupée en deux et brouillée,
   elle est maintenant entière) ; Astra Superstars (640 x 448) : seul le fond animé change de phase ;
 - sauvegardes d'état : VF2, True Pinball et Burning Rangers identiques sur 100 images après chargement.
@@ -643,7 +643,7 @@ Résultats :
 
 Modèle logiciel de référence du VDP2 et de la composition (`core/video/oracle/vdp2_oracle.c`), qui
 rejoue la même file de commandes par ligne que le rendu Vulkan et compare au point près
-(`KRONOS_ORACLE=<dossier>`) ; points du VDP1 relus du rendu (mode A) ou tracés sur le processeur
+(`JANUS_ORACLE=<dossier>`) ; points du VDP1 relus du rendu (mode A) ou tracés sur le processeur
 par le code de vdp1-exact (mode B, actif à la fusion de vdp1-exact). Détail, sources et résultats :
 `docs/RENDU_ORACLE.md`.
 
@@ -661,7 +661,7 @@ par le code de vdp1-exact (mode B, actif à la fusion de vdp1-exact). Détail, s
 Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé contre MiSTer ;
 68000 avec erreurs d'adresse, interruptions et STOP exacts.
 
-- **SCSP en mode exact** (par défaut ; `KRONOS_SCSP_MODE=horizons` : ancien fil son d'une
+- **SCSP en mode exact** (par défaut ; `JANUS_SCSP_MODE=horizons` : ancien fil son d'une
   ligne) : le 68000 et le SCSP avancent dans le fil principal et sont rattrapés à la date de
   l'accès avant tout accès d'un SH-2 ou de la SCU aux registres du SCSP ou à la mémoire son,
   et à la fin de chaque tranche ; les débordements de minuterie autorisés dans MCIEB bornent
@@ -683,7 +683,7 @@ Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé 
   formule du manuel), remise à 0 ; niveau vers le 68000 recalculé et qui retombe, priorités de
   MiSTer (10, 8, 7, 6, 5, 4 ; puis 9, 3-0 : PROVISOIRE, sources que MiSTer n'émule pas) ;
   vers la SCU, front montant de MCIPD & MCIEB ; bit 5 de SCIPD et MCIPD écrit tel quel.
-  Kronos ne faisait que monter le niveau du 68000 (Musashi l'effaçait à la prise).
+  Janus ne faisait que monter le niveau du 68000 (Musashi l'effaçait à la prise).
 - **68000** (`tests/m68k`) : erreurs d'adresse 178 112 / 178 112 tests identiques à FX68K ;
   interruptions et STOP 12 720 / 12 720 scénarios identiques à FX68K (prise au dernier cycle
   de bus, acquittement synchronisé sur E, STOP sans coût pour l'hôte).
@@ -709,7 +709,7 @@ Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé 
 - **Non-régression** (6000 images, contre la base d75bd894e) : NiGHTS, Daytona, Guardian Heroes,
   Sega Rally, Virtual Hydlide, Alone in the Dark identiques ; VF2 (démo de combat, l'horloge du
   combat décalée d'une image à partir de l'image 2500, même scène : planche
-  `~/workspace/kronos-deps/captures/son-68k-vf2-avant-apres.png`) et 3D Baseball (seule
+  `~/workspace/janus-deps/captures/son-68k-vf2-avant-apres.png`) et 3D Baseball (seule
   l'image 6000 diffère, un joueur à une image d'écart : `son-68k-3dbaseball-avant-apres.png`)
   décalés, dans les deux modes (exact et horizons) : l'effet vient des minuteries, des
   interruptions ou du 68000, pas du rattrapage. Le son change sur tous les jeux.
@@ -722,19 +722,19 @@ Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé 
 ## Mode sans synchro et relecture rapide (branche `no-vsync`, 6 décembre 2026)
 
 - Interface autonome : `--no-vsync` ou menu Affichage > « Sans synchro (vitesse maximale) »
-  (`no_vsync=1` dans `kronos.ini`) : émulation non cadencée, présentation MAILBOX, sinon
+  (`no_vsync=1` dans `janus.ini`) : émulation non cadencée, présentation MAILBOX, sinon
   IMMEDIATE, repli FIFO ; images par seconde réelles dans le titre. Intro de Sega Rally avec
   affichage : 116 im/s (machine chargée). Le son n'est pas utilisable dans ce mode (mesure).
-- Relecture de l'image par l'hôte (`read_rgb`) : 21,5 ms → 0,46 ms ; kronos-run avec relecture
+- Relecture de l'image par l'hôte (`read_rgb`) : 21,5 ms → 0,46 ms ; janus-run avec relecture
   sur l'intro de Sega Rally 32,6 → 109 im/s. Cause : mémoire mappée non mise en cache. Détail
   dans `VULKAN.md`, « Mode sans synchro et relecture de l'image ».
 - L'affichage de l'interface tient le verrou de la file Vulkan partagée avec le cœur.
-- `kronos-run --fps-from N` et `--readback` pour mesurer.
+- `janus-run --fps-from N` et `--readback` pour mesurer.
 
 ## Tracé exact du VDP1 (branche `vdp1-exact`, 6 décembre 2026)
 
 Demande de Francois : un tracé du VDP1 identique au VDP1 de MiSTer au point près, écritures
-multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Proposition et état :
+multiples comprises, sur GPU ; ancien tracé gardé (`JANUS_VDP1=ancien`). Proposition et état :
 `docs/modernisation/VDP1_EXACT.md` (section 9) ; banc : `tests/vdp1` (LISEZMOI.md).
 
 - Port C de l'automate de MiSTer (`sys/vdp1/src/vdp1_exact.c`) : 10 000 états aléatoires sur
@@ -759,15 +759,15 @@ multiples comprises, sur GPU ; ancien tracé gardé (`KRONOS_VDP1=ancien`). Prop
   (`yglcache.c`), les pipelines de tracé des plans, les coupures de bandes et le suivi des
   pages lues du fil VDP2. Le processeur ne prépare plus aucun plan : il relève à chaque fin
   de ligne les registres, les blocs de VRAM écrits, les paramètres de rotation, le fond, la
-  couleur de ligne et les fenêtres, et le GPU calcule tout le reste. `KRONOS_VDP2_RBG`,
-  `KRONOS_VDP2_BANDES` et `KRONOS_VDP2_MAX_CUTS` n'existent plus.
+  couleur de ligne et les fenêtres, et le GPU calcule tout le reste. `JANUS_VDP2_RBG`,
+  `JANUS_VDP2_BANDES` et `JANUS_VDP2_MAX_CUTS` n'existent plus.
   - Vérifié : images identiques avant/après sur les 8 jeux de référence (6000 images) et les
     36 jeux de `JEUX_DE_TEST.md` (4000 images) ; banc matériel identique (1323 conformes sur
     1384) ; déterminisme stable.
 
 ## Fin du drapeau HBLANK (branche `hblank-fin`, 7 décembre 2026)
 
-Le drapeau HBLANK de TVSTAT retombait au début de la ligne suivante de Kronos (déciligne 1), une
+Le drapeau HBLANK de TVSTAT retombait au début de la ligne suivante de Janus (déciligne 1), une
 trentaine de points trop tard (banc : 69 tics du FRT au lieu de 53). Il retombe maintenant 107 points
 après HBLANK-IN en 320 points, 103 en 352 (VDP2.sv de MiSTer : HBLANK de HCT 144H/164H à HCT 4 de
 la ligne suivante ; Mednafen en diffère de quelques points, le manuel ne date pas la fin), vu par le
@@ -790,11 +790,11 @@ mesure PAL (66822 pour 313 × 1708 / 8 = 66826) est juste mais reste notée en �
 ## Cadencement des lignes du VDP2 (branche `vdp2-lignes`, 6 décembre 2026)
 
 Sources : manuel du VDP2 (chapitre 2) et de la SCU (2.2), VDP2.sv de MiSTer, vdp2.cpp, vdp1.cpp et
-scu.inc de Mednafen (règle des sources du 6 décembre). Une ligne de Kronos L montre la rangée L - 1 ;
+scu.inc de Mednafen (règle des sources du 6 décembre). Une ligne de Janus L montre la rangée L - 1 ;
 la ligne du VDP2 commence à la déciligne 12 (`VLINE_STEP`, `yabause.c`), après HBLANK-IN.
 - VBLANK-IN au début de la ligne 224, 240 ou 256 (avant : une ligne plus tard) ; VBLANK-OUT au début
   de la dernière ligne (avant : deux lignes plus tôt) ; drapeau VBLANK de TVSTAT jusqu'au début de la
-  ligne 0 ; échange des tampons du VDP1 au premier HBLANK-IN après VBLANK-OUT (ligne 0 de Kronos).
+  ligne 0 ; échange des tampons du VDP1 au premier HBLANK-IN après VBLANK-OUT (ligne 0 de Janus).
 - VCNT : numéro de ligne du VDP2, saut vers 1E6H... 1FFH au début de la synchronisation verticale
   (MiSTer et Mednafen, contre la table 2.4 du manuel) ; double densité : V << 1 plus la trame.
 - HBLANK-IN vers la SCU à chaque ligne, retour vertical compris (minuterie 0 et 1 comprises).
@@ -827,11 +827,11 @@ la ligne du VDP2 commence à la déciligne 12 (`VLINE_STEP`, `yabause.c`), aprè
 ## Bus au cycle et étape D (branche `bus-cycle-exact`, 6 décembre 2026)
 
 Détail, mesures et sources : `docs/BUS_CYCLE_ETAPE_D.md`. Mode exact de l'ordonnanceur
-(`KRONOS_SCHED=exact`) : mêmes traces que la référence à un cycle, par fenêtres, recompilateur
+(`JANUS_SCHED=exact`) : mêmes traces que la référence à un cycle, par fenêtres, recompilateur
 compris ; bus partagé des deux SH-2 et du DMAC, créneaux de la VRAM du VDP2 (VDP2 de MiSTer
 simulé) et de la mémoire du SCSP, en mode exact seulement. Lecture d'instruction en RAM basse et
 mode indirect de la SCU mesurés (tous modes). Avance privée de l'esclave, active par défaut en mode
-exact (`KRONOS_SCHED_AHEAD=0` l'éteint) : huit jeux identiques à la référence sur 1500 images, avec et
+exact (`JANUS_SCHED_AHEAD=0` l'éteint) : huit jeux identiques à la référence sur 1500 images, avec et
 sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-jeux.sh enr avance`).
 - PROVISOIRE : esclave qui garde le bus sur des accès enchaînés (MiSTer) non reproduit ; DMA de la
   SCU vers la VRAM du VDP2 sans créneaux ; SCSP d'après lecture de `SCSP.sv` (voix et DSP non pris
@@ -842,29 +842,29 @@ sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-j
 - **Manette « qui ne marche pas » dans Alone in the Dark** : le SMPC transmet bien les boutons,
   le jeu restait figé par le VDP1.
   - One-Eyed Jack's Revenge (USA) : le jeu relit EDSR et COPR après le changement de tampon et
-    reprend une liste inachevée par un saut vers COPR. Kronos remettait COPR à 0 au changement de
+    reprend une liste inachevée par un saut vers COPR. Janus remettait COPR à 0 au changement de
     tampon : le saut visait la commande 0, réécrite par le jeu, et le VDP1 bouclait. COPR est
     maintenant gardé jusqu'au départ d'un tracé (manuel VDP1 corrigé 4.8, VDP1.sv de MiSTer).
   - Alone in the Dark 2 (Japon) : le menu s'affichait une image puis disparaissait. Le jeu lit
-    EDSR depuis son traitement de VBLANK-OUT, environ une ligne plus tard ; Kronos changeait de
+    EDSR depuis son traitement de VBLANK-OUT, environ une ligne plus tard ; Janus changeait de
     tampon au HBLANK-IN de la fin de la ligne 262 du VDP2 (Mednafen), MiSTer 236 cycles plus tard,
     au début de la ligne 0 (VTIM retombe au point 3DFH de VCT = 0, FRAME_CHANGE 11 points après).
     Le manuel (4.2) ne date l'échange qu'à une ligne près : MiSTer fait foi. Nouveau point
-    `Vdp1FrameChange` (yabause.c, ligne 0 de Kronos, déciligne `VDP1_FRAME_CHANGE_STEP` = 15).
+    `Vdp1FrameChange` (yabause.c, ligne 0 de Janus, déciligne `VDP1_FRAME_CHANGE_STEP` = 15).
   - Les deux jeux passent le menu et la partie démarre. Jeux de référence : seul Alone in the
     Dark change (il entre dans la partie). Banc matériel NTSC et PAL : verdicts identiques avant et
     après (1342 conformes sur 1384 et 1393).
 - **Interface autonome** (fusionné dans `modernisation` le 7 décembre) : sauvegardes d'état par
-  emplacement (F5, F7, F6, menu Émulation ; `~/.config/kronos/etats/<jeu>.<n>.kss`) ; hq4x n'écrivait
+  emplacement (F5, F7, F6, menu Émulation ; `~/.config/janus/etats/<jeu>.<n>.kss`) ; hq4x n'écrivait
   pas l'alpha et sortait noir (l'interface mélange l'image) ; fenêtre bornée à l'écran et chaîne
   d'images refaite à chaque changement de taille (Wayland ne le signale pas toujours) : le jeu ne
-  sort plus de la fenêtre. Test : `kronos --resize-at N LxH --capture M f.ppm`, avec un
+  sort plus de la fenêtre. Test : `janus --resize-at N LxH --capture M f.ppm`, avec un
   `XDG_CONFIG_HOME` à part.
 
 ## Bonnes pratiques Vulkan (branche `vulkan-pratiques`, 7 décembre 2026, fusionnée)
 
-Cache des programmes sur disque (`<sauvegardes>/kronos/vulkan`, `KRONOS_VK_CACHE_DIR`,
-`KRONOS_VK_CACHE=0`), horodatages GPU par passe (`KRONOS_TIMING`), barrières regroupées des données
+Cache des programmes sur disque (`<sauvegardes>/janus/vulkan`, `JANUS_VK_CACHE_DIR`,
+`JANUS_VK_CACHE=0`), horodatages GPU par passe (`JANUS_TIMING`), barrières regroupées des données
 par ligne, plans NBG et RBG tracés en une seule passe par image (VRAM versionnée). Images identiques :
 36 jeux, huit jeux de référence, banc matériel NTSC et PAL. Plans GPU : −60 à −70 %, pics de 72 ms
 ramenés à 1,4 ms (Sega Rally). Détail et pistes écartées : `VULKAN.md`, « Bonnes pratiques Vulkan ».
@@ -874,7 +874,7 @@ ramenés à 1,4 ms (Sega Rally). Détail et pistes écartées : `VULKAN.md`, « 
 Carte émulée en haut niveau (choix de Francois : pas de SH-1, la carte n'a pas à être exacte) :
 commandes 90H-AFH et E0H-E2H, décodeurs MPEG-1 (pl_mpeg), écran externe EXBG du VDP2 dans le rendu
 Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauvegardes d'état, option
-`kronos_mpeg_card` (`KRONOS_MPEG_CARTE=1`). Détail et PROVISOIRE : `docs/modernisation/CARTE_MPEG.md`.
+`janus_mpeg_card` (`JANUS_MPEG_CARTE=1`). Détail et PROVISOIRE : `docs/modernisation/CARTE_MPEG.md`.
 - Lunar MPEG-ban, Gungriffon (Japon), Moon Cradle, Vatlva : vidéos jouées.
 - Homebrew `tests/mpeg/lancer.sh` : 66 vérifications conformes (plus 32 relevés) ; oracle = Vulkan
   (démo, intro de Lunar). La mise en route suit la bibliothèque officielle (04H, 01H, SYS_CHKMPEG
@@ -927,21 +927,21 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   programme lisait 150 secteurs trop tôt — cohérent avec l'absence de secteurs et de vidéo sur
   console. `lancer.sh` construit en PAL par défaut (zone des consoles de test) et la référence
   `tests/mpeg/reference/resultats.tsv` est PAL ; émulation : 64 conformes sur 64, mire à l'image
-  900 (compteur 5). Disques prêts à graver : `~/.cache/kronos-mpeg/gravure-banc-pal/mpeg-pal.cue`
-  et, comme témoin Video CD seul, `~/.cache/kronos-mpeg/vcd-pal/vcd-pal.cue` (un .bin vcdimager,
+  900 (compteur 5). Disques prêts à graver : `~/.cache/janus-mpeg/gravure-banc-pal/mpeg-pal.cue`
+  et, comme témoin Video CD seul, `~/.cache/janus-mpeg/vcd-pal/vcd-pal.cue` (un .bin vcdimager,
   cue sans `FLAGS DCP`). Détail : `CARTE_MPEG.md`, « Disques v6 à v8 » ; relevés attendus :
   `tests/mpeg/LISEZMOI.md`.
-- Version de la carte (19 décembre, branche `mpeg-console`) : option `kronos_mpeg_card` = `enabled`
-  (carte NTSC, code SH-1 version 1) ou `mk80310` (PAL, version 2) ; `KRONOS_MPEG_CARTE=1|2`,
-  `KRONOS_MPEG_VERSION=1|2`. Le contrôle du balayage de 94H est toujours actif : la version 1 rejette
+- Version de la carte (19 décembre, branche `mpeg-console`) : option `janus_mpeg_card` = `enabled`
+  (carte NTSC, code SH-1 version 1) ou `mk80310` (PAL, version 2) ; `JANUS_MPEG_CARTE=1|2`,
+  `JANUS_MPEG_VERSION=1|2`. Le contrôle du balayage de 94H est toujours actif : la version 1 rejette
   le PAL, la version 2 le NTSC (relevé console). Avec la MK-80310, les jeux japonais passent leurs
   vidéos MPEG (`MPEG_LOGICIELS.md`).
 - Corrections d'après les relevés sur console PAL du 19 décembre (`MPEG_LOGICIELS.md`, « À corriger
-  dans Kronos ») : réglages du tampon de secteurs différés (tâches 4 et 5, ESEL, WAIT non exécuté,
+  dans Janus ») : réglages du tampon de secteurs différés (tâches 4 et 5, ESEL, WAIT non exécuté,
   48H bit 5), écran externe en palette hors 32 768 couleurs, décodeur strict (VDERR, ADERR, audio
   illégal, ASERR, un paquet par secteur, reprise dès la partition vide, seuil sans P-STD, vidéo par
   mots de 16 bits), bits matériels de l'état vidéo de 90H, A5H en largeur double. Disque témoin
-  « Crocodile Dundee II » : Kronos rend 90H 0344 / 03C1 / 0103 et 91H 2D0B1D, la console 3D0B1D
+  « Crocodile Dundee II » : Janus rend 90H 0344 / 03C1 / 0103 et 91H 2D0B1D, la console 3D0B1D
   (ADERR en plus). Sections KSS `CS2` v3 et `MPEG` v3.
 - PROVISOIRE (19 décembre) : délais de prise des tâches 4 et 5 du bloc CD (50 et 20 µs, non mesurés ;
   `cs2.c`, `CS2_TACHE4_US`) ; critères d'erreur du décodeur vidéo (fautes de syntaxe et zéros au
@@ -949,26 +949,26 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   mot RVB de la carte quand NBG1 n'est pas en 32 768 couleurs ; image en pause pendant la reprise ;
   bit « image affichée » ; taille du tampon STD gardée à 0 sans P-STD ; CR4 et second mot de A5H.
 - À FAIRE : DASEL (EXTEN bit 1) n'est pas émulé : sur console, bandes de la couleur de fond en haut et
-  en bas de l'écran PAL, hors de la zone d'affichage réglée que Kronos rend.
+  en bas de l'écran PAL, hors de la zone d'affichage réglée que Janus rend.
 - Séquence du lecteur officiel relevée sur la ROM de la carte (Hitachi v1.011, Video CD de
   `tests/mpeg`, 17 décembre) : 93H CR2 = 1, 94H (balayage seul, le reste par défaut), relectures
   90H/9BH/9EH à chaque image, et lancement par le bloc CD (30H puis 10H Play Disc) ; ni 9AH/9DH,
   ni 95H, ni 92H, ni A0H-A3H. Détail dans `CARTE_MPEG.md`, « Séquence du lecteur officiel ».
-- Voie du BIOS vérifiée de bout en bout dans Kronos (17 décembre), BIOS multinorm v1.01 et EU v1.01a
+- Voie du BIOS vérifiée de bout en bout dans Janus (17 décembre), BIOS multinorm v1.01 et EU v1.01a
   M6, ROM Hitachi v1.011, `vcd-pal.cue` : E0/E1, E2 pages 0-1 puis 2-3, module qui reconnaît le
   Video CD (type 5), `SYS_GETMPEGROM(4, 64, 0x00204000)`, lecteur de la carte (écran bleu Victor/
   Sega/Hitachi), puis lecture de la piste 2 après un appui sur **C** (94H, 96H, 95H, 9AH ; mires et
   décompte affichés). Le module ne peut pas être appelé au démarrage d'un jeu : c'est un greffon du
   lecteur CD du BIOS (sa fonction 0 appelle 0x0602603C), le banc se limite donc à `SYS_GETMPEGROM`
   (66 conformes). Détail dans `CARTE_MPEG.md`, « Voie du BIOS vérifiée de bout en bout ».
-- Les cinq ROM de cartes disponibles jouent le VCD PAL de la même façon dans Kronos (17 décembre,
+- Les cinq ROM de cartes disponibles jouent le VCD PAL de la même façon dans Janus (17 décembre,
   BIOS EU v1.01a, appui sur C) : Hitachi one-dots v1.009, Hitachi two-dots v1.011, JVC RG-VC20 v3,
   Victor RG-VC2 v2.000 et v2.001 ; chacune émet 9AH ×1, 94H, 95H puis affiche les mires. La v3 a
   sa propre interface. Les v2 étant celles de la MK-80310, l'écart console est en amont (secteurs
   du bloc CD jamais déposés dans la carte), pas dans le lecteur ni dans le disque.
 - Sauvegarde en pleine vidéo : aller-retour identique, 300 images identiques après chargement.
 - Sans carte : 8 jeux de référence identiques (image et son).
-- Lecteur Video CD de la ROM (E2H, `KRONOS_MPEG_ROM`) : joue le VCD de `tests/mpeg/vcd.py` seul
+- Lecteur Video CD de la ROM (E2H, `JANUS_MPEG_ROM`) : joue le VCD de `tests/mpeg/vcd.py` seul
   (Play, compteur, vidéo, Stop à la fin). Il attendait faute d'un rapport périodique du bloc CD
   pendant les recherches : corrigé dans `cs2.c` (rapport et SCDQ toutes les 16,7 ms pendant une
   recherche, comme Mednafen ; section `CS2` version 2). Sans carte : 6 jeux de référence identiques,
@@ -979,7 +979,7 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   Le disque PAL fait main donnait « unrecognized CD-ROM header » sur console : il manquait la
   signature CD-XA001 du PVD, la disposition d'INFO.VCD et la classification des secteurs MPEG ;
   `vcd.py` est corrigé et un disque conforme (vcdimager) attend la gravure.
-- Lecteur Video CD de Kronos (branche `lecteur-vcd`, 7 décembre) : ROM libre servie sans ROM de
+- Lecteur Video CD de Janus (branche `lecteur-vcd`, 7 décembre) : ROM libre servie sans ROM de
   carte (`lecteur-vcd/`) ; le BIOS la lance sur un Video CD (lecture, pause, pistes, arrêt, liste)
   ou un Photo CD (photos une à une, diaporama ; Kodak Photo Sampler et un Portfolio vérifiés) ;
   menus des Video CD 2.0 (PSD : listes de lecture, de choix, de fin, segments, points d'entrée),
@@ -1000,7 +1000,7 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
 ## Code mort (branche `nettoyage-code-mort`, 7 décembre 2026, non fusionnée)
 
 Analyse reproductible `outils/code-mort/analyse.sh` (compilateur, gc-sections, cppcheck,
-clang-tidy) et douze lots de retraits, un commit chacun : environ 18 000 lignes de Kronos et
+clang-tidy) et douze lots de retraits, un commit chacun : environ 18 000 lignes de Janus et
 549 600 lignes de bibliothèques tierces jamais compilées. Images, son, bancs, banc matériel et
 sauvegardes d'état identiques. Détail, ce qui est gardé et pourquoi : `CODE_MORT.md`. À décider par
 Francois : cdbase.c. Suite le même soir, sur décision de Francois : cartouches modem, ancien
@@ -1010,7 +1010,7 @@ moteur de voix du SCSP et includes inutilisés retirés (lots 10 à 12), même n
 
 `tests/campagne.sh` (une commande, sans surveillance) rejoue les parties de `tests/parties/` (voir son
 `LISEZMOI.md`) : enregistreur F9 dans l'interface (appuis image par image, KSS de départ, disque,
-options), rejeu `kronos-run --partie` sans fenêtre, empreintes image/son/état aux images clés,
+options), rejeu `janus-run --partie` sans fenêtre, empreintes image/son/état aux images clés,
 comparaison aux attendus versionnés avec arrêt à la première image clé en écart (garde-fou en
 images), recherche de la première image en écart contre les binaires de référence (reconstruits
 depuis le commit des attendus), planche avant/après, extraits WAV, rapport HTML, code 1 en cas de
@@ -1019,7 +1019,7 @@ régression, `--accepter`. Première série : les 8 jeux de référence en parti
 Virtual Hydlide ; Daytona reste dans la démo, 3D Baseball au menu) et `nights-depart-kss`.
 Vérifié : deux campagnes de suite identiques ; régression provoquée (mémoire de travail modifiée à
 l'image 2500) trouvée à l'image 2500 dans les 8 parties concernées, la partie KSS restée identique.
-Mémoire : 0,97 Go par kronos-run (KRONOS_MEM=2G), 8 parties en parallèle.
+Mémoire : 0,97 Go par janus-run (JANUS_MEM=2G), 8 parties en parallèle.
 
 Akumajou Dracula X (8 décembre 2026, branche `akumajou`) : écran noir après le logo SEGA. Le jeu
 envoie Seek 876DH, Seek pause, puis Play 876DH ; l'indicateur de fin de Seek (`cs2_recherche_pause`)
@@ -1035,11 +1035,11 @@ tant que le drapeau « esclave occupé » (2027C6F4H) est levé ; l'esclave, au 
 drapeau et s'endort sans écrire MINIT. Si le VBLANK-OUT tombe entre SSHON et la fin du démarrage de
 l'esclave (fenêtre d'environ 8000 cycles), le maître attend pour toujours. L'endroit de SSHON dans
 l'image dépend d'une boucle de remplissage du chargeur (C non optimisé, variables dans la pile,
-4 x 128 Ko de VRAM du VDP2) : 16,5 cycles par tour dans Kronos, 18,2 sur le SH7604 de MiSTer simulé
+4 x 128 Ko de VRAM du VDP2) : 16,5 cycles par tour dans Janus, 18,2 sur le SH7604 de MiSTer simulé
 (`outils/temps-sh7604/scu/prog_memset.S`), 18 dans Mednafen. Il manquait l'attente d'une lecture
 mémoire (manuel de programmation SH-1/SH-2, 7.5) : l'instruction qui suit une lecture et lit le
 registre chargé attend un cycle. Ajoutée dans l'interpréteur et le dynarec (`sh2LoadUse`,
-`sh2int_kronos.h`), avec les essais MiSTer `prog_charge.S` : pas d'attente quand l'instruction
+`sh2int_janus.h`), avec les essais MiSTer `prog_charge.S` : pas d'attente quand l'instruction
 suivante est elle-même une lecture mémoire (MiSTer et Mednafen d'accord contre la lettre du manuel),
 une écriture qui prend le registre attend (manuel et MiSTer). Le banc SH-2 compte l'attente dans sa
 référence. Mednafen ne passe ce jeu qu'en cache d'instructions complet (sa base `db.cpp` : « Fixes
@@ -1075,7 +1075,7 @@ le processeur du son est un 68000.
   cœur MiSTer (instruction lue d'avance, drapeau V, LOP sur 12 bits, LPS, BTM, conditions,
   attente pendant un DMA, pas à pas, pause). Banc `tests/scu-dsp` : un modèle de référence
   en C passe par les mêmes états que le DSP de MiSTer simulé (Verilator), cycle par cycle,
-  sur 22,9 millions d'essais ; Kronos n'a aucun écart avec ce modèle (avant : 3,2 millions
+  sur 22,9 millions d'essais ; Janus n'a aucun écart avec ce modèle (avant : 3,2 millions
   sur les seules commandes d'opération) ; boucle de calcul 32 % plus rapide. Sauvegardes de
   la SCU en version 6, les anciennes sont converties. En jeu : 24 jeux, 3 000 images, 23
   empreintes identiques (Sonic R et Quake se servent du DSP, le BIOS aussi au démarrage) ;
@@ -1087,7 +1087,7 @@ le processeur du son est un 68000.
   d'adresse : 822 348 tests conformes sur 822 348, durée comprise (773 454 avant). Corrigés :
   BCD, DIVU, DIVS, durée de MULU et MULS, CHK, TAS, BCHG, BCLR, BSET, LINK A7, Bcc à
   déplacement FFH, 37 durées fixes. Images des huit jeux de référence inchangées ; le son
-  change (durées d'instructions), à faire écouter par Francois. `kronos-run --son` donne
+  change (durées d'instructions), à faire écouter par Francois. `janus-run --son` donne
   l'empreinte du son.
   - Non couvert : erreurs d'adresse (Musashi est compilé sans), interruptions, STOP, trace.
 - **DSP du SCSP** : trois écarts corrigés (bit NOFL lu au bit 15 au lieu du bit 8, programme
@@ -1118,15 +1118,15 @@ parcourt les capacités documentées et compare à la doc Sega, plutôt que des 
 Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écarts dans
 `ECARTS.md`).
 
-- Fait : socle (disque amorçable, bloc de résultats lu par `kronos-run --banc`, rapport,
+- Fait : socle (disque amorçable, bloc de résultats lu par `janus-run --banc`, rapport,
   référence enregistrée par rendu) et tranche 1 du VDP1, 73 vérifications par relecture du
   tampon de tracé. `retro_get_memory_data` expose la mémoire de travail haute.
 - Étendu le soir même aux cas d'usage des jeux : scènes capturées (`rom/scenes.c`) pour les
   fenêtres du VDP2 dans toutes leurs combinaisons, les sprites du VDP1 dans le VDP2 (types,
   priorités, RVB et palette, décalages, calcul de couleur), et valeurs limites du VDP1.
-- Puis aux tickets GitHub de Kronos : règles énoncées dans les tickets et 91 réglages de
+- Puis aux tickets GitHub de Janus : règles énoncées dans les tickets et 91 réglages de
   fenêtres tirés de 432 sauvegardes d'état (`outils/tickets_yss.py`). Référence documentaire :
-  VDP1 et VDP2 corrigés (Kronos Team Fixes v1.0).
+  VDP1 et VDP2 corrigés (Janus Team Fixes v1.0).
 - Les 338 tickets à pièces jointes sont classés dans `tests/materiel/TICKETS.md`.
 - Objectif fixé par Francois : couverture complète du VDP1 et du VDP2. Feuille de route par
   tranches dans `tests/materiel/COUVERTURE.md` ; moyen : un modèle de référence du VDP2 sur
@@ -1135,7 +1135,7 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Résultat après les corrections du fil VDP1/VDP2 (0722fb179, a1ee35c46) : 881 vérifications,
   704 conformes, 177 écarts (écarts confrontés au code du cœur MiSTer le 5 décembre :
   `tests/materiel/MISTER.md`) : plans en 2048 couleurs affichés noirs (45 scènes), couleurs 24 bits
-  décalées (5), zoom et réduction (44 : Kronos échantillonne au centre du point d'écran au lieu de tronquer),
+  décalées (5), zoom et réduction (44 : Janus échantillonne au centre du point d'écran au lieu de tronquer),
   mosaïque (16 : absente sur NBG1 à NBG3, dernière ligne du pavé au lieu de la première),
   défilement par colonne (7 : table décalée d'une entrée), zoom par ligne (8, même cause que le zoom),
   et 2 provisoires (tickets 643 et 908), identiques en OpenGL et en Vulkan. Historique dans `tests/materiel/ECARTS.md`.
@@ -1145,26 +1145,26 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   tampon 16 bits (attendu MiSTer) ; rapport avec SPCCCS = 3 (le bulletin SOA-7 et MiSTer divergent) ;
   point de couleur 0 avec d'autres bits à 1 (manuel muet).
 - 5 décembre (suite) : RBG1, RBG0 en bitmap, écran de couleur de ligne, fond par ligne, gradation
-  (62 scènes) : 958 vérifications, 727 conformes. Nouveaux écarts de Kronos : CRAM mode 0 sans recopie
+  (62 scènes) : 958 vérifications, 727 conformes. Nouveaux écarts de Janus : CRAM mode 0 sans recopie
   dans la moitié haute, pas de calcul étendu sous l'écran de ligne, RBG1 absent avec la mosaïque.
   PROVISOIRE : bord gauche de la gradation (attendu MiSTer). `lancer.sh` passe à 60 000 images.
 - 5 décembre (suite) : modes d'écran (352, 640, 704 points, 240 lignes) et VDP1 en 8 bits haute
   résolution : 981 vérifications, 732 conformes en OpenGL, 737 en Vulkan (les cinq scènes en 240
-  lignes ne sont en écart qu'en OpenGL : lignes 227 à 229). VDP1 en 8 bits : Kronos ne trace ni
+  lignes ne sont en écart qu'en OpenGL : lignes 227 à 229). VDP1 en 8 bits : Janus ne trace ni
   n'affiche le tampon où le manuel le place.
-- 5 décembre (suite) : registres lus (TVSTAT, HCNT, VCNT) : 1001 vérifications, 739 conformes. Kronos :
+- 5 décembre (suite) : registres lus (TVSTAT, HCNT, VCNT) : 1001 vérifications, 739 conformes. Janus :
   HCNT toujours à 0, pas de HBLANK pendant le retour vertical, compteur V différent de MiSTer.
 - 5 décembre (suite) : entrelacés simple et double densité (6 scènes) : 1007 vérifications, 743
-  conformes ; Kronos ne masque pas le bit 0 des coordonnées verticales des fenêtres en double densité.
+  conformes ; Janus ne masque pas le bit 0 des coordonnées verticales des fenêtres en double densité.
 - 5 décembre (suite) : changements en cours d'image (8 scènes, V2-12) : 1015 vérifications, 744 conformes.
-  En OpenGL, Kronos ignore un changement de défilement en cours d'image et rend toute l'image avec la
+  En OpenGL, Janus ignore un changement de défilement en cours d'image et rend toute l'image avec la
   VRAM de fin d'image ; le rendu Vulkan (par bandes) est conforme sur ces trois scènes. Les deux rendus
   ignorent un changement de calcul de couleur en cours d'image.
 - 5 décembre (suite) : VDP1 V1-4 (changement et effacement manuels, VBE, ENDR, LOPR, COPR) : 14
   vérifications conformes. 1029 vérifications, 758 conformes (OpenGL).
 - 5 décembre (suite) : V1-2, tracé quelconque du VDP1 (35 scènes) avec pour attendu le VDP1 du cœur
-  MiSTer simulé par Verilator (`tests/materiel/modele/vdp1_mister`, image Docker `kronos-verilator`) :
-  1064 vérifications, 759 conformes. PROVISOIRE : tous ces attendus. Kronos n'a pas l'anticrénelage
+  MiSTer simulé par Verilator (`tests/materiel/modele/vdp1_mister`, image Docker `janus-verilator`) :
+  1064 vérifications, 759 conformes. PROVISOIRE : tous ces attendus. Janus n'a pas l'anticrénelage
   du VDP1 ni les points écrits deux fois (calculs de couleur redoublés).
 - 5 décembre (après-midi) : règle de Francois « MiSTer, puis Mednafen, puis la doc » appliquée : attendus
   tirés de MiSTer plus provisoires (2 restent), SPCCCS = 3 et fenêtres hors écran selon MiSTer.
@@ -1173,7 +1173,7 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   du manuel sur 463 scènes sur 552 ; 9 scènes de cycles VRAM (V2-10). 1073 vérifications, 762 conformes.
   À traiter : les 83 scènes où MiSTer et le modèle divergent (liste dans ECARTS.md).
 - 5 décembre (nuit) : divergences MiSTer/modèle triées (calcul étendu, colonnes, accès T4 de NBG1, zoom au
-  quart ; coefficients encore ouverts) ; V1-5 commencé : FRT de Kronos environ 6 fois trop rapide, tracés
+  quart ; coefficients encore ouverts) ; V1-5 commencé : FRT de Janus environ 6 fois trop rapide, tracés
   du VDP1 2 à 5 fois plus lents que le VDP1 de MiSTer simulé (provisoire). 1083 vérifications.
 - 5 décembre (soir) : passe PAL (`lancer.sh --pal`, disque en zone E) avec 256 lignes ; VDP2 de MiSTer
   simulé aussi en haute résolution, entrelacé et PAL ; 520 scènes sur 561 identiques au modèle. Après la
@@ -1191,10 +1191,10 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
     suspend ou tue ses blocs dès qu'une entrée de `cacheCode` change (`cacheSet`), appelle
     les mêmes fonctions mémoire, teste la fin de tranche après chaque instruction, relit le
     créneau de retard. Émetteurs x86-64 et ARM64 (`sh2dyn.c`, `sh2dyn_x64.h`,
-    `sh2dyn_a64.h`). Cœur par défaut ; `KRONOS_SH2=interp` pour l'interpréteur.
+    `sh2dyn_a64.h`). Cœur par défaut ; `JANUS_SH2=interp` pour l'interpréteur.
   - Vérifié : banc `tests/sh2` à l'empreinte de référence pour le dynarec dans ses deux
     modes (x86-64 ; ARM64 sous qemu) ; les huit jeux de référence et Burning Rangers
-    identiques à l'interpréteur à chacune des 6000 images (`KRONOS_SH2_TRACE`, `frontend/test/sh2-dynarec.sh`).
+    identiques à l'interpréteur à chacune des 6000 images (`JANUS_SH2_TRACE`, `frontend/test/sh2-dynarec.sh`).
   - Mesuré (x86-64, 6000 images, SH-2+SCU) : 19 à 32 % de temps en moins selon le jeu
     (Virtua Fighter 2 18,8 s → 13,8 s ; Daytona 19,8 s → 13,4 s ; Burning Rangers 24,0 s →
     19,5 s ; tableau dans `SH2_DYNAREC.md`). À refaire machine calme.
@@ -1208,7 +1208,7 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   `ORDONNANCEUR.md`). Décisions de Francois du 4 décembre 2026 : l'ordonnancement peut
   changer s'il est plus efficace ; ordre : quantum, attentes, puis cache.
   - Quantum d'entrelacement maître/esclave/SCU : jusqu'au prochain événement de la ligne,
-    128 cycles au plus (`sh2RunSpan`, `KRONOS_STEP=32` pour l'ancien). Le plafond vient de
+    128 cycles au plus (`sh2RunSpan`, `JANUS_STEP=32` pour l'ancien). Le plafond vient de
     Mass Destruction, qui ne tolère pas 256 cycles d'écart entre les deux SH-2.
   - Le DSP du SCU garde son demi-cycle d'une tranche à l'autre (il en perdait à chaque
     tranche impaire). CHANGE LA CHRONOLOGIE, comme le quantum : les empreintes de référence
@@ -1230,7 +1230,7 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   Mass Destruction (introduction absente) : corrigé le 5 décembre 2026, ce n'était pas le bloc
   CD mais une course entre les deux SH-2 dans la file de commandes du jeu ; le quantum descend à
   16 cycles pendant 1024 cycles après chaque écriture d'un SH-2 en RAM de travail par la zone
-  sans cache (`KRONOS_SIGNAL=0` pour s'en passer, détail dans `ORDONNANCEUR.md`).
+  sans cache (`JANUS_SIGNAL=0` pour s'en passer, détail dans `ORDONNANCEUR.md`).
   Mortal Kombat II (arrêt après le logo Probe avec le cache toujours émulé) : corrigé, une
   instruction rejouée après un bus suspendu relisait le port de données du CD
   (`SH2_BUS_STALLED`, `ORDONNANCEUR.md`).
@@ -1246,7 +1246,7 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   commun, par processeur), toute la partition 0x0, instructions dans le cache (code exécuté
   depuis la ligne en cache), temps d'accès de MiSTer y compris l'attente de DCC.sv sur BIOS et
   RAM basse, accès directs du dynarec avec ces coûts. 44 vérifications du cache dans le banc
-  matériel, toutes conformes. Le cache est toujours émulé (option `kronos_usecache` sans
+  matériel, toutes conformes. Le cache est toujours émulé (option `janus_usecache` sans
   effet, demande de Francois) et le dynarec lit ses instructions par le cache dans son code
   natif. PROVISOIRE : bus A et B sans attente, quelques coûts déduits par proportion (état du
   cache et du bus écrits dans les sauvegardes depuis la branche `savestate`). À FAIRE : le dynarec a perdu une partie de son avance
@@ -1266,13 +1266,13 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   lit VBE qu'au début du retour vertical, n'efface pas du tout (paysage resté, rejeu
   tests/materiel/modele/vdp1_mister/vdp1rejeu.cpp) ;
   carte MPEG (`tests/mpeg`) dans `tests/console.sh` avec sa référence ; DMAC en priorité fixe et
-  tournante, CMIE du BSC, MSTP4. Kronos corrigé : commande sautée du VDP1 à 50 cycles (16 avant),
+  tournante, CMIE du BSC, MSTP4. Janus corrigé : commande sautée du VDP1 à 50 cycles (16 avant),
   DMAC arrêté quand DME = 0 (il
   transférait), priorité tournante unité par unité, interruption CMIE, MSTP4.
 - Banc matériel (7 décembre, fin d'après-midi, Francois : « couvre le 7604 et le SCU ») : `rom/sh7604.c`
   (exceptions 4, 6, 9, 10 et TRAPA avec PC et SR empilés, INTC par VCRWDT et VCRDMA, ICR, DMAC en toutes
   tailles et deux voies, BSC, SLEEP, MSTP1, veille profonde réveillée par la NMI) et attentes du bus A en
-  CS1 (`rom/scu.c`). Kronos corrigé (`sh2core.c`, `sh2int.c`) : écriture des registres du BSC sans la clé
+  CS1 (`rom/scu.c`). Janus corrigé (`sh2core.c`, `sh2int.c`) : écriture des registres du BSC sans la clé
   A55AH ignorée, compteur de rafraîchissement RTCNT et CMF, SBYCR relu, MSTP1 (FRT remis à zéro et
   arrêté), sortie de veille profonde par la NMI (FRT et DMAC remis à zéro), AE du DMAC sur adresse non
   alignée. Exceptions d'erreur d'adresse faites le 7 décembre (branche `ecarts-restants`, voir plus bas,
@@ -1283,13 +1283,13 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
 - Banc matériel (7 décembre, après-midi, demande de Francois : INTBACK en plusieurs paquets, bruit et
   vitesses d'enveloppe du SCSP) : INTBACK des périphériques lu paquet par paquet (deux adaptateurs de six
   manettes 3D : 86 octets en 3 paquets, SR PDL et NPE, suite par bit 7 d'IREG0 inversé, arrêt) ; le SMPC
-  de Kronos ne signalait jamais de données restantes (NPE), recopiait mal la suite et n'acceptait que le
+  de Janus ne signalait jamais de données restantes (NPE), recopiait mal la suite et n'acceptait que le
   bit 7 à 1 : corrigé d'après le manuel et Mednafen (`smpc.c`, flux des deux ports mis bout à bout).
-  `kronos-run --manettes` pose jusqu'à 12 ports (adaptateurs). SCSP : les 124 vitesses d'enveloppe
+  `janus-run --manettes` pose jusqu'à 12 ports (adaptateurs). SCSP : les 124 vitesses d'enveloppe
   (AR, D1R, D2R, RR de 1 à 1FH) et le bruit (SSCTL 1) contre le modèle de Mednafen, conformes. NTSC 1792
   conformes sur 1817, PAL 1801 sur 1826 (mêmes 25 écarts qu'avant). PROVISOIRE : après un INTBACK d'état
   avec PEN interrompu par le retour vertical, une suite tardive est encore acceptée (Sega Rally répond une
-  image plus tard et attend les données des périphériques ; l'ancien Kronos les lui donnait par accident,
+  image plus tard et attend les données des périphériques ; l'ancien Janus les lui donnait par accident,
   sans quoi il reste sur un écran gris). Jeux de référence identiques sauf Guardian Heroes (même scène, une
   ligne de texte décalée de quelques images), empreinte réenregistrée.
 - Banc matériel (7 décembre, matin) : minuteries du SCSP attendues en fenêtre (chargement de TIM au premier
@@ -1312,7 +1312,7 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   71 conformes sur 72. Images des jeux de référence identiques avec et sans ces corrections.
   PROVISOIRE : registre de bruit et compteurs du MIDI hors des sauvegardes d'état.
 - Banc matériel : scènes `T IT SCU` corrigées (le gestionnaire récrit IMS, remis à BFFFH à chaque prise) ;
-  Kronos applique le défilement écrit dans l'interruption HBLANK-IN une ligne trop tôt (relevé des
+  Janus applique le défilement écrit dans l'interruption HBLANK-IN une ligne trop tôt (relevé des
   registres un pas après l'interruption) : PROVISOIRE. NTSC 1514 conformes sur 1597, PAL 1511 sur 1606 ;
   deux passes de suite identiques.
 - Banc matériel, couverture (6 décembre au soir, demande de Francois : « un banc à 100 % ») : SH-2
@@ -1320,7 +1320,7 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   version de la SCU, bit ID du cache, sortie des tranches du SCSP relue par le DSP (TL, enveloppe,
   hauteur, boucles, LFO, FM, SBCTL, SSCTL, PCM 8 bits) et MIDI, décalage de couleur en CRAM modes 1 et 2,
   fonctions spéciales des bitmaps. NTSC 1500 conformes sur 1595, PAL 1496 sur 1604. Nouveaux écarts de
-  Kronos, dans `scsp.c` (SBCTL et SSCTL ignorés, ALFO trop profond, PLFO trop faible, MDL 1 à 4 actif,
+  Janus, dans `scsp.c` (SBCTL et SSCTL ignorés, ALFO trop profond, PLFO trop faible, MDL 1 à 4 actif,
   attaque lente trop rapide, sortie MIDI jamais vidée) : voir `tests/materiel/ECARTS.md`.
 - CD (6 décembre, demande de Francois) : temps de recherche du bloc CD selon le modèle de Mednafen
   (`cs2_duree_recherche_us` dans `cs2.c`, pour Seek Disc par adresse et le départ de Play Disc ;
@@ -1331,13 +1331,13 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
   3D Baseball E9D10A27A29AE0C7, les cinq autres identiques à `modernisation`. Banc matériel sur la
   fusion : NTSC 1433 conformes sur 1522, PAL 1433 sur 1531.
 - SMPC (6 décembre, demande de Francois) : SR après INTBACK reporte les modes des ports P2MD et P1MD
-  d'IREG1 (Kronos les prenait d'IREG0, et pas du tout pour un INTBACK des périphériques seuls) ;
+  d'IREG1 (Janus les prenait d'IREG0, et pas du tout pour un INTBACK des périphériques seuls) ;
   vérifié par le banc matériel (`MANETTES 0 OCTET SR`).
 - Reprise de `modernisation` (909c35ab9, 5 décembre au soir) : banc en Vulkan seul (OpenGL
   abandonné), références NTSC (1131 vérifications, 818 conformes) et PAL (1140, 824) ; banc des
   caches du SH7604 conforme. `lancer.sh --tout` fait les deux passes en parallèle (2 min 30) et
   les scènes sont comparées en parallèle. PROVISOIRE : onze scènes de réduction de NBG0/NBG1
-  rendues différemment d'un lancement à l'autre par Kronos (marquées `~` dans les références,
+  rendues différemment d'un lancement à l'autre par Janus (marquées `~` dans les références,
   statut seul comparé) ; réglé depuis, voir « Réductions des NBG : déterminisme » ci-dessous.
 
 - **Réductions des NBG : déterminisme** (6 décembre 2026, branche `filtres-reductions`).
@@ -1355,17 +1355,17 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
     fil : déterministe par construction. Aucun nouvel état émulé (rien à ajouter aux KSS).
   - Preuve : tranche « plans » du banc (`BANC_TRANCHES=4`, 615 scènes) jouée 5 fois avec le cœur de
     la branche, une prise du verrou par passe : les 615 captures identiques octet pour octet entre les
-    5 passes. Le cœur 7cc2e4720 avec `KRONOS_VDP2_NBG=cpu` (ancien tracé), 2 passes : 6 scènes de
+    5 passes. Le cœur 7cc2e4720 avec `JANUS_VDP2_NBG=cpu` (ancien tracé), 2 passes : 6 scènes de
     réduction diffèrent (`Z N0 016C X200 Y200 E/F`, `Z N0 016C X2AB Y7FF E/F`, `Z N1 016C X400 Y400 F`,
     `Z N1 256C X200 Y200 E`), toutes de la liste des onze ; aucune autre. Planche :
     `~/workspace/kronos-claude-filtres-captures/reductions-determinisme-avant-apres.png`.
-  - Sources : réduction à la moitié (8 scènes `X200`) : Kronos = modèle du manuel = VDP2 de MiSTer
+  - Sources : réduction à la moitié (8 scènes `X200`) : Janus = modèle du manuel = VDP2 de MiSTer
     simulé (`vdp2sim`, 0 point d'écart) ; Mednafen fait le même calcul (`T_DrawNBG` : `xc >> 8`,
-    `xc += xcinc`). Réduction au quart (8 scènes `X400`, `X2AB`) : Kronos = manuel = Mednafen ; MiSTer
+    `xc += xcinc`). Réduction au quart (8 scènes `X400`, `X2AB`) : Janus = manuel = Mednafen ; MiSTer
     diverge, la 3e cellule de chaque groupe de 8 points prend la palette et le retournement de la 2e
     (et sur NBG1 la 4e cellule n'est pas affichée). Règle retrouvée au point près sur les 8 scènes ;
     dans le code de MiSTer elle vient d'un indice de place partagé avec la réduction à la moitié en
-    256 couleurs, ce qui ressemble à une erreur du cœur. Kronos a été aligné sur MiSTer (d9e029de9),
+    256 couleurs, ce qui ressemble à une erreur du cœur. Janus a été aligné sur MiSTer (d9e029de9),
     puis ramené au manuel et à Mednafen (règle de Francois du 6 décembre 2026, 19 h 33 UTC : le manuel corrigé prime ; quand il est clair, MiSTer seul ne l'emporte pas) : écart MiSTer non suivi,
     les 8 scènes restent en écart dans les références (`tests/materiel/MISTER.md`). Planche :
     `~/workspace/kronos-claude-filtres-captures/reduction-quart-kronos-mister.png`.
@@ -1400,12 +1400,12 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
 - Campagne des 36 jeux (`frontend/test/jeux-vdp2.txt`, 6000 images) : les 36 vont au bout, 1499 s
   au total contre 2094 s avec les binaires de jeux-final (même machine, six jeux à la fois). Un jeu
   prend de 26 à 59 s. `jeux.sh` lance au plus six jeux (borné par la mémoire disponible, 3 Go par
-  jeu ; un kronos-run prend 1,2 Go, stable), arrête un jeu au bout de 5 min (« DÉLAI DÉPASSÉ »),
+  jeu ; un janus-run prend 1,2 Go, stable), arrête un jeu au bout de 5 min (« DÉLAI DÉPASSÉ »),
   relève la durée de chaque jeu, et ne prend le verrou commun que par lot.
 - Athlete Kings (Europe) : écran noir à partir de l'image 600, déjà avant ces correctifs (binaires
   de `modernisation` et d'avant la branche). Le SH-2 attend « OK » (4F4BH en 3C2AH de la mémoire du
   son) du pilote son chargé à l'image 622 ; le 68000 se perd une quarantaine d'images après SNDON.
-  Le jeu marche avec l'ancien fil son (KRONOS_SCSP_THREAD=1), pas en mode synchrone ni en horizons :
+  Le jeu marche avec l'ancien fil son (JANUS_SCSP_THREAD=1), pas en mode synchrone ni en horizons :
   défaut du 68000 entrelacé avec les SH-2, À FAIRE (trace du 68000 comparée entre les deux modes).
 - Fins de ligne : deux commits (CD, SMPC) avaient converti des fichiers CRLF en LF ; rétablis.
 
@@ -1457,11 +1457,11 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   de sauvegarde passent par `T123SaveAtomic` (fichier `.tmp` puis renommage) : un arrêt brutal
   ne laisse jamais un fichier à moitié écrit. Avant, avec le vrai BIOS, rien n'était écrit avant
   l'arrêt du jeu : un plantage perdait toute la session.
-- **Cartouche partagée** : option `kronos_addon_cartridge_shared` (défaut `disabled` pour
-  RetroArch) ; activée, la cartouche de sauvegarde est `kronos/saturn/shared-ext<taille>.ram`,
+- **Cartouche partagée** : option `janus_addon_cartridge_shared` (défaut `disabled` pour
+  RetroArch) ; activée, la cartouche de sauvegarde est `janus/saturn/shared-ext<taille>.ram`,
   commune à tous les jeux comme une vraie cartouche, au lieu de `<jeu>-ext<taille>.ram`.
 - **Interface** : Réglages > « BIOS et cœur… » : choix de la cartouche (clé `cartridge` de
-  `kronos.ini`, défaut `none` : inchangé, les parties enregistrées restent rejouables), case
+  `janus.ini`, défaut `none` : inchangé, les parties enregistrées restent rejouables), case
   « une seule cartouche pour tous les jeux » (clé `shared_cartridge`, défaut 1), bouton « Réinitialiser
   avec cette cartouche » quand le jeu tourne avec une autre (relance du jeu jusqu'au 9 décembre), chemin des sauvegardes et bouton
   « Ouvrir le dossier des sauvegardes ». La base du cœur (`utils/src/db.c`) branche toujours d'office
@@ -1478,7 +1478,7 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
   refait la carte mémoire. En deux temps parce que les noms de fichiers changent avec l'option partagée.
   Saturn seulement (rien en ST-V). Une extension RAM repart à zéro au reset, comme la RAM de travail.
 - Interface : Réinitialiser pose d'abord les options de cartouche des réglages.
-- `kronos-run` : `--reset-option clé=valeur` (posée juste avant `--reset-at`) et `--save-dir`.
+- `janus-run` : `--reset-option clé=valeur` (posée juste avant `--reset-at`) et `--save-dir`.
   Vérifié sur 3D Baseball : sans cartouche puis reset avec 512 Ko, le fichier `-ext512K.ram` est lu
   (marqueur conservé) et l'état sauvé après le reset contient une cartouche 512 Ko ; reset vers la
   cartouche partagée : `shared-ext512K.ram` créé, celle du jeu intacte ; fichier remplacé pendant le
@@ -1502,7 +1502,7 @@ et des écarts restants : `tests/materiel/ECARTS.md`, section « Corrections de 
 
 Écran de sélection de World Heroes Perfect (Japon) sans aucun personnage. Le jeu règle une seule fois,
 au démarrage, un DMA de niveau 0 (RAM haute 06004178H vers la VRAM du VDP1, 11000H octets, départ à
-VBLANK-IN, D0EN = 100H) qui recopie sa liste de commandes VDP1 à chaque image. Kronos remettait DxEN
+VBLANK-IN, D0EN = 100H) qui recopie sa liste de commandes VDP1 à chaque image. Janus remettait DxEN
 à 0 après le premier départ (`ScuChekIntrruptDMA`, `scu.c`) : la liste restait celle du démarrage
 (découpes et coordonnée locale, puis des zéros). Le manuel est clair (ST-097 2.4 : « After DMA has
 ended, DMA is activated each time the start factor ... occurs ») et la SCU de MiSTer (`DEN[i].EN`
@@ -1517,7 +1517,7 @@ Vu en passant, non corrigé : `Vdp1DrawCommands` s'arrête à 2048 commandes par
 
 Film de l'intro de YU-NO (Japon) déchiré : une bande de l'image suivante en haut. Émulation, pas
 Vulkan. Le film est un sprite VDP1 320 x 224 (texture 16 bits en 2D5C0H) précédé d'un fond plein
-écran (sprite 8 x 1 agrandi) ; le SH-2 réécrit la texture pendant le tracé. Kronos ne retirait que
+écran (sprite 8 x 1 agrandi) ; le SH-2 réécrit la texture pendant le tracé. Janus ne retirait que
 1 à 4 cycles au VDP1 par écriture : le sprite du film partait vers la ligne 60, texture déjà en
 partie réécrite. Manuel VDP1 corrigé (2.2) : le contrôleur système passe avant le tracé, qui attend ;
 MiSTer : DRAW_WAIT tant que CPU_VRAM_BUSY ; Mednafen applique YU-NO dans sa liste
@@ -1540,26 +1540,26 @@ rapport `tests/issues/RAPPORT.md`).
 
 - **Jissen Mahjong** (cassé par 163a62727, INTBACK en plusieurs paquets). Le jeu lance l'INTBACK (état
   puis manettes) juste après V-BLANK-OUT et écrit la suite dès l'interruption d'état. Son interruption du
-  SMPC lit les manettes si SR bit 7 = 1. Kronos faisait la collecte en 60 cycles du SMPC : l'interruption
+  SMPC lit les manettes si SR bit 7 = 1. Janus faisait la collecte en 60 cycles du SMPC : l'interruption
   d'état, servie après la suite, voyait déjà SR = C0H et prenait les données ; l'interruption des
   manettes les relisait, l'analyse ne trouvait plus de port à traiter et bouclait, interruptions masquées.
-  L'ancien Kronos s'en sortait par accident (l'arrêt remettait SR à 0 ; MiSTer et Mednafen laissent SR
+  L'ancien Janus s'en sortait par accident (l'arrêt remettait SR à 0 ; MiSTer et Mednafen laissent SR
   tel quel, 163a62727 avait raison sur ce point). Référence : le SMPC du cœur MiSTer simulé avec son
   programme, piloté comme le jeu (`tests/materiel/modele/smpc_mister/jeu.sh`, nouveau) : interruption
   d'état à la ligne 4, interruption des manettes à la ligne 10 (environ 1500 cycles du SMPC après la
   suite) ; SF retombe une dizaine de lignes après l'arrêt ; commandes simples 126 à 132 cycles. Correctif
   (`smpc.c`) : collecte de 1500 cycles du SMPC après une suite ; une collecte commencée n'est plus
   abandonnée au V-BLANK-IN (MiSTer : INTBACK des périphériques aux lignes 218 à 222, interruption 5 à 6
-  lignes plus tard, dans le retour vertical). `KRONOS_SMPC_LOG=1` trace commandes, écritures et
+  lignes plus tard, dans le retour vertical). `JANUS_SMPC_LOG=1` trace commandes, écritures et
   interruptions du SMPC. Partie `tests/parties/jissen-mahjong-demarrage`.
   Optimisation du temps de collecte (IREG1 bit 1 = 0), retirée un temps puis remise (branche
   `sgl-noirs`) : MiSTer, après une première collecte, finit la suivante 18 lignes avant V-BLANK-IN, même
   lancée pendant le retour vertical ou suivie aussitôt d'un arrêt (schéma de Rayman) ; Mednafen pareil.
   Rayman n'était pas cassé : il lit OREG à la ligne 1, juste après avoir lancé l'INTBACK, donc les
   données de l'image précédente, avec et sans optimisation (mêmes valeurs aux mêmes images, traces
-  `KRONOS_SMPC_LOG=2`) ; le menu « CHOOSE A GAME » arrive simplement une vingtaine d'images plus tard
+  `JANUS_SMPC_LOG=2`) ; le menu « CHOOSE A GAME » arrive simplement une vingtaine d'images plus tard
   (image 240 au lieu de 221, où s'arrêtait la partie). Partie `rayman-start` prolongée à 260 images.
-  `KRONOS_SMPC_LOG=2` trace aussi les lectures. Banc : `INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`
+  `JANUS_SMPC_LOG=2` trace aussi les lectures. Banc : `INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`
   conformes.
 - **Hyper 3D Pinball** (cassé par cd40a416b, rapport périodique pendant une recherche) : redémarre déjà
   à 5d89457e6 (vidéos, titre, menu, chargement d'une table) ; sans le rapport périodique pendant la
@@ -1569,12 +1569,12 @@ rapport `tests/issues/RAPPORT.md`).
 - **Greatest Nine '97** (fusion 3e2d12d88) : NON RÉSOLU. Le jeu se fige dans sa fonction d'envoi d'une
   commande au SMPC (060050CCH) : si SF vaut 1, elle tombe dans `bt .` (060050E4H, 89FEH), boucle sans
   relecture (attente compilée sans `volatile`). Le jeu démarre sur console : SF y vaut toujours 0 à cet
-  endroit ; c'est la chronologie de Kronos qui est fausse, pas le jeu. Elle est appelée (SNDOFF) juste après
+  endroit ; c'est la chronologie de Janus qui est fausse, pas le jeu. Elle est appelée (SNDOFF) juste après
   que le gestionnaire de V-BLANK-OUT a écrit RESENAB puis SSHON (il attend SF = 0 entre les deux, pas
   après) : le programme principal lit SF 390 cycles après l'écriture de SSHON, alors que le SMPC du cœur
   MiSTer met 126 à 132 cycles du SMPC (31 à 33 µs, environ 900 cycles du SH-2) à baisser SF (le reset
   de l'esclave est relâché au cycle 108). Sur la console, ces deux événements ne doivent donc pas se
-  suivre ainsi ; dans Kronos ils se suivent parce que le programme principal reprend la main au même
+  suivre ainsi ; dans Janus ils se suivent parce que le programme principal reprend la main au même
   moment. À 5d89457e6, une décompression vers la VRAM du VDP2, interruptions masquées, commencée juste
   après V-BLANK-OUT, dure 3,24 images et finit à la ligne 64 : V-BLANK-IN et V-BLANK-OUT sont alors en
   attente ensemble (avec la collecte optimisée essayée puis retirée, il se figeait plus tôt, image 801,
@@ -1583,9 +1583,9 @@ rapport `tests/issues/RAPPORT.md`).
   VDP2 en cache traversant), la synchronisation du programme principal sur V-BLANK-OUT ; Mednafen
   instrumenté pour comparer l'ordre SSHON / SNDOFF.
 
-## Vérification en commun et quota de kronos-verrou (8-9 décembre 2026, branche `verif-commune`)
+## Vérification en commun et quota de janus-verrou (8-9 décembre 2026, branche `verif-commune`)
 
-- Quota par projet dans `kronos-verrou` (4 places pour tous les fils de Kronos, 2 par autre projet),
+- Quota par projet dans `janus-verrou` (4 places pour tous les fils de Janus, 2 par autre projet),
   installé dans `~/.local/bin` le 8 décembre au soir ; rapport du banc matériel limité à 2 processus
   dans le verrou (il prenait tous les cœurs).
 - Résultats gardés par empreinte des binaires (campagne et banc matériel), binaires canoniques par
@@ -1600,7 +1600,7 @@ rapport `tests/issues/RAPPORT.md`).
 Issues #1445, #1222, #1241. Le maître partait à l'adresse 0 juste après un chargement (dernières commandes
 10H, 63H, 06H). Independence Day boucle sur Get Sector Number (51H) puis Get Then Delete Sector Data (63H)
 avec le nombre rendu par 51H, 0 tant que le secteur n'est pas arrivé, et relance tant que la réponse
-est WAIT. Kronos rendait REJECT (avec EHST) pour une partition vide et, le secteur arrivé entre les deux
+est WAIT. Janus rendait REJECT (avec EHST) pour une partition vide et, le secteur arrivé entre les deux
 commandes, acceptait 63H avec 0 secteur (DRDY, transfert vide) : le jeu lisait des données absentes.
 Correctif (`cs2.c`, `Cs2PlageSecteurs`, pour 61H, 62H, 63H) : plage résolue comme Mednafen (FFFFH pour le
 dernier secteur et pour « jusqu'au dernier », indépendamment) ; nombre nul, partition vide ou plage qui
@@ -1611,15 +1611,15 @@ Partie `tests/parties/independence-day-demarrage`.
 
 Garde-fou : un jeu qui exécute des données produisait des millions de messages (journal de 12,8 Go).
 `error.c` compte les opcodes invalides (`yab_opcodes_invalides`) et n'écrit le message que pour les 8
-premiers puis aux puissances de 2 ; `KRONOS_ARRET_OPCODE=N` fait demander l'arrêt par le cœur
-(RETRO_ENVIRONMENT_SHUTDOWN) au-delà de N ; `kronos-run` le pose à 64 par défaut et s'arrête avec le code
+premiers puis aux puissances de 2 ; `JANUS_ARRET_OPCODE=N` fait demander l'arrêt par le cœur
+(RETRO_ENVIRONMENT_SHUTDOWN) au-delà de N ; `janus-run` le pose à 64 par défaut et s'arrête avec le code
 5 (« le cœur a demandé l'arrêt à l'image ... »).
 
 ## Interruption prise à l'instruction suivante : gel du portage de Wipeout (branche `wipeout-gel-dma`, 9 décembre 2026)
 
 Le portage Saturn de Wipeout (libyaul) se figeait vers l'écran titre (image 751) : `_vdp1_sync_put`
 attendait `VDP1_FLAG_LIST_XFERRED` sans fin. Le DMA SCU niveau 0 de la liste VDP1 (96 octets vers
-la VRAM du VDP1) finissait bien et son interruption était prise ; mais Kronos, en mode quantum (par
+la VRAM du VDP1) finissait bien et son interruption était prise ; mais Janus, en mode quantum (par
 défaut), ne prenait une interruption présente qu'au début de la tranche suivante du SH-2 : ici une
 centaine de cycles après la fin du DMA, alors que le maître était déjà dans
 `vdp1_sync_interval_set`, au milieu d'une lecture-écriture non protégée du mot de `_state.vdp1`
@@ -1658,7 +1658,7 @@ ne se figeait pas.
   l'émulateur), et toute commande lue coûte au moins 16 cycles, sa lecture (Mednafen,
   `VDP1_EAT_CLOCKS(16)` ; l'ancien tracé ne comptait rien pour les lignes et polylignes). Une liste qui
   boucle tourne donc jusqu'au tracé suivant (PTMR = 1, ou changement de tampon avec PTMR = 2). Inchangé :
-  la détection de Kronos d'un saut vers l'adresse 0 ou d'une table sautée qui saute sur elle-même
+  la détection de Janus d'un saut vers l'adresse 0 ou d'une table sautée qui saute sur elle-même
   (`CmdListInLoop`), qui ne fait que reporter la suite à la ligne suivante.
 - Banc matériel, section « VDP1 CHANGEMENT ET ARRET » : 12 vérifications (liste de 3000 commandes : CEF,
   carré final et carré 2999 tracés ; boucle sur une commande de tracé : CEF à 0, suite jamais atteinte,
@@ -1668,11 +1668,11 @@ ne se figeait pas.
 ## Durées du multiplieur et du diviseur du SH-2 (9 décembre 2026, branche `sh2-durees-mul`)
 
 - Demande venue du portage Wipeout : micro-mesures à ~960 cycles par `fix16_mul` et ~1000 par
-  `fix16_div` dans Kronos. Ce n'était pas Kronos : la boucle mesurée (`banc_micro_mesures`,
+  `fix16_div` dans Janus. Ce n'était pas Janus : la boucle mesurée (`banc_micro_mesures`,
   WipeoutSaturn 9e4e927) écrit `fix16_mul(FIX16(i), FIX16(3))` ; `FIX16()` de libyaul est une macro
   en flottant, réservée aux constantes, et avec `i` variable chaque tour appelle `__floatsisf`,
   `__mulsf3`, `__addsf3` et `__fixsfsi` (désassemblage du binaire). Signalé au portage.
-- Vérifié quand même dans Kronos : banc matériel, section « SH7604 DUREES MULT DIVU »
+- Vérifié quand même dans Janus : banc matériel, section « SH7604 DUREES MULT DIVU »
   (`tests/materiel/rom/sh2_durees.c`, suites dans `sh2_durees.inc`, 19 vérifications, cache allumé,
   au FRT), attendus du SH7604 de MiSTer simulé sur les mêmes suites (`outils/temps-sh7604/lancer.sh`
   avec `PROG=prog_durees.S RESUME=resume_durees.py`). `tests/materiel/durees.sh` joue la section dans
@@ -1696,7 +1696,7 @@ ne se figeait pas.
   manuel pour 16 DMULS.L, MUL.L, DMULU.L, MAC.L, MAC.W.
 - Après : `fix16_mul` 10 cycles (MiSTer 12), `fix16_div` 47 (47), 16 DMULS.L 77 (79), DIVU puis
   lecture 42 (43). Écarts restants (`tests/materiel/ECARTS.md`) : le recouvrement des étages MA et IF
-  n'est pas compté (Kronos en est à 1 à 2 cycles de moins par multiplication suivie de STS), MAC.W
+  n'est pas compté (Janus en est à 1 à 2 cycles de moins par multiplication suivie de STS), MAC.W
   enchaînés 4,1 cycles contre 3,2 (coût des lectures du MAC.W, d'avant), lectures du diviseur 2 cycles
   contre 2,5. À FAIRE : le cycle ajouté aux lectures vaut pour tous les modules internes (manuel
   7.11.2), seul le diviseur l'a.
@@ -1718,7 +1718,7 @@ la réinitialisation logicielle (04H, CR1 = 0401H) est bien traitée (les bits d
 que Mednafen lève après SWReset sont déjà levés dans HIRQ). Neuf des dix jeux suivent le même schéma
 (bibliothèque SGL) : une centaine d'images après 04H, SSHOFF puis SSHON (l'esclave redémarre sur son
 attente de SINIT), puis trois SINIT envoyés en 1500 cycles ; le troisième trouve encore ICF levé dans le
-FTCSR de l'esclave (`KRONOS_SINIT_LOG=1`, nouveau : chaque MINIT/SINIT avec l'image, la ligne, le PC et
+FTCSR de l'esclave (`JANUS_SINIT_LOG=1`, nouveau : chaque MINIT/SINIT avec l'image, la ligne, le PC et
 le FTCSR de la cible). Bedlam (prototype) n'a pas ce schéma.
 Device Reign, suivi pas à pas : le premier `slSynch` (image 765) aboutit ; au suivant (766) le travail de
 l'esclave passe par la branche qui ne lève pas le drapeau de fin d'image (GBR + A8H = 060FFCA8H, lu par le
@@ -1726,7 +1726,7 @@ gestionnaire de V-BLANK-IN en 0606A994H ; la branche dépend du bit 20H de GBR +
 pour toujours dans `slSynch` (0605E86EH), écran noir. À poursuivre : qui pose le bit 20H de 060FFCA9H et
 quand, comparé à l'ordre attendu des SINIT ; l'arbitrage du bus entre les deux SH-2 (écart connu de
 `sh2core.c` : MiSTer laisse le bus à l'esclave qui enchaîne des accès) est un suspect.
-Suite (9 décembre, soir, `KRONOS_WATCH`, `KRONOS_PC_GUET` étendu à l'esclave et à R0-R3) : à l'image 765
+Suite (9 décembre, soir, `JANUS_WATCH`, `JANUS_PC_GUET` étendu à l'esclave et à R0-R3) : à l'image 765
 le maître met dans la file de travaux de l'esclave (début 060F05A0H, lu par l'esclave en 260F05A0H)
 le travail 8 (initialisation, ligne 188, SINIT n° 1), puis `slSynch` y ajoute 30H, 4 (liaison des listes
 VDP1, 0606B114H) et 2CH (SINIT n° 3, environ 1260 cycles plus tard). L'esclave n'exécute le travail 8
@@ -1745,27 +1745,27 @@ l'esclave (aucune boucle d'attente entre SINIT n° 2 et `slSynch`). À l'image 7
 table (08090A0BH -> travail 8) : il refait la table et efface encore la file, à chaque image. Ce qui
 départage la console reste à trouver. Les adresses viennent de la table de configuration de SGL compilée
 dans le jeu (0606D04CH à 0606D05CH : 060E1560H, 060E1D60H, 060E9DA0H, table 060F01A0H, file 060F05A0H) :
-la table de 3 x 400H recouvre la file par construction, sur console aussi. Avec les durées de Kronos
+la table de 3 x 400H recouvre la file par construction, sur console aussi. Avec les durées de Janus
 (proches de MiSTer pour les écritures de l'esclave), l'esclave ne peut pas finir le travail 8 avant que
 le maître écrive les travaux de `slSynch` (1640 cycles) ; il faudrait que le maître soit plus lent de
 plusieurs milliers de cycles entre l'initialisation et le premier `slSynch` (400 instructions, une
 interruption, l'attente de TVSTAT bit 1 en 0605E822H passée du premier coup ; ODD vaut toujours 1 hors
 entrelacement, manuel VDP2). Banc à deux SH7604 de MiSTer (`outils/temps-sh7604/scu/prog_sgl.S`,
 `PROG=prog_sgl.S RESUME=resume_sgl.py lancer_2sh.sh`) : l'effacement de 512 octets de l'esclave prend 775
-cycles (Kronos : 787), la table 25590 cycles. Les durées de l'esclave sont donc justes ; reste à mesurer
+cycles (Janus : 787), la table 25590 cycles. Les durées de l'esclave sont donc justes ; reste à mesurer
 le maître sur cette fenêtre, ou un écart ailleurs (contenu de la file à l'image 766). Essai (non gardé) :
 écritures de l'esclave gratuites, mode exact : l'esclave reste derrière (le travail 8 commence 220 cycles
 après le SINIT n° 1, ses quatre effacements demandent encore 1625 cycles d'instructions, la table commence
 2070 cycles après ; le maître écrit les travaux de `slSynch` 2020 cycles après le SINIT n° 1). Même avec
 un esclave infiniment rapide en écriture, la file est écrasée : il faudrait un maître plus lent d'au
 moins 2000 cycles (sur 490 instructions) pour que la console s'en sorte.
-Reprise sur le banc à deux SH7604 de MiSTer (nouveau : `KRONOS_DUMP_PC` relève RAM et registres au
+Reprise sur le banc à deux SH7604 de MiSTer (nouveau : `JANUS_DUMP_PC` relève RAM et registres au
 passage du maître sur une adresse ; `outils/temps-sh7604/scu/lancer_jeu.sh` rejoue ce relevé sur les
 SH7604 et la SCU de MiSTer, avec MINIT/SINIT comme DCC.sv) : depuis l'état de l'image 765 (0606AECCH),
-MiSTer fait exactement comme Kronos (travaux de `slSynch` écrits au cycle 5159, table de l'esclave sur la
+MiSTer fait exactement comme Janus (travaux de `slSynch` écrits au cycle 5159, table de l'esclave sur la
 file à partir de 7800, pointeur de l'esclave a8, ac, b0, b4, drapeau levé par chance au cycle 41814) ;
 depuis l'image 766 (0605E8A4H), MiSTer refait le travail 8 sur l'entrée périmée et ne lève plus le
-drapeau, comme Kronos. À partir du même état, Kronos et MiSTer s'accordent : l'écart avec la console est
+drapeau, comme Janus. À partir du même état, Janus et MiSTer s'accordent : l'écart avec la console est
 donc antérieur (état de la RAM ou des registres déjà différent avant l'image 765 : par exemple ce qui
 place la file et la table au même endroit, ou le chemin qui relance l'esclave après la remise à zéro du
 bloc CD).
@@ -1773,14 +1773,14 @@ bloc CD).
 Comparaison avec Mednafen (9 décembre, fin d'après-midi ; Mednafen compilé en version de développement,
 `outils/mednafen-ak/construire.sh --dev`, avec un relevé de la RAM haute et des registres au n-ième
 MINIT/SINIT, retouche locale non gardée) : Mednafen démarre Device Reign (logos MEDIAWORKS, CRI, intro).
-Au premier SINIT, la RAM haute et les registres des deux SH-2 sont identiques dans Kronos et dans Mednafen
+Au premier SINIT, la RAM haute et les registres des deux SH-2 sont identiques dans Janus et dans Mednafen
 (12 octets de copie de l'état du CD près) : l'écart n'est donc pas dans l'état, mais dans l'instant. Chez
 Mednafen ce SINIT tombe à la ligne 224 de l'image du SSHON, juste avant V-BLANK-IN : le gestionnaire de
 V-BLANK-IN du maître retarde les travaux de `slSynch` et l'esclave écrit la première rangée du plan 2
-de sa table avant eux (file intacte). Chez Kronos il tombait à la ligne 188 trois images plus tard, sans
+de sa table avant eux (file intacte). Chez Janus il tombait à la ligne 188 trois images plus tard, sans
 interruption entre les deux. Entre SSHON et ce SINIT, le maître efface la VRAM du VDP2 par le DMAC du
 SH-2 : 262 144 mots, source fixe en RAM haute (CHCR 4601H), et attend TE. Durée sur le SH7604 de MiSTer
-simulé (`prog_dma.S`, essai 58, 1024 mots) : 12,3 cycles par mot, soit 6,7 images ; Kronos allait deux
+simulé (`prog_dma.S`, essai 58, 1024 mots) : 12,3 cycles par mot, soit 6,7 images ; Janus allait deux
 fois plus vite (tranche du DMAC doublée en adressage double, reprise de Yabause : retirée, banc matériel
 `DMAC DUREE 256 LONGS`), Mednafen bien plus vite encore (moins d'une image). Avec la durée de MiSTer, le
 SINIT tombe à la ligne 0 de l'image 770 : toujours pas d'interruption dans la fenêtre, le jeu reste noir.
@@ -1795,7 +1795,7 @@ Relevé sur `modernisation` après la fusion des chantiers SMPC et bloc CD (4204
   masque VBLANK-OUT (fonction du BIOS 06000344H, IMS |= 83H) puis lit deux fois IST bit 1 et compte
   qu'il soit déjà levé (attente compilée sans `volatile`). Course entre la prise de l'interruption
   VBLANK-OUT (le bit retombe quand la SCU la présente, MiSTer SCU.sv et Mednafen) et ce masquage ; sur
-  console le bit est donc levé à cet endroit. Même famille que Greatest Nine '97 : chronologie de Kronos.
+  console le bit est donc levé à cet endroit. Même famille que Greatest Nine '97 : chronologie de Janus.
 - **Shichuu Suimei Pitagraph** et **Fully Cowled Mini Yonku** : réglés. Après Reset Selector, Seek pause
   (11H, FFFFFFH) et Reset Selector, le jeu attend que l'état quitte PAUSE. En pause, `_periodictiming`
   restait à 0 dans `Cs2Exec_unit` (les cas PAUSE et BUSY ne le reposaient pas) : le rapport périodique et
@@ -1820,7 +1820,7 @@ Relevé sur `modernisation` après la fusion des chantiers SMPC et bloc CD (4204
 
 Partie `hyper-3d-pinball-demarrage` raccourcie à 5400 images : vers l'image 5524 (menu, après Start), la
 mémoire diffère de quelques octets d'une passe à l'autre avec les mêmes binaires (vu par la file de
-fusion le 9 décembre, puis deux passes de 4204de65a). Non-déterminisme de Kronos, cause non établie : À FAIRE.
+fusion le 9 décembre, puis deux passes de 4204de65a). Non-déterminisme de Janus, cause non établie : À FAIRE.
 
 ## Ogre Battle : code recopié sous les pieds de l'esclave (branche `trois-jeux`, 9 décembre 2026)
 
@@ -1831,10 +1831,10 @@ fusion le 9 décembre, puis deux passes de 4204de65a). Non-déterminisme de Kron
   À l'image 3100, le maître recopie (copie par mots longs en 06012D28H) un module par-dessus la boucle
   d'attente de l'esclave (06041FD6H-06042006H : attente de ICF, travail lu en 26053E98H). Mednafen (version
   de développement, `-ss.dbg_mask sh2_except`) : l'esclave exécute l'instruction illégale 0B91H en 06041FDAH,
-  saute au piège du BIOS (0600094EH : SR = F0H, `bf .`) et y reste ; le jeu continue sans lui. Kronos coupait
+  saute au piège du BIOS (0600094EH : SR = F0H, `bf .`) et y reste ; le jeu continue sans lui. Janus coupait
   le temps en tranches de 128 cycles : la copie de la boucle passait entière dans une tranche du maître, et
   l'esclave reprenait là où il s'était arrêté ; selon cet endroit il tombait sur 0B91H (avant 48f0323f9) ou
-  repartait dans le module neuf (après), et le tableau perdait son personnage. Avec `KRONOS_STEP=4` ou `16`,
+  repartait dans le module neuf (après), et le tableau perdait son personnage. Avec `JANUS_STEP=4` ou `16`,
   l'esclave plante comme dans Mednafen. Règle (sh2core.c, `SH2CodeOfOther`) : une écriture d'un SH-2 à moins
   de 64 octets du PC de l'autre arrête sa tranche après l'instruction et ouvre la fenêtre de quantum fin des
   échanges entre SH-2 (`g_sh2_signal`, 16 cycles pendant 1024) ; hors mode exact. Partie
@@ -1852,7 +1852,7 @@ fusion le 9 décembre, puis deux passes de 4204de65a). Non-déterminisme de Kron
   l'écriture de 10H dans COMREG. MiSTer (SMPC.sv : `DBO <= {IO_BUF[7:1],SF}`) et Mednafen (smpc.cpp :
   `BusBuffer | SF`) rendent dans les bits 7-1 le dernier octet écrit sur le bus du SMPC, quel que soit le
   registre : 11H, le jeu n'attend pas (Mednafen : « Command port written with 0x07 while command 0x10 is
-  still executing ») ; Kronos rendait les bits 7-1 de la dernière écriture dans SF (01H). Manuel : seul le
+  still executing ») ; Janus rendait les bits 7-1 de la dernière écriture dans SF (01H). Manuel : seul le
   bit 0 est défini. Corrigé dans `SmpcReadByte` (`bustmp`, déjà tenu à jour à chaque écriture). Banc
   matériel : `SF BITS 7-1 DERNIER OCTET ECRIT`, `SF BITS 7-1 APRES 00H`. Partie `greatest-nine-titre`
   (écran titre puis écran des licences, comme Mednafen). À FAIRE : `bustmp` n'est pas sauvé dans l'état
@@ -1874,11 +1874,11 @@ fusion le 9 décembre, puis deux passes de 4204de65a). Non-déterminisme de Kron
   Mednafen et Ymir l'emportent ; rien de changé.
 - Mednafen (version de développement, `-ss.dbg_mask smpc,sh2`) sur Device Reign : SSHOFF ligne 3AH, SSHON
   ligne 42H, puis les trois SINIT à la ligne E0H-E2H de la même image ; le troisième trouve ICF encore levé
-  (« FTI Input capture interrupt while software not ready »), comme dans Kronos. L'écart reste l'instant du
+  (« FTI Input capture interrupt while software not ready »), comme dans Janus. L'écart reste l'instant du
   premier SINIT (fin de l'effacement de la VRAM du VDP2 par le DMAC : Mednafen moins d'une image, MiSTer
   6,7 images).
-- Sans effet sur les dix jeux : quantum de 4 ou 16 cycles (`KRONOS_STEP`), mode exact
-  (`KRONOS_SCHED=exact`), règle d'Ogre Battle, lecture de SF corrigée.
+- Sans effet sur les dix jeux : quantum de 4 ou 16 cycles (`JANUS_STEP`), mode exact
+  (`JANUS_SCHED=exact`), règle d'Ogre Battle, lecture de SF corrigée.
 
 ## 68000 exact au cycle de bus et bus du son (branche `m68k-bus`, 11 décembre 2026)
 
@@ -1913,8 +1913,8 @@ manuel ST-077-R2, puis SCSP.sv (MiSTer).
   en mode exact, un accès d'un SH-2 au SCSP par la SCU prend le créneau que l'arbitre lui
   laisse (`scspAttente` remplace `scspSlotWait`, dont le commentaire notait À FAIRE « voix et
   DSP qui prennent des créneaux ») ; le DMA du SCSP dure ce qu'il dure (transfert d'un coup à
-  la fin : PROVISOIRE, SCSP.sv le fait mot à mot). `KRONOS_SCSP_BUS=0` : sans attente ;
-  `KRONOS_SCSP_REFRESH=0` : sans la réserve du manuel (comme MiSTer).
+  la fin : PROVISOIRE, SCSP.sv le fait mot à mot). `JANUS_SCSP_BUS=0` : sans attente ;
+  `JANUS_SCSP_REFRESH=0` : sans la réserve du manuel (comme MiSTer).
 - **Correction en passant** : `scsp_set_b`/`scsp_set_w` rangeaient les registres communs
   (100400H-10043FH) hors de `scsp_ccr` : DEXE, RBL/RBP, DMEA... ne se relisaient pas.
 - **Banc matériel** : section « SCSP 68000 DUREES », 8 débits du 68000 (lectures, écritures,
@@ -1931,7 +1931,7 @@ manuel ST-077-R2, puis SCSP.sv (MiSTer).
 ## Sauvegardes des jeux vérifiées de bout en bout (branche `sauvegardes`, 12 décembre 2026)
 
 - **Vérifié** (`tests/sauvegardes/lancer.sh`, Yu-No disques A et B, 2 min) : le jeu crée ses
-  fichiers et l'écriture automatique les porte sur disque avant un arrêt brutal (kronos-run
+  fichiers et l'écriture automatique les porte sur disque avant un arrêt brutal (janus-run
   `--sortie-brutale`) ; relancé, il les retrouve ; couvercle ouvert, le BIOS montre son menu et
   son gestionnaire de mémoire, qui liste les fichiers et les copie vers la cartouche de 512 Ko ;
   changer de disque garde la mémoire du jeu lancé (aucun fichier pour le disque B). Vu aussi à la
@@ -1939,9 +1939,9 @@ manuel ST-077-R2, puis SCSP.sv (MiSTer).
 - **Ajouté** : contrôle du lecteur dans l'hôte libretro (`set_tray_open`, `change_disc`), menu
   Émulation de l'interface « Couvercle ouvert (menu du BIOS, sauvegardes) » et « Changer de
   disque... » (l'interface ne pouvait ni changer de disque ni atteindre le gestionnaire de mémoire,
-  le cœur refusant de démarrer sans disque) ; kronos-run `--couvercle ouvrir|fermer:N`,
+  le cœur refusant de démarrer sans disque) ; janus-run `--couvercle ouvrir|fermer:N`,
   `--changer-disque <image>:N`, `--sortie-brutale` ; `outils/bup.py` (liste, extrait, compare les
-  fichiers d'une mémoire de sauvegarde de Kronos ou de Beetle).
+  fichiers d'une mémoire de sauvegarde de Janus ou de Beetle).
 - **Corrigé** : le relevé de l'écriture automatique se faisait au premier contrôle (image 60) : une
   sauvegarde écrite par le jeu avant n'était portée sur disque qu'à l'arrêt ; relevé fait à la
   lecture du fichier (mémoire interne et cartouche). Charger un état (F7) reprend la mémoire de
@@ -1954,7 +1954,7 @@ manuel ST-077-R2, puis SCSP.sv (MiSTer).
 
 ## Filtre du bloc CD à sortie « vrai » débranchée (branche `filtre-cd-ffh`, 13 décembre 2026)
 
-Un filtre dont la sortie « vrai » vaut FFH (Set Filter Connection 46H) faisait écrire Kronos dans
+Un filtre dont la sortie « vrai » vaut FFH (Set Filter Connection 46H) faisait écrire Janus dans
 `partition[0xFF]`, hors du tableau (Cs2FilterData, aussi Cs2GetPartition) : plantage selon la mémoire
 voisine, ou blocs perdus (le banc, avec le binaire d'avant, finit à C0H blocs libres au lieu de C8H).
 
@@ -1962,7 +1962,7 @@ Comportement retenu (manuel ST-038 : CSCT = un secteur lu « rangé dans une par
 micrologiciel du bloc CD que MiSTer exécute, d'après la rétro-ingénierie `sector_route`/`sector_complete` ;
 Mednafen `FilterBuf` : les trois d'accord) : le secteur qui sort par une sortie débranchée, vraie ou
 fausse, est jeté sans erreur, la dernière destination (32H) vaut FFH, CSCT est levé quand même (aussi
-pour un secteur rejeté par la fin d'une chaîne de sorties « faux » : Kronos ne le levait pas).
+pour un secteur rejeté par la fin d'une chaîne de sorties « faux » : Janus ne le levait pas).
 Autour : 46H, 47H, 30H, 70H, 71H et 74H rejettent un filtre ou une partition hors des 24 (Mednafen ;
 30H, 70H et 71H acceptaient jusqu'à 23H) ; brancher une sortie « faux » ou le lecteur sur un filtre
 débranche l'entrée qu'il avait (une seule entrée par filtre : micrologiciel, Mednafen), ce qui interdit
@@ -1981,7 +1981,7 @@ bascule aussi avec le binaire d'avant). Marquées `~` (relevés) et `~*` (verdic
 références. À FAIRE : trouver ce qui les rend instables (persistance BUP au premier lancement ou non,
 fils d'exécution) et leur rendre un attendu fixe.
 
-À FAIRE : lecteur débranché (30H FFH) pendant une lecture : Kronos s'arrête sur le secteur (retour -1
+À FAIRE : lecteur débranché (30H FFH) pendant une lecture : Janus s'arrête sur le secteur (retour -1
 de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le jettent et lèvent CSCT.
 
 ## Logiciels de la carte MPEG : étude (branche `etude-mpeg-jeux`, 19 décembre 2026)
@@ -1992,8 +1992,8 @@ de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le j
 - Résultat : tous les logiciels relevés (8 jeux et logiciels, 5 lecteurs Video CD NTSC) posent un
   balayage NTSC à `94H` ; la MK-80310 (code SH-1 version 2) le rejette. Avec ce rejet simulé, Lunar
   MPEG-ban refuse de démarrer et les autres jeux se passent de la carte.
-- Outils d'étude ajoutés au cœur, sans effet par défaut : `KRONOS_CD_LOG=1` note PC et PR,
-  `KRONOS_CD_LOG=2` la pile ; `KRONOS_MPEG_VERSION=1|2` (version rendue par `01H` et contrôle du
+- Outils d'étude ajoutés au cœur, sans effet par défaut : `JANUS_CD_LOG=1` note PC et PR,
+  `JANUS_CD_LOG=2` la pile ; `JANUS_MPEG_VERSION=1|2` (version rendue par `01H` et contrôle du
   balayage de `94H` de cette version, PROVISOIRE : ordre rejet / autres champs non mesuré).
 - À décider par Francois : option « version de la carte » (NTSC / MK-80310) avec le contrôle du
   balayage toujours actif.
@@ -2003,8 +2003,8 @@ de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le j
 - Mesures sur la console PAL de Francois (`tests/mpeg/rom/formats.c`, disque `formats-pal`) :
   `A8H` ne prend un secteur que si la partition en contient encore un après lui, et le retire ;
   `AAH` de plusieurs secteurs les prend tous puis reste en cours (A9H suivant rejeté). Reproduit dans
-  `mpeg_carte.c` (`passe_a8`, `passe_aa`). Le disque de mesure rend dans Kronos les mêmes valeurs que sur
-  la console, sauf les octets jamais écrits d'un banc (Kronos 80H en chrominance, console 00H).
+  `mpeg_carte.c` (`passe_a8`, `passe_aa`). Le disque de mesure rend dans Janus les mêmes valeurs que sur
+  la console, sauf les octets jamais écrits d'un banc (Janus 80H en chrominance, console 00H).
 - PROVISOIRE : lecture anticipée d'A8H (deux secteurs de Y retirés pour un utile quand quatre étaient
   présents) non modélisée ; cause du blocage d'AAH à plusieurs secteurs inconnue.
 - Porte des commandes de données du bloc CD (`cs2.c`, `cs2_porte_donnees`) : 61H, 63H et 64H ouvrent un
@@ -2015,4 +2015,4 @@ de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le j
 - Banc MPEG (`tests/mpeg/lancer.sh`) aligné sur les mesures console : 80 conformes sur 80, référence
   réécrite. Démo et mesure : WAIT reconnu au bit 7 du statut (le WAIT porte l'état du lecteur).
 - Guide du développeur : `docs/modernisation/CARTE_MPEG_GUIDE.md` (ce qu'un programme doit faire pour que
-  la carte marche sur console, et ce que Kronos en reproduit).
+  la carte marche sur console, et ce que Janus en reproduit).

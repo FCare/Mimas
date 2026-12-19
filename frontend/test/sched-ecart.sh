@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Trouve la première instruction où deux modes d'ordonnancement (frontend/test/sched-modes.inc)
-# divergent pendant une image. Les deux modes passent par l'interpréteur (KRONOS_SCHED_INTERP=1) avec :
-#   KRONOS_ITRACE   une ligne par instruction de l'image (temps, processeur, PC, condensé R0-R15, SR, R0) ;
-#   KRONOS_BTRACE   les prises du bus partagé (quarts de cycle : demande, début, durée, PC) ;
-#   KRONOS_ETRACE   les fenêtres du mode exact entre <de> et <à> (cycles de l'image) ;
-#   KRONOS_AHEAD_TRACE les retours arrière de l'avance privée.
-# L'image est yabsys.frame_count : le premier champ d'une ligne de KRONOS_SH2_TRACE plus 1 (la ligne
+# divergent pendant une image. Les deux modes passent par l'interpréteur (JANUS_SCHED_INTERP=1) avec :
+#   JANUS_ITRACE   une ligne par instruction de l'image (temps, processeur, PC, condensé R0-R15, SR, R0) ;
+#   JANUS_BTRACE   les prises du bus partagé (quarts de cycle : demande, début, durée, PC) ;
+#   JANUS_ETRACE   les fenêtres du mode exact entre <de> et <à> (cycles de l'image) ;
+#   JANUS_AHEAD_TRACE les retours arrière de l'avance privée.
+# L'image est yabsys.frame_count : le premier champ d'une ligne de JANUS_SH2_TRACE plus 1 (la ligne
 # « 1141 ... » de sched-jeux.sh est l'image 1142).
 # usage : frontend/test/sched-ecart.sh <jeu> <image> <mode A> <mode B> [sortie] [de à]
 #   ex. : frontend/test/sched-ecart.sh "Quake (USA)" 1236 exact avance ~/.cache/ecart-quake
@@ -17,17 +17,17 @@ cd "$(dirname "$0")/../.."
 G="${1:?jeu}"; I="${2:?image}"; A="${3:?mode A}"; B="${4:?mode B}"; O="${5:-}"; D0="${6:-}"; D1="${7:-}"
 EA=$(sched_mode_env "$A") || exit 2; EB=$(sched_mode_env "$B") || exit 2
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
-[ -z "$O" ] && O="$(mktemp -d -p "${TMPDIR_KRONOS:-$HOME/.cache}")"
+[ -z "$O" ] && O="$(mktemp -d -p "${TMPDIR_JANUS:-$HOME/.cache}")"
 mkdir -p "$O/bin"; W="$O/bin"
-if [ -n "${KRONOS_BIN:-}" ]; then cp "$KRONOS_BIN/kronos-run" "$KRONOS_BIN/kronos_libretro.so" "$W/"
-else cmake --build build >/dev/null && cp build/frontend/kronos-run build/yabause/src/libretro/kronos_libretro.so "$W/"; fi
+if [ -n "${JANUS_BIN:-}" ]; then cp "$JANUS_BIN/janus-run" "$JANUS_BIN/janus_libretro.so" "$W/"
+else cmake --build build >/dev/null && cp build/frontend/janus-run build/yabause/src/libretro/janus_libretro.so "$W/"; fi
 ulimit -v 6000000
-export KRONOS_RTC="${KRONOS_RTC:-915148800}"
-V=(kronos-verrou); [ -n "${KRONOS_SANS_VERROU:-}" ] && V=()
+export JANUS_RTC="${JANUS_RTC:-915148800}"
+V=(janus-verrou); [ -n "${JANUS_SANS_VERROU:-}" ] && V=()
 run() { # $1 : mode ; le reste : variables
   local m="$1"; shift
-  "${V[@]}" env "$@" KRONOS_SCHED_INTERP=1 KRONOS_ITRACE="$O/i.$m.txt" KRONOS_ITRACE_FRAME="$I" KRONOS_BTRACE="$O/b.$m.txt" \
-    KRONOS_AHEAD_TRACE="$I" ${D0:+KRONOS_ETRACE=$I:$D0:$D1} "$W/kronos-run" --core "$W/kronos_libretro.so" \
+  "${V[@]}" env "$@" JANUS_SCHED_INTERP=1 JANUS_ITRACE="$O/i.$m.txt" JANUS_ITRACE_FRAME="$I" JANUS_BTRACE="$O/b.$m.txt" \
+    JANUS_AHEAD_TRACE="$I" ${D0:+JANUS_ETRACE=$I:$D0:$D1} "$W/janus-run" --core "$W/janus_libretro.so" \
     --bios "$R/Sega Saturn BIOS v1.01 (multinorm).bin" --disc "$R/Sega - Saturn - redump/$G.zip" --frames "$((I + 1))" --tap-start 300 2>&1 \
     | grep -a -E '^\[(exact|avance)' > "$O/e.$m.txt"
 }

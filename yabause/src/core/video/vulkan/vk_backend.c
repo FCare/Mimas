@@ -28,7 +28,7 @@
 #include "vk_nbg.h"
 extern void vk_vdp1_sync(void);
 /* Filtres d'agrandissement et lignes de balayage d'OpenGL (déclarations Vulkan par
-   upscale_shader_decl.h, sous KRONOS_VK_BUILD). */
+   upscale_shader_decl.h, sous JANUS_VK_BUILD). */
 #include "hq4x_shader.h"
 #include "hq4x_lut.h"
 #include "4xbrz_shader.h"
@@ -586,7 +586,7 @@ static int data_image(KvkImage* img, uint32_t w, uint32_t h, VkFormat format) {
 /* Plans à la taille de l'image Saturn, sortie à la taille de rendu. */
 static int ensure_targets(unsigned lw, unsigned lh, unsigned ow, unsigned oh) {
   if (R.layer[0].image && R.layer_w == lw && R.layer_h == lh && R.out_w == ow && R.out_h == oh) return 1;
-  if (getenv("KRONOS_VK_TRACE")) YuiMsg("[vulkan] cibles %ux%u, sortie %ux%u\n", lw, lh, ow, oh);
+  if (getenv("JANUS_VK_TRACE")) YuiMsg("[vulkan] cibles %ux%u, sortie %ux%u\n", lw, lh, ow, oh);
   vkDeviceWaitIdle(g_vk.device);
   vknbg_targets_lost();
   R.layer_gen++;
@@ -895,13 +895,13 @@ int VIDCSStateDisplayRead(u8** pix, unsigned* w, unsigned* h) {
 static struct { KvkBuffer buf; size_t taille; long numero; unsigned w, h; } ox[KVK_MAX_FRAMES];
 extern int vk_oracle_veut(long numero);
 
-/* KRONOS_ORACLE_POINT=x,y : le point (x, y) de chacune des six cibles des plans (format de la
+/* JANUS_ORACLE_POINT=x,y : le point (x, y) de chacune des six cibles des plans (format de la
    composition exacte) est recopié avec la sortie, pour le journal de l'oracle. */
 uint32_t vk_oracle_couches[6];
 int vk_oracle_couches_ok;
 static void ox_enregistrer(VkCommandBuffer cmd, unsigned slot, long numero) {
   static int px = -2, py = -1;
-  if (px == -2) { const char* pt = getenv("KRONOS_ORACLE_POINT"); px = -1; if (pt) sscanf(pt, "%d,%d", &px, &py); }
+  if (px == -2) { const char* pt = getenv("JANUS_ORACLE_POINT"); px = -1; if (pt) sscanf(pt, "%d,%d", &px, &py); }
   const size_t bytes = (size_t)R.out.width * R.out.height * 4 + 6 * 4;
   if (ox[slot].taille != bytes) {
     if (ox[slot].taille) buffer_destroy(&ox[slot].buf);
@@ -1112,7 +1112,7 @@ int VIDCSGenFrameBuffer(void) {
     _Ygl->vdp1fb_read_buf[0] = _Ygl->vdp1fb_read_buf[1] = NULL;
     return 0;
   }
-  if (getenv("KRONOS_VK_TRACE")) YuiMsg("[vulkan] tampons VDP1 recréés (%dx%d)\n", _Ygl->vdp1width, _Ygl->vdp1height);
+  if (getenv("JANUS_VK_TRACE")) YuiMsg("[vulkan] tampons VDP1 recréés (%dx%d)\n", _Ygl->vdp1width, _Ygl->vdp1height);
   /* Contenu gardé à travers la recréation, sans toucher à l'état vu par l'émulation
      (drapeaux d'effacement, d'accès direct) : mêmes fonctions que la sauvegarde d'état.
      Avant, les pixels étaient renvoyés dans la texture d'accès sans la passe de copie :
@@ -1467,7 +1467,7 @@ static void compose_state(ComposeState* st, Vdp2* regs, const int* drawScreen, i
     st->prog = getVDP2ProgIndex(regs, id);
 }
 
-/* Mesure (KRONOS_TIMING) : 0 tracé VDP1 en attente, 1 attente de l'image GPU, 2 envoi des
+/* Mesure (JANUS_TIMING) : 0 tracé VDP1 en attente, 1 attente de l'image GPU, 2 envoi des
    données par ligne, 3 enregistrement des plans et de la composition. */
 unsigned long long g_tm_render_ns[4];
 static unsigned long long rnd_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
@@ -1578,7 +1578,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
     {
       int nl = yabsys.VBlankLineCount < 270 ? yabsys.VBlankLineCount : 270;
       static int strips_on = -1;
-      if (strips_on < 0) { const char* e = getenv("KRONOS_VDP2_COMPOSE"); strips_on = !(e && !strcmp(e, "image")); }
+      if (strips_on < 0) { const char* e = getenv("JANUS_VDP2_COMPOSE"); strips_on = !(e && !strcmp(e, "image")); }
       /* rangée r de l'image : registres de la ligne r + 1 de l'émulation (voir vk_nbg.c) */
       nl = nl > 1 ? nl - 1 : 1;
       if (!strips_on) nl = 1;
@@ -1677,7 +1677,7 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   /* Sortie (YglBlitFramebuffer) : agrandissement hq4x / xBRZ éventuel, puis filtre. */
   {
     static int last_aa = -1, last_up = -1;
-    if (getenv("KRONOS_VK_TRACE") && (last_aa != (int)_Ygl->aamode || last_up != (int)_Ygl->upmode))
+    if (getenv("JANUS_VK_TRACE") && (last_aa != (int)_Ygl->aamode || last_up != (int)_Ygl->upmode))
       YuiMsg("[vulkan] sortie : filtre %d, agrandissement %d\n", (int)_Ygl->aamode, (int)_Ygl->upmode);
     last_aa = (int)_Ygl->aamode;
     last_up = (int)_Ygl->upmode;

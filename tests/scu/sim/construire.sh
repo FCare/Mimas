@@ -9,7 +9,7 @@ ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../../.." && pwd)"
 sortie="$(mkdir -p "$1" && cd "$1" && pwd)"
 MISTER="${MISTER:-$HOME/workspace/saturnVulkan-refs/Saturn_MiSTer}"
-SH_ELF="${SH_ELF:-$HOME/workspace/kronos-deps/sh-elf/install/bin/sh-elf-}"
+SH_ELF="${SH_ELF:-$HOME/workspace/janus-deps/sh-elf/install/bin/sh-elf-}"
 MODELE="${MODELE:-$depot/outils/temps-sh7604/scu}"
 [ -f "$MODELE/banc_scu.sv" ] || MODELE="$(cd "$depot/.." && pwd)/ordonnanceur/outils/temps-sh7604/scu"
 [ -f "$MODELE/banc_scu.sv" ] || { echo "modèle partagé introuvable (banc_scu.sv) : donner MODELE"; exit 2; }
@@ -34,8 +34,8 @@ grep -q "IVECF_N) ? SCU_DO" "$sortie/src/banc_scu.sv" || { echo "banc_scu.sv : v
 "${SH_ELF}gcc" -m2 -mb -nostdlib -c "$ici/amorce.S" -o "$sortie/obj/amorce.o"
 "${SH_ELF}ld" -Ttext 0 "$sortie/obj/amorce.o" -o "$sortie/obj/amorce.elf"
 "${SH_ELF}objcopy" -O binary "$sortie/obj/amorce.elf" "$sortie/amorce.bin"
-docker image inspect kronos-verilator >/dev/null 2>&1 || printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends verilator g++ make && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t kronos-verilator - >/dev/null
-docker run --rm -u "$(id -u):$(id -g)" -v "$sortie:/w" -w /w/src kronos-verilator bash -c '
+docker image inspect janus-verilator >/dev/null 2>&1 || printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends verilator g++ make && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t janus-verilator - >/dev/null
+docker run --rm -u "$(id -u):$(id -g)" -v "$sortie:/w" -w /w/src janus-verilator bash -c '
   verilator --cc --exe --build -j 8 -O2 -DSIM --top-module banc_scu -Wno-fatal -Wno-lint -Wno-style -Wno-WIDTH -Wno-CASEINCOMPLETE \
     -Wno-UNOPTFLAT -Wno-MULTIDRIVEN -Wno-TIMESCALEMOD -Wno-PINMISSING -Wno-IMPLICIT -Wno-LATCH -Wno-COMBDLY -Wno-BLKANDNBLK \
     -Wno-ALWCOMBORDER -Wno-SELRANGE -Wno-ENUMVALUE -Wno-CASEX -Wno-INITIALDLY --Mdir ../obj -o banc -CFLAGS -O2 -LDFLAGS "-static-libstdc++ -static-libgcc" \

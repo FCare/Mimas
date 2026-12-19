@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Chaînes d'appels des commandes MPEG à partir d'une trace KRONOS_CD_LOG=2 et d'un vidage mémoire.
+"""Chaînes d'appels des commandes MPEG à partir d'une trace JANUS_CD_LOG=2 et d'un vidage mémoire.
 
 Usage : appels.py <trace.log> <dossier de memoire.py> [--cmd 94,93,...] [--sig N]
 

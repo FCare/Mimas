@@ -1,6 +1,6 @@
 /*  Plans NBG du VDP2 calculés par le GPU (vk_nbg.c). */
-#ifndef KRONOS_VK_NBG_H
-#define KRONOS_VK_NBG_H
+#ifndef JANUS_VK_NBG_H
+#define JANUS_VK_NBG_H
 
 #include "vk_core.h"
 #include "core.h"

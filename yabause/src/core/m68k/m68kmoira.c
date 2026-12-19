@@ -1,4 +1,4 @@
-/* Interface M68K_struct de Kronos pour le 68000 exact au cycle de bus (Moira, m68kbus.h).
+/* Interface M68K_struct de Janus pour le 68000 exact au cycle de bus (Moira, m68kbus.h).
    Le SCSP (scsp.c) se sert aussi directement de m68kbus pour ce qui est daté : horloge,
    niveau IPL à sa date, échantillons au milieu d'une instruction, états d'attente. */
 #include "m68kcore.h"

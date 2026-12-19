@@ -160,7 +160,7 @@ void SH2EvaluateInterrupt(SH2_struct *sh) {
   }
 }
 
-/* Mode exact de l'ordonnanceur (KRONOS_SCHED=exact, yabause.c) : un SH-2 exécute une fenêtre de
+/* Mode exact de l'ordonnanceur (JANUS_SCHED=exact, yabause.c) : un SH-2 exécute une fenêtre de
    plusieurs instructions d'un coup tant que rien de ce qu'il voit ne change ; g_exact_break
    arrête la fenêtre après l'instruction en cours (interruption devenue présente, registre de la
    SCU écrit qui fera réévaluer ses interruptions, minuterie du SH-2 reprogrammée). */
@@ -627,14 +627,14 @@ void SH2BusSetASR0(u32 asr0) {
 #define SLAVE_WRITE_Q 7
 u8 g_bus_arb = 0;
 u32 g_bus_free_q = 0;
-unsigned long long g_bus_claims[2];   // statistiques (KRONOS_SCHED_STATS, yabause.c)
-/* KRONOS_BTRACE=<fichier> KRONOS_ITRACE_FRAME=<image> : chaque prise du bus partagé (processeur,
+unsigned long long g_bus_claims[2];   // statistiques (JANUS_SCHED_STATS, yabause.c)
+/* JANUS_BTRACE=<fichier> JANUS_ITRACE_FRAME=<image> : chaque prise du bus partagé (processeur,
    instant de la demande et du début en quarts de cycle, durée), pour l'étude des divergences. */
 static FILE *btraceFile; static int btraceOn = -1; static u32 btraceFrame;
 void SH2BusClaim(SH2_struct *sh, u32 occQ) {
   g_bus_claims[sh->isslave]++;
   if (btraceOn) {
-    if (btraceOn < 0) { const char *f = getenv("KRONOS_BTRACE"); btraceOn = f && (btraceFile = fopen(f, "w")); btraceFrame = getenv("KRONOS_ITRACE_FRAME") ? (u32)atoi(getenv("KRONOS_ITRACE_FRAME")) : 0; }
+    if (btraceOn < 0) { const char *f = getenv("JANUS_BTRACE"); btraceOn = f && (btraceFile = fopen(f, "w")); btraceFrame = getenv("JANUS_ITRACE_FRAME") ? (u32)atoi(getenv("JANUS_ITRACE_FRAME")) : 0; }
     if (btraceOn && yabsys.frame_count == btraceFrame) {
       const u32 nq = ((sh->cycles + (u32)sh->frameOff) << 2) + sh->busQ;
       fprintf(btraceFile, "C %d %u %u %u pc %08x stall %d repl %d\n", sh->isslave, nq, ((s32)(g_bus_free_q - nq) > 0) ? g_bus_free_q : nq, occQ, sh->regs.PC, sh->dmaStall, sh->inReplayable);
@@ -954,8 +954,8 @@ void SH2SetRegisters(SH2_struct *context, sh2regs_struct * r)
    d'autre de son PC). Sur la console, les deux processeurs tournent ensemble : l'autre voit le code
    changé mot après mot, au fil de la copie. Avec des tranches de 128 cycles, la copie entière passait
    d'un coup et l'issue dépendait de l'endroit où l'autre s'était arrêté. Ogre Battle (image 3100)
-   recopie un module par-dessus la boucle d'attente de l'esclave (06041FD6H) : Mednafen (et Kronos
-   avec KRONOS_STEP=4 ou 16) exécute l'instruction illégale 0B91H en 06041FDAH, l'esclave reste dans
+   recopie un module par-dessus la boucle d'attente de l'esclave (06041FD6H) : Mednafen (et Janus
+   avec JANUS_STEP=4 ou 16) exécute l'instruction illégale 0B91H en 06041FDAH, l'esclave reste dans
    le piège du BIOS (0600094EH) et le jeu continue sans lui ; avec la copie d'un coup, l'esclave
    repartait dans le module neuf et le premier tableau perdait son personnage et son texte.
    La tranche de celui qui écrit s'arrête après l'instruction, et le quantum fin des échanges
@@ -1711,7 +1711,7 @@ void FASTCALL OnchipWriteWord(SH2_struct *context, u32 addr, u16 val) {
    Mednafen (sh7095.inc, DIVU_S32_S32, DIVU_S64_S32) donne les mêmes résultats, sauf un quotient de
    -2^31 exact en 64 bits, qu'il compte en dépassement : MiSTer l'emporte (ÉCART À MEDNAFEN). Aucune
    division de l'hôte ne peut déborder ici (INT_MIN / -1 est un dépassement ou un cas à part) :
-   Kronos s'arrêtait en SIGFPE sur 80000000H / FFFFFFFFH, en 32 comme en 64 bits (banc matériel).
+   Janus s'arrêtait en SIGFPE sur 80000000H / FFFFFFFFH, en 32 comme en 64 bits (banc matériel).
    Durée : 39 cycles, 7 en dépassement (étapes du cœur MiSTer). */
 static void SH2Divide(SH2_struct *context, int div64, u32 val)
 {
@@ -2007,7 +2007,7 @@ static INLINE void cacheLineWrite(u8 *l, u32 byte, u32 val, int size) {
 // ligne en cache reflète le contenu de la ligne, pour une ligne absente celui de la mémoire.
 // Quand une ligne entre ou sort du cache, ce qui est décodé pour elle est oublié pour ce
 // processeur (sh2int.c).
-extern void SH2KronosCodeLineChanged(SH2_struct *context, u32 addr);
+extern void SH2JanusCodeLineChanged(SH2_struct *context, u32 addr);
 static INLINE u32 cacheLineAddr(SH2_struct *context, u32 line, int way) {
   return (context->cacheTagArray[line][way] << 10) | (line << 4);
 }
@@ -2018,7 +2018,7 @@ static INLINE u32 cacheLineAddr(SH2_struct *context, u32 line, int way) {
 // désormais, n'est plus ce qui a été décodé.
 static INLINE void cacheWayLeaves(SH2_struct *context, u32 line, int way) {
   if (((context->cacheValid[line] & context->cacheKept[line]) >> way) & 1)
-    SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way));
+    SH2JanusCodeLineChanged(context, cacheLineAddr(context, line, way));
   context->cacheKept[line] &= (u8)~(1 << way);
 }
 
@@ -2035,8 +2035,8 @@ static int cacheFill(SH2_struct *context, u8 *memory, u32 addr) {
   }
   context->cacheMisses++;
   way = getLRU(context, line);
-  { static int ct = -1; static u32 cf;   // KRONOS_CTRACE=image : remplissages du cache (étude)
-    if (ct < 0) { const char *e = getenv("KRONOS_CTRACE"); ct = e != NULL; cf = e ? (u32)atoi(e) : 0; }
+  { static int ct = -1; static u32 cf;   // JANUS_CTRACE=image : remplissages du cache (étude)
+    if (ct < 0) { const char *e = getenv("JANUS_CTRACE"); ct = e != NULL; cf = e ? (u32)atoi(e) : 0; }
     if (ct && yabsys.frame_count == cf)
       fprintf(stderr, "[cache] %d %u remplit %08x ligne %u voie %d (avant %05x) lru %02x\n", context->isslave, context->cycles + (u32)context->frameOff, addr, line, way,
               (unsigned)context->cacheTagArray[line][way], context->cacheLRU[line]); }
@@ -2085,9 +2085,9 @@ void SH2CacheFetch(SH2_struct *context, u32 pc) {
     way = cacheFind(context, line, CACHE_TAG(pc));
     if (way >= 0) {
       UpdateLRU(context, line, way);
-      { /* KRONOS_CACHE_STALE=1 : instructions lues dans une voie qui ne suit plus la mémoire */
+      { /* JANUS_CACHE_STALE=1 : instructions lues dans une voie qui ne suit plus la mémoire */
         static int dbg = -1; static int shown = 0;
-        if (dbg < 0) dbg = getenv("KRONOS_CACHE_STALE") != NULL;
+        if (dbg < 0) dbg = getenv("JANUS_CACHE_STALE") != NULL;
         if (dbg && shown < 40) {
           const u32 m = T2ReadLong(*(MemoryBuffer[(pc >> 16) & 0xFFF]), pc & 0xFFFFC), c = T2ReadLong(context->cacheData[line][way], pc & 0xC);
           if (m != c) { shown++; fprintf(stderr, "[cache] %s exécute %08x : voie %08x, mémoire %08x, image %u\n", context->isslave ? "esclave" : "maître", pc, c, m, yabsys.frame_count); }
@@ -2097,7 +2097,7 @@ void SH2CacheFetch(SH2_struct *context, u32 pc) {
     else {
       if (SH2AheadBlock(context)) {   // avance privée : défaut, instruction rejouée plus tard
         static int ct = -1; static u32 cf;
-        if (ct < 0) { const char *e = getenv("KRONOS_CTRACE"); ct = e != NULL; cf = e ? (u32)atoi(e) : 0; }
+        if (ct < 0) { const char *e = getenv("JANUS_CTRACE"); ct = e != NULL; cf = e ? (u32)atoi(e) : 0; }
         if (ct && yabsys.frame_count == cf) fprintf(stderr, "[cache] %d %u avance arrêtée sur la lecture d'instruction %08x\n", context->isslave, context->cycles + (u32)context->frameOff, pc);
         return;
       }
@@ -2117,7 +2117,7 @@ static void cacheAllLinesChanged(SH2_struct *ctx) {
   int way;
   for (line = 0; line < 64; line++)
     for (way = 0; way < 4; way++)
-      if ((ctx->cacheValid[line] >> way) & 1) SH2KronosCodeLineChanged(ctx, cacheLineAddr(ctx, line, way));
+      if ((ctx->cacheValid[line] >> way) & 1) SH2JanusCodeLineChanged(ctx, cacheLineAddr(ctx, line, way));
 }
 
 /* Recompilateur (sh2dyn.c) : lecture de donnée en zone cachée servie par le cache, sans le détour
@@ -2144,10 +2144,10 @@ static u32 CacheRead(SH2_struct *context, u8 *memory, u32 addr, int size) {
   if (way >= 0) {
     UpdateLRU(context, line, way);
     SH2BusQuarters(context, BUS_HIT);
-    { /* KRONOS_CACHE_STALE=1 : signale les lectures où la voie ne contient plus ce qu'il y a en
+    { /* JANUS_CACHE_STALE=1 : signale les lectures où la voie ne contient plus ce qu'il y a en
          mémoire (attendu sur le matériel aussi ; outil pour comprendre un jeu) */
       static int dbg = -1; static int shown = 0;
-      if (dbg < 0) dbg = getenv("KRONOS_CACHE_STALE") != NULL;
+      if (dbg < 0) dbg = getenv("JANUS_CACHE_STALE") != NULL;
       if (dbg && shown < 40) {
         const u32 m = T2ReadLong(memory, addr & 0xFFFFC), c = T2ReadLong(context->cacheData[line][way], byte & 0xC);
         if (m != c) { shown++; fprintf(stderr, "[cache] %s lit %08x : voie %08x, mémoire %08x, PC %08x, image %u\n", context->isslave ? "esclave" : "maître", addr, c, m, context->regs.PC, yabsys.frame_count); }
@@ -2207,7 +2207,7 @@ void InvalidateCache(SH2_struct *ctx) {
 // Bit CE de CCR. Chaque processeur a son cache ; l'éteindre ne le vide pas (8.2).
 extern void (*SH2CacheStateHook)(SH2_struct *context);   // le dynarec suit l'état du cache (sh2int.c)
 // Le cache est toujours émulé (demande de Francois, 5 décembre 2026) : l'option libretro
-// « kronos_usecache » n'a plus d'effet.
+// « janus_usecache » n'a plus d'effet.
 void enableCache(SH2_struct *context) {
   if (!context->cacheCE && SH2CacheStateHook) SH2CacheStateHook(context);
   context->cacheCE = 1;
@@ -2251,8 +2251,8 @@ void FASTCALL AddressArrayWriteLong(SH2_struct *context, u32 addr, u32 val) {
   const u32 line = CACHE_LINE(addr);
   const int way = (context->onchip.CCR >> 6) & 0x3;
   context->cacheLRU[line] = (val >> 4) & 0x3F;
-  if ((context->cacheValid[line] >> way) & 1) SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way));
-  if (addr & 0x4) SH2KronosCodeLineChanged(context, (CACHE_TAG(addr) << 10) | (line << 4));
+  if ((context->cacheValid[line] >> way) & 1) SH2JanusCodeLineChanged(context, cacheLineAddr(context, line, way));
+  if (addr & 0x4) SH2JanusCodeLineChanged(context, (CACHE_TAG(addr) << 10) | (line << 4));
   context->cacheTagArray[line][way] = CACHE_TAG(addr);
   if (addr & 0x4) context->cacheValid[line] |= (u8)(1 << way);
   else context->cacheValid[line] &= (u8)~(1 << way);
@@ -2272,7 +2272,7 @@ static void dataArrayWayChanged(SH2_struct *context, u32 addr) {
   const u32 line = CACHE_LINE(addr);
   const int way = (addr >> 10) & 0x3;
   if ((context->cacheValid[line] >> way) & 1) {
-    SH2KronosCodeLineChanged(context, cacheLineAddr(context, line, way));
+    SH2JanusCodeLineChanged(context, cacheLineAddr(context, line, way));
     context->cacheKept[line] |= (u8)(1 << way);
   }
 }
@@ -2461,7 +2461,7 @@ int DMAProc(SH2_struct *context, int cycles ){
    /* La tranche n'est plus doublée en adressage double (« Dual Chanel », reprise de Yabause) : la durée
       d'une unité (dmacUnitQ) compte déjà la lecture et l'écriture. Doublée, le DMAC allait deux fois
       trop vite : RAM haute (source fixe) -> VDP2, 1024 mots, 12 589 cycles sur le SH7604 de MiSTer
-      simulé (outils/temps-sh7604/scu, prog_dma.S, essai 58), environ 6 000 dans Kronos. Device Reign
+      simulé (outils/temps-sh7604/scu, prog_dma.S, essai 58), environ 6 000 dans Janus. Device Reign
       efface ainsi la VRAM du VDP2 (512 Ko) juste après SSHON : la durée place le premier SINIT de SGL
       avant ou après V-BLANK-IN. */
    if ( ((context->onchip.CHCR0 & 0x3)==0x01)  && ((context->onchip.CHCR1 & 0x3)==0x01) ) { // both channel wants DMA
@@ -2701,8 +2701,8 @@ void SH2InputCapture(SH2_struct *t)
 
 static void InputCaptureWrite(SH2_struct *context, SH2_struct *t)
 {
-   /* KRONOS_SINIT_LOG=1 : chaque écriture MINIT/SINIT (image, ligne, cible, PC de celui qui écrit) */
-   { static int j = -1; if (j < 0) j = getenv("KRONOS_SINIT_LOG") != NULL;
+   /* JANUS_SINIT_LOG=1 : chaque écriture MINIT/SINIT (image, ligne, cible, PC de celui qui écrit) */
+   { static int j = -1; if (j < 0) j = getenv("JANUS_SINIT_LOG") != NULL;
      if (j) fprintf(stderr, "[sinit] image %u ligne %d : vers %s, PC %08X, FTCSR cible %02X\n", (unsigned)yabsys.frame_count, yabsys.LineCount, t->isslave ? "esclave" : "maitre", context ? context->regs.PC : 0, t->onchip.FTCSR); }
    /* Avance privée de t (mode exact) : retour en arrière, capture différée jusqu'à ce que t arrive à
       l'instant de l'écriture ; la fenêtre de celui qui écrit s'arrête après cette instruction. */
@@ -2747,7 +2747,7 @@ void SCITransmitByte(UNUSED u8 val) {
    lignes gardées, données), compteurs de cycles et temps d'accès au bus, interruption en
    attente, crochets posés dans la table de code décodé. Le code décodé lui-même et les blocs
    du recompilateur sont oubliés au chargement et se reconstruisent. */
-extern void SH2KronosStateHooks(SH2_struct *context, StateIO *io);   /* sh2int.c */
+extern void SH2JanusStateHooks(SH2_struct *context, StateIO *io);   /* sh2int.c */
 
 static void SH2OnchipStateSync(Onchip_struct *o, StateIO *io)
 {
@@ -2813,7 +2813,7 @@ void SH2StateSync(SH2_struct *context, StateIO *io)
    STBYTES(io, context->cacheLRU, 64);
    STBYTES(io, context->cacheValid, 64);
    STBYTES(io, context->cacheKept, 64);
-   STBYTES(io, context->cacheData, sizeof(context->cacheData));   // disposition mémoire de Kronos (comme les RAM)
+   STBYTES(io, context->cacheData, sizeof(context->cacheData));   // disposition mémoire de Janus (comme les RAM)
    for (i = 0; i < 64; i++) STA32(io, context->cacheTagArray[i], 4);
 
    ST32(io, context->cycleFrac); ST32(io, context->cycleLost);
@@ -2849,7 +2849,7 @@ void SH2StateSync(SH2_struct *context, StateIO *io)
    }
    // Crochets de la table de code décodé (retour d'interruption, interruption notifiée,
    // fonctions de sauvegarde du BIOS) ; au chargement, la table est d'abord vidée.
-   SH2KronosStateHooks(context, io);
+   SH2JanusStateHooks(context, io);
 }
 
 void SH2DumpHistory(SH2_struct *context){

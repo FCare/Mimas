@@ -1,6 +1,6 @@
-# Plan de modernisation de Kronos
+# Plan de modernisation de Janus
 
-Décidé par Francois le 4 décembre 2026 : améliorer Kronos plutôt que réécrire un émulateur.
+Décidé par Francois le 4 décembre 2026 : améliorer Janus plutôt que réécrire un émulateur.
 Le prototype saturnVulkan a été arrêté parce qu'il retombait dans les mêmes problèmes
 (chronologie approximative, courses maître/esclave réglées par des délais).
 
@@ -20,7 +20,7 @@ Le prototype saturnVulkan a été arrêté parce qu'il retombait dans les mêmes
 | Sujet | Choix | Raison |
 |---|---|---|
 | Interface d'émulation | libretro, seule | une seule API à maintenir ; RetroArch gratuit |
-| Interface autonome | petit frontal libretro : SDL3 + Dear ImGui, charge `kronos_libretro.so` | léger, multiplateforme (Linux, Android), Vulkan natif |
+| Interface autonome | petit frontal libretro : SDL3 + Dear ImGui, charge `janus_libretro.so` | léger, multiplateforme (Linux, Android), Vulkan natif |
 | Vulkan dans libretro | `RETRO_HW_CONTEXT_VULKAN` | même chemin pour RetroArch et l'interface autonome |
 | Tests | frontal sans fenêtre (EGL puis Vulkan) qui lance N images, capture, empreinte | mesurer chaque étape sur les mêmes jeux |
 | Build | CMake unique (cœur + frontaux) ; Makefile libretro gardé pour RetroArch | une commande pour tout ; compatibilité buildbot |
@@ -45,7 +45,7 @@ Ordre revu le 4 décembre 2026 à la demande de Francois : Vulkan avant les cycl
    comparaison image par image. **OpenGL retiré le 5 décembre 2026** (demande de Francois) :
    voir `VULKAN.md`.
 5. **Chronologie** : instrumentation, puis ordonnanceur à horizons, SH-2 et bus au cycle ;
-   supprimer la dépendance au temps réel des fils d'exécution (Kronos n'est pas déterministe
+   supprimer la dépendance au temps réel des fils d'exécution (Janus n'est pas déterministe
    sous charge, voir ETAT.md).
 6. **Rendu par ligne** : fait pour les NBG, le fond, la couleur de ligne, les fenêtres et la
    composition (5 décembre 2026, `VULKAN.md`, « Rendu par ligne ») : le GPU calcule chaque

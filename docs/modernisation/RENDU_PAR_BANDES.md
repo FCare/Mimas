@@ -46,7 +46,7 @@ aux écritures de registres au lieu d'être réévalué à chaque passage.
   qui touche ce qu'un plan lit **coupe la bande à cette ligne** ; les lignes passées gardent
   l'ancien contenu. Plus juste que la préparation actuelle (mémoire de fin d'image).
 
-## Mesures (4 décembre 2026, huit jeux, 3000 images, `KRONOS_COUNT_BANDS=1`)
+## Mesures (4 décembre 2026, huit jeux, 3000 images, `JANUS_COUNT_BANDS=1`)
 
 - Registres changés en cours d'image : moins de 2 % des images (NiGHTS 54, Rally 35, les
   autres moins de 12). Préparer une bande « dès sa fin » ne gagne donc rien.
@@ -55,7 +55,7 @@ aux écritures de registres au lieu d'être réévalué à chaque passage.
   (Pages lues par image : 11 à 43 ; les lectures RBG faites sur GPU ne sont pas comptées.)
 
 Ces huit jeux sont trompeurs (remarque de Francois). Liste élargie à 36 jeux tirés des
-commits et des issues de Kronos (rendu par ligne, CRAM/VRAM, fenêtres, priorités) :
+commits et des issues de Janus (rendu par ligne, CRAM/VRAM, fenêtres, priorités) :
 `frontend/test/jeux-vdp2.txt`. Mesure sur 6000 images chacun (démarrage, écran titre et
 démo) :
 

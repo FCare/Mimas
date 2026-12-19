@@ -1,4 +1,4 @@
-/*  Sauvegarde d'état de Kronos : conteneur à sections, versionné, compressé.
+/*  Sauvegarde d'état de Janus : conteneur à sections, versionné, compressé.
     Format décrit dans docs/SAVESTATE.md. Tout est écrit en petit-boutiste, champ par champ. */
 #ifndef SAVESTATE_H
 #define SAVESTATE_H

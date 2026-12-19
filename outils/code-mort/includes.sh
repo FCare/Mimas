@@ -1,6 +1,6 @@
 #!/bin/bash
 # Retire les includes que clang-tidy (misc-include-cleaner) juge inutilisés dans les sources
-# de Kronos (fichiers .c/.cpp principaux seulement : un en-tête n'est jamais modifié, donc rien ne
+# de Janus (fichiers .c/.cpp principaux seulement : un en-tête n'est jamais modifié, donc rien ne
 # change pour les autres unités de compilation). Les bibliothèques tierces ne sont pas touchées.
 #
 #   outils/code-mort/includes.sh <dossier de build CMake avec compile_commands.json> [fichier...]
@@ -11,7 +11,7 @@
 set -euo pipefail
 B="$(realpath "${1:?dossier de build}")"; shift
 DEPOT=$(cd "$(dirname "$0")/../.." && pwd); cd "$DEPOT"
-C=${KRONOS_CODE_MORT_CACHE:-$HOME/.cache/kronos-code-mort}/py
+C=${JANUS_CODE_MORT_CACHE:-$HOME/.cache/janus-code-mort}/py
 [ -x "$C/bin/clang-tidy" ] || pip install -q --target "$C" cppcheck==1.5.3 clang-tidy==23.1.6
 export PYTHONPATH=$C
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

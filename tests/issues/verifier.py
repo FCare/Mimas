@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Vérification automatique des issues GitHub ouvertes de Kronos (tests/issues/LISEZMOI.md).
+"""Vérification automatique des issues GitHub ouvertes de Janus (tests/issues/LISEZMOI.md).
 
-Pour chaque scénario de scenarios.tsv : kronos-run sans fenêtre (et Mednafen patché en référence,
+Pour chaque scénario de scenarios.tsv : janus-run sans fenêtre (et Mednafen patché en référence,
 outils/mednafen-ak) avec des appuis programmés et des captures régulières, puis une planche
-Kronos / Mednafen et un verdict automatique (démarrage, blocage) ou « à juger » (écran).
-Chaque émulateur tourne sous kronos-verrou (un emplacement de campagne, mémoire plafonnée).
+Janus / Mednafen et un verdict automatique (démarrage, blocage) ou « à juger » (écran).
+Chaque émulateur tourne sous janus-verrou (un emplacement de campagne, mémoire plafonnée).
 
   tests/issues/verifier.py [--sortie D] [--parallele N] [--sans-mednafen] [numéro ...]
 
-Sortie par défaut : ~/.cache/kronos-issues/<date> (lien ~/.cache/kronos-issues/dernier) :
-<numéro>/planche.png, <numéro>/kronos/*.png, <numéro>/mednafen/*.png, resultats.tsv, rapport.html.
+Sortie par défaut : ~/.cache/janus-issues/<date> (lien ~/.cache/janus-issues/dernier) :
+<numéro>/planche.png, <numéro>/janus/*.png, <numéro>/mednafen/*.png, resultats.tsv, rapport.html.
 """
 import argparse
 import concurrent.futures as cf
@@ -31,7 +31,7 @@ DEPOT = ICI.parent.parent
 SATURN = Path(os.environ.get("SATURN_DIR", "/run/media/francois/Archives/Saturn"))
 BIOS = SATURN / "Sega Saturn BIOS v1.01 (multinorm).bin"
 MEDNAFEN = Path(os.environ.get("MEDNAFEN_AK", Path.home() / ".cache/mednafen-ak/build/src/mednafen"))
-CACHE = Path.home() / ".cache/kronos-issues"
+CACHE = Path.home() / ".cache/janus-issues"
 FIN_BIOS = 900          # images : au-delà, on est sorti de l'animation du BIOS et de l'écran de licence
 NB_CAPTURES = 36
 
@@ -50,28 +50,28 @@ def lire_scenarios():
 
 
 def verrou():
-    return ["kronos-verrou"] if shutil.which("kronos-verrou") else ["flock", str(Path.home() / ".cache/kronos-campagne.lock")]
+    return ["janus-verrou"] if shutil.which("janus-verrou") else ["flock", str(Path.home() / ".cache/janus-campagne.lock")]
 
 
 def figer_binaires(sortie):
     b = sortie / "bin"
     b.mkdir(parents=True, exist_ok=True)
-    # KRONOS_BUILD : dossier de build à prendre (défaut : build/ du dépôt) ; les binaires sont figés.
-    build = Path(os.environ.get("KRONOS_BUILD", DEPOT / "build"))
-    for f in ("frontend/kronos-run", "yabause/src/libretro/kronos_libretro.so"):
+    # JANUS_BUILD : dossier de build à prendre (défaut : build/ du dépôt) ; les binaires sont figés.
+    build = Path(os.environ.get("JANUS_BUILD", DEPOT / "build"))
+    for f in ("frontend/janus-run", "yabause/src/libretro/janus_libretro.so"):
         shutil.copy2(build / f, b)
-    if os.environ.get("KRONOS_RUN"):         # kronos-run d'un autre build (outil de test plus récent)
-        shutil.copy2(os.environ["KRONOS_RUN"], b / "kronos-run")
+    if os.environ.get("JANUS_RUN"):         # janus-run d'un autre build (outil de test plus récent)
+        shutil.copy2(os.environ["JANUS_RUN"], b / "janus-run")
     commit = subprocess.run(["git", "-C", str(build.parent), "describe", "--always", "--dirty"],
                             capture_output=True, text=True).stdout.strip()
     (b / "commit.txt").write_text(commit + "\n")
     return b, commit
 
 
-def lancer_kronos(s, d, binaires):
+def lancer_janus(s, d, binaires):
     d.mkdir(parents=True, exist_ok=True)
     pas = max(1, s["images"] // NB_CAPTURES)
-    cmd = verrou() + [str(binaires / "kronos-run"), "--quiet", "--core", str(binaires / "kronos_libretro.so"),
+    cmd = verrou() + [str(binaires / "janus-run"), "--quiet", "--core", str(binaires / "janus_libretro.so"),
                       "--bios", str(BIOS), "--disc", str(SATURN / s["disque"]), "--frames", str(s["images"]),
                       "--screenshot", str(d / "k"), "--screenshot-every", str(pas)]
     if s["disque"].startswith("stv/"):      # ST-V : --disc est le zip du jeu, BIOS à côté
@@ -80,9 +80,9 @@ def lancer_kronos(s, d, binaires):
         cmd += ["--tap", a]
     for o in s["options"]:
         cmd += ["--option", o]
-    env = dict(os.environ, KRONOS_RTC=os.environ.get("KRONOS_RTC", "915148800"),
-               KRONOS_MEM=os.environ.get("KRONOS_MEM", "4G"))
-    with open(d / "kronos-run.log", "w") as log:
+    env = dict(os.environ, JANUS_RTC=os.environ.get("JANUS_RTC", "915148800"),
+               JANUS_MEM=os.environ.get("JANUS_MEM", "4G"))
+    with open(d / "janus-run.log", "w") as log:
         r = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=3600)
     (d / "code.txt").write_text(f"{r.returncode}\n")
     return r.returncode
@@ -135,10 +135,10 @@ def _lancer_mednafen(s, d):
         maison.mkdir(exist_ok=True)
         # Boutons connus du correctif kak : start, a, b, c (les autres appuis sont ignorés).
         taps = ",".join(a for a in s["appuis"] if a.split(":")[0] in ("start", "a", "b", "c"))
-        cart = "auto" if any(o.startswith("kronos_addon_cartridge=") for o in s["options"]) else "none"
+        cart = "auto" if any(o.startswith("janus_addon_cartridge=") for o in s["options"]) else "none"
         env = dict(os.environ, MEDNAFEN_HOME=str(maison), KAK_TAPS=taps,
                    KAK_SNAP=f"{d / 'm'}:{pas}:{pas}:{s['images']}", SDL_VIDEODRIVER="offscreen",
-                   KRONOS_MEM=os.environ.get("KRONOS_MEM", "4G"))
+                   JANUS_MEM=os.environ.get("JANUS_MEM", "4G"))
         cmd = verrou() + [str(MEDNAFEN), "-sound", "0", "-video.driver", "softfb", "-fps.autoenable", "0",
                           "-ss.cart", cart, "-ss.bios_jp", str(BIOS), "-ss.bios_na_eu", str(BIOS),
                           "-ss.bios_sanity", "0", str(cue)]
@@ -231,7 +231,7 @@ def planche(d, ck, cm, titre):
             dr.text((x + 2, y), str(n), fill=(255, 220, 0), font=fonte)
         return g
 
-    parts = [grille(ck, "Kronos : " + titre)]
+    parts = [grille(ck, "Janus : " + titre)]
     if cm:
         parts.append(grille(cm, "Mednafen (référence) : " + titre))
     out = Image.new("RGB", (COLS * W, sum(p.height for p in parts)), (0, 0, 0))
@@ -245,19 +245,19 @@ def planche(d, ck, cm, titre):
 def traiter(s, sortie, binaires, avec_mednafen, reanalyser=False):
     d = sortie / s["id"]
     if not (SATURN / s["disque"]).exists():
-        return {**s, "verdict": "jeu absent", "kronos": None, "mednafen": None}
+        return {**s, "verdict": "jeu absent", "janus": None, "mednafen": None}
     if reanalyser:
-        f = d / "kronos" / "code.txt"
+        f = d / "janus" / "code.txt"
         code = int(f.read_text()) if f.exists() else 0
         etat_m = "déjà lancé"
     else:
         shutil.rmtree(d, ignore_errors=True)
         with cf.ThreadPoolExecutor(2) as ex:
-            fk = ex.submit(lancer_kronos, s, d / "kronos", binaires)
+            fk = ex.submit(lancer_janus, s, d / "janus", binaires)
             fm = ex.submit(lancer_mednafen, s, d / "mednafen") if avec_mednafen else None
             code = fk.result()
             etat_m = fm.result() if fm else "non lancé"
-    ck = captures(d / "kronos", "k")
+    ck = captures(d / "janus", "k")
     cm = captures(d / "mednafen", "m") if (d / "mednafen").exists() else []
     mk = mesures(ck)
     mm = mesures(cm) if cm else None
@@ -266,23 +266,23 @@ def traiter(s, sortie, binaires, avec_mednafen, reanalyser=False):
     v = verdict(s, mk, mm, code, derniere)
     if code != 0 and derniere >= s["images"]:
         v += " (plantage à la fermeture)"
-    return {**s, "verdict": v, "kronos": mk, "mednafen": mm, "etat_m": etat_m, "code": code}
+    return {**s, "verdict": v, "janus": mk, "mednafen": mm, "etat_m": etat_m, "code": code}
 
 
 def rapport(sortie, res, commit):
-    lignes = ["numero\tcritere\tverdict\tkronos_actives\tkronos_fin\tmednafen_actives\tmednafen_fin\tdisque"]
+    lignes = ["numero\tcritere\tverdict\tjanus_actives\tjanus_fin\tmednafen_actives\tmednafen_fin\tdisque"]
     for r in res:
-        mk, mm = r.get("kronos") or {}, r.get("mednafen") or {}
+        mk, mm = r.get("janus") or {}, r.get("mednafen") or {}
         lignes.append("\t".join([r["id"], r["critere"], r["verdict"], str(mk.get("actives", "")),
                                  str(mk.get("fin", "")), str(mm.get("actives", "")), str(mm.get("fin", "")),
                                  r["disque"]]))
     (sortie / "resultats.tsv").write_text("\n".join(lignes) + "\n")
-    h = [f"<html><meta charset='utf-8'><title>Issues Kronos ({commit})</title><body style='font-family:sans-serif'>",
-         f"<h1>Vérification des issues ouvertes — Kronos {html.escape(commit)}</h1><table border=1 cellpadding=4>",
-         "<tr><th>Issue</th><th>Critère</th><th>Verdict auto</th><th>Kronos (actives/fin)</th>"
+    h = [f"<html><meta charset='utf-8'><title>Issues Janus ({commit})</title><body style='font-family:sans-serif'>",
+         f"<h1>Vérification des issues ouvertes — Janus {html.escape(commit)}</h1><table border=1 cellpadding=4>",
+         "<tr><th>Issue</th><th>Critère</th><th>Verdict auto</th><th>Janus (actives/fin)</th>"
          "<th>Mednafen (actives/fin)</th><th>Disque</th><th>Note</th></tr>"]
     for r in res:
-        mk, mm = r.get("kronos") or {}, r.get("mednafen") or {}
+        mk, mm = r.get("janus") or {}, r.get("mednafen") or {}
         lien = f"<a href='{r['id']}/planche.png'>#{r['id']}</a>"
         h.append(f"<tr><td>{lien}</td><td>{r['critere']}</td><td>{html.escape(r['verdict'])}</td>"
                  f"<td>{mk.get('actives', '')}/{mk.get('fin', '')}</td><td>{mm.get('actives', '')}/{mm.get('fin', '')}</td>"
@@ -312,7 +312,7 @@ def main():
         commit = (binaires / "commit.txt").read_text().strip()
     else:
         binaires, commit = figer_binaires(sortie)
-    print(f"{len(scen)} scénarios, Kronos {commit}, sortie {sortie}", flush=True)
+    print(f"{len(scen)} scénarios, Janus {commit}, sortie {sortie}", flush=True)
     res = []
     with cf.ThreadPoolExecutor(a.parallele) as ex:
         futs = {ex.submit(traiter, s, sortie, binaires, not a.sans_mednafen, a.reanalyser): s for s in scen}

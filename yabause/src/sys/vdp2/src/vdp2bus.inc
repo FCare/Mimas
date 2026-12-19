@@ -25,7 +25,7 @@
    Le modèle redonne les 1980 mesures de neuf réglages (modele.py, même calcul en Python).
    Repère de temps : l'interruption de début de retour de ligne (Vdp2HBlankIN_It, 1164 cycles après
    le début de la ligne dans yabause.c) tombe au point 323 (HBLANK de MiSTer, HCT = 143H) : le début
-   de ligne de Kronos est au point 32. À FAIRE : haute résolution (640/704 points : deux créneaux
+   de ligne de Janus est au point 32. À FAIRE : haute résolution (640/704 points : deux créneaux
    par point, T0-T3), écritures (posées dans le VDP2 : non mesurées, voir le document), RBG1. */
 static u32 vdp2LineStart;   // instant (cycles de l'image) du début de la ligne en cours
 static int vdp2Line;        // ligne en cours (yabsys.LineCount)
@@ -34,7 +34,7 @@ void Vdp2BusLineStart(u32 t, int line) { vdp2LineStart = t; vdp2Line = line; }
    ligne, rendu par ligne : vk_vdp2_snap.c) : 0 à largeur - 1 pendant l'affichage, largeur si la rangée
    est déjà tracée (points 320 à 339, avant le relevé de la ligne au HBLANK-IN), -1 pendant le retour de
    ligne, après le relevé de la ligne (déciligne 11, HBLANK-IN) : la rangée suivante prend tout. Même repère que Vdp2VramReadWait (point 32 au début de la
-   ligne de Kronos, HBLANK au point 323). PROVISOIRE : 352 et 704 points (période de 427 points comme en
+   ligne de Janus, HBLANK au point 323). PROVISOIRE : 352 et 704 points (période de 427 points comme en
    320). */
 int Vdp2WritePoint(SH2_struct *ctx) {
   const int large = Vdp2Regs ? (Vdp2Regs->TVMD & 1) : 0, w = large ? 352 : 320;
@@ -46,7 +46,7 @@ int Vdp2WritePoint(SH2_struct *ctx) {
   if ((s32)dt < 0) return -1;
   d = (int)(dt >> 2) + 32;
   if (d >= 427) { d -= 427; if (d >= 32) return -1; }
-  if (d < 32) return d;                          // fin de la ligne de Kronos : la rangée suivante commence
+  if (d < 32) return d;                          // fin de la ligne de Janus : la rangée suivante commence
   if (yabsys.DecilineCount >= 11) return -1;     // après le relevé de la ligne (HBLANK-IN) : retour de ligne
   return d < w ? d : w;
 }

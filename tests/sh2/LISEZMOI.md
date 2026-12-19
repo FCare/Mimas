@@ -1,6 +1,6 @@
 # Banc de test du jeu d'instructions SH-2
 
-Vérifie l'interpréteur SH-2 de Kronos (`yabause/src/core/sh2/sh2_kronos`) instruction par
+Vérifie l'interpréteur SH-2 de Janus (`yabause/src/core/sh2/sh2_janus`) instruction par
 instruction, sur tout l'espace des codes de 16 bits, contre les manuels
 Hitachi du SH7604. Rien ici n'est compilé dans l'émulateur : le banc est un programme à part.
 
@@ -58,7 +58,7 @@ le critère pour une optimisation qui ne doit rien changer.
 
 ## La référence : les manuels Hitachi, et eux seuls
 
-Deux documents font foi, aucun autre (ni Kronos, ni un autre émulateur) :
+Deux documents font foi, aucun autre (ni Janus, ni un autre émulateur) :
 
 - « SuperH RISC Engine SH-1/SH-2 Programming Manual », Hitachi, 3 septembre 1996 (celui du
   kit de développement Sega) : comportement de chaque instruction, cycles, retenue des
@@ -102,9 +102,9 @@ Deux contrôles du modèle lui-même :
   manuel confirme). 66 500 tests, aucun échec.
 
 **Convention.** Pendant le sommeil (SLEEP), le PC n'est pas observable : seule compte
-l'adresse empilée au réveil. Le listing du manuel et Kronos ne rangent pas la même valeur
-dans leur variable PC pendant ce temps (Kronos reste sur le SLEEP et avance au réveil) ; le
-banc compare dans la convention de Kronos.
+l'adresse empilée au réveil. Le listing du manuel et Janus ne rangent pas la même valeur
+dans leur variable PC pendant ce temps (Janus reste sur le SLEEP et avance au réveil) ; le
+banc compare dans la convention de Janus.
 
 ## Écarts de l'interpréteur avec le manuel (4 décembre 2026)
 
@@ -114,11 +114,11 @@ laissés tels quels :
 | Instruction | Écart | Manuel |
 |---|---|---|
 | TAS.B @Rn avec Rn hors des zones 0x0 et 0x2 | la lecture se fait à `0x20000000 \| Rn`, l'écriture à `Rn`. En zone 0x0 ou 0x2 c'est conforme et voulu (la lecture de TAS passe à travers le cache, matériel 8.4.4) ; ailleurs, par exemple à 0xC0000000, ce n'est plus la même adresse. Cas exotique | programmation 6.66 : lecture et écriture à la même adresse |
-| BRA sur place (0xAFFE) | la case de retard n'est pas exécutée et le pas coûte le reste de la tranche : raccourci voulu de Kronos pour les boucles d'attente | — |
+| BRA sur place (0xAFFE) | la case de retard n'est pas exécutée et le pas coûte le reste de la tranche : raccourci voulu de Janus pour les boucles d'attente | — |
 
 Rapporté à part, le manuel ne tranchant pas : MAC.L avec S = 1 quand les 16 bits hauts de
-MACH ne prolongent pas le signe de l'accumulateur de 48 bits (Kronos additionne les 64
-bits). Pour un accumulateur normal, Kronos est conforme au texte.
+MACH ne prolongent pas le signe de l'accumulateur de 48 bits (Janus additionne les 64
+bits). Pour un accumulateur normal, Janus est conforme au texte.
 
 Corrigés le 4 décembre 2026 dans `sh2_opcodes.c`, à la demande de Francois :
 
@@ -165,7 +165,7 @@ traces de jeux, `frontend/test/sh2-dynarec.sh`).
 | `manuel_listing.inc` | listing C des 142 instructions, extrait du manuel de programmation |
 | `sh2ref.c`, `sh2ref.h` | modèle de référence : exécute le listing, décodage, exceptions |
 | `banc.c` | tirage des cas, mémoire de test, comparaison, séquences, rapport |
-| `kronos_glue.c`, `dut.h` | branche l'interpréteur de Kronos sur la mémoire du banc |
+| `janus_glue.c`, `dut.h` | branche l'interpréteur de Janus sur la mémoire du banc |
 | `sst_sh4.c` | filet facultatif : modèle contre SingleStepTests/sh4 |
 | `verif_decodage.c` | décodage du modèle contre le tableau des codes du manuel |
 | `construire.sh`, `lancer.sh` | construction et lancement |

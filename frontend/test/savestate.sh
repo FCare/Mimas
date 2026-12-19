@@ -12,7 +12,7 @@
 # usage : frontend/test/savestate.sh <dossier de travail> [N, défaut 900] [K, défaut 300] [jeu...]
 #   jeu : nom d'archive redump sans .zip ; par défaut trois jeux de la campagne.
 #   Pour le BIOS : N = 200 (l'animation de démarrage), sur n'importe quel disque.
-#   COEURS="dynarec interp" (défaut), KRONOS_BIN=<dossier> pour des binaires déjà compilés,
+#   COEURS="dynarec interp" (défaut), JANUS_BIN=<dossier> pour des binaires déjà compilés,
 #   PARALLELE=<n> essais en même temps (défaut 2).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -22,7 +22,7 @@ K="${3:-300}"
 shift $(( $# > 3 ? 3 : $# ))
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
 BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
-export KRONOS_RTC="${KRONOS_RTC:-915148800}"
+export JANUS_RTC="${JANUS_RTC:-915148800}"
 GAMES=("$@")
 [ ${#GAMES[@]} -eq 0 ] && GAMES=("Virtua Fighter 2 (USA)" "Guardian Heroes (USA)" "Daytona USA (USA)")
 COEURS="${COEURS:-dynarec interp}"
@@ -30,27 +30,27 @@ COEURS="${COEURS:-dynarec interp}"
 PARALLELE="${PARALLELE:-2}"
 mkdir -p "$OUT/bin"
 ulimit -v 8000000
-if [ -n "${KRONOS_BIN:-}" ]; then
-  cp "$KRONOS_BIN/kronos-run" "$KRONOS_BIN/kronos_libretro.so" "$OUT/bin/"
+if [ -n "${JANUS_BIN:-}" ]; then
+  cp "$JANUS_BIN/janus-run" "$JANUS_BIN/janus_libretro.so" "$OUT/bin/"
 else
-  cmake --build build --target kronos_libretro kronos-run >/dev/null || exit 2
-  cp build/frontend/kronos-run build/yabause/src/libretro/kronos_libretro.so "$OUT/bin/"
+  cmake --build build --target janus_libretro janus-run >/dev/null || exit 2
+  cp build/frontend/janus-run build/yabause/src/libretro/janus_libretro.so "$OUT/bin/"
 fi
-CORE="$OUT/bin/kronos_libretro.so"
-RUN="$OUT/bin/kronos-run"
+CORE="$OUT/bin/janus_libretro.so"
+RUN="$OUT/bin/janus-run"
 
-# Verrou commun aux campagnes (~/.cache/kronos-campagne.lock) : pris pour chaque essai et
+# Verrou commun aux campagnes (~/.cache/janus-campagne.lock) : pris pour chaque essai et
 # relâché aussitôt, pour laisser passer les autres fils entre deux essais.
-VERROU=(kronos-verrou)   # un emplacement de campagne par essai (~/.local/bin/kronos-verrou)
-[ -n "${KRONOS_SANS_VERROU:-}" ] && VERROU=()
+VERROU=(janus-verrou)   # un emplacement de campagne par essai (~/.local/bin/janus-verrou)
+[ -n "${JANUS_SANS_VERROU:-}" ] && VERROU=()
 mkdir -p "$HOME/.cache"
 
 un_essai() {  # $1 jeu, $2 cœur, $3 préfixe
   local g="$1" c="$2" p="$3"
-  KRONOS_SH2="$c" "${VERROU[@]}" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
+  JANUS_SH2="$c" "${VERROU[@]}" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
     --frames $((N + K)) --tap-start 300 --state-save "$p.kss" --state-save-at "$N" \
     --state-trace "$p.a.trace" --state-trace-from $((N + 1)) > "$p.a.log" 2>&1
-  KRONOS_SH2="$c" "${VERROU[@]}" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
+  JANUS_SH2="$c" "${VERROU[@]}" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
     --state-load "$p.kss" --frame-base "$N" --frames "$K" --tap-start 300 --state-resave "$p.resave.kss" \
     --state-trace "$p.b.trace" > "$p.b.log" 2>&1
 }

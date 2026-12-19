@@ -1,8 +1,8 @@
-# Cœur libretro de Kronos (kronos_libretro.so), construit par CMake.
+# Cœur libretro de Janus (janus_libretro.so), construit par CMake.
 #
 # Seul build du cœur : le Makefile de ce dossier ne fait qu'appeler CMake.
 cmake_minimum_required(VERSION 3.20)
-project(kronos_libretro C CXX)
+project(janus_libretro C CXX)
 
 set(SRC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(RETRO ${CMAKE_CURRENT_SOURCE_DIR}/libretro-common)
@@ -58,9 +58,9 @@ set(SOURCES
   ${SRC}/sys/smpc/src/smpc.c
   ${SRC}/ctrl/src/stv.c
   ${SRC}/core/m68k/m68kcore.c
-  ${SRC}/core/sh2/sh2_kronos/src/sh2int.c
-  ${SRC}/core/sh2/sh2_kronos/src/sh2dyn.c
-  ${SRC}/core/sh2/sh2_kronos/src/sh2_opcodes.c
+  ${SRC}/core/sh2/sh2_janus/src/sh2int.c
+  ${SRC}/core/sh2/sh2_janus/src/sh2dyn.c
+  ${SRC}/core/sh2/sh2_janus/src/sh2_opcodes.c
   ${SRC}/core/sound/dummy/snddummy.c
   ${SRC}/sys/vdp1/src/vdp1.c
   ${SRC}/sys/vdp1/src/vdp1_exact.c
@@ -149,38 +149,38 @@ list(APPEND SOURCES
 # Identité du build pour les sauvegardes d'état : commit, arbre sale, empreinte des
 # modifications. La cible tourne à CHAQUE compilation (pas seulement à la configuration) ;
 # le script ne réécrit l'en-tête que s'il change.
-set(KRONOS_GIT_INFO_DIR ${CMAKE_CURRENT_BINARY_DIR}/git-info)
-add_custom_target(kronos_git_info ALL
-  COMMAND sh ${SRC}/../../outils/git-info.sh ${KRONOS_GIT_INFO_DIR}/kronos_git_info.h
-  BYPRODUCTS ${KRONOS_GIT_INFO_DIR}/kronos_git_info.h
+set(JANUS_GIT_INFO_DIR ${CMAKE_CURRENT_BINARY_DIR}/git-info)
+add_custom_target(janus_git_info ALL
+  COMMAND sh ${SRC}/../../outils/git-info.sh ${JANUS_GIT_INFO_DIR}/janus_git_info.h
+  BYPRODUCTS ${JANUS_GIT_INFO_DIR}/janus_git_info.h
   COMMENT "Identité git du build" VERBATIM)
 
-add_library(kronos_libretro MODULE ${SOURCES})
-add_dependencies(kronos_libretro kronos_git_info)
-target_link_libraries(kronos_libretro PRIVATE moira volk glslang glslang-default-resource-limits)
-set_target_properties(kronos_libretro PROPERTIES PREFIX "" OUTPUT_NAME kronos_libretro)
-target_include_directories(kronos_libretro PRIVATE
+add_library(janus_libretro MODULE ${SOURCES})
+add_dependencies(janus_libretro janus_git_info)
+target_link_libraries(janus_libretro PRIVATE moira volk glslang glslang-default-resource-limits)
+set_target_properties(janus_libretro PROPERTIES PREFIX "" OUTPUT_NAME janus_libretro)
+target_include_directories(janus_libretro PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR} ${SRC}
   ${SRC}/sys/bios/include ${SRC}/sys/vdp1/include ${SRC}/sys/vdp2/include ${SRC}/sys/sh2/include
-  ${SRC}/sys/memory/include ${SRC}/sys/state/include ${KRONOS_GIT_INFO_DIR} ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
-  ${SRC}/core/sh2/sh2_kronos/include ${SRC}/core/video ${SRC}/core/video/vulkan
+  ${SRC}/sys/memory/include ${SRC}/sys/state/include ${JANUS_GIT_INFO_DIR} ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
+  ${SRC}/core/sh2/sh2_janus/include ${SRC}/core/video ${SRC}/core/video/vulkan
   ${SRC}/core/peripheral/common ${SRC}/core/m68k ${SRC}/core/osd/include
   ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads
   ${RETRO}/include ${CHDR}/src ${LZMA}/C ${CHDR}/deps/crypto ${FLAC}/include ${FLAC}/src/libFLAC/include ${ZLIB})
 
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-                OUTPUT_VARIABLE KRONOS_GIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-target_compile_definitions(kronos_libretro PRIVATE
+                OUTPUT_VARIABLE JANUS_GIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+target_compile_definitions(janus_libretro PRIVATE
   __LIBRETRO__ VERSION="2.7.0" HAVE_LROUND _7ZIP_ST FLAC__HAS_OGG=0 FLAC__NO_DLL NO_CLI
   HAVE_BUILTIN_BSWAP16=1 HAVE_BUILTIN_BSWAP32=1 HAVE_C99_VARIADIC_MACROS=1 HAVE_FLOORF=1 HAVE_GETTIMEOFDAY=1
   HAVE_STDINT_H=1 HAVE_SYS_TIME_H=1 IMPROVED_SAVESTATES CELL_ASYNC=1 HAVE_THREADS=1 USE_CACHE=1
-  ARCH_IS_LINUX=1 HAVE_SYS_PARAM_H GIT_VERSION=" ${KRONOS_GIT}")
-target_compile_options(kronos_libretro PRIVATE -ffast-math -funroll-loops
+  ARCH_IS_LINUX=1 HAVE_SYS_PARAM_H GIT_VERSION=" ${JANUS_GIT}")
+target_compile_options(janus_libretro PRIVATE -ffast-math -funroll-loops
   $<$<CONFIG:Release>:-O3> $<$<CONFIG:RelWithDebInfo>:-O3>
   $<$<COMPILE_LANGUAGE:C>:-Wno-implicit-function-declaration -Wno-incompatible-pointer-types -Wno-int-conversion>)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i.86")
-  target_compile_options(kronos_libretro PRIVATE -msse -mfpmath=sse)
+  target_compile_options(janus_libretro PRIVATE -msse -mfpmath=sse)
 endif()
-target_link_options(kronos_libretro PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/link.T)
+target_link_options(janus_libretro PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/link.T)
 find_package(Threads REQUIRED)
-target_link_libraries(kronos_libretro PRIVATE Threads::Threads m atomic)
+target_link_libraries(janus_libretro PRIVATE Threads::Threads m atomic)

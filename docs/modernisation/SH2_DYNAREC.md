@@ -5,8 +5,8 @@ actuel **et exact**. Cibles : Linux x86-64 et Android ARM64. C'est l'étape 6 de
 `SH2_VITESSE.md`.
 
 État : écrit pour x86-64 et ARM64, exact sur tout ce qui a été vérifié. Fusionné dans
-`modernisation` et cœur SH-2 par défaut (`SH2CORE_KRONOS_DYNAREC`, 10) sur décision de
-Francois (4 décembre 2026). `KRONOS_SH2=interp` choisit l'interpréteur.
+`modernisation` et cœur SH-2 par défaut (`SH2CORE_JANUS_DYNAREC`, 10) sur décision de
+Francois (4 décembre 2026). `JANUS_SH2=interp` choisit l'interpréteur.
 
 ## Pourquoi les anciens dynarecs ont été retirés
 
@@ -49,7 +49,7 @@ Le dynarec est une couche au-dessus de l'interpréteur (`sh2int.c`), pas un seco
   tranche suivante reprend là (chaque instruction d'un bloc est un point d'entrée).
 - **Le créneau de retard est relu à chaque exécution** par le chemin mémoire, comme
   `SH2delay`, et comparé à l'instruction compilée ; s'il a changé, c'est le C qui l'exécute
-  (`SH2KronosDelaySlotExec`). Une instruction illégale en créneau passe toujours par le C.
+  (`SH2JanusDelaySlotExec`). Une instruction illégale en créneau passe toujours par le C.
 - **Ce qui n'est pas traduit appelle le gestionnaire de l'interpréteur** : RTE, TRAPA,
   SLEEP, LDC SR, LDC.L SR, codes illégaux, `BRA` sur place (fin de bloc, retour au
   répartiteur) ; DIV1, MAC.L, MAC.W, TAS.B, TST.B/AND.B/XOR.B/OR.B (le bloc continue).
@@ -75,7 +75,7 @@ donnent le même état :
    une adresse alignée et une page de 4 Ko où aucun des deux processeurs n'a de code décodé
    (`SH2DynMem.hwCode`, tenu par `cacheSet` et `notify`) : l'invalidation n'aurait rien à
    faire. Dans tous les autres cas le code appelle la fonction. Conséquence : le compteur
-   d'appels à l'invalidation affiché par `KRONOS_TIMING` ne compte plus ces écritures.
+   d'appels à l'invalidation affiché par `JANUS_TIMING` ne compte plus ces écritures.
 
 Ajoutés avec l'étape 5 (détail et pièges dans `ORDONNANCEUR.md`) :
 
@@ -85,7 +85,7 @@ Ajoutés avec l'étape 5 (détail et pièges dans `ORDONNANCEUR.md`) :
    `Exec`, saute les tours qui tiennent avant la fin de la tranche. Les lectures qui ne
    vont pas droit en RAM haute passent par `dynReadByte/Word/Long`, qui les classent : RAM
    et BIOS, registre d'état du FRT (les tours sautés s'arrêtent avant le prochain événement
-   du compteur), autre périphérique (jamais de saut). `KRONOS_SH2DYN_NOWAIT=1` désactive
+   du compteur), autre périphérique (jamais de saut). `JANUS_SH2DYN_NOWAIT=1` désactive
    le saut.
 
 Hypothèse à connaître : les fonctions mémoire ne modifient pas les registres du SH-2 qui
@@ -96,12 +96,12 @@ remises à zéro, faites hors tranche, y touchent).
 
 | Fichier | Rôle |
 |---|---|
-| `core/sh2/sh2_kronos/src/sh2dyn.c` | blocs, tables (hachage par PC, listes par page de 64 entrées), répartiteur (`SH2KronosDynarecExec`), traduction des instructions (`body`, `translate`), sorties |
-| `core/sh2/sh2_kronos/src/sh2dyn_x64.h` | émetteur x86-64 (System V) : rbx contexte, r13 état du dynarec, r12d cycles, r14d SR, r15 `SH2DynMem` |
-| `core/sh2/sh2_kronos/src/sh2dyn_a64.h` | émetteur ARM64 : x19, x20, w21, w22, x23, même interface (`be_*`) |
-| `core/sh2/sh2_kronos/include/sh2dyn.h` | interface avec `sh2int.c` et `memory.c`, réglages du banc |
-| `sh2int.c` | `cacheSet` et `notify` préviennent le dynarec ; `SH2KronosIsHook` ; cœur `SH2KronosDynarec` |
-| `sh2_opcodes.c` | `SH2KronosDelaySlotExec` (créneau de retard exécuté par le C) |
+| `core/sh2/sh2_janus/src/sh2dyn.c` | blocs, tables (hachage par PC, listes par page de 64 entrées), répartiteur (`SH2JanusDynarecExec`), traduction des instructions (`body`, `translate`), sorties |
+| `core/sh2/sh2_janus/src/sh2dyn_x64.h` | émetteur x86-64 (System V) : rbx contexte, r13 état du dynarec, r12d cycles, r14d SR, r15 `SH2DynMem` |
+| `core/sh2/sh2_janus/src/sh2dyn_a64.h` | émetteur ARM64 : x19, x20, w21, w22, x23, même interface (`be_*`) |
+| `core/sh2/sh2_janus/include/sh2dyn.h` | interface avec `sh2int.c` et `memory.c`, réglages du banc |
+| `sh2int.c` | `cacheSet` et `notify` préviennent le dynarec ; `SH2JanusIsHook` ; cœur `SH2JanusDynarec` |
+| `sh2_opcodes.c` | `SH2JanusDelaySlotExec` (créneau de retard exécuté par le C) |
 | `sys/memory/src/memory.c` | `HW_BANK_SET`, `SH2DynMemRefresh` : clé des accès directs à la RAM haute |
 
 La traduction est écrite une seule fois, contre une trentaine de primitives (`be_ld`,
@@ -110,7 +110,7 @@ restent dans le contexte (opérandes mémoire) ; seuls les cycles et SR sont en 
 
 Déroulement : le répartiteur cherche un bloc quand il arrive d'un bloc ou après un saut
 (pas à chaque instruction interprétée). Un début de bloc vu `SH2DynThreshold` fois (4 ;
-`KRONOS_SH2DYN_THRESHOLD`) est compilé : jusqu'à 64 instructions, jusqu'au premier
+`JANUS_SH2DYN_THRESHOLD`) est compilé : jusqu'à 64 instructions, jusqu'au premier
 branchement inconditionnel ou à la première entrée non compilable. Les branchements vers
 une adresse connue sont liés directement au bloc de destination (dont l'en-tête teste le
 compteur d'écarts) ; un saut dans le bloc lui-même ne repasse pas par le répartiteur. Les
@@ -121,7 +121,7 @@ refuse la mémoire exécutable, le cœur se comporte comme l'interpréteur.
 Zones compilées : BIOS, RAM basse, RAM haute (les trois lues sans effet de bord). Ailleurs
 (cartouche, RAM son, VRAM, tableau de données), l'interpréteur.
 
-`KRONOS_SH2DYN_STATS=1` écrit les compteurs à l'arrêt (blocs compilés, tués, entrées en
+`JANUS_SH2DYN_STATS=1` écrit les compteurs à l'arrêt (blocs compilés, tués, entrées en
 code natif, instructions interprétées, recherches, liens).
 
 ## Vérifier
@@ -133,7 +133,7 @@ L'exactitude se vérifie par comparaison avec l'interpréteur, jamais par un aut
    trois empreintes doivent être celle de `tests/sh2/reference`. Mode à la main :
    `BANC_SH2=dynarec [BANC_DYN_SEUIL=2] banc-sh2-build/<copie>/banc`.
 2. `frontend/test/sh2-dynarec.sh "<jeu>" [images] [passes]` : interpréteur puis dynarec sur
-   un jeu ; `KRONOS_SH2_TRACE=<fichier>` écrit à chaque image un condensé des registres et
+   un jeu ; `JANUS_SH2_TRACE=<fichier>` écrit à chaque image un condensé des registres et
    des cycles des deux SH-2 et de toute la RAM de travail ; les deux fichiers doivent être
    identiques. Le script donne aussi les temps « SH-2+SCU ».
 3. ARM64 sans téléphone : le banc compilé pour ARM64 et lancé sous `qemu-aarch64`
@@ -156,7 +156,7 @@ Exactitude :
 - neuf jeux, 6000 images, rendu Vulkan : traces identiques à l'interpréteur à chaque image
   (registres et cycles des deux SH-2, RAM haute et basse).
 
-Vitesse (x86-64, i9-9900K, temps « SH-2+SCU » de `KRONOS_TIMING`, 6000 images, une passe,
+Vitesse (x86-64, i9-9900K, temps « SH-2+SCU » de `JANUS_TIMING`, 6000 images, une passe,
 pendant que d'autres tests tournaient sur la machine : à refaire au calme) :
 
 | Jeu | Interpréteur | Dynarec | Écart |
@@ -186,7 +186,7 @@ reste se partage entre le coût fixe de chaque tranche de 32 cycles (85 millions
   fonction mémoire) ; ils le sont par les traces des jeux.
 - À FAIRE (vitesse) : accès directs à la RAM basse ; sauts calculés sans repasser par le répartiteur ; boucles d'attente
   sur un registre interne (FTCSR) ; registres du SH-2 dans des registres hôtes sur ARM64.
-- À FAIRE : option libretro pour choisir le cœur (aujourd'hui `KRONOS_SH2=interp` pour
+- À FAIRE : option libretro pour choisir le cœur (aujourd'hui `JANUS_SH2=interp` pour
   l'interpréteur) ;
   Windows (mémoire exécutable, convention d'appel) : le cœur y retombe sur l'interpréteur.
 - Le coût par tranche de 32 cycles borne le gain : il se traite avec l'ordonnancement

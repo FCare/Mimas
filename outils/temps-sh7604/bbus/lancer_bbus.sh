@@ -9,7 +9,7 @@ cd "$ici"
 mkdir -p obj/src
 python3 "$M/vdp2_mister/adapte.py" "$MISTER_SATURN/VDP2/VDP2.sv" obj/src/VDP2.sv
 cp "$MISTER_SATURN/VDP2/VDP2_pkg.sv" "$M/vdp2_mister/memoires.sv" haut_bbus.sv bbus.cpp obj/src/
-docker run --rm -u "$(id -u):$(id -g)" -v "$ici/obj/src:/w" -w /w kronos-verilator sh -c \
+docker run --rm -u "$(id -u):$(id -g)" -v "$ici/obj/src:/w" -w /w janus-verilator sh -c \
   "verilator --cc --exe --build -O3 -j 4 -Wno-fatal -Wno-lint -Wno-style -Wno-WIDTH --top-module haut_bbus \
      -CFLAGS -O2 -LDFLAGS '-static-libstdc++ -static-libgcc' VDP2_pkg.sv VDP2.sv memoires.sv haut_bbus.sv bbus.cpp -o bbus >/w/verilator.log 2>&1 \
    || (tail -30 /w/verilator.log; exit 1)"

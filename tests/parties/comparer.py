@@ -4,7 +4,7 @@
     tests/parties/comparer.py <empreinte A> <empreinte B> [partie...]
 
 Les empreintes sont celles des binaires (tests/parties/binaires.py --empreinte <dossier>) ; les
-résultats viennent de ~/.cache/kronos-campagne/resultats/<empreinte>/<partie>-<clé>/ (écrits par une
+résultats viennent de ~/.cache/janus-campagne/resultats/<empreinte>/<partie>-<clé>/ (écrits par une
 campagne qui a joué la partie en entier, par exemple tests/campagne.sh --accepter). Pour chaque partie :
 nombre d'images clés dont l'écran (champ image=) diffère, première image clé en écart, et pour chaque
 capture le nombre de points différents. Utile quand un changement voulu (instant d'une interruption,

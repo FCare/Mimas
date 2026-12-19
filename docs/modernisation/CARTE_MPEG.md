@@ -6,11 +6,11 @@
 ## Choix de Francois (7 décembre 2026)
 
 - Tout émuler, mais la carte n'a pas besoin d'être exacte, et pas de SH-1 : la carte est émulée
-  en haut niveau, dans le bloc CD de Kronos (lui-même en haut niveau).
+  en haut niveau, dans le bloc CD de Janus (lui-même en haut niveau).
 - Pas d'authentification simulée : la carte est présente ou non (option), comme sur la console.
 - La ROM de la carte (512 Ko) ne sert qu'au lecteur Video CD intégré, que la commande E2H copie
   dans le tampon du bloc CD. Si elle est fournie, c'est le vrai lecteur Sega qui tourne ; sinon,
-  notre propre lecteur (`lecteur-vcd/`, libre : Francois veut pouvoir le distribuer avec Kronos).
+  notre propre lecteur (`lecteur-vcd/`, libre : Francois veut pouvoir le distribuer avec Janus).
   Les jeux n'en ont pas besoin.
 
 ## Ce qui est fait
@@ -23,23 +23,23 @@
 | Écran externe (EXBG) | `yabause/src/core/video/vulkan/vk_nbg.c`, `vk_vdp2_snap.c` | Copie de la sortie de la carte à chaque fin d'image (quatre emplacements, indice passé avec le message de fin d'image) ; plans Y, Cb, Cr à la suite de la VRAM dans le tampon de l'image ; le programme des plans calcule NBG1 depuis l'image de la carte quand EXBGEN est mis |
 | Son | `scsp.c` (`ScspReceiveMpeg`) | Échantillons 44,1 kHz dans la file du son CD, comme la liaison série de la carte |
 | Sauvegardes d'état | section `MPEG` version 1 | La carte, puis les décodeurs entiers (structures de pl_mpeg sans pointeurs, images de référence, tampons, bancs) |
-| Option | `kronos_mpeg_card` | Désactivée par défaut ; `KRONOS_MPEG_CARTE=1` (ou `--option kronos_mpeg_card=enabled`) pour kronos-run ; ROM : `mpeg_card.bin` dans le dossier système ou `KRONOS_MPEG_ROM`. Interface autonome : Réglages, case « Carte Video CD (MPEG) » et choix de la ROM (lien `mpeg_card.bin` dans son dossier système), pris en compte au lancement d'un disque |
+| Option | `janus_mpeg_card` | Désactivée par défaut ; `JANUS_MPEG_CARTE=1` (ou `--option janus_mpeg_card=enabled`) pour janus-run ; ROM : `mpeg_card.bin` dans le dossier système ou `JANUS_MPEG_ROM`. Interface autonome : Réglages, case « Carte Video CD (MPEG) » et choix de la ROM (lien `mpeg_card.bin` dans son dossier système), pris en compte au lancement d'un disque |
 
-Outils : `KRONOS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sortie d'erreur),
-`KRONOS_MPEG_DUMP=<dossier>` (une image affichée sur `KRONOS_MPEG_DUMP_PAS`, 30 par défaut, en PPM).
+Outils : `JANUS_MPEG_LOG=1` (commandes et état toutes les 60 images sur la sortie d'erreur),
+`JANUS_MPEG_DUMP=<dossier>` (une image affichée sur `JANUS_MPEG_DUMP_PAS`, 30 par défaut, en PPM).
 
-## Lecteur Video CD de Kronos (sans ROM de carte)
+## Lecteur Video CD de Janus (sans ROM de carte)
 
 ROM libre servie par `mpeg_carte.c` quand aucune ROM n'est fournie (`lecteur-vcd/`, voir son
 `LISEZMOI.md`) : en-tête, module appelé par le lecteur CD du BIOS (reconnaît le Video CD, charge le
 lecteur) et lecteur (Video CD : liste des pistes, lecture, pause, pistes suivante et précédente,
 arrêt ; Photo CD : photos une à une et diaporama). Le bloc
-de sécurité et les codes de zone sont recopiés du BIOS de l'utilisateur : rien de Sega dans Kronos.
+de sécurité et les codes de zone sont recopiés du BIOS de l'utilisateur : rien de Sega dans Janus.
 
 ## Séquence du lecteur officiel (relevée sur la ROM de la carte)
 
 Trace du lecteur de la ROM Hitachi v1.011 lancé sur le Video CD de `tests/mpeg`
-(`KRONOS_CD_LOG=1` et `KRONOS_MPEG_LOG=1`, `~/.cache/kronos-mpeg/vcd/trace.log`). La carte de
+(`JANUS_CD_LOG=1` et `JANUS_MPEG_LOG=1`, `~/.cache/janus-mpeg/vcd/trace.log`). La carte de
 Francois est une **MK-80310** (Video CD Card européenne Sega) ; la ROM de cette carte n'a pas été
 extraite, la trace vient du dump « Hitachi two-dots v1.011 » (Sega Viewer V1.011, T-17801C),
 de la même famille (PROVISOIRE) :
@@ -70,8 +70,8 @@ fenêtres, bord et effets), commandes de la bibliothèque SBL plutôt que du lec
 
 ## Voie du BIOS vérifiée de bout en bout (17 décembre)
 
-Le Video CD PAL (`~/.cache/kronos-mpeg/vcd-pal/vcd-pal.cue`, 300 secteurs de piste 1, prégap de
-150, piste 2 de 896 secteurs) joué dans Kronos avec la carte branchée et la ROM Hitachi v1.011,
+Le Video CD PAL (`~/.cache/janus-mpeg/vcd-pal/vcd-pal.cue`, 300 secteurs de piste 1, prégap de
+150, piste 2 de 896 secteurs) joué dans Janus avec la carte branchée et la ROM Hitachi v1.011,
 **sur les deux BIOS** — multinorm v1.01 et EU v1.01a (M6) — donne la même chaîne :
 
 - le BIOS ne démarre pas le disque (pas de zone d'amorçage Saturn) et prend sa voie carte :
@@ -226,8 +226,8 @@ Le banc (`tests/mpeg/rom/mpeg.c`) mesure maintenant la chaîne avec les précaut
 
 En émulation : 62 vérifications, 62 conformes, 0 écart (référence `tests/mpeg/reference/resultats.tsv`
 mise à jour). Relevés : partitions 0 et 1 à 0xA8 et 0x23 au plus, 31H = 0, 32H = 0, aucun réessai
-(le bloc CD émulé applique tout de suite). Disques prêts : `~/.cache/kronos-mpeg/demo-v3`
-(NTSC) et `~/.cache/kronos-mpeg/demo-pal-v3` (`mpeg-pal.cue`, PAL, 62 conformes aussi).
+(le bloc CD émulé applique tout de suite). Disques prêts : `~/.cache/janus-mpeg/demo-v3`
+(NTSC) et `~/.cache/janus-mpeg/demo-pal-v3` (`mpeg-pal.cue`, PAL, 62 conformes aussi).
 
 Le relevé v3 a tranché : aucun réessai WAIT et relectures 43H/45H à 0 — les réglages des filtres
 n'ont pas pris, sans qu'une réponse WAIT l'explique. Le disque v5 ci-dessous mesure pourquoi.
@@ -236,7 +236,7 @@ n'ont pas pris, sans qu'une réponse WAIT l'explique. Le disque v5 ci-dessous me
 ### Disque v5 (construit et vérifié en émulation, 17 décembre)
 
 Le relevé v3 montre que les réglages n'ont pas pris sans qu'on sache pourquoi (CMOK, pas de WAIT).
-Le disque v5 (dans `~/.cache/kronos-mpeg/demo-pal-v5/mpeg-pal.cue` ; NTSC : `demo-v5`) lève
+Le disque v5 (dans `~/.cache/janus-mpeg/demo-pal-v5/mpeg-pal.cue` ; NTSC : `demo-v5`) lève
 l'ambiguïté :
 
 - **statut de chaque réglage** : `reglage()` relève l'octet de statut de la réponse de 42H/44H/46H
@@ -322,7 +322,7 @@ E) ; la version PAL passe 52 conformes en émulation.
 **Résultat sur console (17 décembre) : la correction est acceptée (94H passe, état 0x2A) mais la
 vidéo ne joue toujours pas.** Le balayage n'était donc pas la cause de l'absence d'image, même s'il
 en était une condition nécessaire. Le disque PAL est dans
-`~/.cache/kronos-mpeg/demo-pal/` (`mpeg-pal.cue`).
+`~/.cache/janus-mpeg/demo-pal/` (`mpeg-pal.cue`).
 
 ## PROVISOIRE (non mesuré sur console)
 
@@ -343,7 +343,7 @@ en était une condition nécessaire. Le disque PAL est dans
 - Fin de flux sur le bit EOF du sous-mode comme sur EOR ; transfert démarré dès qu'un secteur de fin
   est dans la partition (images fixes de vcdimager : quelques secteurs, le dernier marqué EOF) ;
   une seule image décodée suffit quand le flux est fini.
-- Lecteur de Kronos : interface du lecteur CD du BIOS (appels du module, octet de GBR) relevée sur
+- Lecteur de Janus : interface du lecteur CD du BIOS (appels du module, octet de GBR) relevée sur
   le BIOS v1.01 ; le lecteur démarre aussi avec les BIOS États-Unis v1.00, Europe, Japon v1.00 et v1.01.
 - Fondu : octet bas du gain = luminance, octet haut = chrominance (ordre des octets de CR2 non
   vérifié).
@@ -386,7 +386,7 @@ Les autres registres ne sont pas émulés (lecture : 0, écriture : ignorée).
 ## À FAIRE
 
 - Interpolation et flou (A4H) ; recherche d'image (« picture search »).
-- Lecteur de Kronos : son des Photo CD Portfolio ; limites dans `lecteur-vcd/LISEZMOI.md`.
+- Lecteur de Janus : son des Photo CD Portfolio ; limites dans `lecteur-vcd/LISEZMOI.md`.
 
 ## Vérifications
 
@@ -422,7 +422,7 @@ Les autres registres ne sont pas émulés (lecture : 0, écriture : ignorée).
   secteurs MPEG (un paquet de bourrage prend le genre du prochain paquet vidéo/son ; seuls le
   dernier secteur portent EOR et EOF). Corrigé dans `vcd.py`, qui produit désormais exactement les
   mêmes sous-en-têtes que vcdimager (0 secteur différent sur 746). Disque conforme prêt à graver :
-  `~/.cache/kronos-mpeg/vcd-pal-split/vcd-pal.cue` (vcdimager, EDC/ECC correctes, découpé en deux fichiers comme un disque gravé par le banc) ; lectures
-  vérifiées dans Kronos avec le lecteur officiel (`vcdim.1500.png`, mire et compteur).
-- Oracle (`KRONOS_ORACLE`) : l'écran externe y est, calculé en entiers comme le programme des plans ;
+  `~/.cache/janus-mpeg/vcd-pal-split/vcd-pal.cue` (vcdimager, EDC/ECC correctes, découpé en deux fichiers comme un disque gravé par le banc) ; lectures
+  vérifiées dans Janus avec le lecteur officiel (`vcdim.1500.png`, mire et compteur).
+- Oracle (`JANUS_ORACLE`) : l'écran externe y est, calculé en entiers comme le programme des plans ;
   identique au rendu Vulkan sur la démo (1296 images) et l'intro de Lunar (1048 images).

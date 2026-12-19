@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Enregistre le son de quelques jeux dans deux modes du SCSP, pour les comparer à l'oreille :
 #   <jeu>.nouveau.wav : mode exact (rattrapage avant chaque accès SH-2, défaut du cœur) ;
-#   <jeu>.ancien.wav  : ancien fil son par horizons d'une ligne (KRONOS_SCSP_MODE=horizons).
+#   <jeu>.ancien.wav  : ancien fil son par horizons d'une ligne (JANUS_SCSP_MODE=horizons).
 # usage : frontend/test/son-wav.sh <dossier de sortie> [images, défaut 3600] [jeu redump...]
 # Sans jeu nommé : Sega Rally, NiGHTS, Virtua Fighter 2, Daytona USA, Burning Rangers, Guardian Heroes.
-# Aucune manette n'est touchée (démonstrations et introductions des jeux) ; KRONOS_SON_TAP=<image>
+# Aucune manette n'est touchée (démonstrations et introductions des jeux) ; JANUS_SON_TAP=<image>
 # appuie sur Start à cette image. Les WAV restent hors du dépôt : donner un dossier hors de l'arbre.
 # Sorties : les WAV, un journal par exécution, comparaison.txt (niveaux et écart entre les deux modes).
-# Variables : les autres KRONOS_* de l'environnement passent au cœur ; KRONOS_BIN=<dossier> pour
-# prendre kronos-run et kronos_libretro.so tout faits ; KRONOS_SANS_VERROU=1 pour se passer du verrou.
+# Variables : les autres JANUS_* de l'environnement passent au cœur ; JANUS_BIN=<dossier> pour
+# prendre janus-run et janus_libretro.so tout faits ; JANUS_SANS_VERROU=1 pour se passer du verrou.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 OUT="${1:?dossier de sortie}"; shift
@@ -23,30 +23,30 @@ if [ $# -gt 0 ]; then GAMES=("$@"); else GAMES=(
 ); fi
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
 BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
-export KRONOS_RTC="${KRONOS_RTC:-915148800}"   # même date à chaque exécution
+export JANUS_RTC="${JANUS_RTC:-915148800}"   # même date à chaque exécution
 mkdir -p "$OUT/bin"
 OUT="$(cd "$OUT" && pwd)"
 case "$OUT/" in "$(pwd)/"*) echo "erreur : $OUT est dans le dépôt ; les WAV doivent rester dehors" >&2; exit 1;; esac
 ulimit -v 6000000   # garde-fou mémoire par exécution
-# Verrou des campagnes : chaque kronos-run prend un emplacement de kronos-verrou pour sa seule durée.
-VERROU=(kronos-verrou)
-{ [ -n "${KRONOS_SANS_VERROU:-}" ] || ! command -v kronos-verrou >/dev/null; } && VERROU=()
+# Verrou des campagnes : chaque janus-run prend un emplacement de janus-verrou pour sa seule durée.
+VERROU=(janus-verrou)
+{ [ -n "${JANUS_SANS_VERROU:-}" ] || ! command -v janus-verrou >/dev/null; } && VERROU=()
 # Binaires figés dans $OUT/bin : on peut recompiler pendant que les jeux tournent.
-if [ -n "${KRONOS_BIN:-}" ]; then
-  cp "$KRONOS_BIN/kronos-run" "$KRONOS_BIN/kronos_libretro.so" "$OUT/bin/"
+if [ -n "${JANUS_BIN:-}" ]; then
+  cp "$JANUS_BIN/janus-run" "$JANUS_BIN/janus_libretro.so" "$OUT/bin/"
 else
   cmake --build build >/dev/null || exit 1
-  cp build/frontend/kronos-run build/yabause/src/libretro/kronos_libretro.so "$OUT/bin/"
+  cp build/frontend/janus-run build/yabause/src/libretro/janus_libretro.so "$OUT/bin/"
 fi
 TAP=()
-[ -n "${KRONOS_SON_TAP:-}" ] && TAP=(--tap-start "$KRONOS_SON_TAP")
+[ -n "${JANUS_SON_TAP:-}" ] && TAP=(--tap-start "$JANUS_SON_TAP")
 for g in "${GAMES[@]}"; do
   nom="$(printf '%s' "$g" | tr -c 'A-Za-z0-9\n' '_' | tr -s '_' | sed 's/_$//')"
   for mode in nouveau ancien; do
     (
-      [ "$mode" = ancien ] && export KRONOS_SCSP_MODE=horizons || unset KRONOS_SCSP_MODE
-      KRONOS_WAV="$OUT/$nom.$mode.wav" "${VERROU[@]}" timeout 900 "$OUT/bin/kronos-run" --quiet \
-        --core "$OUT/bin/kronos_libretro.so" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
+      [ "$mode" = ancien ] && export JANUS_SCSP_MODE=horizons || unset JANUS_SCSP_MODE
+      JANUS_WAV="$OUT/$nom.$mode.wav" "${VERROU[@]}" timeout 900 "$OUT/bin/janus-run" --quiet \
+        --core "$OUT/bin/janus_libretro.so" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
         --frames "$FRAMES" "${TAP[@]}" > "$OUT/$nom.$mode.log" 2>&1
       echo "$g ($mode) : code $?, $(tail -1 "$OUT/$nom.$mode.log")"
     ) &

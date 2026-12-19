@@ -20,7 +20,7 @@ for l in open(sys.argv[1]):
 open(sys.argv[2], 'w').write('\n'.join(out) + '\n')
 PY
   cp "$ici/smpcjeu.cpp" "$sortie/smpc_jeu/"
-  docker run --rm -u "$(id -u):$(id -g)" -v "$sortie/smpc_jeu:/w" -w /w kronos-verilator sh -c \
+  docker run --rm -u "$(id -u):$(id -g)" -v "$sortie/smpc_jeu:/w" -w /w janus-verilator sh -c \
     "verilator --cc --exe --build -O3 -Wno-fatal -Wno-lint -Wno-style -Wno-WIDTH +define+SIM --top-module SMPC \
        -Grom_file='\"smpc.hex\"' -CFLAGS -O2 -LDFLAGS '-static-libstdc++ -static-libgcc' \
        HMCS400_pkg.sv SMPC_pkg.sv HMCS400_core.sv HMCS400_mem.sv SMPC.sv smpcjeu.cpp -o smpcjeu >/w/verilator.log 2>&1 \

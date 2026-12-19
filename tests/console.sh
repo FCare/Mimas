@@ -5,7 +5,7 @@
 #
 # Bancs, dans l'ordre : jeu d'instructions SH-2 (tests/sh2), SCU (tests/scu), DSP de la SCU
 # (tests/scu-dsp), DSP du SCSP (tests/scsp-dsp), 68000 (tests/m68k), bus du son (tests/scsp-bus), puis le banc matériel
-# (tests/materiel, passes NTSC et PAL) qui fait tourner le disque de test dans Kronos, les manettes et la
+# (tests/materiel, passes NTSC et PAL) qui fait tourner le disque de test dans Janus, les manettes et la
 # carte MPEG (tests/mpeg, carte branchée).
 # Chaque banc compare à ses propres références ; voir le LISEZMOI.md de chacun. Les journaux
 # complets vont dans banc-console-build/<banc>.txt. Code de retour : 0 si tous les bancs passent.

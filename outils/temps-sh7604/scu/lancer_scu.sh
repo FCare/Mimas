@@ -1,6 +1,6 @@
 #!/bin/bash
 # Mesure les temps d'accès du SH-2 aux zones du SCU (registres, bus A, bus B) sur le SH7604 et
-# le SCU du cœur MiSTer, en simulation (Verilator dans l'image Docker kronos-verilator).
+# le SCU du cœur MiSTer, en simulation (Verilator dans l'image Docker janus-verilator).
 #
 #   outils/temps-sh7604/scu/lancer_scu.sh
 #   PROG=prog_dma.S RESUME=resume_dma.py outils/temps-sh7604/scu/lancer_scu.sh   (durées des DMA du SCU)
@@ -12,7 +12,7 @@
 set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 MISTER="${MISTER:-$HOME/workspace/saturnVulkan-refs/Saturn_MiSTer}"
-SH_ELF="${SH_ELF:-$HOME/workspace/kronos-deps/sh-elf/install/bin/sh-elf-}"
+SH_ELF="${SH_ELF:-$HOME/workspace/janus-deps/sh-elf/install/bin/sh-elf-}"
 M="$MISTER/rtl/SH"; S="$MISTER/rtl/Saturn/SCU"
 cd "$ici"
 rm -rf src obj && mkdir -p src obj
@@ -40,8 +40,8 @@ PROG="${PROG:-prog_scu.S}"; RESUME="${RESUME:-resume_scu.py}"
 "${SH_ELF}gcc" -m2 -mb -nostdlib -c "$PROG" -o obj/prog.o
 "${SH_ELF}ld" -T ../lien.ld obj/prog.o -o obj/prog.elf
 "${SH_ELF}objcopy" -O binary obj/prog.elf obj/prog.bin
-docker image inspect kronos-verilator >/dev/null 2>&1 || printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends verilator g++ make && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t kronos-verilator - >/dev/null
-docker run --rm -u "$(id -u):$(id -g)" -v "$ici/..:/w" -w /w/scu kronos-verilator bash -c '
+docker image inspect janus-verilator >/dev/null 2>&1 || printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends verilator g++ make && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t janus-verilator - >/dev/null
+docker run --rm -u "$(id -u):$(id -g)" -v "$ici/..:/w" -w /w/scu janus-verilator bash -c '
   verilator --cc --exe --build -j 8 -O2 -DSIM --top-module banc_scu -Wno-fatal -Wno-lint -Wno-style -Wno-WIDTH -Wno-CASEINCOMPLETE \
     -Wno-UNOPTFLAT -Wno-MULTIDRIVEN -Wno-TIMESCALEMOD -Wno-PINMISSING -Wno-IMPLICIT -Wno-LATCH -Wno-COMBDLY -Wno-BLKANDNBLK \
     -Wno-ALWCOMBORDER -Wno-SELRANGE -Wno-ENUMVALUE -Wno-CASEX -Wno-INITIALDLY --Mdir obj -o banc_scu \

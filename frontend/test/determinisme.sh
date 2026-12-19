@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 OUT="${1:?dossier de travail}"
 FRAMES="${2:-3000}"
 frontend/test/reference.sh "$OUT/a" "$FRAMES" > /dev/null
-KRONOS_BIN="$OUT/a/bin" frontend/test/reference.sh "$OUT/b" "$FRAMES" > /dev/null  # mêmes binaires
+JANUS_BIN="$OUT/a/bin" frontend/test/reference.sh "$OUT/b" "$FRAMES" > /dev/null  # mêmes binaires
 status=0
 while IFS= read -r la && IFS= read -r lb <&3; do
   ea="${la##* }"; eb="${lb##* }"; jeu="${la%% : *}"

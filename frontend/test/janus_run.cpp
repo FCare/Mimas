@@ -1,4 +1,4 @@
-// kronos-run : frontal libretro sans fenêtre, pour les tests.
+// janus-run : frontal libretro sans fenêtre, pour les tests.
 //
 // Crée une instance Vulkan sans fenêtre, fait tourner le jeu
 // N images, appuie sur Start à intervalles réguliers si demandé, et écrit des
@@ -66,9 +66,9 @@ uint64_t fnv(const std::vector<uint8_t>& v) {
 }
 
 // Instance Vulkan sans fenêtre et premier GPU (discret de préférence).
-bool make_vulkan(kronos::LibretroHost::VulkanSetup* out, bool quiet) {
+bool make_vulkan(janus::LibretroHost::VulkanSetup* out, bool quiet) {
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-  app.pApplicationName = "kronos-run";
+  app.pApplicationName = "janus-run";
   app.apiVersion = VK_API_VERSION_1_2;
   VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
   ici.pApplicationInfo = &app;
@@ -99,7 +99,7 @@ bool make_vulkan(kronos::LibretroHost::VulkanSetup* out, bool quiet) {
 
 void usage(const char* argv0) {
   std::fprintf(stderr,
-               "usage : %s --core <kronos_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
+               "usage : %s --core <janus_libretro.so> --bios <bios> --disc <image> [--frames N]\n"
                "          [--stv-bios <stvbios.zip>]   ST-V : --disc est le zip du jeu (romset MAME)\n"
                "          [--screenshot <préfixe>] [--screenshot-every N] [--tap-start N] [--quiet] [--pace] [--reset-at N]\n"
                "          [--reset-option clé=valeur]  option changée juste avant --reset-at (cartouche reprise au reset)\n"
@@ -265,7 +265,7 @@ int main(int argc, char** argv) {
     }
   }
   if (!state_info.empty()) {
-    // Sans cœur : l'en-tête se lit avec n'importe quelle version de kronos-run du même format.
+    // Sans cœur : l'en-tête se lit avec n'importe quelle version de janus-run du même format.
     const std::vector<uint8_t> data = read_file(state_info);
     static char text[8192];
     const int err = KssDescribe(data.data(), data.size(), text, sizeof text);
@@ -277,7 +277,7 @@ int main(int argc, char** argv) {
     usage(argv[0]);
     return 2;
   }
-  kronos::Partie partie;
+  janus::Partie partie;
   const bool rejeu = !partie_chemin.empty();
   if (rejeu) {
     std::string err;
@@ -288,9 +288,9 @@ int main(int argc, char** argv) {
     frames = partie.images;
     if (!partie.depart.empty()) state_load = (fs::path(partie_chemin).parent_path() / partie.depart).string();
     // L'horloge de la console est lue par le cœur au chargement du jeu (libretro.c).
-    if (partie.rtc) setenv("KRONOS_RTC", std::to_string(partie.rtc).c_str(), 1);
+    if (partie.rtc) setenv("JANUS_RTC", std::to_string(partie.rtc).c_str(), 1);
     for (const auto& o : partie.options) options.push_back(o);
-    for (unsigned p = 0; p < 2; ++p) manette[p] = kronos::Partie::peripherique(partie.port[p]);
+    for (unsigned p = 0; p < 2; ++p) manette[p] = janus::Partie::peripherique(partie.port[p]);
     if (fen_b) frames = std::min(frames, fen_b);
   }
   // Attendus : ligne « <image> <empreintes> » par image clé.
@@ -304,20 +304,20 @@ int main(int argc, char** argv) {
     }
   }
 
-  const fs::path tmp = fs::temp_directory_path() / ("kronos-run-" + std::to_string(getpid()));
-  fs::create_directories(tmp / "kronos");
-  fs::create_symlink(fs::absolute(bios), tmp / "kronos" / "saturn_bios.bin");
-  // ST-V : le cœur cherche stvbios.zip dans <système>/kronos (libretro.c) ; --disc est alors le zip du jeu.
-  if (!stv_bios.empty()) fs::create_symlink(fs::absolute(stv_bios), tmp / "kronos" / "stvbios.zip");
-  // le cœur range ses sauvegardes dans <dossier de sauvegarde>/kronos/saturn (libretro.c)
+  const fs::path tmp = fs::temp_directory_path() / ("janus-run-" + std::to_string(getpid()));
+  fs::create_directories(tmp / "janus");
+  fs::create_symlink(fs::absolute(bios), tmp / "janus" / "saturn_bios.bin");
+  // ST-V : le cœur cherche stvbios.zip dans <système>/janus (libretro.c) ; --disc est alors le zip du jeu.
+  if (!stv_bios.empty()) fs::create_symlink(fs::absolute(stv_bios), tmp / "janus" / "stvbios.zip");
+  // le cœur range ses sauvegardes dans <dossier de sauvegarde>/janus/saturn (libretro.c)
   if (!sauvegardes.empty() && fs::is_directory(sauvegardes)) {
     std::error_code e;
-    fs::create_directories(tmp / "kronos" / "saturn", e);
+    fs::create_directories(tmp / "janus" / "saturn", e);
     for (const auto& f : fs::directory_iterator(sauvegardes, e))
-      if (f.is_regular_file()) fs::copy_file(f.path(), tmp / "kronos" / "saturn" / f.path().filename(), fs::copy_options::overwrite_existing, e);
+      if (f.is_regular_file()) fs::copy_file(f.path(), tmp / "janus" / "saturn" / f.path().filename(), fs::copy_options::overwrite_existing, e);
   }
 
-  kronos::LibretroHost::VulkanSetup vk;
+  janus::LibretroHost::VulkanSetup vk;
   if (!make_vulkan(&vk, quiet)) {
     std::fprintf(stderr, "erreur : instance Vulkan indisponible\n");
     return 1;
@@ -326,11 +326,11 @@ int main(int argc, char** argv) {
   uint64_t audio_frames = 0, audio_hash = 14695981039346656037ull;
   uint64_t son_image = 14695981039346656037ull;   // son de l'image en cours (rejeu)
   uint64_t son_n = 0;                               // échantillons de l'image en cours
-  kronos::WavWriter fen_wav;                        // son de la fenêtre (--fenetre)
+  janus::WavWriter fen_wav;                        // son de la fenêtre (--fenetre)
   bool fen_wav_actif = false;
   std::string error;
   {
-    kronos::LibretroHost host;
+    janus::LibretroHost host;
     host.quiet = quiet;
     host.set_audio_sink([&](const int16_t* s, size_t n) {
       audio_frames += n;
@@ -346,8 +346,8 @@ int main(int argc, char** argv) {
       if (manette[p] != ~0u) host.set_port_device(p, manette[p]);
     for (const auto& [k, v] : options) host.set_option(k, v);
     host.set_vulkan(vk);
-    // arrêt après 64 opcodes invalides, sauf réglage contraire (KRONOS_ARRET_OPCODE=0 : jamais)
-    setenv("KRONOS_ARRET_OPCODE", "64", 0);
+    // arrêt après 64 opcodes invalides, sauf réglage contraire (JANUS_ARRET_OPCODE=0 : jamais)
+    setenv("JANUS_ARRET_OPCODE", "64", 0);
     if (!host.load_core(core, &error) || !host.load_game(fs::absolute(disc).string(), &error)) {
       std::fprintf(stderr, "erreur : %s\n", error.c_str());
       return 1;
@@ -389,7 +389,7 @@ int main(int argc, char** argv) {
         return 1;
       }
     }
-    kronos::LecteurPartie lecteur(partie);
+    janus::LecteurPartie lecteur(partie);
     std::FILE* fen_trace = nullptr;
     std::FILE* empreintes = empreintes_chemin.empty() ? nullptr : std::fopen(empreintes_chemin.c_str(), "w");
     uint64_t chaine_image = 14695981039346656037ull, chaine_son = 14695981039346656037ull;
@@ -405,7 +405,7 @@ int main(int argc, char** argv) {
         if (f >= t.debut && t.periode && ((f - t.debut) % t.periode) < 4) boutons |= t.mask;
       host.set_buttons(0, static_cast<uint16_t>(boutons));
       if (rejeu) {
-        kronos::Partie::Appui ports[2];
+        janus::Partie::Appui ports[2];
         lecteur.etat(f - frame_base, ports);
         for (unsigned p = 0; p < 2; ++p) {
           host.set_buttons(p, ports[p].boutons);
@@ -447,7 +447,7 @@ int main(int argc, char** argv) {
       }
       host.run_frame();
       if (host.shutdown_requested()) {   // le cœur demande l'arrêt (opcodes invalides répétés)
-        std::fprintf(stderr, "erreur : le cœur a demandé l'arrêt à l'image %u (opcodes invalides, KRONOS_ARRET_OPCODE)\n", f);
+        std::fprintf(stderr, "erreur : le cœur a demandé l'arrêt à l'image %u (opcodes invalides, JANUS_ARRET_OPCODE)\n", f);
         return 5;
       }
       if (rejeu) {
@@ -514,10 +514,10 @@ int main(int argc, char** argv) {
           std::fclose(out);
         }
       }
-      // KRONOS_TRACE : cadence annoncée par le cœur, à chaque changement (50 pour un disque PAL).
+      // JANUS_TRACE : cadence annoncée par le cœur, à chaque changement (50 pour un disque PAL).
       if (cadence != host.av_info().timing.fps) {
         cadence = host.av_info().timing.fps;
-        if (std::getenv("KRONOS_TRACE")) std::fprintf(stderr, "[kronos-run] image %u : cadence du cœur %.2f images par seconde\n", f, cadence);
+        if (std::getenv("JANUS_TRACE")) std::fprintf(stderr, "[janus-run] image %u : cadence du cœur %.2f images par seconde\n", f, cadence);
       }
       if (trace && f >= state_trace_from) {
         const std::vector<uint8_t> rgb = host.frame_valid() ? host.read_rgb() : std::vector<uint8_t>();
@@ -619,7 +619,7 @@ int main(int argc, char** argv) {
   std::error_code ec;
   if (!sauvegardes.empty()) {
     fs::create_directories(sauvegardes, ec);
-    for (const auto& f : fs::directory_iterator(tmp / "kronos" / "saturn", ec))
+    for (const auto& f : fs::directory_iterator(tmp / "janus" / "saturn", ec))
       if (f.is_regular_file()) fs::copy_file(f.path(), fs::path(sauvegardes) / f.path().filename(), fs::copy_options::overwrite_existing, ec);
   }
   fs::remove_all(tmp, ec);

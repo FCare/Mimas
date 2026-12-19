@@ -8,11 +8,11 @@ ce document décrit le rendu de référence (« oracle ») et le mode de compara
 
 | Pièce | Où | Rôle |
 |---|---|---|
-| Oracle du VDP2 | `yabause/src/core/video/oracle/vdp2_oracle.{h,c}` | C portable, mono-fil, déterministe, sans dépendance à Kronos : rend une rangée à partir des registres de la ligne, de la VRAM, de la CRAM et des points du VDP1 |
+| Oracle du VDP2 | `yabause/src/core/video/oracle/vdp2_oracle.{h,c}` | C portable, mono-fil, déterministe, sans dépendance à Janus : rend une rangée à partir des registres de la ligne, de la VRAM, de la CRAM et des points du VDP1 |
 | Branchement dans le cœur | `yabause/src/core/video/vulkan/vk_oracle.c`, crochets dans `vk_vdp2_snap.c` et `vk_backend.c` | relève la file de commandes envoyée au fil VDP2, la rejoue sur l'oracle à la composition, compare à la sortie Vulkan |
 | Banc des scènes | `tests/oracle/` | oracle contre le VDP2 de MiSTer simulé (`vdp2sim`) et contre le modèle du manuel (`vdp2ref`) sur les états de scène du banc matériel |
 
-Activation : `KRONOS_ORACLE=<dossier>` (aucun coût sinon, hors un test par écriture en VRAM).
+Activation : `JANUS_ORACLE=<dossier>` (aucun coût sinon, hors un test par écriture en VRAM).
 
 ## Sources de vérité
 
@@ -33,7 +33,7 @@ Ce que l'oracle prend à chacun :
 | Fenêtres hors écran | MiSTer (`W0_HIT`) | repris de `vdp2ref` |
 | Écrans éteints selon les couleurs et la réduction de NBG0/NBG1 | MiSTer (`N1ON` à `N3ON`, `N0_REDUCE`) | |
 | PLSZ = 2 | MiSTer (comme 3) | |
-| Calcul de couleur spécial mode 3 sur un point RVB | MiSTer et Mednafen (toujours permis) | Kronos lisait le bit de poids fort du point |
+| Calcul de couleur spécial mode 3 sur un point RVB | MiSTer et Mednafen (toujours permis) | Janus lisait le bit de poids fort du point |
 | Haute résolution : pas de calcul étendu ni de gradation, pas de calcul si la deuxième image est en palette en CRAM 1 et 2 | MiSTer | |
 | Affichage coupé : fond si BDCLMD, sinon noir | MiSTer et Mednafen | |
 | RBG : virgule fixe 16.16, produits tronqués, accumulateurs Xst/Yst/KAy par ligne | MiSTer | manuel peu précis sur l'arithmétique : MiSTer |
@@ -84,7 +84,7 @@ tampon du VDP1, de sa disposition ni de son tracé.
 **Mode A (fait)** : le tampon affiché du rendu Vulkan est relu (`vk1_state_read`) et lu aux
 coordonnées où la composition Vulkan le lit (`getFBCoord`, rapports `vdp1ratio`, densités). La
 comparaison porte alors sur le VDP2 et la composition, pas sur le tracé du VDP1 ni sur la
-disposition du tampon (8 bits, rotation, double entrelacement), qui restent ceux de Kronos.
+disposition du tampon (8 bits, rotation, double entrelacement), qui restent ceux de Janus.
 
 **Mode B (écrit, `vulkan/vk_oracle_vdp1.c` ; actif dès que `vdp1-exact` est fusionnée)** : la
 branche `vdp1-exact` a un port C vérifié de l'automate de tracé de MiSTer (`sys/vdp1/src/vdp1_exact.c`)
@@ -99,10 +99,10 @@ tient deux tampons de 131 072 mots sur le processeur, en disposition matérielle
 2. reçoit les écritures du processeur dans le tampon au moment où elles ont lieu, par un crochet
    ajouté à `vdp1.c` (`g_vdp1_fb_hook(addr, val, taille)`, appelé par les six
    `Vdp1FrameBuffer*Write*`) et les applique comme une mémoire (octet, mot, long ; un octet n'écrit
-   que sa moitié du mot, contrairement à Kronos qui remplace le mot) ;
-3. efface au moment où Kronos efface (`VIDCSEraseWriteVdp1`), sur la zone du manuel VDP1 corrigé
+   que sa moitié du mot, contrairement à Janus qui remplace le mot) ;
+3. efface au moment où Janus efface (`VIDCSEraseWriteVdp1`), sur la zone du manuel VDP1 corrigé
    (4.4 : X1 = réglage × 8, X3 = réglage × 8 − 1 en mots, Y1 à Y3 ; un point en (X1, Y1) si X1 >= X3 ou
-   Y1 > Y3 — le manuel est clair, MiSTer n'efface rien, Mednafen 2 ou 8 points), et suit l'échange de Kronos
+   Y1 > Y3 — le manuel est clair, MiSTer n'efface rien, Mednafen 2 ou 8 points), et suit l'échange de Janus
    (`_Ygl->drawframe` / `readframe`) ;
 4. reprend les deux tampons du rendu (`VIDCSStateVdp1FB`, vue de la machine) à chaque
    resynchronisation (démarrage, chargement d'état, file pleine) ;
@@ -116,7 +116,7 @@ tient deux tampons de 131 072 mots sur le processeur, en disposition matérielle
    n mots en écart » dans `oracle.log`. C'est une comparaison directe du tracé exact GPU contre le
    tracé exact processeur.
 
-`KRONOS_ORACLE_VDP1=A` force le mode A.
+`JANUS_ORACLE_VDP1=A` force le mode A.
 
 Ce qui dépend de `vdp1-exact` : `vdp1_exact.h` (types `V1xCmd`, `V1xLigne`, `V1xMemoire`, fonction
 `v1x_tracer_ligne`), les crochets `g_v1x_*` de `vdp1.c`. `vk_oracle_vdp1.c` teste la présence de
@@ -151,7 +151,7 @@ entiers (même logique que l'oracle, écrite à part). Les plans calculés par `
 format exact (couleur 24 bits ou indice de CRAM, priorité, calcul permis, palette) au lieu d'une
 couleur déjà résolue avec le bit de calcul dans le bit bas du bleu ; la composition lit les
 registres de chaque rangée dans le même tampon que les plans (fenêtres, mots de couleur de ligne
-et de fond relevés à chaque ligne par `vidcs.c`). `KRONOS_VDP2_COMPOSE=ancienne` garde l'ancienne composition et l'ancien format.
+et de fond relevés à chaque ligne par `vidcs.c`). `JANUS_VDP2_COMPOSE=ancienne` garde l'ancienne composition et l'ancien format.
 
 Autres écarts corrigés côté Vulkan : NBG éteints selon les couleurs et la réduction de NBG0/NBG1
 (MiSTer, que NBG0/NBG1 soient en service ou non) ; calcul spécial mode 3 toujours permis pour un
@@ -163,16 +163,16 @@ Après correction, Sega Rally (1500 images, une sur cinq comparée) : 196 images
 
 ## Mode de comparaison
 
-`KRONOS_ORACLE=<dossier>` : à chaque image composée, l'oracle rend l'image ; à l'image suivante,
+`JANUS_ORACLE=<dossier>` : à chaque image composée, l'oracle rend l'image ; à l'image suivante,
 avant de recomposer, la sortie de la composition Vulkan (avant agrandissement et filtres) est relue
 (attente du GPU : lent, réservé aux essais) et comparée point par point, sur 8 bits par composante.
 
 - `<dossier>/oracle.log` : une ligne par image, « identique » ou nombre de points en écart, premier
   point en écart (rangée, point), écran du dessus selon l'oracle, les deux couleurs, décompte par
   écran ; bilan à la sortie.
-- `<dossier>/ecart-NNNNNN.ppm` : les premières images en écart (`KRONOS_ORACLE_CAPTURES`, 10 par
+- `<dossier>/ecart-NNNNNN.ppm` : les premières images en écart (`JANUS_ORACLE_CAPTURES`, 10 par
   défaut), oracle | Vulkan | écarts en rouge.
-- `KRONOS_ORACLE_DEPUIS=<n>` : ne compare qu'à partir de l'image n.
+- `JANUS_ORACLE_DEPUIS=<n>` : ne compare qu'à partir de l'image n.
 
 La sortie Vulkan doit être à la taille de l'image Saturn (pas de rendu agrandi) ; sinon l'image est
 notée « comparaison impossible ».
@@ -193,8 +193,8 @@ clair ; à relire contre le manuel corrigé :
   couleurs et la réduction, calcul spécial mode 3 sur un point RVB, affichage coupé, coefficients,
   motif de dépassement, cycles d'accès (banque sans accès : le manuel interdit le réglage sans dire
   ce qui s'affiche) ; écriture d'un octet dans le tampon du VDP1 (mode B) : mémoire ordinaire, un
-  octet seul écrit (manuel : le tampon est une mémoire adressable à l'octet ; Kronos remplace le mot,
-  écart de Kronos hors du rendu).
+  octet seul écrit (manuel : le tampon est une mémoire adressable à l'octet ; Janus remplace le mot,
+  écart de Janus hors du rendu).
 
 ## Résultats (6 décembre 2026, soir)
 
@@ -235,11 +235,11 @@ Relancer :
 
 ```bash
 ORACLE=1 tests/materiel/lancer.sh                                  # banc, journal banc-materiel-build/<copie>/oracle-vulkan/oracle.log
-tests/oracle/jeux.sh ~/.cache/kronos-oracle/jeux 2400 20 -- @tests/oracle/jeux-oracle.txt   # les 19 jeux
-tests/oracle/jeux.sh ~/.cache/kronos-oracle/jeux 2400 20 -- "Sonic R (Europe)" "Golden Axe - The Duel (Europe)"
-tests/oracle/banc-image.sh ~/.cache/kronos-oracle/img 20785 4       # banc complet, captures à partir de l'image composée 20785
-tests/oracle/reference.sh ~/.cache/kronos-oracle/ref-apres          # jeux de référence, un par emplacement (avant/après)
-KRONOS_ORACLE=/chemin KRONOS_ORACLE_DEPUIS=<image composée> KRONOS_ORACLE_CAPTURES=4 build/frontend/kronos-run ...
+tests/oracle/jeux.sh ~/.cache/janus-oracle/jeux 2400 20 -- @tests/oracle/jeux-oracle.txt   # les 19 jeux
+tests/oracle/jeux.sh ~/.cache/janus-oracle/jeux 2400 20 -- "Sonic R (Europe)" "Golden Axe - The Duel (Europe)"
+tests/oracle/banc-image.sh ~/.cache/janus-oracle/img 20785 4       # banc complet, captures à partir de l'image composée 20785
+tests/oracle/reference.sh ~/.cache/janus-oracle/ref-apres          # jeux de référence, un par emplacement (avant/après)
+JANUS_ORACLE=/chemin JANUS_ORACLE_DEPUIS=<image composée> JANUS_ORACLE_CAPTURES=4 build/frontend/janus-run ...
 ```
 
 Jeux de référence (`frontend/test/reference.sh`, 6000 images) contre modernisation d75bd894e : Sega
@@ -249,7 +249,7 @@ Virtual Hydlide jusqu'à 9 crans dans un fondu (rapports de MiSTer (31 − k)/32
 k/31), 3D Baseball 2 à 4 crans sur quelques points, NiGHTS (image 1000) une bande sombre en dégradé
 de RBG0 sur les rangées 91 à 147 (RBG0 allumé en cours d'image : accumulateurs sans l'avance d'une
 rangée de trop en fin d'image précédente, comme Mednafen ; l'oracle et Vulkan sont d'accord).
-Planche : `~/workspace/kronos-deps/captures/rendu-oracle-avant-apres.png`. Les empreintes de
+Planche : `~/workspace/janus-deps/captures/rendu-oracle-avant-apres.png`. Les empreintes de
 `docs/modernisation/empreintes-reference.txt` ne sont pas réenregistrées : à faire après validation
 de Francois.
 
@@ -257,7 +257,7 @@ de Francois.
 
 | Cas | Manuel corrigé | MiSTer | Mednafen | Choix |
 |---|---|---|---|---|
-| Décalage de 8 points d'un NBG quand ses motifs sont lus hors de la fenêtre autorisée après le nom de motif | réglage interdit, effet non décrit | décale (vdp2sim : Akumajou Dracula X, écran du nom ; Sonic R ; Doom, identiques à l'oracle corrigé au point près) | ne décale pas | MiSTer (et ancienne règle de Kronos) : oracle et Vulkan décalent |
+| Décalage de 8 points d'un NBG quand ses motifs sont lus hors de la fenêtre autorisée après le nom de motif | réglage interdit, effet non décrit | décale (vdp2sim : Akumajou Dracula X, écran du nom ; Sonic R ; Doom, identiques à l'oracle corrigé au point près) | ne décale pas | MiSTer (et ancienne règle de Janus) : oracle et Vulkan décalent |
 | T812 et C ETENDU CONDITION FAUSSE : sprite en deuxième image du calcul étendu, condition de calcul des sprites fausse | clair (12.1, p. 236) : « l'addition des deuxième et troisième images suit le bit de validation du calcul de couleur de l'écran de la deuxième image » | prend la condition de calcul des sprites | bit de l'écran seul (`PIX_LAYER_CCE`, SPCCEN pour les sprites) | manuel, Mednafen et le ticket 812 relevé sur console : seul SPCCEN compte ; l'attendu de « C ETENDU CONDITION FAUSSE » (tiré de MiSTer, `vdp2ref.c` : `pile[1].cc`) est à corriger côté banc |
 | Gradation, colonnes 0 et 1 | non décrit | mêle des points d'avant le bord gauche, lus par le pipeline de lecture avant le premier point affiché | non vérifié | non modélisé : calculer les deux points d'avant le bord comme les autres ne donne pas les valeurs de MiSTer (essayé, écart inchangé) ; comme pour CY N0 256C, la valeur dépend du contenu des registres du pipeline ; écart connu |
 | CY N0 256C UN SEUL MOTIF (NBG0 256 couleurs, un seul accès aux motifs par cycle) | réglage interdit, effet non décrit | VDP2.sv : chaque lecture de motif (32 bits) range 4 points dans le registre `NBG_CDC` à la moitié de cellule donnée par le compteur de lectures (`NCNT[0]`) ; avec une seule lecture, les points 4 à 7 ne sont jamais réécrits et gardent ce que le registre contenait (lectures d'avant le bord, scène précédente) : d'où une couleur constante (F06058 sur la scène 939) | non vérifié | non modélisé : la valeur dépend de l'histoire du registre, pas des données de l'image ; oracle et Vulkan affichent les 8 points (comme le modèle du banc) ; écart connu |

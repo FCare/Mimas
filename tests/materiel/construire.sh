@@ -11,7 +11,7 @@ set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
 sortie="${1:-$depot/banc-materiel-build}"
-SH_ELF="${SH_ELF:-$HOME/workspace/kronos-deps/sh-elf/install/bin/sh-elf-}"
+SH_ELF="${SH_ELF:-$HOME/workspace/janus-deps/sh-elf/install/bin/sh-elf-}"
 BLOBS="${BLOBS:-$HOME/workspace/libyaul/libyaul/ip/blobs}"
 [ -x "${SH_ELF}gcc" ] || { echo "compilateur ${SH_ELF}gcc introuvable (voir LISEZMOI.md)"; exit 2; }
 [ -f "$BLOBS/sys_sec.bin" ] || { echo "blocs de démarrage introuvables dans $BLOBS"; exit 2; }
@@ -46,21 +46,21 @@ gcc -O2 -Wall -o "$sortie/vdp2oracle" "$ici/../oracle/scene.c" "$ici/../../yabau
 "$ici/modele/vdp2_mister/construire.sh" "$sortie" || echo "attention : simulation du VDP2 non construite (Docker, copie du cœur MiSTer)"
 
 # Fichiers exigés par le format de disque Saturn (ST-040-R4)
-for f in ABS.TXT BIB.TXT CPY.TXT; do printf 'BANC MATERIEL KRONOS\r\n' > "$sortie/cd/$f"; done
+for f in ABS.TXT BIB.TXT CPY.TXT; do printf 'BANC MATERIEL JANUS\r\n' > "$sortie/cd/$f"; done
 xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "BANC_MATERIEL" -volset "BANC_MATERIEL" \
-  -publisher "KRONOS" -preparer "KRONOS" -appid "BANC_MATERIEL" \
+  -publisher "JANUS" -preparer "JANUS" -appid "BANC_MATERIEL" \
   -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
   -G "$sortie/IP.BIN" -o "$sortie/banc.iso" "$sortie/cd"
 # 4096 secteurs exactement : fin de disque connue du programme (rom/cd.c)
 [ "$(stat -c %s "$sortie/banc.iso")" -le $((4096 * 2048)) ] || { echo "disque de test trop grand pour 4096 secteurs"; exit 2; }
 truncate -s $((4096 * 2048)) "$sortie/banc.iso"
-# Disque PAL : même programme, zone E seule (Kronos et le BIOS choisissent la norme d'après la zone)
+# Disque PAL : même programme, zone E seule (Janus et le BIOS choisissent la norme d'après la zone)
 sed -e 's/"JTUE      "/"E         "/' -e '/sys_arej.bin\|sys_aret.bin\|sys_areu.bin/d' "$ici/ip/ip.s" > "$sortie/ip_pal.s"
 "${SH_ELF}as" --big -I "$BLOBS" "$sortie/ip_pal.s" -o "$sortie/ip_pal.o"
 "${SH_ELF}ld" -EB -Ttext 0x06002000 -e 0x06002000 "$sortie/ip_pal.o" -o "$sortie/ip_pal.elf" 2>/dev/null
 "${SH_ELF}objcopy" -O binary -j .text "$sortie/ip_pal.elf" "$sortie/IP_PAL.BIN"
 xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "BANC_MATERIEL" -volset "BANC_MATERIEL" \
-  -publisher "KRONOS" -preparer "KRONOS" -appid "BANC_MATERIEL" \
+  -publisher "JANUS" -preparer "JANUS" -appid "BANC_MATERIEL" \
   -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
   -G "$sortie/IP_PAL.BIN" -o "$sortie/banc-pal.iso" "$sortie/cd"
 truncate -s $((4096 * 2048)) "$sortie/banc-pal.iso"

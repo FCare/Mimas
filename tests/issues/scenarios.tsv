@@ -1,4 +1,4 @@
-# numéro	critère (demarrage | blocage | ecran)	disque (relatif à SATURN_DIR)	images	appuis kronos-run --tap	options --option	note
+# numéro	critère (demarrage | blocage | ecran)	disque (relatif à SATURN_DIR)	images	appuis janus-run --tap	options --option	note
 976	demarrage	Sega - Saturn - redump/Die Hard Trilogy (USA).zip	3600	start:1500:300		aléatoire selon l'issue : écran noir ou avertissement de sauvegarde
 1039	demarrage	Sega - Saturn - redump/Densetsu no Ogre Battle (Japan).zip	7200	start:1500:300		écran noir au démarrage ; aller jusqu’au jeu
 1042	demarrage	Sega - Saturn - redump/Device Reign (Japan).zip	3600	start:1500:300		
@@ -74,14 +74,14 @@
 1450	ecran	Sega - Saturn - redump/Daytona USA C.C.E. Net Link Edition (USA).zip	6000			traits blancs (démo)
 973	ecran	Sega - Saturn - redump/X-Men vs. Street Fighter (Japan) (1M).zip	3000			sans cartouche : message attendu après le logo SEGA
 1361	ecran	Sega - Saturn - redump/Panzer Dragoon Saga (Europe) (Disc 1).zip	9000	start:1500:200		moitié basse du RBG0 à la saisie du nom
-1515	ecran	Sega - Saturn - redump/Rayman (Europe) (En,Fr,De) (6S).zip	3000		kronos_language_id=French	langue française suivie ?
+1515	ecran	Sega - Saturn - redump/Rayman (Europe) (En,Fr,De) (6S).zip	3000		janus_language_id=French	langue française suivie ?
 1269	ecran	Sega - Saturn - redump/Loaded (Europe).zip	3600			coupures d'1 s dans la vidéo d'intro (à l'oreille)
 699	ecran	Saturn no redump/THE NEED FOR SPEED (E) [iso+ape] [TOC Confirmed]/NEED_FOR_SPEED.cue	3600			couleurs de la vidéo d'intro
 772	ecran	Sega - Saturn - redump/Aquazone - Desktop Life (Japan).zip	3600			NBG0 corrompu à l'écran titre (fil aquazone)
 1378	ecran	Sega - Saturn - redump/Aquazone - Desktop Life Option Disc Series 1 - Angel Fish (Japan) (Rev A).zip	3600			scintillement des sprites
 1033	ecran	Sega - Saturn - redump/Daisuki (Japan) (Disc 1).zip	4800	start:1500:300		rafraîchissement vertical bizarre
 1040	ecran	Sega - Saturn - redump/Densha de Go! EX (Japan).zip	3600			artefacts sur les rails, figé à la fin de la vidéo
-882	ecran	Sega - Saturn - redump/Dungeons & Dragons Collection (Japan) (Disc 2) (Shadow over Mystara).zip	3000		kronos_addon_cartridge=4M_extended_ram	points blancs sur les écrans noirs ; le jeu demande la cartouche 4 Mo
+882	ecran	Sega - Saturn - redump/Dungeons & Dragons Collection (Japan) (Disc 2) (Shadow over Mystara).zip	3000		janus_addon_cartridge=4M_extended_ram	points blancs sur les écrans noirs ; le jeu demande la cartouche 4 Mo
 1448	ecran	Sega - Saturn - redump/LuLu - Un Conte Interactif de Romain Victor-Pujebet (Japan).zip	3600	start:1500:300		arrière-plan manquant
 269	ecran	Sega - Saturn - redump/Lifescape 2 - Body Bionics - Kyoui no Shouuchuu Jintai (Japan).zip	3600	start:1500:300		graphismes manquants
 146	demarrage	stv/games/colmns97.zip	3600	select:1200:600 start:1300:300		ST-V ; l'issue dit « Columns » (romset colmns97 dans l'archive)

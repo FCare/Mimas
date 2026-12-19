@@ -1,5 +1,5 @@
-// Lecteur Video CD de Kronos : socle commun au module et au lecteur (types, registres, bloc CD).
-// Programme libre (GPL v2 ou plus, comme Kronos), écrit pour la ROM de la carte MPEG émulée.
+// Lecteur Video CD de Janus : socle commun au module et au lecteur (types, registres, bloc CD).
+// Programme libre (GPL v2 ou plus, comme Janus), écrit pour la ROM de la carte MPEG émulée.
 #ifndef SOCLE_H
 #define SOCLE_H
 

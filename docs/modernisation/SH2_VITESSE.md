@@ -4,7 +4,7 @@ Demande de Francois : évaluer un plan pour accélérer les SH-2, premier poste 
 
 ## Où va le temps aujourd'hui (VF2, Vulkan, 3000 images)
 
-Mesures `KRONOS_TIMING=1` (temps réel de la boucle principale) et profil
+Mesures `JANUS_TIMING=1` (temps réel de la boucle principale) et profil
 `frontend/test/profil/profil.sh` (échantillons de temps processeur ; pris pendant qu'une
 campagne de tests chargeait la machine, à refaire au calme).
 
@@ -12,8 +12,8 @@ campagne de tests chargeait la machine, à refaire au calme).
   (retro_run 17,1 s).
 - Profil du fil principal, hors décompression du zip au chargement (`inflate_*`, environ
   2,3 s, une seule fois) :
-  - `SH2KronosInterpreterExec` 11,8 % (boucle de répartition, gestionnaires en ligne) ;
-  - `notify` + `SH2KronosWriteNotify` 8,5 % : **chaque écriture** d'un SH-2 (ou d'un DMA)
+  - `SH2JanusInterpreterExec` 11,8 % (boucle de répartition, gestionnaires en ligne) ;
+  - `notify` + `SH2JanusWriteNotify` 8,5 % : **chaque écriture** d'un SH-2 (ou d'un DMA)
     invalide le code décodé de cette adresse, pour les deux processeurs et les deux alias
     (jusqu'à 8 boucles par écriture), même dans une page où rien n'a jamais été exécuté ;
   - lectures mémoire (`SH2MappedMemoryRead*`, `HighWramMemoryRead*`, `T2ReadLong`) ≈ 6 % :
@@ -28,7 +28,7 @@ campagne de tests chargeait la machine, à refaire au calme).
   téléphone.
 - Écart à comprendre : le fil principal consomme nettement moins de temps processeur que
   son temps réel. Une partie de la boucle attend donc (GPU, lecture de l'image par
-  `kronos-run`, réveils de fils). C'est à mesurer avant tout le reste.
+  `janus-run`, réveils de fils). C'est à mesurer avant tout le reste.
 
 ## Plan proposé (par ordre, chaque étape vérifiable seule)
 
@@ -36,12 +36,12 @@ Règle : le comportement émulé ne change pas. Les empreintes des 8 jeux de ré
 36 jeux de test (`JEUX_DE_TEST.md`) restent identiques, et `determinisme.sh` stable.
 
 0. **Mesurer juste** (petit). Temps processeur du fil (`CLOCK_THREAD_CPUTIME_ID`) à côté du
-   temps réel pour chaque famille de `KRONOS_TIMING` ; nombre de tranches ; attentes du fil
+   temps réel pour chaque famille de `JANUS_TIMING` ; nombre de tranches ; attentes du fil
    principal (GPU, sémaphores). Au calme, sur VF2 et deux jeux qui chargent le SH-2 esclave
    (Sega Rally, Burning Rangers).
 1. **Invalidation du code décodé à la page** (petit, gain attendu 5 à 8 % du fil principal).
    Une table par processeur des pages de 4 Ko qui contiennent du code décodé ;
-   `SH2KronosWriteNotify` ne touche une page que si elle en contient (cas courant : données,
+   `SH2JanusWriteNotify` ne touche une page que si elle en contient (cas courant : données,
    piles, tampons). Une seule boucle pour les alias.
 2. **Surcoût par tranche** (moyen, 3 à 6 %). Interruptions, FRT, WDT, DMA et SCU testés
    seulement quand un événement est dû : chaque bloc donne la date de son prochain
@@ -58,11 +58,11 @@ Règle : le comportement émulé ne change pas. Les empreintes des 8 jeux de ré
    Compatible avec la chronologie au cycle prévue (chaque instruction garde son coût).
 5. **Attente du fil son** (petit). Tourner un court moment, puis dormir sur un futex.
    Utile surtout sur Android.
-6. **Recompilation dynamique** (très gros, à décider plus tard). L'ancien dynarec de Kronos
+6. **Recompilation dynamique** (très gros, à décider plus tard). L'ancien dynarec de Janus
    a été retiré (plus lent que l'interpréteur sur x86, bogué : commits 0bb04e56c, 6b514e006).
    À n'envisager que si les étapes 1 à 4 ne suffisent pas pour les cibles faibles (Android),
    en x86-64 et ARM64. Les recompilateurs SH-2 existants ont des licences à vérifier
-   (Kronos est en GPL).
+   (Janus est en GPL).
 
 Non retenu : faire tourner le maître et l'esclave dans deux fils. Ils échangent sans cesse
 par la mémoire partagée (sémaphores, files de commandes) ; il faudrait se synchroniser toutes
@@ -95,12 +95,12 @@ viennent d'une passe plus calme, où VF2 allait de 10,8 s à 7,6 s.)
 
 | Étape | Ce qui a été fait | Effet (VF2) |
 |---|---|---|
-| 0 | `KRONOS_TIMING=1` : temps réel et temps processeur de la boucle, tranches, attente du fil son, compteurs de l'invalidation ; `=2` : temps processeur par famille | le fil principal calcule (17,8 s de processeur pour 19,7 s réels), il n'attend presque pas |
+| 0 | `JANUS_TIMING=1` : temps réel et temps processeur de la boucle, tranches, attente du fil son, compteurs de l'invalidation ; `=2` : temps processeur par famille | le fil principal calcule (17,8 s de processeur pour 19,7 s réels), il n'attend presque pas |
 | 1 | compte par page de 4 Ko des entrées décodées ; une écriture hors page de code ne parcourt plus rien ; un seul passage pour les alias et les deux processeurs | 10,8 s → 8,35 s |
 | 2 | FRT, WDT, DMA des SH-2 et canaux DMA du SCU appelés seulement quand quelque chose est dû ; rattrapage avant tout accès aux registres internes | 8,35 s → 7,8 s |
 | 3 | gestionnaires de la RAM haute, de la RAM basse et du BIOS appelés en ligne ; test d'accès au bus sans appel | 7,8 s → 7,6 s |
 | 4 | quatre essais, aucun gain net : retirés (voir ci-dessous) | néant |
-| 5 | le fil son s'endort sur un futex après 2 ms sans travail | au rythme réel (`kronos-run --pace`), 1500 images : 33,7 s → 17,8 s de temps utilisateur |
+| 5 | le fil son s'endort sur un futex après 2 ms sans travail | au rythme réel (`janus-run --pace`), 1500 images : 33,7 s → 17,8 s de temps utilisateur |
 
 Constat sur l'étape 1 : l'essai antérieur noté dans `ETAT.md` (filtre par bit d'instruction,
 sans effet) laissait croire que l'invalidation ne pesait pas. Elle pesait près d'un quart du
@@ -109,7 +109,7 @@ appel.
 
 ### Étape 4 : ce qui a été essayé, et pourquoi rien n'est gardé
 
-L'estimation (×1,5 à ×2 sur l'interprétation) était fausse. Les gestionnaires de Kronos
+L'estimation (×1,5 à ×2 sur l'interprétation) était fausse. Les gestionnaires de Janus
 sont déjà spécialisés par code d'instruction (65 536 fonctions aux opérandes figés) et
 `cacheCode` est déjà la suite décodée : il ne reste rien à gagner sur le décodage. Chaque
 essai garde les gestionnaires d'origine et s'arrête au cycle près ; tous donnent les mêmes

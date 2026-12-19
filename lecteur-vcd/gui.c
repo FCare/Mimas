@@ -1,4 +1,4 @@
-// Interface graphique du lecteur de Kronos (voir gui.h). Tout est dessiné par le programme : formes,
+// Interface graphique du lecteur de Janus (voir gui.h). Tout est dessiné par le programme : formes,
 // police 5 x 7 (et son agrandissement lissé par Scale2x), chiffres à segments, icônes.
 #include "gui.h"
 
@@ -10,7 +10,7 @@
 static u8 fb[LARG * 256] __attribute__((aligned(4)));   // image préparée (copie de la VRAM de NBG0)
 static void v2w(unsigned r, u16 v) { REG16(VDP2 + r) = v; }
 
-// Police 5x7 du banc matériel de Kronos, caractères 20H à 5FH. Un octet par ligne, bit 4 à gauche.
+// Police 5x7 du banc matériel de Janus, caractères 20H à 5FH. Un octet par ligne, bit 4 à gauche.
 static const u8 police[64][7] = {
   {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, {0x04,0x04,0x04,0x04,0x04,0x00,0x04}, {0x0A,0x0A,0x0A,0x00,0x00,0x00,0x00},
   {0x0A,0x0A,0x1F,0x0A,0x1F,0x0A,0x0A}, {0x04,0x0F,0x14,0x0E,0x05,0x1E,0x04}, {0x18,0x19,0x02,0x04,0x08,0x13,0x03},

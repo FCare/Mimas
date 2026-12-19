@@ -1,6 +1,6 @@
 ---
-name: reprendre-kronos
-description: Reprendre la modernisation de Kronos (Vulkan, cycles, rendu par ligne, libretro et interface autonome) après une interruption ou une compression du contexte.
+name: reprendre-janus
+description: Reprendre la modernisation de Janus (Vulkan, cycles, rendu par ligne, libretro et interface autonome) après une interruption ou une compression du contexte.
 ---
 
 # Reprendre
@@ -33,4 +33,4 @@ documentées de la machine contre les manuels Sega, au lieu de chercher les déf
    si l'attendu est une lecture personnelle. Suivre l'ordre de `COUVERTURE.md` et y cocher ce
    qui est fait.
 3. Manuels Sega : `~/workspace/saturnVulkan-refs/sega-docs` (PDF et texte). Compilateur
-   croisé : `~/workspace/kronos-deps/sh-elf/install` (hors dépôt).
+   croisé : `~/workspace/janus-deps/sh-elf/install` (hors dépôt).

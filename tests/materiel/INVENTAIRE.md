@@ -56,7 +56,7 @@ Le banc vérifie chaque fonction sur des cas choisis, pas toutes les combinaison
 |---|---|
 | 00-03, 06, 10, 11, 30, 40-48, 50, 51, 61, 63, 65, 66, 70, 73-75 | fait (`rom/cd.c`) |
 | 04 Initialize, 05 Open Tray, 12 Scan, 20 Get Subcode Q/RW, 31 et 32 (connexion, dernière destination), 52 à 56 (taille, informations de secteur, recherche de FAD), 60 Set Sector Length, 62 Delete Sector Data, 64 Put Sector Data, 67 Get Copy Error, 71 Read Directory, 72 Get File System Scope, E0 à E2 (authentification) | manque |
-| 90H-A6H carte MPEG | fait (`tests/mpeg`, dans `tests/console.sh` : mise en route, connexions et flux relus, lecture d'une vidéo, drapeaux, états, taille, fin) ; A7H-AAH (copies d'images et de secteurs) : non émulées par Kronos, formats à reprendre de la rétro-ingénierie de la carte |
+| 90H-A6H carte MPEG | fait (`tests/mpeg`, dans `tests/console.sh` : mise en route, connexions et flux relus, lecture d'une vidéo, drapeaux, états, taille, fin) ; A7H-AAH (copies d'images et de secteurs) : non émulées par Janus, formats à reprendre de la rétro-ingénierie de la carte |
 | Lecture de pistes audio vers le SCSP | fait (piste 3 audio, entrée EXTS) |
 
 ## SCSP (ST-077)

@@ -4,7 +4,7 @@
 d'image du VDP1 relue et comparée à un modèle, **S** scène capturée et comparée à une image
 calculée sur l'hôte, **T** mesure de temps (compteurs H/V du VDP2, FRT du SH-2).
 
-Sources : VDP1 et VDP2 dans leur version corrigée (Kronos Team Fixes v1.0, dossier `corrigee`) ;
+Sources : VDP1 et VDP2 dans leur version corrigée (Janus Team Fixes v1.0, dossier `corrigee`) ;
 les passages dont dépendent les attendus actuels ont été comparés page par page à la
 traduction d'origine : aucun ne change sur le fond, et deux corrections confirment le banc
 (p. 80 du VDP1 : MSB ON ne change que le bit 15 ; p. 204 du VDP2 : les bits de priorité absents
@@ -77,7 +77,7 @@ contenu, avec le même procédé.
 | Types de sprites 0 à 7 : bits de priorité vers les registres PRISA à PRISD | S | fait (32 scènes) |
 | Priorités : égalités (sprite, NBG0, NBG1, NBG2, NBG3), priorité 0, priorité 7 ; sprites RVB et palette mêlés ; décalage CRAM des sprites | S | fait (9 scènes) |
 | Ombre normale, ombre MSB transparente et sur sprite, ombre sur le fond (tickets 902, 614, 701) | S | fait (7 scènes) |
-| Réglages de fenêtres relevés dans les sauvegardes d'état des tickets de Kronos (91 jeux et situations) | S | fait |
+| Réglages de fenêtres relevés dans les sauvegardes d'état des tickets de Janus (91 jeux et situations) | S | fait |
 | Types de sprites 8 à F (tampon 8 bits), fonction spéciale de priorité, sprites sur RBG0 | M | fait (sprites sur RBG0 : 6 scènes, priorités, fenêtre, calcul de couleur) |
 | Calcul de couleur des sprites par rapport (bits CC, condition SPCCCS) | S | fait (2 scènes, tolérance d'un cran : le manuel ne donne pas l'arrondi) |
 | Calcul de couleur étendu en CRAM mode 0 sans écran de ligne (tickets 771, 812) | S | fait (4 scènes) |
@@ -86,7 +86,7 @@ contenu, avec le même procédé.
 | Décalage de couleur appliqué après le calcul de couleur, A et B selon l'écran du dessus (ticket 690) | S | fait |
 | Décalage de couleur CRAM modes 1 et 2, décalages d'adresse CRAM des plans | M | décalages d'adresse CRAM des NBG (12 scènes) et de RBG0 (6 scènes) faits, modes 0 à 2, modèle identique à MiSTer ; décalage de couleur en modes 1 et 2 (3 scènes, attendu de MiSTer) |
 | Résolutions (320, 352, 640, 704 ; 224, 240, 256 ; entrelacé), bords | M | fait (256 lignes sur le disque PAL) ; sprites en entrelacé (3 scènes) ; BDCLMD (écran éteint, 2 scènes) ; reste le moniteur exclusif |
-| Changements de registres, de VRAM et de CRAM en cours d'image | M | fait au début des lignes (scènes `T` : 8 à un changement, 4 à plusieurs changements par image) ; milieu de ligne commencé (1 scène, point relevé par HCNT, nul dans Kronos) |
+| Changements de registres, de VRAM et de CRAM en cours d'image | M | fait au début des lignes (scènes `T` : 8 à un changement, 4 à plusieurs changements par image) ; milieu de ligne commencé (1 scène, point relevé par HCNT, nul dans Janus) |
 
 ## SCU (ST-097-R5, ST-210, bulletins 12, 16, 39)
 
@@ -147,7 +147,7 @@ refus est la liste de ce qui reste.
 | V2-6 | Fonctions spéciales : priorité et calcul de couleur par motif et par point, code de fonction spéciale, calcul par le bit de CRAM | fait en cellules (11 scènes, 7 écarts de quelques cellules) et en bitmap (7 scènes, bits BMPR et BMCC de BMPNA, conformes) |
 | V2-7 | Sprites : types 8 à F, RVB et palette mêlés dans le modèle, conditions de calcul de couleur | fait côté VDP2 (15 scènes) ; tampon 8 bits du VDP1 affiché : voir V1-3 |
 | V2-8 | RBG0 et RBG1 : paramètres A et B, tables de coefficients (4 modes), hors zone, fenêtre de paramètres, 16 plans | première partie faite : RBG0 en cellules, paramètres A et B, transformations exactes, dépassements, tailles de plan (27 scènes). Deuxième partie faite : tables de coefficients, modes 2 et 3 (15 scènes). RBG1 (24 scènes) et RBG0 en bitmap (18 scènes) faits. Faits ensuite : coefficients en CRAM (`K CRAM`), couleur de ligne tirée des coefficients (KLCE), motif de dépassement, angles quelconques et perspective (`R ANGLE`, `R PERSPECTIVE`) |
-| V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | fait en partie (16 scènes : 352, 640, 704 points, 240 lignes, entrelacés simple et double densité, fenêtres ; kronos-run capturait déjà ces tailles) ; 256 lignes faites sur le disque PAL (`lancer.sh --pal`) ; sprites en double densité faits (3 scènes) ; BDCLMD fait (écran éteint) ; reste le moniteur exclusif |
+| V2-9 | Modes d'écran : 352, 640, 704 points ; 240 et 256 lignes ; entrelacements ; bordure (BDCLMD) | fait en partie (16 scènes : 352, 640, 704 points, 240 lignes, entrelacés simple et double densité, fenêtres ; janus-run capturait déjà ces tailles) ; 256 lignes faites sur le disque PAL (`lancer.sh --pal`) ; sprites en double densité faits (3 scènes) ; BDCLMD fait (écran éteint) ; reste le moniteur exclusif |
 | V2-10 | Cycles d'accès VRAM : plans éteints ou dégradés quand les accès manquent | commencé : 9 scènes `CY ...` avec pour attendu le VDP2 du cœur MiSTer simulé (`modele/vdp2_mister`) ; contrôle croisé de la simulation et du modèle sur toutes les scènes (463 sur 552 identiques, écarts listés dans ECARTS.md) |
 | V2-11 | Registres lus : TVSTAT, HCNT, VCNT, verrouillage externe | fait (section 11, `rom/registres.c`) sauf le verrouillage par signal externe (pistolet) |
 | V2-12 | Temps : registres, VRAM et CRAM changés en cours d'image (interruptions de ligne) | fait au début des lignes (12 scènes, jusqu'à huit changements par image, lignes repérées par HBLANK) ; milieu de ligne commencé (1 scène, point relevé par HCNT), changements par interruption de la SCU (2 scènes) |
@@ -168,7 +168,7 @@ console : le disque de test y démarre tel quel et affiche les écarts.
 
 `rom/cache.c`, 38 vérifications de valeur. Le cache n'est allumé que le temps d'un accès,
 dans trois routines en assembleur alignées sur l'entrée 0 ; tout le reste se fait cache
-éteint. Le banc est lancé avec `kronos_usecache=enabled`.
+éteint. Le banc est lancé avec `janus_usecache=enabled`.
 
 | Capacité | Section | État |
 |---|---|---|
@@ -183,7 +183,7 @@ dans trois routines en assembleur alignées sur l'entrée 0 ; tout le reste se f
 | Mode deux voies | 8.5.4 | fait |
 | Bit ID et instructions en cache, indépendance des deux processeurs, coût d'un défaut | 8.2, 8.4.1, 8.5.3 | bit ID fait (4) ; deux caches indépendants faits avec l'esclave (`rom/esclave.c`, 3) ; coût d'un défaut sans attendu (il dépend de la mémoire de la Saturn, que le manuel du SH7604 ne donne pas) |
 
-## Tickets de FCare/Kronos
+## Tickets de FCare/Janus
 
 `TICKETS.md` classe les 338 tickets à pièces jointes. Les 29 de la classe B donnent la suite
 immédiate ; les classes C et D disent quelles capacités manquent au banc : une tranche

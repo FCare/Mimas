@@ -1,4 +1,4 @@
-/* 68000 du son exact au cycle de bus : Moira habillé pour Kronos (voir m68kbus.h).
+/* 68000 du son exact au cycle de bus : Moira habillé pour Janus (voir m68kbus.h).
    Réglages de Moira (définis pour toutes ses unités par CMake et tests/m68k/construire.sh) :
    MOIRA_PRECISE_TIMING (le temps avance cycle de bus par cycle de bus, chaque accès à sa
    date), MOIRA_EMULATE_ADDRESS_ERROR, MOIRA_EMULATE_FC, compatibilité DEFAULT (le vrai

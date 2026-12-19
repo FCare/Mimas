@@ -44,9 +44,9 @@ def main():
             val = struct.unpack_from("<I", v, p)[0]
             p += 4
             e[O_REGS + adr:O_REGS + adr + 4] = struct.pack(">I", val)
-    e[O_VRAM:O_VRAM + 0x80000] = v[p:p + 0x80000]   # VRAM de Kronos : octets dans l'ordre de la Saturn
+    e[O_VRAM:O_VRAM + 0x80000] = v[p:p + 0x80000]   # VRAM de Janus : octets dans l'ordre de la Saturn
     p += 0x100000
-    cram = v[p:p + 0x1000]   # disposition de Kronos (mots de 16 bits natifs)
+    cram = v[p:p + 0x1000]   # disposition de Janus (mots de 16 bits natifs)
     for i in range(0x800):
         w = cram[i * 2] | (cram[i * 2 + 1] << 8)
         e[O_CRAM + i * 2] = w >> 8

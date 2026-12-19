@@ -1,4 +1,4 @@
-// Lecteur Video CD et Photo CD de Kronos : programme chargé par le module (module.c) depuis la ROM de la carte.
+// Lecteur Video CD et Photo CD de Janus : programme chargé par le module (module.c) depuis la ROM de la carte.
 //
 // Il prend toute la console : affichage par le VDP2 (interface dessinée sur NBG0 par gui.c, vidéo de la
 // carte par l'écran externe EXBG ou photo à la place de NBG1), manette du port 1 par le SMPC, disque et

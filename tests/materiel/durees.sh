@@ -1,7 +1,7 @@
 #!/bin/bash
-# Durées du multiplieur et du diviseur du SH-2 (rom/sh2_durees.c) dans les quatre réglages de Kronos :
+# Durées du multiplieur et du diviseur du SH-2 (rom/sh2_durees.c) dans les quatre réglages de Janus :
 # interpréteur ou recompilateur, ordonnancement par défaut (tranches) ou exact. Passe partielle du
-# banc (tranche 512 : SH7604), un kronos-run à la fois sous kronos-verrou.
+# banc (tranche 512 : SH7604), un janus-run à la fois sous janus-verrou.
 #
 #   tests/materiel/durees.sh [racine des sources]      (binaires de <racine>/build, déjà compilés)
 #
@@ -15,15 +15,15 @@ sortie="$depot/banc-materiel-build/durees-$(basename "$racine")"
 BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin}"
 mkdir -p "$sortie"
 BANC_TRANCHES=512 "$ici/construire.sh" "$sortie" > "$sortie.construction.txt" 2>&1 || { tail "$sortie.construction.txt"; exit 2; }
-run="$racine/build/frontend/kronos-run"; so="$racine/build/yabause/src/libretro/kronos_libretro.so"
+run="$racine/build/frontend/janus-run"; so="$racine/build/yabause/src/libretro/janus_libretro.so"
 for reglage in "dynarec defaut" "interp defaut" "dynarec exact" "interp exact"; do
   set -- $reglage
   env=()
-  [ "$1" = interp ] && env+=(KRONOS_SH2=interp)
-  [ "$2" = exact ] && env+=(KRONOS_SCHED=exact)
+  [ "$1" = interp ] && env+=(JANUS_SH2=interp)
+  [ "$2" = exact ] && env+=(JANUS_SCHED=exact)
   rm -f "$sortie/$1-$2.bin"
-  kronos-verrou env "${env[@]}" "$run" --quiet --core "$so" --bios "$BIOS" --disc "$sortie/banc.cue" --frames 20000 \
-    --option kronos_usecache=enabled --option kronos_addon_cartridge=512K_backup_ram \
+  janus-verrou env "${env[@]}" "$run" --quiet --core "$so" --bios "$BIOS" --disc "$sortie/banc.cue" --frames 20000 \
+    --option janus_usecache=enabled --option janus_addon_cartridge=512K_backup_ram \
     --sauvegardes "$sortie/sauvegardes-$1-$2" --banc "$sortie/$1-$2" > /dev/null 2>&1
   echo "== $1 $2"
   [ -f "$sortie/$1-$2.bin" ] || { echo "  pas de résultats"; continue; }

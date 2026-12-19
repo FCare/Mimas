@@ -70,24 +70,24 @@ static u8 bustmp = 0;
 static const char *smpcfilename = NULL;
 
 // #define SMPCLOG printf
-/* KRONOS_SMPC_LOG=1 : commandes, écritures des registres et déroulement des INTBACK sur la sortie d'erreur
-   (image, ligne). KRONOS_SMPC_LOG=2 : aussi les lectures (SMPCLOG_LECT). */
+/* JANUS_SMPC_LOG=1 : commandes, écritures des registres et déroulement des INTBACK sur la sortie d'erreur
+   (image, ligne). JANUS_SMPC_LOG=2 : aussi les lectures (SMPCLOG_LECT). */
 #include <stdarg.h>
 #include <stdio.h>
 static int smpc_log_actif = -1;
 static void smpc_log(const char *f, ...) {
    va_list ap;
-   if (smpc_log_actif < 0) { const char *e = getenv("KRONOS_SMPC_LOG"); smpc_log_actif = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
+   if (smpc_log_actif < 0) { const char *e = getenv("JANUS_SMPC_LOG"); smpc_log_actif = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
    if (!smpc_log_actif) return;
    fprintf(stderr, "[smpc] image %u ligne %d : ", (unsigned)yabsys.frame_count, yabsys.LineCount);
    va_start(ap, f); vfprintf(stderr, f, ap); va_end(ap);
 }
 #undef SMPCLOG
 #define SMPCLOG smpc_log
-/* KRONOS_SMPC_LOG=2 : aussi les lectures */
+/* JANUS_SMPC_LOG=2 : aussi les lectures */
 static void smpc_log_lect(const char *f, ...) {
    va_list ap;
-   if (smpc_log_actif < 0) { const char *e = getenv("KRONOS_SMPC_LOG"); smpc_log_actif = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
+   if (smpc_log_actif < 0) { const char *e = getenv("JANUS_SMPC_LOG"); smpc_log_actif = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
    if (smpc_log_actif < 2) return;
    fprintf(stderr, "[smpc] image %u ligne %d : ", (unsigned)yabsys.frame_count, yabsys.LineCount);
    va_start(ap, f); vfprintf(stderr, f, ap); va_end(ap);
@@ -545,7 +545,7 @@ static void SmpcINTBACK(void) {
   }
   // État demandé si l'un des bits 3-0 de IREG0 est à 1. Le manuel (ST-169, INTBACK) ne donne que 00H et
   // 01H ; le programme du SMPC de MiSTer simulé et Mednafen (IREG[0] & 0xF) ignorent les bits 7-4. Rayman
-  // écrit IREG0 = 40H (arrêt) juste après COMREG : sans ce masque, Kronos rendait l'état au lieu des
+  // écrit IREG0 = 40H (arrêt) juste après COMREG : sans ce masque, Janus rendait l'état au lieu des
   // manettes et START restait sans effet sur l'écran titre.
   if (SmpcRegs->IREG[0] & 0xF) {
       // Return non-peripheral data
@@ -770,7 +770,7 @@ void SmpcExec(s32 t) {
 void SmpcINTBACKEnd(void) {
   /* Collecte en cours (timing > 0) ou attendue à V-BLANK-OUT : rien n'est abandonné. SMPC du cœur MiSTer
      (modele/smpc_mister/jeu.sh peri) : INTBACK des périphériques lancé aux lignes 218 à 222, interruption
-     5 à 6 lignes plus tard, après V-BLANK-IN (ligne 224) ; Kronos l'abandonnait au V-BLANK-IN. */
+     5 à 6 lignes plus tard, après V-BLANK-IN (ligne 224) ; Janus l'abandonnait au V-BLANK-IN. */
   if ((SmpcRegs->COMREG == 0x10) && intback_wait_for_vblankout != 1 && SmpcInternalVars->timing <= 0 && SmpcRegs->SF != 0) {
       SMPCLOG("Intback Abort %d\n", SmpcInternalVars->timing);
       SmpcRegs->SF = 0; //End command without interrupt - not enough time
@@ -778,7 +778,7 @@ void SmpcINTBACKEnd(void) {
       if (intback_wait_for_vblankout >= 2) intback_wait_for_vblankout = 0;   // collecte optimisée pas commencée
       // collecte en cours : arrêtée (manuel, Mednafen). Après l'état seul (firstPeri = 1), une suite tardive
       // reste acceptée : Sega Rally répond une image plus tard et attend alors l'interruption des données des
-      // périphériques (l'ancien Kronos la lui donnait par accident). PROVISOIRE : sur la console, la réponse
+      // périphériques (l'ancien Janus la lui donnait par accident). PROVISOIRE : sur la console, la réponse
       // arrive sans doute avant le retour vertical.
       if (SmpcInternalVars->firstPeri == 2) SmpcInternalVars->firstPeri = 0;
   }
@@ -794,7 +794,7 @@ u8 FASTCALL SmpcReadByte(SH2_struct *context, u8* mem, u32 addr) {
         (MiSTer SMPC.sv : DBO <= {IO_BUF[7:1],SF} ; Mednafen smpc.cpp : BusBuffer | SF). Avant, les bits
         7-1 venaient de la dernière écriture dans SF. Greatest Nine '97 lit SF juste après avoir lancé
         INTBACK (dernier octet écrit : 10H) et compare l'octet entier à 1 : sur la console il lit 11H,
-        n'attend pas et envoie SNDOFF ; Kronos rendait 01H et le jeu tombait dans son attente `bt .`
+        n'attend pas et envoie SNDOFF ; Janus rendait 01H et le jeu tombait dans son attente `bt .`
         (060050E4H), qui ne relit jamais SF. */
      const u8 v = (u8)((bustmp & 0xFE) | (SmpcRegs->SF & 1));
      SMPCLOG_LECT("Read SMPC[0x63] 0x%x %d\n", v, yabsys.LineCount);
@@ -897,7 +897,7 @@ static void SmpcSetTiming(void) {
             }
             else {
               /* durée de la collecte : SMPC du cœur MiSTer simulé (jeu.sh), suite écrite à la ligne 4,
-                 interruption des manettes à la ligne 10, soit environ 1500 cycles du SMPC. Kronos la
+                 interruption des manettes à la ligne 10, soit environ 1500 cycles du SMPC. Janus la
                  faisait en 60 : Jissen Mahjong, dont l'interruption d'état est servie après la suite,
                  y trouvait déjà les données des manettes (SR bit 7) et les lisait deux fois. */
               SmpcInternalVars->timing = SMPC_DUREE(1500);

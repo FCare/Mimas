@@ -3,12 +3,12 @@
 //
 // Fichier texte, fait pour git (une ligne par changement d'appui) :
 //
-//   # partie Kronos 1
+//   # partie Janus 1
 //   disque /chemin/complet/du/disque.cue          chemin absolu de l'image (noté par F9), ou nom du
 //                                                fichier de l'archive redump sans .zip (NiGHTS into Dreams. (USA, Brazil))
 //   depart allumage                              ou : depart <fichier.kss> (à côté du fichier de partie)
 //   rtc 915148800                                horloge de la console au démarrage (allumage seulement)
-//   option kronos_videoformattype=auto           options du cœur, dans l'ordre (facultatif)
+//   option janus_videoformattype=auto           options du cœur, dans l'ordre (facultatif)
 //   port 0 pad                                   périphérique : pad, 3d, aucun
 //   images 6000                                  longueur de la partie
 //   cle 60                                       empreintes toutes les N images (défaut 60)
@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-namespace kronos {
+namespace janus {
 
 struct Partie {
   struct Appui {
@@ -68,4 +68,4 @@ class LecteurPartie {
   Partie::Appui courant_[2] = {{0, 0}, {0, 1}};
 };
 
-}  // namespace kronos
+}  // namespace janus

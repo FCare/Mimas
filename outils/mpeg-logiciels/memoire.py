@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tire les mémoires de travail d'une sauvegarde d'état Kronos, dans l'ordre du SH-2 (gros-boutiste).
+"""Tire les mémoires de travail d'une sauvegarde d'état Janus, dans l'ordre du SH-2 (gros-boutiste).
 
 Usage : memoire.py <etat.kss> <dossier>
 Écrit <dossier>/hwram.bin (06000000H, 1 Mo) et <dossier>/lwram.bin (00200000H, 1 Mo), à

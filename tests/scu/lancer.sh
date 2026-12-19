@@ -8,7 +8,7 @@
 #    compilateur sh-elf). Sans --mister, on reprend les résultats enregistrés
 #    (reference/mister.bin.xz). Avec --enregistrer en plus, les nouveaux résultats les
 #    remplacent : à faire quand generer.py ou le montage de simulation change.
-# 2. La SCU de Kronos, et le moteur de DMA de Mednafen si sa copie locale est là, jouent les
+# 2. La SCU de Janus, et le moteur de DMA de Mednafen si sa copie locale est là, jouent les
 #    mêmes scripts ; comparer.py range chaque script (conforme, second avis, écart).
 #
 # Réussit s'il n'y a aucun écart.
@@ -62,10 +62,10 @@ else
   xz -dc "$ici/reference/mister.bin.xz" > "$sortie/mister.bin" || exit 2
 fi
 
-"$sortie/kronos" "$sortie/scripts.bin" "$sortie/kronos.bin" 2> /dev/null || exit 2
+"$sortie/janus" "$sortie/scripts.bin" "$sortie/janus.bin" 2> /dev/null || exit 2
 med=()
 if [ -x "$sortie/mednafen" ]; then "$sortie/mednafen" "$sortie/scripts.bin" "$sortie/mednafen.bin" && med=("$sortie/mednafen.bin"); fi
-python3 -I "$ici/comparer.py" "$sortie/scripts.bin" "$sortie/mister.bin" "$sortie/kronos.bin" "${med[@]}" 10 | tee "$sortie/rapport.txt"
+python3 -I "$ici/comparer.py" "$sortie/scripts.bin" "$sortie/mister.bin" "$sortie/janus.bin" "${med[@]}" 10 | tee "$sortie/rapport.txt"
 code=${PIPESTATUS[0]}
-[ "$code" -eq 0 ] && echo "SCU de Kronos : aucun écart." || echo "SCU DE KRONOS : DES ÉCARTS (rapport : $sortie/rapport.txt)."
+[ "$code" -eq 0 ] && echo "SCU de Janus : aucun écart." || echo "SCU DE JANUS : DES ÉCARTS (rapport : $sortie/rapport.txt)."
 exit "$code"

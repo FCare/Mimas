@@ -12,11 +12,11 @@
       blocs : chaque ligne voit la VRAM de son moment ;
     - CRAM : la table par ligne déjà utilisée par la composition.
 
-    Le calcul d'un point suit le manuel du VDP2 (version corrigée « Kronos Team Fixes »)
+    Le calcul d'un point suit le manuel du VDP2 (version corrigée « Janus Team Fixes »)
     et le cœur MiSTer, comme le modèle de référence du banc matériel
     (tests/materiel/modele/vdp2ref.c) : coordonnée affichée = défilement + incrément x
     compteur, partie fractionnaire jetée ; tables par ligne et par colonne lues en VRAM ;
-    mosaïque ; fonctions spéciales. Les règles propres à Kronos sur les cycles d'accès à
+    mosaïque ; fonctions spéciales. Les règles propres à Janus sur les cycles d'accès à
     la VRAM (plan éteint ou décalé de 8 points) sont gardées, calculées par ligne côté
     processeur (nbg_flags).
 
@@ -26,7 +26,7 @@
 
     Les anciens calculs par le processeur ont été retirés : tracé des cellules des NBG en
     7cdae5e85 (comparer avec 7cc2e4720), calcul des RBG en compute ensuite (comparer avec
-    f73a85b40 et KRONOS_VDP2_RBG=cpu).
+    f73a85b40 et JANUS_VDP2_RBG=cpu).
 */
 #include <stdlib.h>
 #include <string.h>
@@ -108,12 +108,12 @@ const uint32_t* vknbg_exbg_courant(void) { return (exbg_cur >= 0 && exbg_slot[ex
 
 
 /* Composition exacte (vk_compose_exacte.inc, d'après le cœur MiSTer) : 1 par défaut ;
-   KRONOS_VDP2_COMPOSE=ancienne garde l'ancienne composition et l'ancien format des cibles des
+   JANUS_VDP2_COMPOSE=ancienne garde l'ancienne composition et l'ancien format des cibles des
    plans. */
 int vk_compo_exacte(void) {
   static int on = -1;
   if (on < 0) {
-    const char* e = getenv("KRONOS_VDP2_COMPOSE");
+    const char* e = getenv("JANUS_VDP2_COMPOSE");
     on = !(e && !strcmp(e, "ancienne"));
   }
   return on;
@@ -418,7 +418,7 @@ static const char kPlaneCommon[] =
     "  else if (mpr == 2u) prio = (prio & 6u) | (spr & match);\n"
     "  if (prio == 0u) return vec4(0.0);\n"
     "#ifdef COMPO_ANCIENNE\n"
-    /* ancien format (KRONOS_VDP2_COMPOSE=ancienne) : couleur résolue par la CRAM de la ligne, bit de
+    /* ancien format (JANUS_VDP2_COMPOSE=ancienne) : couleur résolue par la CRAM de la ligne, bit de
        calcul dans le bit bas du bleu, rapport et priorité dans l'alpha */
     "  uint cc = 1u;\n"
     "  vec4 cram = vec4(0.0);\n"
@@ -574,7 +574,7 @@ static const char kNbgBody[] =
     "  if (n == 2u && ((c0 & 6u) != 0u || red0)) return vec4(0.0);\n"
     "  if (n == 3u && ((c0 & 4u) != 0u || (c1 & 2u) != 0u || red1)) return vec4(0.0);\n"
     "  if (colors > 4u) return vec4(0.0);\n"
-    /* cycles d'accès à la VRAM (règles de Kronos) : aucun accès aux motifs, ou aux noms de motif */
+    /* cycles d'accès à la VRAM (règles de Janus) : aucun accès aux motifs, ou aux noms de motif */
     "  if ((fl & 1u) == 0u) return vec4(0.0);\n"
     "  if (bitmap == 0u && (fl & 2u) == 0u) return vec4(0.0);\n"
     "  uint prio = (R(n < 2u ? 0xF8u : 0xFAu) >> ((n & 1u) * 8u)) & 7u;\n"
@@ -629,7 +629,7 @@ static const char kNbgBody[] =
     /* 4.10 : bitmap de 512 ou 1024 points sur 256 ou 512, par blocs de 20000H */
     "    uint bl = (bmsz & 2u) != 0u ? 1024u : 512u, bh = (bmsz & 1u) != 0u ? 512u : 256u;\n"
     "    adr = ((R(0x3Cu) >> (n * 4u)) & 7u) * 0x20000u;\n"
-    /* Kronos : banque réservée à RBG0 sur cette ligne */
+    /* Janus : banque réservée à RBG0 sur cette ligne */
     "    if ((bgon & 0x10u) != 0u && ((R(0x0Eu) >> (((((adr >> 16) & 0xFu) >> vr8) >> 1) << 1)) & 3u) != 0u) return vec4(0.0);\n"
     "    uint bmpna = R(0x2Cu) >> (n * 8u);\n"
     "    X %= bl; Y %= bh;\n"
@@ -644,7 +644,7 @@ static const char kNbgBody[] =
     "  } else {\n"
     "    uint pw = big != 0u ? 16u : 8u;\n"
     "    if (!lscroll && (fl & 4u) != 0u) {\n"
-    /* Kronos : cycles d'accès mal placés, plan décalé de 8 points, premier motif perdu */
+    /* Janus : cycles d'accès mal placés, plan décalé de 8 points, premier motif perdu */
     "      if (hpx + (sxi & (pw - 1u)) < 8u) return vec4(0.0);\n"
     "      X -= 8u;\n"
     "    }\n"
@@ -652,7 +652,7 @@ static const char kNbgBody[] =
     "    uint pncn = R(0x30u + n * 2u);\n"
     "    bool one = (pncn & 0x8000u) != 0u;\n"
     "    uint pn = pnadr(n, X, Y, big, pncn);\n"
-    /* Kronos : banque sans cycle d'accès aux noms de motif */
+    /* Janus : banque sans cycle d'accès aux noms de motif */
     "    if (((fl >> (4u + ((((pn >> 16) & 0xFu) >> vr8) >> 1))) & 1u) == 0u) return vec4(0.0);\n"
     "    uint mot = v16(pn), mot2 = 0u, car, hf, vf;\n"
     "    if (!one) mot2 = v16(pn + 2u);\n"
@@ -665,7 +665,7 @@ static const char kNbgBody[] =
     "    X &= 7u; Y &= 7u;\n"
     "    adr = (car * 0x20u) & g_vmask;\n"
     "    idx = cell * 64u + Y * 8u + X;\n"
-    /* Kronos : banque sans cycle d'accès aux motifs, à l'adresse de chaque point (gate_ok) */
+    /* Janus : banque sans cycle d'accès aux motifs, à l'adresse de chaque point (gate_ok) */
     "    g_gate = int(n); g_fl = fl;\n"
     "  }\n"
     "  vec4 res = finish(n, colors, adr, idx, pal, spr, scc, prio, a8, tpoff, (R(0xE4u) >> (n * 4u)) & 7u);\n"
@@ -1183,7 +1183,7 @@ void vknbg_deinit(void) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* Règles de Kronos sur les cycles d'accès à la VRAM, pour les registres d'une ligne */
+/* Règles de Janus sur les cycles d'accès à la VRAM, pour les registres d'une ligne */
 /* ------------------------------------------------------------------------- */
 /* bit 0 : accès aux motifs ; bit 1 : accès aux noms de motif ; bit 2 : plan décalé de
    8 points ; bits 4 à 7 : banques avec accès aux noms de motif ; bits 8 à 11 : banques
@@ -1213,7 +1213,7 @@ static void nbg_flags(const Vdp2* r, uint32_t out[4]) {
     if (ptn_access) f |= 2;
     if (char_access && ptn_access) {
       /* Motifs lus hors de la fenêtre que le manuel autorise après le nom de motif : plan décalé de
-         8 points, premier motif perdu (règle de Kronos, confirmée par MiSTer simulé sur Akumajou
+         8 points, premier motif perdu (règle de Janus, confirmée par MiSTer simulé sur Akumajou
          Dracula X et Sonic R ; oracle : penalite_cycles). NBG0 et NBG1 : pas de contrainte si le nom
          de motif est lu en T0. Haute résolution d'après le TVMD de la ligne (et non _Ygl->rwidth,
          en retard d'une image au changement de résolution). */
@@ -1336,9 +1336,9 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
     memset(stage + NBG_EX_OFF, 0, 4);
   }
 
-  { /* KRONOS_NBG_TRACE=N : registres des plans à l'image N (lignes 0 et 200) */
+  { /* JANUS_NBG_TRACE=N : registres des plans à l'image N (lignes 0 et 200) */
     static int at = -2; static unsigned fr_ = 0;
-    if (at == -2) { const char* e = getenv("KRONOS_NBG_TRACE"); at = e ? atoi(e) : -1; }
+    if (at == -2) { const char* e = getenv("JANUS_NBG_TRACE"); at = e ? atoi(e) : -1; }
     if (at >= 0 && (int)++fr_ == at)
       for (int l = 0; l < nl; l += 200) {
         const uint32_t* q = rows + (size_t)l * NBG_ROW;
@@ -1353,12 +1353,12 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
                q[0x50], q[0x51], q[0x52], q[0x53], q[0x4E], q[0x4F], q[144], q[145], q[146], q[147]);
       }
   }
-  { /* KRONOS_VDP2_DUMP=N:fichier : état de la N-ième image rendue au format du modèle de
+  { /* JANUS_VDP2_DUMP=N:fichier : état de la N-ième image rendue au format du modèle de
        référence du banc (tests/materiel/modele/vdp2ref.c, « KBE1 ») ; tampon de sprites vide.
        Outil de débogage : comparer une scène de jeu au modèle du manuel. */
     static int at = -2; static unsigned fr2 = 0; static char path[256];
     if (at == -2) {
-      const char* e = getenv("KRONOS_VDP2_DUMP");
+      const char* e = getenv("JANUS_VDP2_DUMP");
       at = -1;
       if (e && strchr(e, ':')) { at = atoi(e); snprintf(path, sizeof(path), "%s", strchr(e, ':') + 1); }
     }
@@ -1385,7 +1385,7 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
     for (u32 i = 0; i < rec.band[0].count; ++i) tot += rec.reg[rec.band[0].first + i].size;
     if (tot >= NBG_VRAM_SIZE) N.need_full = 0;
   }
-  { static int dbg = -1; if (dbg < 0) dbg = getenv("KRONOS_NBG_FULL") != NULL; if (dbg) N.need_full = 1; }
+  { static int dbg = -1; if (dbg < 0) dbg = getenv("JANUS_NBG_FULL") != NULL; if (dbg) N.need_full = 1; }
   u32 base = NBG_REG_AREA;
   if (N.need_full) {
     /* tout renvoyer : l'état de fin d'image pour cette fois */

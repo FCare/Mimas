@@ -8,7 +8,7 @@
     Aucune horloge de l'hôte : tout est appelé depuis l'émulation (intervalles de la carte), donc
     déterministe.
 
-    This file is part of Kronos (GPL v2 or later, see cs2.c).
+    This file is part of Janus (GPL v2 or later, see cs2.c).
 */
 
 #ifndef MPEG_DEC_H

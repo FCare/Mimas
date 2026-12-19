@@ -10,7 +10,7 @@ R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
 BIOS="$R/Sega Saturn BIOS v1.01 (multinorm).bin"
 # Horloge de la Saturn fixée (1er janvier 1999) : sinon elle suit l'heure réelle et deux
 # exécutions ne démarrent pas à la même date.
-export KRONOS_RTC="${KRONOS_RTC:-915148800}"
+export JANUS_RTC="${JANUS_RTC:-915148800}"
 GAMES=(
   "NiGHTS into Dreams. (USA, Brazil)"
   "Daytona USA (USA)"
@@ -23,23 +23,23 @@ GAMES=(
 )
 mkdir -p "$OUT"
 # Garde-fou : chaque exécution est plafonnée (une fuite ne doit pas faire tuer la session
-# par le noyau, qui a déjà vu un kronos-run monter à 58 Go).
+# par le noyau, qui a déjà vu un janus-run monter à 58 Go).
 ulimit -v 6000000
-# Verrou des campagnes : chaque kronos-run prend un des emplacements de kronos-verrou (~/.local/bin,
-# 8 emplacements, mémoire plafonnée), pour sa seule durée. KRONOS_SANS_VERROU=1 pour s'en passer.
-VERROU=(kronos-verrou)
-{ [ -n "${KRONOS_SANS_VERROU:-}" ] || ! command -v kronos-verrou >/dev/null; } && VERROU=()
+# Verrou des campagnes : chaque janus-run prend un des emplacements de janus-verrou (~/.local/bin,
+# 8 emplacements, mémoire plafonnée), pour sa seule durée. JANUS_SANS_VERROU=1 pour s'en passer.
+VERROU=(janus-verrou)
+{ [ -n "${JANUS_SANS_VERROU:-}" ] || ! command -v janus-verrou >/dev/null; } && VERROU=()
 # Binaires figés dans $OUT/bin : on peut recompiler pendant que le test tourne.
-# KRONOS_BIN=<dossier> : prendre kronos-run et kronos_libretro.so de ce dossier, sans compiler.
+# JANUS_BIN=<dossier> : prendre janus-run et janus_libretro.so de ce dossier, sans compiler.
 mkdir -p "$OUT/bin"
-if [ -n "${KRONOS_BIN:-}" ]; then
-  cp "$KRONOS_BIN/kronos-run" "$KRONOS_BIN/kronos_libretro.so" "$OUT/bin/"
+if [ -n "${JANUS_BIN:-}" ]; then
+  cp "$JANUS_BIN/janus-run" "$JANUS_BIN/janus_libretro.so" "$OUT/bin/"
 else
   cmake --build build >/dev/null
-  cp build/frontend/kronos-run build/yabause/src/libretro/kronos_libretro.so "$OUT/bin/"
+  cp build/frontend/janus-run build/yabause/src/libretro/janus_libretro.so "$OUT/bin/"
 fi
-CORE="$OUT/bin/kronos_libretro.so"
-RUN="$OUT/bin/kronos-run"
+CORE="$OUT/bin/janus_libretro.so"
+RUN="$OUT/bin/janus-run"
 i=0
 for g in "${GAMES[@]}"; do
   i=$((i + 1))

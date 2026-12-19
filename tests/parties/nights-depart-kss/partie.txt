@@ -1,4 +1,4 @@
-# partie Kronos 1 (format : frontend/host/partie.h)
+# partie Janus 1 (format : frontend/host/partie.h)
 # départ d'un état sauvé en plein jeu (image 3600 de la partie nights) : vérifie le chemin KSS du rejeu
 disque NiGHTS into Dreams. (USA, Brazil)
 depart depart.kss

@@ -54,7 +54,7 @@ Vdp2External_struct Vdp2External;
 
 
 extern void waitVdp2DrawScreensEnd(int sync);
-unsigned long long g_tm_vdp2_ns = 0, g_tm_compose_ns = 0;  /* mesure (KRONOS_TIMING) */
+unsigned long long g_tm_vdp2_ns = 0, g_tm_compose_ns = 0;  /* mesure (JANUS_TIMING) */
 
 int isSkipped = 0;
 
@@ -625,7 +625,7 @@ void Vdp2VBlankIN(void) {
    et retombe à HCT = 4 de la ligne suivante, après le saut de 15AH (176H) à 3B0H : 23 + 80 + 4 = 107
    points en 320, 19 + 80 + 4 = 103 en 352 (un point = 4 cycles). Mednafen (vdp2.cpp, HTimings :
    HBLANK du point 140H, 160H en 352, jusqu'au début de la partie active) en diffère de quelques points ;
-   le manuel (TVSTAT) dit seulement « retour horizontal » : MiSTer retenu. Kronos lève le drapeau à
+   le manuel (TVSTAT) dit seulement « retour horizontal » : MiSTer retenu. Janus lève le drapeau à
    HBLANK-IN (déciligne 10) et le baissait au début de la ligne suivante (déciligne 1), une trentaine de
    points trop tard (banc matériel : 69 tics du FRT au lieu de 53). Il retombe maintenant pour un SH-2
    qui lit TVSTAT à partir de hblankEnd (instant de HBLANK-IN plus cette durée), pendant la dernière
@@ -696,7 +696,7 @@ void Vdp2StartVisibleLine(void) {
 /* Lignes affichées selon VRESO (TVMD bits 5-4). Manuel (VDP2, 2, TVMD) : 00 224, 01 240, 10 256 (PAL
    seulement), 11 interdit. MiSTer (VDP2.sv : VRES = VRESO & {PAL,1}, VBL_START) et Mednafen (vdp2.cpp,
    VTimings) concordent : en NTSC le bit 5 est ignoré (10 donne 224, 11 donne 240) ; en PAL, 11 donne
-   256 comme 10. yabsys.VBlankLineCount vaut ce nombre plus un (une ligne de Kronos L montre la rangée
+   256 comme 10. yabsys.VBlankLineCount vaut ce nombre plus un (une ligne de Janus L montre la rangée
    L - 1 : yabause.c, VLINE_STEP). Avant : 225 + (TVMD & 30H) borné à 256, soit 241 pour 240 lignes
    (juste) mais 256 au lieu de 257 en PAL 256 lignes, et 256 en NTSC avec VRESO = 10. */
 static int Vdp2DisplayLines(u16 tvmd) {
@@ -705,13 +705,13 @@ static int Vdp2DisplayLines(u16 tvmd) {
   return (vres & 1) ? 240 : 224;
 }
 
-/* Début de la ligne 0 du VDP2 (yabause.c, déciligne VLINE_STEP de la ligne 0 de Kronos) : fin du
+/* Début de la ligne 0 du VDP2 (yabause.c, déciligne VLINE_STEP de la ligne 0 de Janus) : fin du
    drapeau VBLANK de TVSTAT, une ligne après l'interruption VBLANK-OUT (VDP2.sv, Mednafen). */
 void Vdp2VBlankEnd(void) {
   Vdp2Regs->TVSTAT &= ~0x0008;
 }
 
-/* Compteur V lu (VCNT, verrouillé par la lecture d'EXTEN). Ligne du VDP2 : celle de Kronos à partir de
+/* Compteur V lu (VCNT, verrouillé par la lecture d'EXTEN). Ligne du VDP2 : celle de Janus à partir de
    la déciligne VLINE_STEP (début de ligne du VDP2), la précédente avant. Valeurs : MiSTer (VDP2.sv,
    VCT et REGS.VCNT) et Mednafen (vdp2.cpp, GetNLVCounter) concordent : V compte les lignes de 0 jusqu'au
    début de la synchronisation verticale (EDH en NTSC 224, F5H en 240 ; 103H, 10BH, 113H en PAL 224,
@@ -719,7 +719,7 @@ void Vdp2VBlankEnd(void) {
    en double densité, VCNT = V << 1 plus 1 dans les trames paires. Le manuel (table 2.4) place V8-V0
    dans VCT9-VCT1 en mode normal aussi ; MiSTer et Mednafen concordent contre lui (règle des sources),
    et le banc matériel attend leurs valeurs. À FAIRE : écran exclusif (HRESO 4 à 7) ; trames de 262 et
-   263 lignes en entrelacé (Kronos garde 263). */
+   263 lignes en entrelacé (Janus garde 263). */
 static u16 Vdp2VcntNow(void) {
   extern int Vdp2VlineStep(void);
   const int total = yabsys.MaxLineCount;
@@ -776,7 +776,7 @@ void Vdp2SendExternalLatch(int trigger, int hcnt, int vcnt)
 /* Compteur H au moment de la lecture (verrou par EXTEN), d'après le VDP2 de MiSTer (VDP2.sv, HCT) : un
    point toutes les 4 cycles du SH-2 ; HCT compte de 0 à 15AH (176H en 352 points) puis saute à 1B0H et
    finit à 1FFH ; HCNT = HCT << 1, le bit 0 donnant la moitié du point en 640 et 704 points. Point de la
-   ligne de Kronos : repère de vdp2bus.inc (début de ligne au point 32, HBLANK au point 323 = 143H).
+   ligne de Janus : repère de vdp2bus.inc (début de ligne au point 32, HBLANK au point 323 = 143H).
    Écran exclusif (HRESO 4 à 7) : À FAIRE. */
 static u16 Vdp2HcntNow(SH2_struct *context) {
   const int large = Vdp2Regs->TVMD & 1, haute = (Vdp2Regs->TVMD >> 1) & 1;
@@ -1389,7 +1389,7 @@ void Vdp2StateSync(StateIO *io)
 {
    Vdp2RegsStateSync(Vdp2Regs, io);
    STBYTES(io, Vdp2Ram, 0x100000);
-   STBYTES(io, Vdp2ColorRam, 0x1000);   // disposition mémoire de Kronos (comme les RAM)
+   STBYTES(io, Vdp2ColorRam, 0x1000);   // disposition mémoire de Janus (comme les RAM)
    STS32(io, Vdp2Internal.ColorMode);
    STS32(io, Vdp2External.disptoggle);
    STS32(io, Vdp2External.cpu_cycle_a); STS32(io, Vdp2External.cpu_cycle_b);

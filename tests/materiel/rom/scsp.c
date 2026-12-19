@@ -154,7 +154,7 @@ static void it_68000(void) {
 // SCSP.sv et FX68K du cœur MiSTer simulés (le manuel, ST-077-R2 3.2, donne l'ordre de priorité du
 // générateur, du DSP, du DMA, du processeur principal et du 68000, pas la durée des accès), plus les deux
 // cycles de rafraîchissement par échantillon du manuel, que MiSTer ne réserve pas (calculé par le 68000 et
-// l'arbitre de Kronos seuls, égaux à MiSTer sans cette réserve ; voir tests/scsp-bus/debit.py).
+// l'arbitre de Janus seuls, égaux à MiSTer sans cette réserve ; voir tests/scsp-bus/debit.py).
 // Marge : 1 % (horloge du son rapportée à celle du SH-2).
 static void debit_68000(const DebitSon *d) {
   volatile u16 *t = (volatile u16 *)0x25B00000;

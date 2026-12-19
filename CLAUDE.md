@@ -1,6 +1,6 @@
-# Kronos : modernisation
+# Janus : modernisation
 
-Kronos est un émulateur Sega Saturn (et ST-V) dérivé de Yabause, écrit par Francois (FCare).
+Janus est un émulateur Sega Saturn (et ST-V) dérivé de Yabause, écrit par Francois (FCare).
 Ce dépôt est sa modernisation. Travailler et commenter en français ; le code existant reste
 en anglais et on suit son style.
 
@@ -9,7 +9,7 @@ en anglais et on suit son style.
 1. Lire `docs/modernisation/PLAN.md` (objectifs, décisions, étapes) puis
    `docs/modernisation/ETAT.md` (où on en est, ce qui est provisoire).
 2. Compiler et lancer le test de non-régression (voir « Commandes ») avant de toucher au code.
-3. Le skill `.claude/skills/reprendre-kronos` décrit ces gestes ; `.claude/skills/vitesse-sh2`
+3. Le skill `.claude/skills/reprendre-janus` décrit ces gestes ; `.claude/skills/vitesse-sh2`
    ceux du travail sur les SH-2 (mesurer, vérifier), avec `docs/modernisation/SH2_INTERPRETEUR.md` ;
    `.claude/skills/dynarec-sh2` ceux du recompilateur dynamique SH-2 (`docs/modernisation/SH2_DYNAREC.md`).
    Pour la SCU, son DSP et le 68000 : `tests/scu/LISEZMOI.md`, `tests/scu-dsp/LISEZMOI.md`, `tests/m68k/LISEZMOI.md` (références :
@@ -17,11 +17,11 @@ en anglais et on suit son style.
 
 ## Règles
 
-- **Git** : branche de travail `modernisation`. Remotes : `github` (FCare/Kronos) en lecture
+- **Git** : branche de travail `modernisation`. Remotes : `github` (FCare/Janus) en lecture
   seule, push désactivé exprès ; `caronboulme` (Forgejo de Francois). **Ne jamais pousser vers
   GitHub.** Pousser vers `caronboulme` seulement quand Francois le demande.
 - **BIOS et jeux** : `/run/media/francois/Archives/Saturn`, lecture seule, jamais dans le dépôt.
-- **Sources de référence** : téléchargement libre (GitHub, fork fafling/kronos pour la doc
+- **Sources de référence** : téléchargement libre (GitHub, fork fafling/janus pour la doc
   corrigée, doc japonaise sur techdocs.exodusemulator.com, cœur MiSTer Saturn). Le prototype
   arrêté `/home/francois/workspace/saturnVulkan` contient un ordonnanceur à horizons, un banc de
   test 68000 (SingleStepTests) et des outils de débogage réutilisables.
@@ -34,7 +34,7 @@ en anglais et on suit son style.
 - **Documents** : à chaque étape, mettre à jour `ETAT.md`, et `PLAN.md` si une décision change.
 - **Vérification et fusion** (`docs/modernisation/VERIFICATION.md`) : un fil vérifie sa branche
   **une seule fois** (campagne, banc matériel, bancs de ce qu'il a touché), sans rebaser pour
-  revérifier. Pour un « avant », `KRONOS_BIN=$(tests/parties/binaires.py modernisation)` : déjà
+  revérifier. Pour un « avant », `JANUS_BIN=$(tests/parties/binaires.py modernisation)` : déjà
   vérifié par la file, repris du cache. Avec l'accord de Francois, il fusionne par
   `outils/fusionner.sh <branche>` (en arrière-plan), jamais par `git merge` à la main : fusion
   tout de suite, puis une vérification commune de la tête de `modernisation` qui couvre toutes les
@@ -46,10 +46,10 @@ en anglais et on suit son style.
   rendu « vérifié » (ou abandonnée avec l'accord de Francois), `outils/nettoyer-worktree.sh .worktrees/<nom>` supprime le worktree, ses dossiers de
   compilation et sa branche. Le script refuse si un commit manque à `modernisation` ou s'il reste
   des modifications : les régler d'abord. Un fil qui attend une décision garde son worktree mais
-  vide ses compilations (`--build`). Même règle pour les copies dans `~/.cache/kronos-*` créées
+  vide ses compilations (`--build`). Même règle pour les copies dans `~/.cache/janus-*` créées
   par le fil, et pour son dossier temporaire de session (`/tmp/claude-1000/<projet>/<session>/`,
   scratchpad et sorties de tâches) : y mettre les gros fichiers (traces, journaux, images de disque)
-  est interdit, ils vont dans `~/.cache/kronos-<fil>` ; le peu qui y reste est effacé en fin de fil
+  est interdit, ils vont dans `~/.cache/janus-<fil>` ; le peu qui y reste est effacé en fin de fil
   (le 9 décembre 2026, 22 Go laissés par des sessions finies avaient rempli le quota de `/tmp`). `outils/nettoyer-worktree.sh --liste` montre l'état de tous les worktrees.
 - **Rendu** : Vulkan seul (OpenGL retiré le 5 décembre 2026). Après chaque changement du
   rendu, les images doivent rester identiques au point près (`frontend/test/reference.sh`,
@@ -59,28 +59,28 @@ en anglais et on suit son style.
 
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build   # cœur libretro + frontaux
-# résultats : build/yabause/src/libretro/kronos_libretro.so, build/frontend/kronos, build/frontend/kronos-run
+# résultats : build/yabause/src/libretro/janus_libretro.so, build/frontend/janus, build/frontend/janus-run
 
-build/frontend/kronos [--bios <bios>] [<disque>]       # interface autonome
-build/frontend/kronos --no-vsync <disque>              # sans synchro : émulation non bornée, im/s réelles dans le titre (aussi menu Affichage)
-build/frontend/kronos-run --core build/yabause/src/libretro/kronos_libretro.so --bios <bios> --disc <image> \
+build/frontend/janus [--bios <bios>] [<disque>]       # interface autonome
+build/frontend/janus --no-vsync <disque>              # sans synchro : émulation non bornée, im/s réelles dans le titre (aussi menu Affichage)
+build/frontend/janus-run --core build/yabause/src/libretro/janus_libretro.so --bios <bios> --disc <image> \
   --frames 2700 --tap-start 300 --screenshot /tmp/jeu --screenshot-every 900   # test sans fenêtre
                                                        # (--fps-from N : im/s mesurées ; --readback : relit chaque image)
 build/frontend/test-manettes                           # manettes de l'interface (branchement à chaud, correspondance, saisie) sur des manettes virtuelles, sans fenêtre
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
 tests/campagne.sh [--accepter] [partie...]            # non-régression par parties rejouées (tests/parties/LISEZMOI.md) : 1 min 30, rapport HTML, code 1 si régression ; F9 dans l'interface pour enregistrer une partie ; parties déjà jouées par les mêmes binaires reprises du cache
-tests/parties/binaires.py <commit>                    # dossier des binaires canoniques d'un commit (KRONOS_BIN=... pour un « avant »)
+tests/parties/binaires.py <commit>                    # dossier des binaires canoniques d'un commit (JANUS_BIN=... pour un « avant »)
 outils/fusionner.sh <branche> | --etat | --verifier    # file de fusion : fusionne, puis vérification commune de modernisation (docs/modernisation/VERIFICATION.md)
-tests/issues/verifier.py [numéro...]                 # issues GitHub ouvertes : jeu lancé sans fenêtre dans Kronos et Mednafen, planches et verdicts (tests/issues/LISEZMOI.md, RAPPORT.md)
-KRONOS_WAV=son.wav build/frontend/kronos <disque>     # enregistre la sortie son dans un WAV (aussi avec kronos-run)
+tests/issues/verifier.py [numéro...]                 # issues GitHub ouvertes : jeu lancé sans fenêtre dans Janus et Mednafen, planches et verdicts (tests/issues/LISEZMOI.md, RAPPORT.md)
+JANUS_WAV=son.wav build/frontend/janus <disque>     # enregistre la sortie son dans un WAV (aussi avec janus-run)
 frontend/test/son-wav.sh <sortie hors dépôt> [images] [jeu...]   # WAV du SCSP exact (défaut) et de l'ancien mode horizons sur six jeux, comparaison.txt
 frontend/test/perf.sh <sortie> avant=<binaires> apres=<binaires>   # performance machine calme (prend les 8 emplacements jeu par jeu) ; synthèse : frontend/test/perf_analyse.py <sortie> avant,apres
 tests/sh2/lancer.sh [copie des sources]               # banc du jeu d'instructions SH-2 (1 min 30) : interpréteur et dynarec, à relancer après tout changement de l'un ou de l'autre
-frontend/test/sh2-dynarec.sh "<jeu>" [images]        # dynarec SH-2 (cœur par défaut) contre l'interpréteur (KRONOS_SH2=interp) : traces par image et temps
+frontend/test/sh2-dynarec.sh "<jeu>" [images]        # dynarec SH-2 (cœur par défaut) contre l'interpréteur (JANUS_SH2=interp) : traces par image et temps
 tests/sh2/arm64.sh                                    # le banc sur ARM64, sous qemu dans Docker
-tests/scu-dsp/lancer.sh [--mister] [copie]           # banc du DSP de la SCU (3 min) : Kronos contre un modèle validé sur le DSP de MiSTer simulé ; à relancer après tout changement de scudsp.c
+tests/scu-dsp/lancer.sh [--mister] [copie]           # banc du DSP de la SCU (3 min) : Janus contre un modèle validé sur le DSP de MiSTer simulé ; à relancer après tout changement de scudsp.c
 tests/scu/lancer.sh [--mister] [copie]               # banc de la SCU (2 s) : registres, interruptions, minuteries, DMA contre la SCU de MiSTer simulée ; à relancer après tout changement de scu.c
-tests/scsp-dsp/lancer.sh [--essais N] [copie]        # banc du DSP du SCSP (2 min 30) : Kronos contre SCSP.sv de MiSTer simulé (Verilator), Mednafen en second avis
+tests/scsp-dsp/lancer.sh [--essais N] [copie]        # banc du DSP du SCSP (2 min 30) : Janus contre SCSP.sv de MiSTer simulé (Verilator), Mednafen en second avis
 tests/m68k/lancer.sh [--mister] [copie]              # banc du 68000 (1 min, 8 min la première fois) : Moira contre FX68K de MiSTer simulé, chaque cycle de bus, avec et sans états d'attente, erreurs d'adresse, interruptions et STOP ; à relancer après tout changement de Moira ou de m68kbus.cpp
 tests/scsp-bus/lancer.sh [copie]                      # banc du bus du son (15 s) : arbitre de la mémoire du SCSP (scspbus.c) contre SCSP.sv et FX68K simulés ensemble (voix, DSP, DMA, SCU, 68000) ; à relancer après tout changement de scspbus.c
 tests/vdp1/lancer.sh [n] [graine] [famille]          # tracé exact du VDP1 (1 min pour 1000 états) : port C de l'automate contre le VDP1 de MiSTer simulé, écriture par écriture ; à relancer après tout changement de vdp1_exact.c (pour le shader vdp1x_glsl.h : banc matériel et jeux)
@@ -90,7 +90,7 @@ tests/materiel/lancer.sh [--pal] [copie]              # banc matériel (5 min, -
 ORACLE=1 tests/materiel/lancer.sh                    # idem, chaque image aussi rendue par l'oracle logiciel et comparée au point près à Vulkan (docs/RENDU_ORACLE.md)
 tests/oracle/jeux.sh <sortie> [images] [pas] -- "<jeu>"...  # oracle contre Vulkan sur des jeux ; tests/oracle/lancer.sh : oracle contre MiSTer simulé sur les scènes du banc
 outils/code-mort/analyse.sh <sortie hors dépôt>          # code mort : -Wunused*, gc-sections, sources jamais compilées, cppcheck, clang-tidy (docs/modernisation/CODE_MORT.md)
-outils/paquet/deb.sh [--sortie <dossier>]              # paquet .deb Ubuntu (interface, cœur, kronos-run, menu, icône ; sans BIOS ni jeux), version tirée de git ; dans ~/.cache/kronos-paquet ; outils/paquet/conteneur.sh : idem dans Docker pour Ubuntu 22.04 et 24.04 (outils/paquet/LISEZMOI.md)
+outils/paquet/deb.sh [--sortie <dossier>]              # paquet .deb Ubuntu (interface, cœur, janus-run, menu, icône ; sans BIOS ni jeux), version tirée de git ; dans ~/.cache/janus-paquet ; outils/paquet/conteneur.sh : idem dans Docker pour Ubuntu 22.04 et 24.04 (outils/paquet/LISEZMOI.md)
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
 make -C yabause/src/libretro
@@ -101,18 +101,18 @@ make -C yabause/src/libretro
 | Dossier | Contenu |
 |---|---|
 | `yabause/src/sys` | matériel émulé : SH-2, SCU, SCSP, SMPC, VDP1, VDP2, mémoire, BIOS |
-| `yabause/src/core` | cœurs interchangeables (SH-2 Kronos, 68000 Moira exact au cycle de bus (`core/m68k`, `MOIRA.txt`), rendu Vulkan, CD libretro) |
+| `yabause/src/core` | cœurs interchangeables (SH-2 Janus, 68000 Moira exact au cycle de bus (`core/m68k`, `MOIRA.txt`), rendu Vulkan, CD libretro) |
 | `yabause/src/ctrl` | boucle de la machine (`yabause.c`), ST-V, fils d'exécution |
 | `yabause/src/core/video/vulkan` | tout le rendu : plans NBG et RBG calculés par le GPU ligne par ligne (`vk_nbg.c`), relevés par ligne et aiguillage du VDP1 (`vidcs.c`, `vdp1_compute.c`, `ygl_state.c`), socle Vulkan (`vk_backend.c`, `vk_vdp1.c`), fils VDP1 et VDP2 (`vk_vdp1_fil.c`, `vk_vdp2_snap.c`), texte GLSL (`*_glsl.c`, `*_shader.h`) ; voir `docs/modernisation/VULKAN.md` |
 | `yabause/src/libretro` | interface libretro (`libretro.c`), build CMake et Makefile |
 | `frontend/host` | hôte libretro commun |
 | `frontend/app` | interface autonome (SDL3 + Dear ImGui) |
-| `frontend/test` | `kronos-run` et le script de non-régression |
+| `frontend/test` | `janus-run` et le script de non-régression |
 | `tests/issues` | issues GitHub ouvertes (lecture seule) : `catalogue.tsv` (273 issues classées), `scenarios.tsv`, `verifier.py`, `RAPPORT.md` |
 | `tests/parties` | parties rejouées de la campagne de non-régression (`tests/campagne.sh`) : `partie.txt`, état de départ, attendus ; voir `LISEZMOI.md` |
-| `tests/materiel` | banc de test matériel : programme Saturn autonome qui vérifie chaque capacité documentée (VDP1, fenêtres et sprites dans le VDP2 pour l'instant) et rend ses verdicts à `kronos-run --banc` ; voir `LISEZMOI.md`, `COUVERTURE.md` (plan) et `ECARTS.md` (écarts de Kronos) |
+| `tests/materiel` | banc de test matériel : programme Saturn autonome qui vérifie chaque capacité documentée (VDP1, fenêtres et sprites dans le VDP2 pour l'instant) et rend ses verdicts à `janus-run --banc` ; voir `LISEZMOI.md`, `COUVERTURE.md` (plan) et `ECARTS.md` (écarts de Janus) |
 | `tests/scu-dsp` | banc du DSP de la SCU (modèle de référence au cycle près, validé contre `DSP.sv` de MiSTer sous Verilator ; Mednafen en second avis), voir son `LISEZMOI.md` |
-| `tests/scu` | banc de la SCU hors DSP : scripts joués sur le SH7604 et la SCU de MiSTer simulés et sur Kronos ; moteur de DMA de Mednafen en second avis, voir son `LISEZMOI.md` |
+| `tests/scu` | banc de la SCU hors DSP : scripts joués sur le SH7604 et la SCU de MiSTer simulés et sur Janus ; moteur de DMA de Mednafen en second avis, voir son `LISEZMOI.md` |
 | `tests/scsp-dsp` | banc du DSP du SCSP contre `SCSP.sv` de MiSTer simulé par Verilator (Mednafen en second avis), voir son `LISEZMOI.md` |
 | `tests/m68k` | banc du 68000 : Moira contre FX68K de MiSTer simulé, cycle de bus par cycle de bus, sur SingleStepTests/680x0, voir son `LISEZMOI.md` |
 | `tests/scsp-bus` | banc du bus du son : arbitre de la mémoire du SCSP contre SCSP.sv et FX68K simulés ensemble, voir son `LISEZMOI.md` |

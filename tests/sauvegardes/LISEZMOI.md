@@ -1,7 +1,7 @@
 # Sauvegardes des jeux, de bout en bout
 
-`tests/sauvegardes/lancer.sh [copie des sources] [sortie]` (2 min, un kronos à la fois par
-`kronos-verrou`) joue Yu-No (disques A et B, archive redump) et lit les fichiers de sauvegarde avec
+`tests/sauvegardes/lancer.sh [copie des sources] [sortie]` (2 min, un janus à la fois par
+`janus-verrou`) joue Yu-No (disques A et B, archive redump) et lit les fichiers de sauvegarde avec
 `outils/bup.py` (aucune image comparée) :
 
 1. premier lancement, arrêt brutal (`--sortie-brutale`) : les fichiers créés par le jeu sont sur disque

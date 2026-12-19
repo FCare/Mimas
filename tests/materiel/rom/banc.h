@@ -12,7 +12,7 @@ typedef signed int s32;
 #define REG16(a) (*(volatile u16 *)(a))
 #define REG32(a) (*(volatile u32 *)(a))
 
-// ---- Bloc de résultats, lu par kronos-run (--banc) et par outils/rapport.py -------------
+// ---- Bloc de résultats, lu par janus-run (--banc) et par outils/rapport.py -------------
 // Adresse fixe en mémoire de travail haute. Tout est gros-boutiste.
 //   +0x00  "KBM1"
 //   +0x04  état : 0 en cours, 1 terminé

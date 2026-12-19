@@ -1,4 +1,4 @@
-// Lecteur Video CD de Kronos : module appelé par le lecteur CD du BIOS.
+// Lecteur Video CD de Janus : module appelé par le lecteur CD du BIOS.
 //
 // Le BIOS lit les pages 0 et 1 de la ROM de la carte (en-tête comme celui d'un disque, bloc de
 // sécurité et codes de zone), puis les pages 2 et 3 en 0x00200000, et appelle ce module à son

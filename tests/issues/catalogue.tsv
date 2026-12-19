@@ -22,7 +22,7 @@
 466	vitesse	non:synchro de l'affichage hôte	Sonic 3D Blast		[Sonic 3D Blast] Problèmes avec la synchro verticale
 473	graphisme	non:scène en jeu	Earthworm Jim 2		[Earthworm Jim 2] Sprite glitches
 484	graphisme	non:combats avancés	Shining Force III		Shining Force III graphical bugs
-504	interface	non:interface Qt			[Interface QT] Kronos peut écraser une cartouche ROM avec une backup RAM
+504	interface	non:interface Qt			[Interface QT] Janus peut écraser une cartouche ROM avec une backup RAM
 520	graphisme	visuel	True Pinball		[True Pinball] Affichage des tables des flippers incorrect
 522	interface	non:interface Qt (lecteur CD)			[Interface QT] Gestion de la lettre du lecteur CD
 523	son	non:libretro, boucle musicale en jeu	Silhouette Mirage		[libretro] Music doesn't loop in Silhouette Mirage
@@ -44,7 +44,7 @@
 699	video	visuel	The Need for Speed (E)		[Road & Track Presents - The Need for Speed (Europe)] Corruption des couleurs pendant la video
 701	graphisme	absent	Ponut64 demo		[Ponut64 demo] MSB shadow noire sur le back screen
 719	interface	non:interface Qt			[Interface QT] Possible d'utiliser une cartouche de sauvegarde sans chemin
-728	blocage	non:cartouche réseau non émulée	Sega Rally Plus Netlink		[Sega rally championship plus netlink edition] Crash de Kronos avec le réseau activé
+728	blocage	non:cartouche réseau non émulée	Sega Rally Plus Netlink		[Sega rally championship plus netlink edition] Crash de Janus avec le réseau activé
 729	graphisme	non:Sonic World (navigation)	Sonic Jam		[Sonic Jam] Dallage incorrect dans "Sonic World"
 730	stv	stv	Virtua Fighter Kids (ST-V)		[ST-V][Virtua Fighter Kids] Son anormalement bas
 748	graphisme	non:fil world-heroes	World Heroes Perfect		[World heroes perfect] Les sprites ne s'affichent pas
@@ -59,7 +59,7 @@
 821	stv	stv	Astra Superstars (ST-V)		ST-V [Astra Superstars] Coin bug still there and works only if you restart in order to have 10 coins. (video)
 835	graphisme	non:combats	Shining Force III		[Shining Force 3] Scaling incorrect du niveau de sort en noyau compute shader
 843	graphisme	visuel	Sega Rally Championship		[Sega Rally Championship] Textures tronquées sur le devant de la voiture
-864	autre	non:image CCD	Guardian Heroes		CCD image's issue with Kronos 2.1.2
+864	autre	non:image CCD	Guardian Heroes		CCD image's issue with Janus 2.1.2
 867	stv	stv	DecAthlete (ST-V)		Ajouter le dechiffrage pour decathlete STV
 868	stv	stv			[STV] Reset des jeux ne fonctionne pas...
 871	interface	non:filtres d'agrandissement			Upscale filter issues
@@ -90,7 +90,7 @@
 992	fonction	non:demande de fonction			Compatibilité le l'entrelacement single density avec le double density manuel
 994	fonction	non:demande de fonction			Feature Request: Extract Save Game Files as .BUP
 995	blocage	absent	Wolf3D (homebrew)		[Wolf3D] Freeze du jeu in game...
-996	blocage	absent	Cubecat (homebrew)		[Homebrew] Cubecat freeze sur Kronos uniquement...
+996	blocage	absent	Cubecat (homebrew)		[Homebrew] Cubecat freeze sur Janus uniquement...
 997	graphisme	non:mode 2 joueurs (navigation)	Sonic Jam		[Sonic jam] Mode 2 joueurs incorrect dans Sonic 2
 1003	graphisme	non:choix des voitures	Andretti Racing		[Andretti Racing] Trait horizontaux - Artefacts...
 1007	interface	non:écran de débogage Qt			[VDP2 debug] Screen scroll et coordinate increment incorrects
@@ -156,7 +156,7 @@
 1269	video	visuel	Loaded (E)	à l'oreille	[Loaded (Europe] Interruption sur la vidéo d'intro
 1272	graphisme	absent	Hellslave (démo)		[Hellslave 20211207] Affichage de 2 bitmaps incorrect sur le RBG0
 1273	blocage	non:combats (traduction)	Dragon Force II		Dragon Force 2 english translated reproduction disc
-1276	interface	non:interface Qt			Kronos won't save changes to the Shortcuts menu
+1276	interface	non:interface Qt			Janus won't save changes to the Shortcuts menu
 1277	stv	stv		interface Qt	Changes won't save from one session to other when loading a STV game
 1280	graphisme	non:en jeu	Golden Axe The Duel		[Golden Axe The Duel (Europe)] Problème de timing sur les sprites...
 1289	graphisme	visuel	Mega Man X3		[Megaman X3 (Europe)] Rémanence de l'image...
@@ -178,7 +178,7 @@
 1346	son	non:DirectX (Windows)			The emulator is slow if I use directx audio.
 1347	blocage	absent	Grand Slam		[Grand slam] Freeze après les videos
 1348	graphisme	absent	Judgement Force (proto)		[Judgement Force (Nov 26, 1996 prototype)] RBG0 incorrect
-1352	etat	non:sauvegarde d'état, ancien interpréteur	Sonic 3D Blast		Sonic 3D Blast freezes if using savestate/loadstate with SH2 Kronos Interpreter
+1352	etat	non:sauvegarde d'état, ancien interpréteur	Sonic 3D Blast		Sonic 3D Blast freezes if using savestate/loadstate with SH2 Janus Interpreter
 1353	fonction	non:demande de fonction			Some requests for shortcuts
 1354	blocage	auto	Ochigee Designer Tsukutte Pon!		[Ochigee Designer Tsukutte Pon! (Japan)] Bloque en CS pas en OpenGL avec le SH2 Cache Experimental...
 1357	blocage	auto	Mr. Bones (USA)		[Mr Bones (US)] Game freezes when loading level 1
@@ -190,7 +190,7 @@
 1370	controles	absent	Ogre Battle (traduction)		[Densetsu no Ogre Battle - English Translation v1.0] Les boutons ne répondent pas sur les manettes USB
 1371	interface	non:interface Qt			[Interface QT] L'outil transfer lance le bios au lieu du binaire en upload
 1372	stv	stv	Radiant Silvergun (ST-V)		Radiant silvergun stv
-1373	blocage	non:avant Metal Sonic	Sonic R		[Sonic R (US)] Freezes after the Prepare for challenge screen. Standalone Kronos.
+1373	blocage	non:avant Metal Sonic	Sonic R		[Sonic R (US)] Freezes after the Prepare for challenge screen. Standalone Janus.
 1374	demarrage	auto	Photo Genic		[Photo Genic] (Japan] Black screen at the start...
 1378	graphisme	visuel	Aquazone Option Disc		[Aquazon Option Disc 1,2,3,4,5] Scintillements lié au sprite en mode Cs...
 1381	demarrage	auto	BattleSport		[BattleSport (USA)] Freeze sur le logo Akklaim...
@@ -209,16 +209,16 @@
 1435	video	non:vitesse des vidéos	Strahl		[Strahl - Himerareshi Nanatsu No Hikari (Japan)] Les vidéos sont au ralenties...
 1436	stv	auto	Golden Axe The Duel (ST-V)		Golden Axe The Duel STV not working
 1437	graphisme	visuel	Virtua Fighter (E)		[Virtua Fighter (Europe) (Made in EU)] Ralentissement et artefacts sur la boucle de démo...
-1439	etat	non:Windows 11			Kronos 2.5.0 and 2.3.1 - Save/Load State doesn't work on Windows 11
+1439	etat	non:Windows 11			Janus 2.5.0 and 2.3.1 - Save/Load State doesn't work on Windows 11
 1441	etat	non:sauvegardes d'état (réécrites en KSS)			Contenu des framebuffers non restauré au chargement des save states
-1445	demarrage	auto	Independence Day (USA)		[Independence Day (USA)] Freeze Kronos après le bios (MSH2 invalid opcode)...
+1445	demarrage	auto	Independence Day (USA)		[Independence Day (USA)] Freeze Janus après le bios (MSH2 invalid opcode)...
 1446	blocage	auto	WWF In Your House		[WWF In Your House (Europe)] Freeze in game avec un son qui boucle...
 1447	graphisme	non:en jeu	Space Jam		[Space Jame (Europe)] Artefacts sur les personnages (timing ?)...
 1448	graphisme	visuel	LuLu		[LuLu - Un Conte Interactif de Romain Victor-Pujebet (Japan)] Arrière plan manquant sur le press start screen...
 1449	autre	non:pas de description	Chaos Seed		[Senkutsu Katsuryu Taisen - Chaos Seed (Japan) (Disc 1) (Game Disc) (Rev A) (10M)] Les contrôleurs ne répondent pas...
 1450	graphisme	visuel	Daytona USA CCE		Daytona USA CCE white lines artifact
 1453	graphisme	non:jeux SMS (FBA)			[FBA] Affichage incorrect du NBG0 dans les jeux SMS
-1457	interface	non:Windows 7			Kronos 2.5.0 crashes when it's closed
+1457	interface	non:Windows 7			Janus 2.5.0 crashes when it's closed
 1458	interface	non:interface Qt			Clearing shortcuts won't be saved
 1462	son	non:à l'oreille	Daytona USA		[Daytona USA (USA)] Ingame sound too low
 1463	graphisme	non:maillage amélioré (option de rendu)	Gungriffon		[Gungriffon] Improved mesh doesn't take sprite color calculation ratio in account
@@ -243,18 +243,18 @@
 1513	demarrage	auto	Chisato Moritaka		[Chisato Moritaka - Watarase Bashi & Lala Sunshine (Japan) (Disc 1)] Régression 2.5.0...
 1515	autre	visuel	Rayman (E)	langue	[Langue du Jeu] Rayman EUR n'est plus en français
 1516	vitesse	non:matériel de l'utilisateur			Latest Standalone 2.6.1 runs my games slow with and without upscale
-1517	interface	non:interface Qt			Kubuntu 23.10 Kronos crashes to desktop when clicking settings
+1517	interface	non:interface Qt			Kubuntu 23.10 Janus crashes to desktop when clicking settings
 1520	son	non:en jeu, à l'oreille	Spot Goes to Hollywood		[Spot goes to Hollywood (Europe)] Disparation des sons / musiques dans le jeu...
 1522	interface	non:interface Qt			Autostart incompatible avec plein écran en ligne de commande
 1523	graphisme	non:agrandissement	Batsugun		[Batsugun] horizontal line in middle of screen when upscaled
 1527	graphisme	non:Sonic World	Sonic Jam		[Sonic Jam] Incorrect behavior of various moving backgrounds.
 1528	son	non:à l'oreille	Sega Ages Fantasy Zone		[Sega Ages - Fantasy Zone] Plus de musique / Son
-1533	graphisme	visuel	Seikai Risshiden		[Seikai Risshiden - Yoi Kuni, Yoi Seiji (Japan)] Le logo est cassée depuis la Kronos 2.2.0 (RBG0 ?)...
+1533	graphisme	visuel	Seikai Risshiden		[Seikai Risshiden - Yoi Kuni, Yoi Seiji (Japan)] Le logo est cassée depuis la Janus 2.2.0 (RBG0 ?)...
 1536	graphisme	visuel	Monster Slider		[Monster Slider (Japan)] Caractères cassés sur le press start screen...
 1539	controles	non:manette en jeu	Chaos Seed		[Senkutsu Katsuryu Taisen - Chaos Seed (Japan)] Le contrôleur ne répond pas...
 1541	son	non:aléatoire, à l'oreille	X-Men vs. Street Fighter		[X-Men vs. Street Fighter (Japan) (1M)]Le son boucle de manière aléatoire...
 1542	demarrage	auto	Shichuu Suimei Pitagraph		[Shichuu Suimei Pitagraph (Japan) (2M)] Black screen at the start...
-1544	autre	absent	programme de test joint		Kronos 2.6.1 become very unstable with the attached test application
+1544	autre	absent	programme de test joint		Janus 2.6.1 become very unstable with the attached test application
 1546	controles	non:interface Qt			input configuration (sdl / linux input) not working correctly
 1551	stv	auto	Othello Shiyouyo (ST-V)		Othello Shiyouyo (Japan) RetroArch
 1553	autre	non:question d'utilisateur			I don’t know how to transfer save data
@@ -266,7 +266,7 @@
 1579	stv	stv		segfault libretro	Segfault in ctrl/src/stv.c:copyBios
 1581	graphisme	non:pause en jeu	Gex		[Gex (Europe)] Scintillements quand on pause le jeu...
 1587	fonction	non:CHD zstd			[Feature Request] Update libchdr to support ZSTD
-1588	fonction	non:libretro			[Feature Request] Libretro Kronos - porting over deinterlace feature from swanstation
+1588	fonction	non:libretro			[Feature Request] Libretro Janus - porting over deinterlace feature from swanstation
 1591	blocage	non:boss final	Keriotosse!		Keriotosse! Final Boss Causing Game to Freeze and Audio to Loop
 1593	interface	non:Flatpak			Experimental Flatpak - Config Folder Issues
 1594	fonction	non:pistolet libretro			[Feature request] Libretro core - Light gun support

@@ -1,4 +1,4 @@
-/*  Sauvegarde d'état de Kronos : primitives de sérialisation (docs/SAVESTATE.md).
+/*  Sauvegarde d'état de Janus : primitives de sérialisation (docs/SAVESTATE.md).
     Sans dépendance à l'émulateur : les bancs qui compilent une unité seule (tests/scu,
     tests/scu-dsp) lient ce fichier. */
 #include "savestate.h"

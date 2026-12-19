@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construit les bancs du 68000 de Kronos (Moira, réglé comme dans l'émulateur) :
+# Construit les bancs du 68000 de Janus (Moira, réglé comme dans l'émulateur) :
 #   bus_banc (cycles de bus contre FX68K) et irq_moira (interruptions et STOP contre FX68K).
 #
 #   tests/m68k/construire.sh [racine des sources] [dossier de sortie]
@@ -31,11 +31,11 @@ for f in "${sources[@]}"; do
 done | xargs -P "${TRAVAUX:-8}" -I{} sh -c '{}'
 "$CXX" "${OPT[@]}" -Wall -I"$m68k" -c "$ici/bus_banc.cpp" -o "$sortie/bus_banc.o"
 "$CXX" -o "$sortie/bus_banc" "$sortie/bus_banc.o" "${objs[@]}"
-# Débit du 68000 sur le bus du son avec les pièces de Kronos seules (tests/scsp-bus/debit_kronos.cpp)
+# Débit du 68000 sur le bus du son avec les pièces de Janus seules (tests/scsp-bus/debit_janus.cpp)
 scsp="$racine/yabause/src/sys/scsp"
 gcc -O2 -Wall -I"$scsp/include" -c "$scsp/src/scspbus.c" -o "$sortie/scspbus.o"
-"$CXX" "${OPT[@]}" -Wall -I"$m68k" -I"$scsp/include" -c "$ici/../scsp-bus/debit_kronos.cpp" -o "$sortie/debit_kronos.o"
-"$CXX" -o "$sortie/debit_kronos" "$sortie/debit_kronos.o" "$sortie/scspbus.o" "${objs[@]}"
+"$CXX" "${OPT[@]}" -Wall -I"$m68k" -I"$scsp/include" -c "$ici/../scsp-bus/debit_janus.cpp" -o "$sortie/debit_janus.o"
+"$CXX" -o "$sortie/debit_janus" "$sortie/debit_janus.o" "$sortie/scspbus.o" "${objs[@]}"
 if [ -f "$ici/irq_moira.cpp" ]; then
   "$CXX" "${OPT[@]}" -Wall -I"$m68k" -c "$ici/irq_moira.cpp" -o "$sortie/irq_moira.o"
   "$CXX" -o "$sortie/irq_moira" "$sortie/irq_moira.o" "${objs[@]}"

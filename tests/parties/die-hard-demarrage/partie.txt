@@ -1,4 +1,4 @@
-# partie Kronos 1 (format : frontend/host/partie.h)
+# partie Janus 1 (format : frontend/host/partie.h)
 # Die Hard Trilogy restait sur l'écran « SEGA » (8 décembre 2026) : le maître attendait un MINIT
 # de l'esclave qu'il venait de démarrer, alors que l'esclave avait déjà fini et dormait. Course
 # décidée par la durée d'une boucle du chargeur : il manquait l'attente d'une instruction qui lit

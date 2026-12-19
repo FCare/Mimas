@@ -1,19 +1,19 @@
 // Mesure de la latence d'entrée de l'interface autonome (outil de mesure, inactif par défaut).
 //
-// KRONOS_LATENCE=<dossier> : horodatage (CLOCK_MONOTONIC) de chaque étape de la chaîne, de la
+// JANUS_LATENCE=<dossier> : horodatage (CLOCK_MONOTONIC) de chaque étape de la chaîne, de la
 // lecture des manettes à la présentation de l'image, écrit dans <dossier>/images.csv
 // (une ligne par image émulée), <dossier>/presentations.csv (une ligne par image présentée)
 // et <dossier>/appuis.csv. Analyse : frontend/test/latence_analyse.py <dossier>.
 //
-// KRONOS_LATENCE_APPUI=1 : une manette virtuelle SDL appuie sur un bouton à des instants
+// JANUS_LATENCE_APPUI=1 : une manette virtuelle SDL appuie sur un bouton à des instants
 // tirés au hasard (fil à part), pour suivre un appui de son horodatage à l'écran.
-// KRONOS_LATENCE_MODE=fifo|immediate|mailbox : impose le mode de présentation.
+// JANUS_LATENCE_MODE=fifo|immediate|mailbox : impose le mode de présentation.
 // La fin de présentation est lue par VK_KHR_present_wait quand le pilote le propose.
 #pragma once
 
 #include <cstdint>
 
-namespace kronos::latence {
+namespace janus::latence {
 
 bool actif();
 uint64_t maintenant();  // ns, CLOCK_MONOTONIC
@@ -32,4 +32,4 @@ int mode_impose();                                // VkPresentModeKHR imposé, o
 void lecture_entree(uint16_t boutons);            // le cœur lit l'état d'un port (début d'image, INTBACK)
 void image_rendue();                              // le cœur rend son image (video_cb)
 
-}  // namespace kronos::latence
+}  // namespace janus::latence

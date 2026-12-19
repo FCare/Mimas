@@ -1,4 +1,4 @@
-/*  Sauvegarde d'état de Kronos : écriture et lecture du conteneur.
+/*  Sauvegarde d'état de Janus : écriture et lecture du conteneur.
     Format et règles : docs/SAVESTATE.md.
 
     Une sauvegarde se prend entre deux images (retro_serialize), c'est-à-dire au point de
@@ -20,13 +20,13 @@
 #include "memory.h"
 #include "scsp.h"
 #include "sh2core.h"
-#include "sh2int_kronos.h"
+#include "sh2int_janus.h"
 #include "sh2dyn.h"
 #include "smpc.h"
 #include "yabause.h"
 #include "yui.h"
 
-#include "kronos_git_info.h"
+#include "janus_git_info.h"
 
 uint64_t g_master_cycles = 0;
 static int kss_level = 6;
@@ -89,8 +89,8 @@ static uint8_t host_abi(void) {
 
 static uint8_t sh2_core_kind(void) {
   if (SH2Core == NULL) return 0xFF;
-  if (SH2Core->id == SH2CORE_KRONOS_DYNAREC) return 1;
-  if (SH2Core->id == SH2CORE_KRONOS_INTERPRETER) return 0;
+  if (SH2Core->id == SH2CORE_JANUS_DYNAREC) return 1;
+  if (SH2Core->id == SH2CORE_JANUS_INTERPRETER) return 0;
   return 2;
 }
 
@@ -105,7 +105,7 @@ static uint32_t bios_crc(void) {
 }
 
 static void fill_header(uint8_t *p, uint32_t nb_sections, uint32_t file_size, uint32_t state_crc) {
-  static const uint8_t hash[20] = KRONOS_GIT_HASH_BYTES;
+  static const uint8_t hash[20] = JANUS_GIT_HASH_BYTES;
   int signal_on = 0;
   const int quantum = YabauseStateQuantum(&signal_on);
   memset(p, 0, KSS_HEADER_SIZE);
@@ -113,12 +113,12 @@ static void fill_header(uint8_t *p, uint32_t nb_sections, uint32_t file_size, ui
   wr32(p + 8, KSS_FORMAT_VERSION);
   wr32(p + 12, KSS_HEADER_SIZE);
   memcpy(p + 16, hash, 20);
-  p[36] = KRONOS_GIT_DIRTY;
+  p[36] = JANUS_GIT_DIRTY;
   p[37] = sh2_core_kind();
   p[38] = (uint8_t)(yabsys.IsPal != 0);
   p[39] = host_abi();
-  wr64(p + 40, KRONOS_GIT_DIFF_HASH);
-  wr32(p + 48, KRONOS_GIT_DATE);
+  wr64(p + 40, JANUS_GIT_DIFF_HASH);
+  wr32(p + 48, JANUS_GIT_DATE);
   if (cdip != NULL) {
     strncpy((char *)p + 52, cdip->itemnum, 11);
     strncpy((char *)p + 64, cdip->version, 7);
@@ -138,7 +138,7 @@ static void fill_header(uint8_t *p, uint32_t nb_sections, uint32_t file_size, ui
   wr32(p + 104, SmpcInternalVars ? SmpcInternalVars->basetime : 0);
   wr32(p + 108, file_size);
   wr32(p + 112, state_crc);
-  strncpy((char *)p + 116, KRONOS_GIT_BRANCH, 31);
+  strncpy((char *)p + 116, JANUS_GIT_BRANCH, 31);
   wr32(p + 156, KssCrc32(0, p, 156));
 }
 
@@ -254,17 +254,17 @@ static void hash_text(const uint8_t *h, char *hex) {
 
 /* Affiche d'où vient le fichier et ce qui diffère du programme qui le charge. */
 static void report_origin(const KssHeader *h) {
-  static const uint8_t mine[20] = KRONOS_GIT_HASH_BYTES;
+  static const uint8_t mine[20] = JANUS_GIT_HASH_BYTES;
   char hex[41];
   int signal_on = 0;
   const int quantum = YabauseStateQuantum(&signal_on);
   hash_text(h->git_hash, hex);
   YuiMsg("Sauvegarde d'état : format %u, commit %s%s, image %u\n", h->format, hex, h->git_dirty ? " (arbre sale)" : "", h->frame);
   if (memcmp(h->git_hash, mine, 20) != 0)
-    YuiMsg("ATTENTION : écrite par un autre commit que ce programme (%s%s) ; la suite peut différer\n", KRONOS_GIT_HASH, KRONOS_GIT_DIRTY ? ", arbre sale" : "");
-  else if (h->git_dirty != KRONOS_GIT_DIRTY || h->git_diff_hash != KRONOS_GIT_DIFF_HASH)
+    YuiMsg("ATTENTION : écrite par un autre commit que ce programme (%s%s) ; la suite peut différer\n", JANUS_GIT_HASH, JANUS_GIT_DIRTY ? ", arbre sale" : "");
+  else if (h->git_dirty != JANUS_GIT_DIRTY || h->git_diff_hash != JANUS_GIT_DIFF_HASH)
     YuiMsg("ATTENTION : même commit, mais les modifications non commitées diffèrent (fichier %016llx, programme %016llx)\n",
-           (unsigned long long)h->git_diff_hash, (unsigned long long)KRONOS_GIT_DIFF_HASH);
+           (unsigned long long)h->git_diff_hash, (unsigned long long)JANUS_GIT_DIFF_HASH);
   if (h->bios_crc != bios_crc()) YuiMsg("ATTENTION : BIOS différent (fichier %08X, chargé %08X)\n", h->bios_crc, bios_crc());
   if (h->sh2_core != sh2_core_kind()) YuiMsg("Note : cœur SH-2 différent de celui de la sauvegarde (fichier %u, courant %u)\n", h->sh2_core, sh2_core_kind());
   if (h->scsp_mode != scsp_mode()) YuiMsg("ATTENTION : mode du fil son différent de celui de la sauvegarde\n");

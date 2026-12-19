@@ -213,7 +213,7 @@ static void piece_texturee(int k) {
 // Sortie vers l'hôte : sur console (carte MK-80310, relevé du 19 décembre), A5H annonce en CR3 une
 // largeur double de la fenêtre (01E0H pour 240 points, compte F000H = 480 x 128) : en résolution normale
 // la carte compte en points lumineux (un point = 2 x 2), et MPEGRGB rend deux mots par point d'image.
-// Lire un mot sur deux ; Kronos rend un mot par point et CR3 = 0A00H, d'où le choix d'après CR3.
+// Lire un mot sur deux ; Janus rend un mot par point et CR3 = 0A00H, d'où le choix d'après CR3.
 static int pas_rgb = 1;
 static void regle_pas(int largeur) { pas_rgb = (r[2] == 2 * largeur) ? 2 : 1; }
 static u16 lit_rgb(void) { u16 w = MPEGRGB; if (pas_rgb == 2) (void)MPEGRGB; return w; }
@@ -367,7 +367,7 @@ static void montre_a5(void) {
 }
 
 static void carte_demarre(u32 nsect) {
-  // Séquence du lecteur Video CD de la MK-80310 (carte PAL), relevée dans Kronos sur un vrai Video CD
+  // Séquence du lecteur Video CD de la MK-80310 (carte PAL), relevée dans Janus sur un vrai Video CD
   // PAL (docs/modernisation/MPEG_LOGICIELS.md, § 5), précédée de la mise en route des jeux :
   // remise à zéro logicielle du bloc CD, contrôle de la carte par le BIOS (SYS_CHKMPEG), 93H, puis
   // attente de MPED et de trois VSYNC.

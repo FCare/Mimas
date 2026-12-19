@@ -1,14 +1,14 @@
 [Desktop Entry]
 Type=Application
-Name=Kronos
+Name=Janus
 GenericName=Sega Saturn Emulator
 GenericName[fr]=Émulateur Sega Saturn
 Comment=Sega Saturn and ST-V emulator (Vulkan)
 Comment[fr]=Émulateur Sega Saturn et ST-V (Vulkan)
-Exec=kronos %f
-Icon=kronos
+Exec=janus %f
+Icon=janus
 Terminal=false
 Categories=Game;Emulator;
 Keywords=saturn;sega;emulator;emulateur;stv;
 MimeType=application/x-cue;application/x-cd-image;
-StartupWMClass=kronos
+StartupWMClass=janus

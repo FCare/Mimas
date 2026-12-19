@@ -1,6 +1,6 @@
-# L'interpréteur SH-2 de Kronos : ce qu'il faut savoir avant d'y toucher
+# L'interpréteur SH-2 de Janus : ce qu'il faut savoir avant d'y toucher
 
-Fichiers : `core/sh2/sh2_kronos/src/sh2int.c` (boucle, table du code décodé),
+Fichiers : `core/sh2/sh2_janus/src/sh2int.c` (boucle, table du code décodé),
 `sh2_opcodes.c` (gestionnaires), `sys/sh2/src/sh2core.c` (registres internes, FRT, WDT,
 DMA), `sys/memory/src/memory.c` (accès mémoire), `ctrl/src/yabause.c` (boucle de la machine).
 

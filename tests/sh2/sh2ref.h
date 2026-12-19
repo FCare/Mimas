@@ -2,7 +2,7 @@
 
    Le modèle exécute le listing C que le manuel de programmation SH-1/SH-2 de Hitachi donne
    pour chaque instruction (manuel_listing.inc), complété par le manuel matériel du SH7604
-   pour les exceptions. Aucune autre source : ni code de Kronos, ni autre émulateur. Les
+   pour les exceptions. Aucune autre source : ni code de Janus, ni autre émulateur. Les
    endroits où le manuel se contredit sont signalés par `ambiguous` (voir sh2ref.c).
 
    Le modèle ne connaît ni le cache, ni les périphériques internes, ni les interruptions,

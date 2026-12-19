@@ -152,7 +152,7 @@ u32 m68kcycle = 0;
 YabSem * g_scsp_ready = NULL;
 YabSem * g_cpu_ready = NULL;
 /* Instrumentation (étape 5) : accès des SH-2 au son, pour dimensionner un fil
-   68000/SCSP déterministe. KRONOS_COUNT_SOUND=1 les écrit à l'arrêt. */
+   68000/SCSP déterministe. JANUS_COUNT_SOUND=1 les écrit à l'arrêt. */
 struct { u64 reg_r, reg_w, ram_r, ram_w; } g_sh2_sound_access;
 
 /* Fil son par horizons (étape 5, voir docs/modernisation/ETAT.md).
@@ -195,7 +195,7 @@ static u64 hz_frame_add = 0;   /* budget de l'image à transmettre avec la proch
    deux réveils par ligne (mesuré : VF2 trois fois plus lent avec 16 processus en boucle).
    Le fil principal, lui, n'attend le fil son que pendant qu'il travaille : il ne dort pas.
    Hors Linux et Android, on cède le processeur en boucle comme avant.
-   KRONOS_SCSP_SPIN=1 : jamais de sommeil (comparaison). */
+   JANUS_SCSP_SPIN=1 : jamais de sommeil (comparaison). */
 static volatile int hz_job_seq = 0, hz_done_seq = 0;
 static volatile int hz_job_sleeper = 0;  /* le fil son dort sur hz_job_seq */
 #if defined(__linux__)
@@ -226,7 +226,7 @@ static void hz_wait_until(volatile int* v, volatile int* sleeper, int target) {
     } else {
 #ifdef HZ_FUTEX
       if ((sleeper != NULL) && ((spins & 31) == 0)) {
-        if (hz_spin_only < 0) hz_spin_only = getenv("KRONOS_SCSP_SPIN") != NULL;
+        if (hz_spin_only < 0) hz_spin_only = getenv("JANUS_SCSP_SPIN") != NULL;
         if (!hz_spin_only) {
           const unsigned long long now = hz_now_ns();
           if (since == 0) since = now;
@@ -1675,7 +1675,7 @@ scsp_round (double val)
 
 /* Interruptions (d'après SCSP.sv de MiSTer, décembre 2026).
    - Vers le 68000 : le niveau est un état, recalculé à chaque changement de SCIPD, SCIEB
-     ou SCILV, et il retombe à 0 (Kronos ne faisait que le monter : le 68000 restait
+     ou SCILV, et il retombe à 0 (Janus ne faisait que le monter : le 68000 restait
      interrompu après son acquittement). C'est le niveau du bit en attente et autorisé le
      plus prioritaire, dans l'ordre 10, 8, 7, 6, 5, 4 (MiSTer), lu dans SCILV0-2 au rang du
      bit (rang 7 pour les bits 7 à 10). Les bits 9 et 3 à 0 (MIDI, entrées externes), que
@@ -1683,7 +1683,7 @@ scsp_round (double val)
      niveaux autrement (OU des trois lignes) : MiSTer l'emporte. Le 68000 prend un
      autovecteur (SCAVEC_N = cycle d'acquittement).
    - Vers la SCU : la ligne vaut (MCIPD & MCIEB) != 0 ; la SCU ne voit que son front
-     montant (SCU.sv : SCSP_REQ = !IRQS_N & IRQS_N_OLD). Kronos envoyait une demande à
+     montant (SCU.sv : SCSP_REQ = !IRQS_N & IRQS_N_OLD). Janus envoyait une demande à
      chaque bit levé, même quand la ligne était déjà active.
    - Bit 5 de SCIPD et MCIPD (interruption logicielle) : écrire 1 la lève, écrire 0 est sans
      effet (manuel ST-077, table 4.38, clair ; Mednafen d'accord) ; MiSTer recopie le bit écrit.
@@ -2247,7 +2247,7 @@ scsp_update_monitor(void)
    (règle : manuel pas clair, MiSTer, confirmé par Mednafen). D'après SCSP.sv : un compteur d'échantillons commun
    (CNT, 7 bits) donne les cadences 1, 2, 4... 128 échantillons ; TIMx (8 bits, rangé dans
    timxcnt << 8) avance au top choisi par TxCTL, et l'interruption est levée quand il passe
-   de FF à 00. Kronos levait l'interruption en arrivant à FF, avec un diviseur propre à
+   de FF à 00. Janus levait l'interruption en arrivant à FF, avec un diviseur propre à
    chaque minuterie. */
 static INLINE int scsp_timer_tick(s32 *cnt, u32 sd, u32 ce)
 {
@@ -2998,17 +2998,17 @@ scsp_init (u8 *scsp_ram, void (*sint_hand)(u32), void (*mint_hand)(void))
 
   /* Par défaut le 68000 et le SCSP avancent dans la boucle principale, entrelacés
      avec les SH-2 (ScspSyncRun) : l'émulation est alors déterministe. L'ancien fil
-     d'exécution reste disponible pour comparaison (KRONOS_SCSP_THREAD=1). */
-  /* Mode horizons par défaut (fil son parallèle et déterministe) ; KRONOS_SCSP_SYNC=1 :
-     tout dans la boucle principale ; KRONOS_SCSP_THREAD=1 : ancien fil non déterministe. */
+     d'exécution reste disponible pour comparaison (JANUS_SCSP_THREAD=1). */
+  /* Mode horizons par défaut (fil son parallèle et déterministe) ; JANUS_SCSP_SYNC=1 :
+     tout dans la boucle principale ; JANUS_SCSP_THREAD=1 : ancien fil non déterministe. */
   /* Décembre 2026 : mode exact par défaut (voir « Mode exact » plus bas) ; le fil son
-     par horizons d'une ligne reste disponible (KRONOS_SCSP_MODE=horizons) pour comparer. */
+     par horizons d'une ligne reste disponible (JANUS_SCSP_MODE=horizons) pour comparer. */
   {
-    const char *m = getenv("KRONOS_SCSP_MODE");
-    const int horizons = (m != NULL && strcmp(m, "horizons") == 0) || getenv("KRONOS_SCSP_HORIZON") != NULL;
-    g_scsp_sync = (getenv("KRONOS_SCSP_THREAD") == NULL);
-    g_scsp_horizon = g_scsp_sync && horizons && (getenv("KRONOS_SCSP_SYNC") == NULL);
-    g_scsp_exact = g_scsp_sync && !g_scsp_horizon && (getenv("KRONOS_SCSP_SYNC") == NULL);
+    const char *m = getenv("JANUS_SCSP_MODE");
+    const int horizons = (m != NULL && strcmp(m, "horizons") == 0) || getenv("JANUS_SCSP_HORIZON") != NULL;
+    g_scsp_sync = (getenv("JANUS_SCSP_THREAD") == NULL);
+    g_scsp_horizon = g_scsp_sync && horizons && (getenv("JANUS_SCSP_SYNC") == NULL);
+    g_scsp_exact = g_scsp_sync && !g_scsp_horizon && (getenv("JANUS_SCSP_SYNC") == NULL);
   }
   thread_running = true;
   if (!g_scsp_sync) YabThreadStart(YAB_THREAD_SCSP, ScspAsynMainCpu, NULL);
@@ -3076,7 +3076,7 @@ void new_scsp_run_sample(void);
 /* Bus de la mémoire du son (scspbus.c, portage de l'arbitrage de SCSP.sv validé par
    tests/scsp-bus) : chaque accès du 68000 y prend ses états d'attente, la SCU (SH-2) son
    créneau, le DMA les siens. Temps : demi-cycles du 68000 ; les échantillons commencent aux
-   multiples de 256 cycles de son horloge. KRONOS_SCSP_BUS=0 : pas d'attente (mesures). */
+   multiples de 256 cycles de son horloge. JANUS_SCSP_BUS=0 : pas d'attente (mesures). */
 static ScspBus snd_bus;
 static int snd_bus_actif = 1;
 static void snd_bus_scu_dma(int ecriture, int n);
@@ -3448,10 +3448,10 @@ ScspInit (int coreid)
 
   M68kBusSetNow(0);
   snd_prochain = 256; snd_cible = 0; snd_evt = -1; snd_dma_fin = -1;
-  { const char *e = getenv("KRONOS_SCSP_BUS"); snd_bus_actif = !(e && e[0] == '0'); }
-  { const char *e = getenv("KRONOS_SCSP_REFRESH"); snd_refresh = !(e && e[0] == '0'); }
+  { const char *e = getenv("JANUS_SCSP_BUS"); snd_bus_actif = !(e && e[0] == '0'); }
+  { const char *e = getenv("JANUS_SCSP_REFRESH"); snd_refresh = !(e && e[0] == '0'); }
   /* rafraîchissement du manuel (2 cycles par échantillon) ; PROVISOIRE : leur place ;
-     KRONOS_SCSP_REFRESH=0 : sans, comme MiSTer (comparaisons) */
+     JANUS_SCSP_REFRESH=0 : sans, comme MiSTer (comparaisons) */
   ScspBusInit(&snd_bus, 0, snd_occupation, snd_refresh);
   M68kBusSetHook(snd_bus_68k);
   snd_programme();
@@ -3534,7 +3534,7 @@ ScspDeInit (void)
   ScspUnMuteAudio(1);
   scsp_mute_flags = 0;
   { extern void YabauseTimingReport(void); YabauseTimingReport(); }
-  if (getenv("KRONOS_COUNT_SOUND"))
+  if (getenv("JANUS_COUNT_SOUND"))
     YuiMsg("[son] accès des SH-2 sur %u images : registres SCSP %llu lectures, %llu écritures ; mémoire son %llu lectures, %llu écritures\n",
            (unsigned)yabsys.frame_count, (unsigned long long)g_sh2_sound_access.reg_r, (unsigned long long)g_sh2_sound_access.reg_w,
            (unsigned long long)g_sh2_sound_access.ram_r, (unsigned long long)g_sh2_sound_access.ram_w);
@@ -4146,11 +4146,11 @@ static void* ScspHorizonThread(void* p) {
 /* Attend que le fil son ait fini sa ligne et remet ce qu'il a produit : écritures dans
    la mémoire son (copie des SH-2), interruptions vers le SCU. Les écritures des SH-2 de
    la ligne en cours, plus tardives, sont réappliquées par-dessus. */
-unsigned long long g_tm_hz_join_ns = 0;  /* mesure (KRONOS_TIMING) : attente du fil son par le fil principal */
+unsigned long long g_tm_hz_join_ns = 0;  /* mesure (JANUS_TIMING) : attente du fil son par le fil principal */
 static void hz_join(void) {
   if (!hz_busy) return;
   static int tm = -1;
-  if (tm < 0) tm = getenv("KRONOS_TIMING") != NULL;
+  if (tm < 0) tm = getenv("JANUS_TIMING") != NULL;
   if (tm) {
     struct timespec t0_, t1_;
     clock_gettime(CLOCK_MONOTONIC, &t0_);
@@ -4524,7 +4524,7 @@ void SoundStateSync(StateIO *io)
   STA32(io, new_scsp_outbuf_r, 900);
   STA16(io, new_scsp.sound_stack, 64);
   for (i = 0; i < 32; i++) ScspSlotStateSync(&new_scsp.slots[i], io);
-  STBYTES(io, scsp_reg, 0x1000);   // disposition mémoire de Kronos (comme les RAM)
+  STBYTES(io, scsp_reg, 0x1000);   // disposition mémoire de Janus (comme les RAM)
   // Tables de bruit des LFO : tirées au hasard à l'initialisation
   STBYTES(io, plfo.noise_table, 256);
   STBYTES(io, alfo.noise_table, 256);

@@ -61,7 +61,7 @@ def main():
     info = bytearray(2048)
     info[0:8] = b"VIDEO_CD"
     info[8:10] = (0x0200).to_bytes(2, "big")   # version 2.0 en BCD (le lecteur officiel l'exige)
-    info[10:26] = b"KRONOS".ljust(16)           # identifiant d'album
+    info[10:26] = b"JANUS".ljust(16)           # identifiant d'album
     info[26:28] = (1).to_bytes(2, "big")        # volumes
     info[28:30] = (1).to_bytes(2, "big")        # numéro de volume
     info[30:32] = (0x0100 if pal else 0).to_bytes(2, "big")  # drapeaux : bit 0100H = PAL

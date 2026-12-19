@@ -9,8 +9,8 @@ tait ou se trompe, la règle donne la mesure.
 
 Exemples complets qui marchent sur console : `tests/mpeg/rom/effets.c` (vidéo dans un jeu,
 écran externe, copies vers le VDP1), `tests/mpeg/rom/formats.c` (mesure des copies A7H-AAH).
-Détail des mesures : `MPEG_LOGICIELS.md` et `ECARTS_A_LA_DOC.md` (« Carte MPEG »). Kronos reproduit
-ces règles : un programme qui les enfreint échoue aussi dans Kronos (voir « Dans Kronos », à la fin).
+Détail des mesures : `MPEG_LOGICIELS.md` et `ECARTS_A_LA_DOC.md` (« Carte MPEG »). Janus reproduit
+ces règles : un programme qui les enfreint échoue aussi dans Janus (voir « Dans Janus », à la fin).
 
 ## Comment marche la carte, en bref
 
@@ -240,13 +240,13 @@ static void ferme_transfert(void) {                    // 06H, puis attendre EHS
 - [ ] A8H avec un secteur de marge par plan ; AAH et A9H un secteur à la fois.
 - [ ] Après chaque 06H, attendre EHST avant le transfert suivant.
 
-## Dans Kronos
+## Dans Janus
 
-Kronos reproduit ces règles pour qu'un programme faux échoue aussi en émulation :
+Janus reproduit ces règles pour qu'un programme faux échoue aussi en émulation :
 
 | Règle | Où | Vérifié par |
 |---|---|---|
-| Balayage de 94H selon la carte (option `kronos_mpeg_card` : `enabled` NTSC, `mk80310` PAL) | `mpeg_carte.c` | `tests/mpeg/lancer.sh` |
+| Balayage de 94H selon la carte (option `janus_mpeg_card` : `enabled` NTSC, `mk80310` PAL) | `mpeg_carte.c` | `tests/mpeg/lancer.sh` |
 | Réglages 30H, 40H-48H, 52H, 55H exécutés plus tard, ESEL, WAIT | `cs2.c` (`cs2_reglage_recu`) | banc matériel, « CD RE SECTOR-BUFFER TASK 4 » |
 | Décodeur strict (P-STD, charge vidéo paire, VDERR, ADERR, ASERR, reprise) | `mpeg_carte.c`, `mpeg_dec.c` | disques `tests/mpeg/disques` |
 | Écran externe lu en palette si NBG1 n'est pas en 32 768 couleurs | `vk_nbg.c` | banc matériel |
@@ -256,8 +256,8 @@ Kronos reproduit ces règles pour qu'un programme faux échoue aussi en émulati
 | A7H arrêté quand le tampon du bloc CD est plein | `mpeg_carte.c` (attend une place libre) | — |
 
 Pas encore reproduit : DASEL (zone de l'écran externe), et la chrominance d'un banc jamais écrit (00H
-sur console, 80H dans Kronos). Durées des tâches du bloc CD non mesurées (PROVISOIRE dans `cs2.c`).
+sur console, 80H dans Janus). Durées des tâches du bloc CD non mesurées (PROVISOIRE dans `cs2.c`).
 
-Pour diagnostiquer dans Kronos : `KRONOS_CD_LOG=1` (commandes du bloc CD, réglages différés, WAIT de la
-porte des transferts), `KRONOS_MPEG_LOG=1` (commandes et état de la carte), `KRONOS_MPEG_CARTE=2` (carte
-MK-80310) avec `KRONOS_REGION=12` (console européenne) pour un disque PAL.
+Pour diagnostiquer dans Janus : `JANUS_CD_LOG=1` (commandes du bloc CD, réglages différés, WAIT de la
+porte des transferts), `JANUS_MPEG_LOG=1` (commandes et état de la carte), `JANUS_MPEG_CARTE=2` (carte
+MK-80310) avec `JANUS_REGION=12` (console européenne) pour un disque PAL.

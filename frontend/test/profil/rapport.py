@@ -3,7 +3,7 @@ core=sys.argv[2]
 rows=[l.split() for l in open(sys.argv[1])]
 by_obj=collections.defaultdict(list)
 for m,obj,off in rows:
-    if 'kronos_libretro' in obj: obj=core
+    if 'janus_libretro' in obj: obj=core
     by_obj[obj].append((int(m),off))
 res=collections.Counter()
 for obj,lst in by_obj.items():

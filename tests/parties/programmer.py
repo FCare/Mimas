@@ -65,7 +65,7 @@ ORDRE = ["a", "b", "c", "x", "y", "z", "l", "r", "start", "haut", "bas", "gauche
 
 
 def ecrire(nom, disque):
-    lignes = ["# partie Kronos 1 (format : frontend/host/partie.h)",
+    lignes = ["# partie Janus 1 (format : frontend/host/partie.h)",
               "# partie de départ par appuis programmés : tests/parties/programmer.py",
               f"disque {disque}", "depart allumage", "rtc 915148800", "port 0 pad", "port 1 pad",
               f"images {IMAGES}", "cle 60", "capture 900 1800 3000 4500 6000", "appuis"]

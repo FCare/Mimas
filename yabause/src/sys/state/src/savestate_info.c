@@ -1,5 +1,5 @@
-/*  Sauvegarde d'état de Kronos : lecture de l'en-tête et de la table des sections.
-    Ce fichier ne dépend pas de l'émulateur : il est aussi compilé dans kronos-run
+/*  Sauvegarde d'état de Janus : lecture de l'en-tête et de la table des sections.
+    Ce fichier ne dépend pas de l'émulateur : il est aussi compilé dans janus-run
     (--state-info) pour savoir quel commit a écrit un fichier. Format : docs/SAVESTATE.md. */
 #include "savestate.h"
 
@@ -32,7 +32,7 @@ const char *KssErrorText(int err) {
   switch (err) {
     case 0: return "aucune erreur";
     case KSS_ERR_TRUNCATED: return "fichier tronqué";
-    case KSS_ERR_MAGIC: return "ce n'est pas une sauvegarde d'état Kronos";
+    case KSS_ERR_MAGIC: return "ce n'est pas une sauvegarde d'état Janus";
     case KSS_ERR_VERSION: return "version de format inconnue";
     case KSS_ERR_CRC: return "somme de contrôle fausse (fichier abîmé)";
     case KSS_ERR_GAME: return "sauvegarde d'un autre jeu";

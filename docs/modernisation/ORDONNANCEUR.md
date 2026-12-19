@@ -6,9 +6,9 @@ aucun changement de comportement dans le code.
 
 ## Outils ajoutés (sans effet par défaut)
 
-- `KRONOS_SCHED_STATS=1` : ce que font les tranches de 32 cycles (tranches « au même
+- `JANUS_SCHED_STATS=1` : ce que font les tranches de 32 cycles (tranches « au même
   état », interruptions prises, captures FRT, travail du SCU), écrit à l'arrêt.
-- `KRONOS_STEP=n` : taille de tranche d'essai (change la chronologie ; étude seulement).
+- `JANUS_STEP=n` : taille de tranche d'essai (change la chronologie ; étude seulement).
 
 ## Mesures (3000 images, dynarec, Vulkan)
 
@@ -120,8 +120,8 @@ intrusif.
 
 Francois : « un jeu comme Astal a besoin d'implémenter le cache pour fonctionner ».
 
-- Sans cache émulé (`kronos_usecache=disabled`, le défaut) : Astal reste sur l'écran de
-  licence Sega. Avec (`--option kronos_usecache=enabled`) : écran titre puis jeu. Le
+- Sans cache émulé (`janus_usecache=disabled`, le défaut) : Astal reste sur l'écran de
+  licence Sega. Avec (`--option janus_usecache=enabled`) : écran titre puis jeu. Le
   dynarec donne les mêmes traces que l'interpréteur dans les deux cas.
 - Sans cache, le maître boucle en 0x060E5864 : il a mis à 1 le drapeau 0x060F5AFC et
   attend que sa routine d'interruption de fin d'image (0x060E5928, ligne 226) le remette à
@@ -151,16 +151,16 @@ coûte cher aujourd'hui (Astal, 3600 images : SH-2+SCU 5,9 s sans, 22,6 s avec) 
 dynarec n'y gagne rien, puisque chaque accès passe par les fonctions du cache.
 
 Outils ajoutés pour cette analyse (sans effet par défaut) : PC, PR et état du cache des
-deux SH-2 dans `KRONOS_SH2_TRACE` ; `KRONOS_DUMP_HWRAM=<fichier>` (+ `KRONOS_DUMP_FRAME`) ;
-`KRONOS_WATCH=<adresse>` (+ `KRONOS_WATCH_FROM=<image>`), à utiliser avec
-`KRONOS_SH2=interp`.
+deux SH-2 dans `JANUS_SH2_TRACE` ; `JANUS_DUMP_HWRAM=<fichier>` (+ `JANUS_DUMP_FRAME`) ;
+`JANUS_WATCH=<adresse>` (+ `JANUS_WATCH_FROM=<image>`), à utiliser avec
+`JANUS_SH2=interp`.
 
 ## Étape D.1 : quantum jusqu'au prochain événement (4 décembre 2026)
 
 Décision de Francois : « l'ordonnancement peut changer si c'est plus efficace ; aujourd'hui
 la découpe à 32 ne l'est pas ». Fait : `sh2RunSpan` fait avancer le maître, puis l'esclave,
 puis le SCU de tout l'intervalle jusqu'au prochain événement de la ligne (12 à 155 cycles
-en NTSC, 260 en PAL, d'après la table `cycles`). `KRONOS_STEP=32` redonne l'ancien quantum.
+en NTSC, 260 en PAL, d'après la table `cycles`). `JANUS_STEP=32` redonne l'ancien quantum.
 
 Validation :
 
@@ -231,7 +231,7 @@ finissait une instruction trop tôt (traces différentes sur trois jeux sur quat
 Vérifié : traces identiques à l'interpréteur sur NiGHTS, Virtua Fighter 2, Burning Rangers
 et Sega Rally (3000 images) ; 68 à 111 millions de tours sautés par jeu. Le banc `tests/sh2`
 ne couvre pas ce raccourci (ses lectures passent toujours par la fonction mémoire).
-`KRONOS_SH2DYN_NOWAIT=1` le désactive.
+`JANUS_SH2DYN_NOWAIT=1` le désactive.
 
 Temps SH-2+SCU, 3000 images, quantum jusqu'à l'événement, sans puis avec le raccourci :
 Virtua Fighter 2 5,9 s → 4,8 s ; Sega Rally 9,8 s → 9,0 s ; Burning Rangers 9,5 s → 8,1 s ;
@@ -285,7 +285,7 @@ corriger sur décision) ; accès directs du dynarec quand la ligne est présente
 Francois : « suis le problème de Mass Destruction. Il faut sûrement de vrais délais dans le
 contrôleur de CD ». Ce n'est pas le contrôleur de CD :
 
-- le journal des commandes du bloc CD (`KRONOS_CD_LOG=1`, `cs2.c`) est identique, commande
+- le journal des commandes du bloc CD (`JANUS_CD_LOG=1`, `cs2.c`) est identique, commande
   par commande, quand l'introduction passe (quantum 96) et quand elle ne passe pas (128) ;
 - la divergence est une course dans la file de commandes que le maître tient pour
   l'esclave en RAM haute : pointeur de lecture de l'esclave en 0x260FFC44, d'écriture du
@@ -305,7 +305,7 @@ l'autre, ils se parlent donc par la zone sans cache (adresses 0x2...). Quand un 
 en RAM de travail (basse ou haute) par cette zone (`g_sh2_signal`, `memory.c`, écritures de
 l'interpréteur comme du dynarec, qui passe par les fonctions mémoire hors de la zone
 cachée), le quantum descend à 16 cycles pendant 1024 cycles, puis revient à 128.
-`KRONOS_SIGNAL=0` pour s'en passer. Mass Destruction affiche son introduction ; coût mesuré
+`JANUS_SIGNAL=0` pour s'en passer. Mass Destruction affiche son introduction ; coût mesuré
 (3000 images, temps total) : Virtua Fighter 2 23,1 s → 21,4 s, Sega Rally 23,1 → 22,6,
 Guardian Heroes 20,4 → 21,0, Daytona 18,8 → 18,9 (dans le bruit).
 
@@ -350,4 +350,4 @@ Notes plus anciennes :
 3. Écrire la conception et la soumettre à Francois. Piste : prendre pour référence
    l'entrelacement instruction par instruction, et exiger de l'ordonnanceur (tranches
    jusqu'au prochain événement, rendez-vous sur les accès partagés entre les deux SH-2)
-   qu'il donne les mêmes traces que cette référence (`KRONOS_SH2_TRACE`).
+   qu'il donne les mêmes traces que cette référence (`JANUS_SH2_TRACE`).
