@@ -10,6 +10,8 @@
 //   Écran : 1 statuts de la mise en route ; 2 A8H (écriture d'une fenêtre de 64 x 32 dans le banc 1
 //   depuis les partitions 10 Y, 11 Cr, 12 Cb) ; 3 A7H (relecture du banc 1 vers 13, 14, 15) : secteurs
 //   et octets ; 4 AAH puis A9H (un secteur dans le tampon MPEG, relu vers 13).
+//   Version 2 (19 décembre) : sur console, A8H avec un secteur par plan reste en cours (Cr consommé, Y et
+//   Cb non) ; on essaie des quantités croissantes, la carte remise à zéro (93H) entre deux essais.
 //   Motifs : Y[k] = k & FFH ; Cr[k] = A0H + (k & 0FH) ; Cb[k] = 50H + (k & 0FH).
 #include "banc.h"
 
@@ -84,87 +86,91 @@ static void octets(int col, int lig, const u8 *p, int n) {
 }
 static void vide_partition(u8 p) { reglage(0x4800, 0, (u16)(p << 8), 0); }
 
+// remise à zéro de la carte (un travail A7H-AAH resté en cours fait rejeter les suivants) et mode
+static void carte(int pal, u16 mode) {
+  int i;
+  commande(0x9300, 0x0000, 0, 0);
+  attend_hirq(MPED, 60);
+  HIRQ = (u16)~(MPED | MPCM);
+  commande(0x9300, 0x0001, 0, 0);
+  attend_hirq(MPED, 120);
+  attente_vblank(); attente_vblank(); attente_vblank();
+  commande(0x94FF, 0xFFFF, pal ? 0x0300 : 0x0100, 0);
+  for (i = 10; i < 16; i++) vide_partition((u8)i);
+  commande(mode, 0x8080, 0x8000, 0);
+}
+static void depose_n(u8 part, int n, const u8 *src) { int i; for (i = 0; i < n; i++) depose(part, src); }
+
+// essai d'A8H : y, c secteurs déposés pour Y et pour chaque plan de chrominance ; ligne lig :
+// statut, MPED, secteurs restants dans 10 (Y), 11 (Cr), 12 (Cb) ; puis, si fini, A7H et ses secteurs
+static int essai_a8(int pal, int lig, int y, int c) {
+  u8 st;
+  int ok;
+  carte(pal, 0x9401);
+  depose_n(10, y, tampon[0]); depose_n(11, c, tampon[1]); depose_n(12, c, tampon[2]);
+  commande(0xA600, 1, 0, 0); commande(0xA601, 1, W, H);
+  ok = travail(0xA80A, 0x0B0C, 0x0100, 0, &st);
+  ecrit(1, lig, 0, "Y"); ecrit_dec(2, lig, 3, (u32)y); ecrit(4, lig, 0, "C"); ecrit_dec(5, lig, 3, (u32)c);
+  ecrit(7, lig, 0, "A8"); ecrit_hex(10, lig, 3, st, 2); ecrit(13, lig, 0, ok ? "MPED" : "----");
+  ecrit(18, lig, 0, "R"); ecrit_hex(20, lig, 3, secteurs(10), 2); ecrit_hex(23, lig, 3, secteurs(11), 2); ecrit_hex(26, lig, 3, secteurs(12), 2);
+  if (!ok) return 0;
+  ok = travail(0xA70D, 0x0E0F, 0x0100, 0, &st);
+  ecrit(29, lig, 0, "A7"); ecrit_hex(32, lig, 3, st, 2); ecrit(35, lig, 0, ok ? "M" : "-");
+  ecrit(1, lig + 1, 0, "  RELU"); ecrit_hex(8, lig + 1, 3, secteurs(13), 2); ecrit_hex(11, lig + 1, 3, secteurs(14), 2); ecrit_hex(14, lig + 1, 3, secteurs(15), 2);
+  return 1;
+}
+
 void principal(void) {
   const int pal = TVSTAT & 1;
   int (*chkmpeg)(int) = *(int (**)(int))0x06000274;
-  int i, k, ok;
+  int i, k, ok, lig, fait = 0;
   u8 st;
   u16 n[3];
 
   bm_init();
   for (i = 1; i < 28; i++) ecrit(1, i, 0, "                                      ");
-  ecrit(1, 1, 0, pal ? "FORMATS A7 A8 A9 AA  PAL" : "FORMATS A7 A8 A9 AA  NTSC");
-
-  // mise en route, comme la démo des effets
+  ecrit(1, 1, 0, pal ? "FORMATS 2 : A8 PAR QUANTITES  PAL" : "FORMATS 2 : A8 PAR QUANTITES  NTSC");
   commande(0x0401, 0xFFFF, 0x0000, 0xFFFF);
   attend_hirq(ESEL, 120);
   commande(0x0100, 0, 0, 0);
   if (chkmpeg(0) != 0) chkmpeg(0);
-  HIRQ = (u16)~(MPED | MPCM);
-  commande(0x9300, 0x0001, 0, 0);
-  ecrit(1, 2, 0, "93"); ecrit_hex(4, 2, 3, r[0] >> 8, 2);
-  attend_hirq(MPED, 120);
-  attente_vblank(); attente_vblank(); attente_vblank();
-  commande(0x94FF, 0xFFFF, pal ? 0x0300 : 0x0100, 0);
-  ecrit(7, 2, 0, "94"); ecrit_hex(10, 2, 3, r[0] >> 8, 2);
-  // filtres 13 à 15 sans condition vers les partitions 13 à 15 ; partitions 10 à 15 vidées
   reglage(0x48FC, 0, 0, 0);
   for (i = 13; i < 16; i++) { reglage(0x4400, 0, (u16)(i << 8), 0); reglage(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
-  for (i = 10; i < 16; i++) vide_partition((u8)i);
-  commande(0x9401, 0x8080, 0x8000, 0);                 // image fixe
-  ecrit(13, 2, 0, "IMFIX"); ecrit_hex(19, 2, 3, r[0] >> 8, 2);
-
-  // motifs
   for (k = 0; k < 2048; k++) {
     tampon[0][k] = (u8)k;
     tampon[1][k] = (u8)(0xA0 + (k & 0x0F));
     tampon[2][k] = (u8)(0x50 + (k & 0x0F));
   }
-
-  // A8H : fenêtre 64 x 32 à l'origine du banc 1, depuis 10 (Y), 11 (Cr), 12 (Cb), sans effacement
-  depose(10, tampon[0]); depose(11, tampon[1]); depose(12, tampon[2]);
-  commande(0xA600, 1, 0, 0);
-  ecrit(1, 4, 0, "A6"); ecrit_hex(4, 4, 3, r[0] >> 8, 2);
-  commande(0xA601, 1, W, H);
-  ecrit_hex(7, 4, 3, r[0] >> 8, 2);
-  ok = travail(0xA80A, 0x0B0C, 0x0100, 0, &st);
-  ecrit(10, 4, 0, "A8"); ecrit_hex(13, 4, 3, st, 2); ecrit(16, 4, 0, ok ? "MPED" : "----");
-  n[0] = secteurs(10); n[1] = secteurs(11); n[2] = secteurs(12);
-  ecrit(21, 4, 0, "RESTE"); ecrit_hex(27, 4, 3, n[0], 2); ecrit_hex(30, 4, 3, n[1], 2); ecrit_hex(33, 4, 3, n[2], 2);
-
-  // A7H : relecture du banc 1 vers 13 (Y), 14 (Cr), 15 (Cb)
-  ok = travail(0xA70D, 0x0E0F, 0x0100, 0, &st);
-  ecrit(1, 6, 0, "A7"); ecrit_hex(4, 6, 3, st, 2); ecrit(7, 6, 0, ok ? "MPED" : "----");
-  n[0] = secteurs(13); n[1] = secteurs(14); n[2] = secteurs(15);
-  ecrit(12, 6, 0, "SECT Y CR CB"); ecrit_hex(25, 6, 3, n[0], 2); ecrit_hex(28, 6, 3, n[1], 2); ecrit_hex(31, 6, 3, n[2], 2);
-  for (i = 0; i < 3; i++) prend((u8)(13 + i), n[i], relu[i]);
-  // Y : octets 0-9, 60-69 (fin de la 1re ligne si 64 de large), 64-73, 128-137 ; Cr et Cb : 0-9, 30-39
-  ecrit(1, 7, 0, "Y0");  octets(5, 7, relu[0], 10);
-  ecrit(1, 8, 0, "Y60"); octets(5, 8, relu[0] + 60, 10);
-  ecrit(1, 9, 0, "Y128"); octets(6, 9, relu[0] + 128, 10);
-  ecrit(1, 10, 0, "Y1K"); octets(5, 10, relu[0] + 1024, 10);
-  ecrit(1, 11, 0, "CR0"); octets(5, 11, relu[1], 10);
-  ecrit(1, 12, 0, "CR30"); octets(6, 12, relu[1] + 30, 10);
-  ecrit(1, 13, 0, "CB0"); octets(5, 13, relu[2], 10);
-  ecrit(1, 14, 0, "CB30"); octets(6, 14, relu[2] + 30, 10);
-  ecrit(1, 15, 0, "CR512"); octets(7, 15, relu[1] + 512, 10);
-
-  // AAH puis A9H : un secteur (motif Y) vers le secteur 0 du tampon MPEG, relu vers 13
-  for (i = 10; i < 16; i++) vide_partition((u8)i);
-  commande(0x9404, 0x8080, 0x8000, 0);                 // tampon de secteurs
-  ecrit(1, 17, 0, "SBUF"); ecrit_hex(6, 17, 3, r[0] >> 8, 2);
-  depose(10, tampon[0]);
-  ok = travail(0xAA0A, 0x0000, 0, 1, &st);
-  ecrit(9, 17, 0, "AA"); ecrit_hex(12, 17, 3, st, 2); ecrit(15, 17, 0, ok ? "MPED" : "----");
-  ecrit(20, 17, 0, "RESTE"); ecrit_hex(26, 17, 3, secteurs(10), 2);
-  ok = travail(0xA90D, 0, 0, 1, &st);
-  ecrit(1, 18, 0, "A9"); ecrit_hex(4, 18, 3, st, 2); ecrit(7, 18, 0, ok ? "MPED" : "----");
-  n[0] = secteurs(13);
-  ecrit(12, 18, 0, "SECT"); ecrit_hex(17, 18, 3, n[0], 2);
-  for (k = 0; k < 2048; k++) relu[0][k] = 0;
-  prend(13, n[0], relu[0]);
-  ecrit(1, 19, 0, "S0");  octets(5, 19, relu[0], 10);
-  ecrit(1, 20, 0, "S1K"); octets(5, 20, relu[0] + 1024, 10);
-  ecrit(1, 22, 0, "FIN");
+  // essais d'A8H (fenêtre 64 x 32) : Y 1, 2, 4, 8 secteurs ; chrominance 1, 1, 2, 4
+  lig = 3;
+  {
+    static const int ys[4] = {1, 2, 4, 8}, cs[4] = {1, 1, 2, 4};
+    for (i = 0; i < 4 && !fait; i++) { fait = essai_a8(pal, lig, ys[i], cs[i]); lig += 2; }
+  }
+  if (fait) {
+    for (i = 0; i < 3; i++) prend((u8)(13 + i), secteurs((u8)(13 + i)), relu[i]);
+    ecrit(1, lig, 0, "Y0");  octets(5, lig, relu[0], 10); lig++;
+    ecrit(1, lig, 0, "Y64"); octets(5, lig, relu[0] + 64, 10); lig++;
+    ecrit(1, lig, 0, "Y128"); octets(6, lig, relu[0] + 128, 10); lig++;
+    ecrit(1, lig, 0, "CR0"); octets(5, lig, relu[1], 10); lig++;
+    ecrit(1, lig, 0, "CR32"); octets(6, lig, relu[1] + 32, 10); lig++;
+    ecrit(1, lig, 0, "CB0"); octets(5, lig, relu[2], 10); lig++;
+  }
+  // AAH puis A9H, carte remise à zéro, en mode tampon de secteurs : 1 puis 2 secteurs
+  lig++;
+  for (k = 1; k <= 2; k++) {
+    carte(pal, 0x9404);
+    depose_n(10, k, tampon[0]);
+    ok = travail(0xAA0A, 0x0000, 0, (u16)k, &st);
+    ecrit(1, lig, 0, "AA"); ecrit_dec(3, lig, 3, (u32)k); ecrit_hex(5, lig, 3, st, 2); ecrit(8, lig, 0, ok ? "MPED" : "----");
+    ecrit(13, lig, 0, "R"); ecrit_hex(15, lig, 3, secteurs(10), 2);
+    ok = travail(0xA90D, 0, 0, (u16)k, &st);
+    ecrit(18, lig, 0, "A9"); ecrit_hex(21, lig, 3, st, 2); ecrit(24, lig, 0, ok ? "MPED" : "----");
+    n[0] = secteurs(13);
+    ecrit(29, lig, 0, "S"); ecrit_hex(31, lig, 3, n[0], 2);
+    lig++;
+    if (n[0]) { for (i = 0; i < 2048; i++) relu[0][i] = 0; prend(13, n[0], relu[0]); ecrit(1, lig, 0, "S0"); octets(4, lig, relu[0], 10); lig++; }
+  }
+  ecrit(1, 26, 0, "FIN");
   for (;;) attente_vblank();
 }
