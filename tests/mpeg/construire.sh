@@ -84,6 +84,7 @@ PY
 
 CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Wno-missing-field-initializers -fno-strict-aliasing -ffunction-sections -fdata-sections -I$banc/rom -DNB_SECTEURS=$nsect"
 [ "$region" = pal ] && CFLAGS="$CFLAGS -DREGION_PAL=1"
+[ -n "${CFLAGS_EXTRA:-}" ] && CFLAGS="$CFLAGS $CFLAGS_EXTRA"   # ex. CFLAGS_EXTRA=-DEXSYNC_PAL=0
 # Le socle du banc (résultats, console de texte) ; son « principal » est renommé et retiré à l'édition
 "${SH_ELF}gcc" $CFLAGS -Dprincipal=principal_banc -c "$banc/rom/banc.c" -o "$sortie/banc.o"
 "${SH_ELF}gcc" $CFLAGS -c "$ici/rom/$programme.c" -o "$sortie/mpeg.o"

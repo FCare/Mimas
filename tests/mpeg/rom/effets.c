@@ -322,6 +322,14 @@ static void reglage(u16 c1, u16 c2, u16 c3, u16 c4) {
 // secteurs des partitions 0 et 1 après 20 images, statut de 9AH, état de la carte (90H) après 10 images.
 static u16 diag[8];
 
+// EXTEN bit 1 (EXSYEN, synchronisation externe) : le lecteur Video CD de la MK-80310 l'allume avec
+// l'écran externe (EXTEN = 0003H, écran 640 x 512 entrelacé) ; les jeux NTSC (Lunar) se contentent
+// d'EXBGEN (0001H). Allumé en PAL, comme ce lecteur, sauf si compilé avec -DEXSYNC_PAL=0.
+#ifndef EXSYNC_PAL
+#define EXSYNC_PAL 1
+#endif
+static u16 exsync;
+
 static void carte_demarre(u32 nsect) {
   // Séquence du lecteur Video CD de la MK-80310 (carte PAL), relevée dans Kronos sur un vrai Video CD
   // PAL (docs/modernisation/MPEG_LOGICIELS.md, § 5), précédée de la mise en route des jeux :
@@ -475,7 +483,7 @@ static void copies(void) {
   const int ips = (TVSTAT & 1) ? 50 : 60;
   u8 ligne[IW];
   int t, k, i, x, y;
-  v2w(0x02, 0); v2w(0x20, 0x0011); v2w(0xE0, 0x0020); v2w(0xEC, 0); v2w(0xD0, 0); v2w(0xD6, 0); v2w(0x110, 0);
+  v2w(0x02, (u16)(0 | exsync)); v2w(0x20, 0x0011); v2w(0xE0, 0x0020); v2w(0xEC, 0); v2w(0xD0, 0); v2w(0xD6, 0); v2w(0x110, 0);
   // filtres 13 à 15 sans condition vers les partitions 13 à 15
   for (i = 13; i < 16; i++) { commande(0x4400, 0, (u16)(i << 8), 0); commande(0x4603, (u16)((i << 8) | 0xFF), (u16)(i << 8), 0); }
   commande(0x9401, 0x8080, 0x8000, 0);                 // image fixe
@@ -562,9 +570,10 @@ void principal(void) {
   REG16(0x25D00006) = 0; REG16(0x25D00008) = 0; REG16(0x25D0000A) = (u16)((40u << 9) | 223u);
   liste_debut(); liste_fin();
   PTMR1 = 2;
+  exsync = (pal && EXSYNC_PAL) ? 0x0002 : 0;
   carte_demarre(nsect);
   // VDP2 : écran externe à la place de NBG1 ; NBG0 (texte) devant
-  v2w(0x02, 0x0001);                                   // EXTEN : EXBGEN
+  v2w(0x02, (u16)(0x0001 | exsync));                                   // EXTEN : EXBGEN
   v2w(0xF8, 0x0507);                                   // PRINA : NBG0 7, NBG1 5
   v2w(0x20, 0x0003);
   for (t = 0; t < (u32)(6 * duree + ips * 3); t++) {
@@ -578,7 +587,7 @@ void principal(void) {
       if (seg == 2) {                                    // après les morceaux : retour à la sortie VDP2
         commande(0x9480, 0x8000, 0x8000, 0);
         commande(0xA100, 0x0001, 0, 0); commande(0xA103, 0x0001, 320, 224);
-        v2w(0x02, 0x0001);
+        v2w(0x02, (u16)(0x0001 | exsync));
       }
       switch (seg) {
         case 0: titre("0 VIDEO SUR ECRAN EXTERNE EXBG"); break;
@@ -590,14 +599,14 @@ void principal(void) {
           commande(0x9480, 0x8001, 0x8000, 0);           // sortie vers l'hôte
           commande(0xA100, 0x0001, 112, 76);             // fenêtre de l'image rendue : 128 x 88 au centre
           commande(0xA103, 0x0001, TW, TH);
-          v2w(0x02, 0); v2w(0x20, 0x0011);               // plus d'écran externe ; RBG0 derrière
+          v2w(0x02, (u16)(0 | exsync)); v2w(0x20, 0x0011);               // plus d'écran externe ; RBG0 derrière
           break;
         case 5:
           titre("5 TEXTURE VIDEO DEFORMEE ET GOURAUD");
           commande(0x9480, 0x8001, 0x8000, 0);
           commande(0xA100, 0x0001, 112, 72);             // 128 x 96 au centre
           commande(0xA103, 0x0001, DNX * 16, DNY * 16);
-          v2w(0x02, 0); v2w(0x20, 0x0011);
+          v2w(0x02, (u16)(0 | exsync)); v2w(0x20, 0x0011);
           break;
         default: titre("FIN DE LA VIDEO"); break;
       }
@@ -629,7 +638,7 @@ void principal(void) {
           for (i = 0; i < (u32)np; i++) carre_fenetre((int)i);
           lisere();
         } else {
-          v2w(0xE0, 0x0020); v2w(0xD0, 0); v2w(0x02, 0);   // plus d'écran externe : la vidéo est dans les pièces
+          v2w(0xE0, 0x0020); v2w(0xD0, 0); v2w(0x02, (u16)(0 | exsync));   // plus d'écran externe : la vidéo est dans les pièces
           v2w(0xEC, 0); v2w(0xD6, 0);
           // écart à la place d'origine (0 à 256) : départ en 2 s, vol, retour en place les 2 dernières s
           const int f = e - 3, F = 2 * ips, reste = duree - eclat - 3 - f;

@@ -37,3 +37,8 @@ encore vérifiées sur console (formats PROVISOIRES, `docs/modernisation/CARTE_M
 Contenu : les blocs de démarrage de Sega (mis dans le dépôt avec l'accord de Francois, 7 décembre 2026,
 pour ces seules images) et un extrait de *Big Buck Bunny*, (c) Blender Foundation, licence Creative
 Commons Attribution 3.0 (https://www.bigbuckbunny.org), crédité à l'écran.
+
+Écran externe en PAL (19 décembre) : le lecteur Video CD de la MK-80310 allume EXSYEN (EXTEN = 0003H,
+synchronisation externe) avec un écran 640 × 512 entrelacé ; les jeux NTSC (Lunar) n'allument que
+EXBGEN (0001H) en 320 × 224. Le disque PAL allume donc EXSYEN comme ce lecteur ; une variante sans
+EXSYEN se fait par `CFLAGS_EXTRA=-DEXSYNC_PAL=0 PROGRAMME=effets REGION=pal SOURCE=film tests/mpeg/construire.sh`.
