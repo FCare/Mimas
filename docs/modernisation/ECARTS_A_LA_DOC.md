@@ -78,7 +78,7 @@ implémenté, et où est l'écart à la doc.
   suivi d'un créneau CPU, décale l'ordre des lectures d'un groupe. Le réglage 5 doit aussi casser
   l'image. Le portage utilise maintenant le réglage 4.
 
-### Carte MPEG (Video CD Card MK-80310, PAL) : neuf écarts relevés avec la démo des effets
+### Carte MPEG (Video CD Card MK-80310, PAL) : onze écarts relevés avec la démo des effets
 
 - **Constaté** : console PAL de Francois avec la carte MK-80310, disque `tests/mpeg/disques/effets-pal`
   (programme `tests/mpeg/rom/effets.c`, diagnostic à l'écran), 17 au 19 décembre 2026. Détail, valeurs
@@ -97,7 +97,13 @@ implémenté, et où est l'écart à la doc.
   | 7 | Indicateurs de 91H | — | VDERR, ADERR, ASERR apparaissent même avec un flux réel qui joue | jamais |
   | 8 | `A8H` (écriture d'image) | CDC MPEG part : trois partitions Y, Cr, Cb vers le banc | **ne finit que si chaque partition contient au moins un secteur de plus que nécessaire** (sinon reste en cours, sans MPED, et fait rejeter les commandes suivantes, A7H-AAH : FFH) ; format Y de W × H octets, Cr et Cb séparés, identique à ce que relit `A7H` (motifs relus exacts) | finit avec le compte exact |
   | 9 | `AAH` (tampon de secteurs) | partition, premier secteur, premier secteur MPEG, nombre | **n'aboutit qu'avec 1 secteur** : avec 2 ou 3, consomme tout puis reste en cours (A9H suivant rejeté) ; `AAH` puis `A9H` d'un secteur : données relues exactes | finit quel que soit le nombre |
+  | 10 | `A7H` et place dans le tampon du bloc CD | — | `A7H` d'une image 352 × 240 (42 + 11 + 11 secteurs) **s'arrête à 34 secteurs de Y** quand la lecture de la vidéo continue de remplir les partitions 0 et 1 (plus de place) : pas de MPED, Cr et Cb jamais livrés ; disque mis en pause et tampon vidé, les quatre bancs se lisent en entier | — |
+  | 11 | Transferts de données (`63H`, `64H`, `06H`) | — | une lecture `63H` lancée juste après un long transfert (42 secteurs) est **rejetée** tant que la fin du précédent (`06H`, EHST) n'est pas close : la partition garde ses secteurs, lus à zéro ; renvoyer la commande et attendre EHST | accepte tout de suite |
 
+- **Disque de test court** (points 10 et 11) : `tests/mpeg/disques/test-a7-pal` (`effets.c` compilé avec
+  `-DTEST_A7`, `SOURCE=motif` : Y = 16 + numéro de ligne, Cb gauche/droite, Cr haut/bas) ; sur console,
+  les quatre bancs reviennent justes une fois ces deux points réglés : Y en lignes successives (pas de
+  trames séparées), Cr et Cb à demi-résolution.
 - **Mesure des copies** (points 8 et 9) : disque `tests/mpeg/disques/formats-pal` (programme
   `tests/mpeg/rom/formats.c`, versions 1 à 3, photos de Francois du 19 décembre). Mesure 1 : A8H 64 × 32
   avec un secteur par plan, en cours (Cr consommé, Y et Cb non) ; mesure 2 : Y 1/2/4 secteurs, chrominance
