@@ -17,7 +17,7 @@
   non plus. L'arbitrage « manuel, puis MiSTer, puis MiSTer+Mednafen » n'a donc **que le manuel** ici (§6).
 - Proposition : émulation haut niveau des commandes dans `cs2.c`, avec un décodeur MPEG-1 logiciel
   repris de pl_mpeg (MIT) et rendu sérialisable. L'écran externe est composé par le GPU comme une
-  couche NBG1, ligne par ligne. Le son va dans l'entrée CD du SCSP. Une section KSS `MPEG` complète
+  couche NBG1, ligne par ligne. Le son va dans l'entrée CD du SCSP. Une section JSS `MPEG` complète
   le tout. Le décodage reste sur le processeur, pas en compute shader.
 - Effort estimé : **14 à 21 jours de travail de fil**, en 7 étapes (§8). Le homebrew de démo demandé par
   Francois sert aussi de banc.
@@ -149,7 +149,7 @@ disque ─► cs2.c (partitions, filtres) ─► connexion 9AH ─► démultipl
   garde priorité, fenêtres et calcul de couleur du VDP2. Même calcul en C dans l'oracle (`JANUS_ORACLE`).
 - **Son** : MP2 décodé (44,1 kHz sur VCD) rangé dans le même tampon que le CD-DA. Ce que fait la carte
   pour un flux à 32 ou 48 kHz est à vérifier (question ouverte).
-- **KSS** : section `MPEG` v1 (registres, connexions, fenêtres, tampons, état complet du décodeur, image
+- **JSS** : section `MPEG` v1 (registres, connexions, fenêtres, tampons, état complet du décodeur, image
   affichée). EXTEN s'ajoute à la section VDP2. Version de section augmentée.
 - **Option** : carte absente par défaut sauf si un fichier ROM est donné, ou forcée pour les jeux de la
   liste §4 (authentification simulée), à décider.
@@ -191,7 +191,7 @@ On peut viser l'identité avec ffmpeg, en tolérant ±1 sur certains points.
 | 3 | Décodeur sérialisable (pl_mpeg repris), démultiplexage, VBV, image fixe, sortie hôte MPEGRGB | sommes MPEGRGB = ffmpeg | 3–5 |
 | 4 | VDP2 : EXTEN, couche externe à la place de NBG1 dans le shader et dans l'oracle, fenêtre et effets | captures du banc conformes, oracle = Vulkan | 2–3 |
 | 5 | Son : MP2 vers l'entrée CD du SCSP, synchro A/V par PTS, coupure au début | WAV du banc conforme (`JANUS_WAV`) | 1–2 |
-| 6 | KSS `MPEG`, déterminisme, jeux (Vatlva, Moon Cradle, Gungriffon, Lunar), lecteur VCD avec ROM | `savestate.sh` exact en pleine vidéo, avant/après validés par Francois | 2–3 |
+| 6 | JSS `MPEG`, déterminisme, jeux (Vatlva, Moon Cradle, Gungriffon, Lunar), lecteur VCD avec ROM | `savestate.sh` exact en pleine vidéo, avant/après validés par Francois | 2–3 |
 
 Total : 14 à 21 jours. Les étapes 1 à 3 peuvent avancer en parallèle de la 4 (fichiers séparés).
 

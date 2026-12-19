@@ -44,9 +44,9 @@ image, son et état à chaque image (`janus-run --fenetre A B`). Le rapport donn
 - le premier écran différent (l'état peut diverger plus tôt sans se voir) ;
 - une planche : référence en haut, actuel au milieu, différence en rouge en bas ;
 - deux extraits WAV (référence, actuel) d'une demi-seconde avant à une seconde après.
-- des sauvegardes d'état : `etat-<K0>-*.kss` à la dernière image clé identique (même état pour les
-  deux binaires : point de départ pour déboguer, `janus-run --state-load`), et `etat-<F>-reference.kss`
-  / `etat-<F>-actuel.kss` à la première image en écart, à comparer avec `outils/kss.py diff`.
+- des sauvegardes d'état : `etat-<K0>-*.jss` à la dernière image clé identique (même état pour les
+  deux binaires : point de départ pour déboguer, `janus-run --state-load`), et `etat-<F>-reference.jss`
+  / `etat-<F>-actuel.jss` à la première image en écart, à comparer avec `outils/jss.py diff`.
 
 Les binaires de référence sont cherchés dans `~/.cache/janus-campagne/binaires/<commit>` (rangés
 à chaque `--accepter`), puis parmi les binaires canoniques, sinon reconstruits depuis le commit noté
@@ -58,12 +58,12 @@ Accepter de préférence sur un arbre commité.
 ## Une partie
 
 Un dossier par partie : `partie.txt` (format décrit dans `frontend/host/partie.h`), l'état de départ
-s'il y en a un (`depart.kss`), et `attendu.txt`. Tout est dans git ; une partie sans `attendu.txt`
+s'il y en a un (`depart.jss`), et `attendu.txt`. Tout est dans git ; une partie sans `attendu.txt`
 est signalée « nouveau » et ne fait pas échouer la campagne.
 
 Les huit jeux de référence (`nights`, `daytona`, ...) sont pour l'instant des parties programmées
 (`programmer.py` : Start pour passer le démarrage, A et C dans les menus, puis directions et
-boutons ; B tenu dans les jeux de course). `nights-depart-kss` part d'un état sauvé en plein jeu.
+boutons ; B tenu dans les jeux de course). `nights-depart-jss` part d'un état sauvé en plein jeu.
 `rayman-start` est la première vraie partie, jouée par Francois avec F9 (8 décembre 2026) : START sur
 l'écran titre de Rayman (Europe), qui écrit IREG0 = 40H juste après la commande INTBACK.
 `konami-antiques-menu` (F9 de Francois, 8 décembre 2026) : écran titre puis menu des jeux de Konami
@@ -79,7 +79,7 @@ saut vers l'adresse 0 (`CmdListInLoop`, vdp1.c). Attendus pris avant le retrait 
 commandes (4cda44a8a).
 Elles seront remplacées par de vraies parties.
 
-**Attention** : un KSS de départ dépend du format de sauvegarde. Si une section change de version
+**Attention** : un JSS de départ dépend du format de sauvegarde. Si une section change de version
 sans lecture des anciennes, la partie ne se charge plus (statut « erreur ») : il faut alors la
 réenregistrer, ou faire partir la partie de l'allumage.
 
@@ -93,9 +93,9 @@ Ouvrir `~/.cache/janus-campagne/dernier/rapport.html`. Une ligne par partie, ave
   - Changement voulu (correction montrée à Francois, avant/après) : committer le code, puis
     `tests/campagne.sh --accepter <partie...>` et committer les `attendu.txt`. Accepter sur un arbre
     commité, sinon la référence ne pourra pas être reconstruite plus tard.
-  - Régression : partir de `etat-<K0>-*.kss` (dernière image clé identique) avec
+  - Régression : partir de `etat-<K0>-*.jss` (dernière image clé identique) avec
     `janus-run --state-load`, et comparer les deux états de la première image en écart :
-    `outils/kss.py diff etat-<F>-reference.kss etat-<F>-actuel.kss`.
+    `outils/jss.py diff etat-<F>-reference.jss etat-<F>-actuel.jss`.
 - **nouveau** : partie sans attendus, lancer `tests/campagne.sh --accepter <partie>`.
 - **erreur** (code 2) : disque introuvable, partie illisible ou janus-run planté ; le journal est
   dans `<partie>/janus-run.log` du dossier de résultats.
@@ -114,7 +114,7 @@ Ouvrir `~/.cache/janus-campagne/dernier/rapport.html`. Une ligne par partie, ave
 3. Jouer normalement, à la manette ou au clavier. Ne pas charger d'état (F7) ni réinitialiser
    (Ctrl+R) : l'enregistrement s'arrêterait. Ne pas changer les options du cœur en route.
 4. Appuyer de nouveau sur **F9**. Le message donne le dossier :
-   `~/.config/janus/parties/<jeu>-<date>/` (`partie.txt` et `depart.kss`).
+   `~/.config/janus/parties/<jeu>-<date>/` (`partie.txt` et `depart.jss`).
 5. Le ranger dans le dépôt sous un nom court (minuscules, tirets), faire ses attendus, vérifier
    qu'il se rejoue à l'identique, et committer :
    ```bash

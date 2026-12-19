@@ -10,7 +10,7 @@ avec `python3 -I`. Sorties et extractions dans `~/.cache/janus-mpeg-etude/` (à 
 | `iso.py liste\|ip\|extraire\|lire <disque.cue> …` | fichiers ISO 9660 et en-tête IP.BIN |
 | `tracer.sh <nom> <disque.cue> [images] [options de janus-run]` | trace du bloc CD avec pile, journal de la carte, captures, états (`JANUS_MPEG_VERSION=2` : carte PAL MK-80310 simulée ; `JANUS_REGION=12` : console européenne ; `JANUS_SH2=dynarec` : plus rapide ; `BIOS=` ; `JANUS_MPEG_ROM=` pour un lecteur Video CD) |
 | `resume.py <trace.log> [--depuis 93] [--sequence N] [--tout]` | table des commandes et séquence condensée |
-| `memoire.py <etat.kss> <dossier>` | mémoires haute et basse dans l'ordre du SH-2 |
+| `memoire.py <etat.jss> <dossier>` | mémoires haute et basse dans l'ordre du SH-2 |
 | `appels.py <trace.log> <dossier> [--cmd 94,93] [--sig N]` | chaînes d'appels de chaque commande |
 | `signatures.py faire\|chercher` | fonctions CDC_Mp*/MPG_* de SBL 6.01 (version GCC) dans un binaire |
 

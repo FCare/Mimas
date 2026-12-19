@@ -86,7 +86,7 @@ console), balayage de l'écran, plein écran (Mutter peut alors afficher sans co
 | Émulation plus rapide | E entier est sur le chemin (7 ms calme, 17 ms chargée) | travail de fond déjà en cours |
 | Caler la présentation sur le cycle de Mutter (VK_EXT_present_timing ou retours de present_wait, puis attendre avant d'émuler pour finir juste avant le cycle) | jusqu'à une demi-période d'écran, ~5 ms à 100 Hz | moyen : cadence pilotée par l'écran au lieu de 60 Hz fixes, risque d'à-coups si E varie (machine chargée) |
 | Plein écran (affichage direct sans composition) | à mesurer, quelques ms possibles | F11 existe ; seulement mesurer |
-| Avance (run-ahead) d'une image | -16,7 ms (efface une image de retard interne du jeu) | lourd : deux images émulées + sauvegarde/rechargement d'état par image affichée, état GPU du VDP1 à recharger, déterminisme requis ; hors de portée tant que E + E + KSS > 16,7 ms |
+| Avance (run-ahead) d'une image | -16,7 ms (efface une image de retard interne du jeu) | lourd : deux images émulées + sauvegarde/rechargement d'état par image affichée, état GPU du VDP1 à recharger, déterminisme requis ; hors de portée tant que E + E + JSS > 16,7 ms |
 | Images en vol (cœur ou chaîne d'images) | aucun : rien ne s'y empile | — |
 
 ## Corrections faites (branche `latence-manettes`, accord de Francois du 7 décembre)

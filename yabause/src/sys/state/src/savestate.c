@@ -29,7 +29,7 @@
 #include "janus_git_info.h"
 
 uint64_t g_master_cycles = 0;
-static int kss_level = 6;
+static int jss_level = 6;
 
 /* ------------------------------------------------------------------------------------ */
 /* Table des unités. L'ordre est celui de l'écriture et du chargement.                   */
@@ -100,7 +100,7 @@ static uint32_t bios_crc(void) {
   static uint32_t crc;
   static const u8 *seen;
   if (BiosRom == NULL) return 0;
-  if (seen != BiosRom) { crc = KssCrc32(0, BiosRom, 0x80000); seen = BiosRom; }
+  if (seen != BiosRom) { crc = JssCrc32(0, BiosRom, 0x80000); seen = BiosRom; }
   return crc;
 }
 
@@ -108,10 +108,10 @@ static void fill_header(uint8_t *p, uint32_t nb_sections, uint32_t file_size, ui
   static const uint8_t hash[20] = JANUS_GIT_HASH_BYTES;
   int signal_on = 0;
   const int quantum = YabauseStateQuantum(&signal_on);
-  memset(p, 0, KSS_HEADER_SIZE);
-  memcpy(p, KSS_MAGIC, 8);
-  wr32(p + 8, KSS_FORMAT_VERSION);
-  wr32(p + 12, KSS_HEADER_SIZE);
+  memset(p, 0, JSS_HEADER_SIZE);
+  memcpy(p, JSS_MAGIC, 8);
+  wr32(p + 8, JSS_FORMAT_VERSION);
+  wr32(p + 12, JSS_HEADER_SIZE);
   memcpy(p + 16, hash, 20);
   p[36] = JANUS_GIT_DIRTY;
   p[37] = sh2_core_kind();
@@ -139,13 +139,13 @@ static void fill_header(uint8_t *p, uint32_t nb_sections, uint32_t file_size, ui
   wr32(p + 108, file_size);
   wr32(p + 112, state_crc);
   strncpy((char *)p + 116, JANUS_GIT_BRANCH, 31);
-  wr32(p + 156, KssCrc32(0, p, 156));
+  wr32(p + 156, JssCrc32(0, p, 156));
 }
 
 /* Amène la machine au point de synchronisation : fils d'émulation au repos, compteurs
    paresseux rattrapés. Ne doit rien changer à la suite de l'émulation. */
 static int quiesce(void) {
-  if (MSH2 == NULL || SSH2 == NULL || HighWram == NULL) return KSS_ERR_NOT_READY;
+  if (MSH2 == NULL || SSH2 == NULL || HighWram == NULL) return JSS_ERR_NOT_READY;
   ScspHorizonIdle();
   return 0;
 }
@@ -159,13 +159,13 @@ static int unit_raw(const Unit *u, StateIO *io) {
   io->flags = 0;
   u->sync(io);
   io->size = io->pos;
-  return io->error ? KSS_ERR_MEMORY : 0;
+  return io->error ? JSS_ERR_MEMORY : 0;
 }
 
 int YabStateSave(void **buffer, size_t *size) {
   StateIO io = {0};
   uint8_t *out = NULL, *p;
-  size_t cap = 1 << 20, n = KSS_HEADER_SIZE;
+  size_t cap = 1 << 20, n = JSS_HEADER_SIZE;
   uint32_t state_crc = 0;
   size_t i;
   int err = quiesce();
@@ -173,7 +173,7 @@ int YabStateSave(void **buffer, size_t *size) {
   *size = 0;
   if (err) return err;
   out = (uint8_t *)malloc(cap);
-  if (out == NULL) return KSS_ERR_MEMORY;
+  if (out == NULL) return JSS_ERR_MEMORY;
   for (i = 0; i < NB_UNITS; i++) {
     const Unit *u = &units[i];
     uint32_t crc;
@@ -182,21 +182,21 @@ int YabStateSave(void **buffer, size_t *size) {
     uint8_t summary[8];
     if ((err = unit_raw(u, &io)) != 0) break;
     flags = (uint8_t)io.flags;
-    crc = KssCrc32(0, io.buf, io.size);
+    crc = JssCrc32(0, io.buf, io.size);
     stored = compressBound((uLong)io.size);
-    if (n + KSS_SECTION_HEADER_SIZE + stored + 8 > cap) {
-      while (n + KSS_SECTION_HEADER_SIZE + stored + 8 > cap) cap *= 2;
+    if (n + JSS_SECTION_HEADER_SIZE + stored + 8 > cap) {
+      while (n + JSS_SECTION_HEADER_SIZE + stored + 8 > cap) cap *= 2;
       p = (uint8_t *)realloc(out, cap);
-      if (p == NULL) { err = KSS_ERR_MEMORY; break; }
+      if (p == NULL) { err = JSS_ERR_MEMORY; break; }
       out = p;
     }
     p = out + n;
-    if (kss_level > 0 && io.size > 64 &&
-        compress2(p + KSS_SECTION_HEADER_SIZE, &stored, io.buf, (uLong)io.size, kss_level) == Z_OK && stored < io.size) {
-      flags |= KSS_SEC_DEFLATE;
+    if (jss_level > 0 && io.size > 64 &&
+        compress2(p + JSS_SECTION_HEADER_SIZE, &stored, io.buf, (uLong)io.size, jss_level) == Z_OK && stored < io.size) {
+      flags |= JSS_SEC_DEFLATE;
     } else {
       stored = (uLongf)io.size;
-      memcpy(p + KSS_SECTION_HEADER_SIZE, io.buf, io.size);
+      memcpy(p + JSS_SECTION_HEADER_SIZE, io.buf, io.size);
     }
     memcpy(p, u->tag, 4);
     wr16(p + 4, u->version);
@@ -205,18 +205,18 @@ int YabStateSave(void **buffer, size_t *size) {
     wr32(p + 8, (uint32_t)stored);
     wr32(p + 12, (uint32_t)io.size);
     wr32(p + 16, crc);
-    n += KSS_SECTION_HEADER_SIZE + stored;
+    n += JSS_SECTION_HEADER_SIZE + stored;
     if (u->machine) {
       memcpy(summary, u->tag, 4);
       wr32(summary + 4, crc);
-      state_crc = KssCrc32(state_crc, summary, 8);
+      state_crc = JssCrc32(state_crc, summary, 8);
     }
   }
   free(io.buf);
   if (err) { free(out); return err; }
   fill_header(out, (uint32_t)NB_UNITS, (uint32_t)(n + 8), state_crc);
-  memcpy(out + n, "KSSE", 4);
-  wr32(out + n + 4, KssCrc32(0, out, n));
+  memcpy(out + n, "JSSE", 4);
+  wr32(out + n + 4, JssCrc32(0, out, n));
   *buffer = out;
   *size = n + 8;
   return 0;
@@ -234,10 +234,10 @@ int YabStateFingerprint(char *out, size_t out_size) {
     uint32_t crc;
     if (!units[i].machine) continue;   /* affichage : ni relu à chaque image ni compté */
     if ((err = unit_raw(&units[i], &io)) != 0) break;
-    crc = KssCrc32(0, io.buf, io.size);
+    crc = JssCrc32(0, io.buf, io.size);
     memcpy(summary, units[i].tag, 4);
     wr32(summary + 4, crc);
-    state_crc = KssCrc32(state_crc, summary, 8);
+    state_crc = JssCrc32(state_crc, summary, 8);
     if (n < out_size) n += (size_t)snprintf(out + n, out_size - n, "%.4s=%08X ", units[i].tag, crc);
   }
   free(io.buf);
@@ -253,7 +253,7 @@ static void hash_text(const uint8_t *h, char *hex) {
 }
 
 /* Affiche d'où vient le fichier et ce qui diffère du programme qui le charge. */
-static void report_origin(const KssHeader *h) {
+static void report_origin(const JssHeader *h) {
   static const uint8_t mine[20] = JANUS_GIT_HASH_BYTES;
   char hex[41];
   int signal_on = 0;
@@ -274,56 +274,56 @@ static void report_origin(const KssHeader *h) {
 
 int YabStateLoad(const void *buffer, size_t size) {
   const uint8_t *data = (const uint8_t *)buffer;
-  KssHeader h;
-  KssSection sec[64];
+  JssHeader h;
+  JssSection sec[64];
   uint8_t *raw[64];
-  size_t pos = KSS_HEADER_SIZE;
+  size_t pos = JSS_HEADER_SIZE;
   uint32_t i, k;
-  int err = KssParseHeader(buffer, size, &h);
-  if (err == KSS_ERR_VERSION) {
-    YuiMsg("Sauvegarde d'état refusée : format version %u, ce programme lit la version %u\n", h.format, KSS_FORMAT_VERSION);
+  int err = JssParseHeader(buffer, size, &h);
+  if (err == JSS_ERR_VERSION) {
+    YuiMsg("Sauvegarde d'état refusée : format version %u, ce programme lit la version %u\n", h.format, JSS_FORMAT_VERSION);
     return err;
   }
-  if (err) { YuiMsg("Sauvegarde d'état refusée : %s\n", KssErrorText(err)); return err; }
+  if (err) { YuiMsg("Sauvegarde d'état refusée : %s\n", JssErrorText(err)); return err; }
   if ((err = quiesce()) != 0) return err;
   report_origin(&h);
   /* Les RAM sont écrites dans la disposition mémoire de l'hôte : même boutisme exigé. */
-  if ((h.abi & 1) != (host_abi() & 1)) { YuiMsg("Sauvegarde d'état refusée : %s\n", KssErrorText(KSS_ERR_ABI)); return KSS_ERR_ABI; }
+  if ((h.abi & 1) != (host_abi() & 1)) { YuiMsg("Sauvegarde d'état refusée : %s\n", JssErrorText(JSS_ERR_ABI)); return JSS_ERR_ABI; }
   if (cdip != NULL && (strncmp(h.game_id, cdip->itemnum, 11) != 0 || h.game_crc != cdip->ipcrc)) {
     YuiMsg("Sauvegarde d'état refusée : elle vient du jeu %s (CRC %08X), le disque chargé est %s (CRC %08X)\n", h.game_id, h.game_crc,
            cdip->itemnum, cdip->ipcrc);
-    return KSS_ERR_GAME;
+    return JSS_ERR_GAME;
   }
-  if (h.nb_sections > 64) return KSS_ERR_SECTION;
+  if (h.nb_sections > 64) return JSS_ERR_SECTION;
   memset(raw, 0, sizeof raw);
 
   /* Première passe : tout vérifier et décompresser, sans toucher à la machine. */
   for (i = 0; i < h.nb_sections && !err; i++) {
-    KssSection *s = &sec[i];
-    if ((err = KssNextSection(buffer, size, &pos, s)) != 0) break;
+    JssSection *s = &sec[i];
+    if ((err = JssNextSection(buffer, size, &pos, s)) != 0) break;
     for (k = 0; k < NB_UNITS; k++)
       if (memcmp(units[k].tag, s->tag, 4) == 0) break;
     if (k == NB_UNITS) { YuiMsg("Sauvegarde d'état : section inconnue « %s » ignorée\n", s->tag); continue; }
     if (s->version > units[k].version || s->version == 0) {
       YuiMsg("Sauvegarde d'état refusée : section « %s » version %u, ce programme lit jusqu'à la version %u\n", s->tag, s->version, units[k].version);
-      err = KSS_ERR_SECTION;
+      err = JSS_ERR_SECTION;
       break;
     }
     raw[i] = (uint8_t *)malloc(s->raw_size ? s->raw_size : 1);
-    if (raw[i] == NULL) { err = KSS_ERR_MEMORY; break; }
-    if (s->flags & KSS_SEC_DEFLATE) {
+    if (raw[i] == NULL) { err = JSS_ERR_MEMORY; break; }
+    if (s->flags & JSS_SEC_DEFLATE) {
       uLongf got = s->raw_size;
-      if (uncompress(raw[i], &got, data + s->offset, s->stored_size) != Z_OK || got != s->raw_size) { err = KSS_ERR_SECTION; break; }
+      if (uncompress(raw[i], &got, data + s->offset, s->stored_size) != Z_OK || got != s->raw_size) { err = JSS_ERR_SECTION; break; }
     } else {
-      if (s->stored_size != s->raw_size) { err = KSS_ERR_SECTION; break; }
+      if (s->stored_size != s->raw_size) { err = JSS_ERR_SECTION; break; }
       memcpy(raw[i], data + s->offset, s->raw_size);
     }
-    if (KssCrc32(0, raw[i], s->raw_size) != s->crc) { YuiMsg("Sauvegarde d'état : section « %s » abîmée\n", s->tag); err = KSS_ERR_CRC; }
+    if (JssCrc32(0, raw[i], s->raw_size) != s->crc) { YuiMsg("Sauvegarde d'état : section « %s » abîmée\n", s->tag); err = JSS_ERR_CRC; }
   }
   if (!err) {
-    if (pos + 8 > size || memcmp(data + pos, "KSSE", 4) != 0) err = KSS_ERR_TRUNCATED;
-    else if (KssCrc32(0, data, pos) != ((uint32_t)data[pos + 4] | ((uint32_t)data[pos + 5] << 8) | ((uint32_t)data[pos + 6] << 16) | ((uint32_t)data[pos + 7] << 24)))
-      err = KSS_ERR_CRC;
+    if (pos + 8 > size || memcmp(data + pos, "JSSE", 4) != 0) err = JSS_ERR_TRUNCATED;
+    else if (JssCrc32(0, data, pos) != ((uint32_t)data[pos + 4] | ((uint32_t)data[pos + 5] << 8) | ((uint32_t)data[pos + 6] << 16) | ((uint32_t)data[pos + 7] << 24)))
+      err = JSS_ERR_CRC;
   }
 
   /* Seconde passe : appliquer, dans l'ordre de la table des unités. */
@@ -343,10 +343,10 @@ int YabStateLoad(const void *buffer, size_t size) {
     units[k].sync(&io);
     if (io.error || io.pos != io.size) {
       YuiMsg("Sauvegarde d'état : section « %s » incohérente (%zu octets lus sur %zu)\n", units[k].tag, io.pos, io.size);
-      err = KSS_ERR_SECTION;   /* la machine est dans un état partiel : à redémarrer */
+      err = JSS_ERR_SECTION;   /* la machine est dans un état partiel : à redémarrer */
     }
   }
   for (i = 0; i < 64; i++) free(raw[i]);
-  if (err) YuiMsg("Sauvegarde d'état : échec du chargement (%s)\n", KssErrorText(err));
+  if (err) YuiMsg("Sauvegarde d'état : échec du chargement (%s)\n", JssErrorText(err));
   return err;
 }

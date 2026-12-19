@@ -12,13 +12,13 @@ extern "C" {
 
 /* Version du format : incrémentée à toute rupture (en-tête ou conteneur). Les unités ont
    chacune leur version de section. */
-#define KSS_FORMAT_VERSION 1
-#define KSS_MAGIC "KRONOSST"
-#define KSS_HEADER_SIZE 160
-#define KSS_SECTION_HEADER_SIZE 20
+#define JSS_FORMAT_VERSION 1
+#define JSS_MAGIC "JANUS_ST"
+#define JSS_HEADER_SIZE 160
+#define JSS_SECTION_HEADER_SIZE 20
 
 /* Drapeaux de section */
-#define KSS_SEC_DEFLATE 0x01   /* charge utile compressée (zlib, flux deflate) */
+#define JSS_SEC_DEFLATE 0x01   /* charge utile compressée (zlib, flux deflate) */
 /* 0x02 : réservé (a désigné, pendant la migration, les blocs bruts hérités de Yabause) */
 
 /* En-tête décodé (savestate_info.c, sans dépendance à l'émulateur). */
@@ -51,7 +51,7 @@ typedef struct {
   uint32_t state_crc;     /* CRC32 des sommes de contrôle des sections : empreinte de l'état */
   char     git_branch[32];
   uint32_t header_crc;
-} KssHeader;
+} JssHeader;
 
 typedef struct {
   char     tag[5];
@@ -61,25 +61,25 @@ typedef struct {
   uint32_t raw_size;
   uint32_t crc;           /* CRC32 de la charge utile décompressée */
   size_t   offset;        /* position de la charge utile dans le fichier */
-} KssSection;
+} JssSection;
 
-/* Décodage sans émulateur. Retour : 0, ou un code négatif (KSS_ERR_*). */
-#define KSS_ERR_TRUNCATED  (-1)
-#define KSS_ERR_MAGIC      (-2)
-#define KSS_ERR_VERSION    (-3)
-#define KSS_ERR_CRC        (-4)
-#define KSS_ERR_GAME       (-5)
-#define KSS_ERR_SECTION    (-6)
-#define KSS_ERR_ABI        (-7)
-#define KSS_ERR_MEMORY     (-8)
-#define KSS_ERR_NOT_READY  (-9)
-int KssParseHeader(const void *data, size_t size, KssHeader *h);
+/* Décodage sans émulateur. Retour : 0, ou un code négatif (JSS_ERR_*). */
+#define JSS_ERR_TRUNCATED  (-1)
+#define JSS_ERR_MAGIC      (-2)
+#define JSS_ERR_VERSION    (-3)
+#define JSS_ERR_CRC        (-4)
+#define JSS_ERR_GAME       (-5)
+#define JSS_ERR_SECTION    (-6)
+#define JSS_ERR_ABI        (-7)
+#define JSS_ERR_MEMORY     (-8)
+#define JSS_ERR_NOT_READY  (-9)
+int JssParseHeader(const void *data, size_t size, JssHeader *h);
 /* Section n (à partir de 0) ; pos = position de son en-tête, mise à jour vers la suivante. */
-int KssNextSection(const void *data, size_t size, size_t *pos, KssSection *s);
+int JssNextSection(const void *data, size_t size, size_t *pos, JssSection *s);
 /* Texte lisible de l'en-tête et de la table des sections. */
-int KssDescribe(const void *data, size_t size, char *out, size_t out_size);
-uint32_t KssCrc32(uint32_t crc, const void *data, size_t size);
-const char *KssErrorText(int err);
+int JssDescribe(const void *data, size_t size, char *out, size_t out_size);
+uint32_t JssCrc32(uint32_t crc, const void *data, size_t size);
+const char *JssErrorText(int err);
 
 /* ------------------------------------------------------------------------------------ */
 /* Sérialisation d'une unité : la même fonction écrit et relit (io->loading).            */
@@ -125,7 +125,7 @@ void StateSyncArray32(StateIO *io, void *p, size_t n);   /* n éléments de 32 b
 /* ------------------------------------------------------------------------------------ */
 /* Interface de l'émulateur (savestate.c).                                               */
 
-/* Sauvegarde dans un tampon alloué (à libérer par free). Retour 0 ou KSS_ERR_*. */
+/* Sauvegarde dans un tampon alloué (à libérer par free). Retour 0 ou JSS_ERR_*. */
 int YabStateSave(void **buffer, size_t *size);
 /* Chargement. Le fichier est vérifié en entier avant de toucher à la machine. */
 int YabStateLoad(const void *buffer, size_t size);

@@ -69,7 +69,7 @@ Chiffres « après » mesurés sur la branche rebasée sur modernisation 52abb18
 
 ## Gardé volontairement
 
-- Tout ce que nomment les bancs ou `janus-run` : `KssDescribe` (savestate_info.c),
+- Tout ce que nomment les bancs ou `janus-run` : `JssDescribe` (savestate_info.c),
   `ScuSendPadInterrupt`, `v1x_liste` ; `get_vdp1_tex` (patches de `outils/mesure-lots-vdp1`).
 - `sh2dyn_a64.h` (dynarec ARM64, non compilé sur x86-64), les émetteurs x64 inutilisés
   (`be_ori`, `be_xori`, `be_dyn_inc`) et les décalages `DYN_*` du dynarec.

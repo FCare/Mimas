@@ -100,7 +100,7 @@ chronologie il le lit à 1 avant que le tracé demandé soit dans le tampon. C'e
 au fil du banc matériel, écart enregistré dans la référence.
 
 Sauvegardes d'état : données, étiquettes, bits V, LRU et lignes gardées sont dans la
-section `MSH2`/`SSH2` du format KSS (branche `savestate`, `docs/SAVESTATE.md`).
+section `MSH2`/`SSH2` du format JSS (branche `savestate`, `docs/SAVESTATE.md`).
 Outil : `JANUS_CACHE_STALE=1` signale les lectures où la voie ne contient plus ce qu'il y
 a en mémoire.
 

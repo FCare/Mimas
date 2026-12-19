@@ -6,7 +6,7 @@
 //   # partie Janus 1
 //   disque /chemin/complet/du/disque.cue          chemin absolu de l'image (noté par F9), ou nom du
 //                                                fichier de l'archive redump sans .zip (NiGHTS into Dreams. (USA, Brazil))
-//   depart allumage                              ou : depart <fichier.kss> (à côté du fichier de partie)
+//   depart allumage                              ou : depart <fichier.jss> (à côté du fichier de partie)
 //   rtc 915148800                                horloge de la console au démarrage (allumage seulement)
 //   option janus_videoformattype=auto           options du cœur, dans l'ordre (facultatif)
 //   port 0 pad                                   périphérique : pad, 3d, aucun
@@ -37,7 +37,7 @@ struct Partie {
     int16_t x = 0, y = 0, l = 0, r = 0;   // manette 3D
   };
   std::string disque;
-  std::string depart;              // vide = allumage ; sinon chemin du KSS (relatif au fichier)
+  std::string depart;              // vide = allumage ; sinon chemin du JSS (relatif au fichier)
   uint32_t rtc = 0;                // 0 : non précisé
   std::vector<std::pair<std::string, std::string>> options;
   std::string port[2] = {"pad", "pad"};

@@ -1,6 +1,6 @@
 # partie Janus 1 (format : frontend/host/partie.h)
 disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Yu-No - Konoyo no Hate de Koi o Utau Shoujo (Japan) (Disc A).zip
-depart depart.kss
+depart depart.jss
 option janus_addon_cartridge=none
 option janus_addon_cartridge_shared=enabled
 option janus_mpeg_card=disabled

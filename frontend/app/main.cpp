@@ -73,7 +73,7 @@ struct App {
   int dialog_kind = 0;  // 1 disque, 2 BIOS, 3 cœur, 4 ROM MPEG, 5 disque suivant (changement)
 
   // Enregistrement d'une partie (F9) pour la campagne de non-régression (tests/parties/LISEZMOI.md) :
-  // état de départ (KSS) au début, puis appuis des deux ports image par image.
+  // état de départ (JSS) au début, puis appuis des deux ports image par image.
   bool enregistre = false;
   janus::Partie partie;
   std::string partie_dossier;
@@ -90,7 +90,7 @@ struct App {
     std::error_code ec;
     fs::create_directories(partie_dossier, ec);
     const std::vector<uint8_t> data = host->save_state();
-    std::FILE* f = data.empty() ? nullptr : std::fopen((fs::path(partie_dossier) / "depart.kss").string().c_str(), "wb");
+    std::FILE* f = data.empty() ? nullptr : std::fopen((fs::path(partie_dossier) / "depart.jss").string().c_str(), "wb");
     const bool ok = f && std::fwrite(data.data(), 1, data.size(), f) == data.size();
     if (f) std::fclose(f);
     if (!ok) {
@@ -99,7 +99,7 @@ struct App {
     }
     partie = janus::Partie();
     partie.disque = fs::absolute(game_path).string();   // un disque de test peut être n'importe où
-    partie.depart = "depart.kss";
+    partie.depart = "depart.jss";
     for (const auto& [k, v] : host->options()) partie.options.emplace_back(k, v);
     for (unsigned p = 0; p < 2; ++p) {
       const unsigned d = host->port_device(p);
@@ -269,12 +269,12 @@ struct App {
     notice_until = SDL_GetTicksNS() + 4000000000ull;
   }
 
-  // Sauvegardes d'état (format KSS, docs/SAVESTATE.md) : <dossier de config>/etats/<jeu>.<n>.kss,
+  // Sauvegardes d'état (format JSS, docs/SAVESTATE.md) : <dossier de config>/etats/<jeu>.<n>.jss,
   // un fichier par emplacement (1 à 9). Le fichier se lit aussi avec janus-run --state-load et
-  // outils/kss.py.
+  // outils/jss.py.
   std::string state_path(int slot) const {
     return (fs::path(janus::Settings::config_dir()) / "etats" /
-            (fs::path(game_path).stem().string() + "." + std::to_string(slot) + ".kss")).string();
+            (fs::path(game_path).stem().string() + "." + std::to_string(slot) + ".jss")).string();
   }
 
   void save_state(int slot) {

@@ -2,7 +2,7 @@
 """Campagne de non-régression par parties rejouées (appelée par tests/campagne.sh).
 
 Voir tests/parties/LISEZMOI.md. Une partie = un dossier de tests/parties/ avec partie.txt (format :
-frontend/host/partie.h), éventuellement l'état de départ (depart.kss) et les attendus (attendu.txt,
+frontend/host/partie.h), éventuellement l'état de départ (depart.jss) et les attendus (attendu.txt,
 une ligne par image clé, écrite par janus-run --empreintes et acceptée par --accepter).
 """
 import argparse
@@ -202,11 +202,11 @@ def analyser(r, sortie, bin_actuel, refs):
     ref_bin, ref_info = refs.get(r["ident_ref"], (None, "attendus sans identité"))
     r["reference"] = ref_info
     jobs = [("actuel", bin_actuel)] + ([("reference", ref_bin)] if ref_bin else [])
-    # KSS de la dernière image clé identique (même état pour les deux binaires : point de départ du débogage).
-    kss_k0 = lambda q: ["--state-save", d / f"etat-{k0}-{q}.kss", "--state-save-at", k0] if k0 else []
+    # JSS de la dernière image clé identique (même état pour les deux binaires : point de départ du débogage).
+    jss_k0 = lambda q: ["--state-save", d / f"etat-{k0}-{q}.jss", "--state-save-at", k0] if k0 else []
     with concurrent.futures.ThreadPoolExecutor(len(jobs)) as ex:
         list(ex.map(lambda j: janus_run(j[1], r["disque_chemin"], r["partie"], "--fenetre", a, b, d / f"fenetre-{j[0]}",
-                                         *kss_k0(j[0]), log=d / f"fenetre-{j[0]}.log"), jobs))
+                                         *jss_k0(j[0]), log=d / f"fenetre-{j[0]}.log"), jobs))
     act, ref = d / "fenetre-actuel", (d / "fenetre-reference" if ref_bin else None)
     ta = lire_trace(act / "trace.txt")
     tr = lire_trace(ref / "trace.txt") if ref else {}
@@ -228,15 +228,15 @@ def analyser(r, sortie, bin_actuel, refs):
         x, y = champs(r["attendus"][k]), champs(r["empreintes"].get(k, ""))
         r["differe"] = sorted(c for c in set(x) | set(y) if c != "total" and x.get(c) != y.get(c))
     r["premiere"] = premiere
-    # KSS à la première image en écart, avec chacun des deux binaires (janus-run --state-load, outils/kss.py diff).
+    # JSS à la première image en écart, avec chacun des deux binaires (janus-run --state-load, outils/jss.py diff).
     if premiere:
         with concurrent.futures.ThreadPoolExecutor(len(jobs)) as ex:
             list(ex.map(lambda j: janus_run(j[1], r["disque_chemin"], r["partie"], "--fenetre", premiere, premiere,
-                                             d / f"kss-{j[0]}", "--state-save", d / f"etat-{premiere}-{j[0]}.kss",
-                                             "--state-save-at", premiere, log=d / f"kss-{j[0]}.log"), jobs))
+                                             d / f"jss-{j[0]}", "--state-save", d / f"etat-{premiere}-{j[0]}.jss",
+                                             "--state-save-at", premiere, log=d / f"jss-{j[0]}.log"), jobs))
         for j in jobs:
-            shutil.rmtree(d / f"kss-{j[0]}", ignore_errors=True)
-    r["kss"] = [f"{nom}/{f.name}" for f in sorted(d.glob("etat-*.kss"), key=lambda f: int(f.name.split("-")[1]))]
+            shutil.rmtree(d / f"jss-{j[0]}", ignore_errors=True)
+    r["jss"] = [f"{nom}/{f.name}" for f in sorted(d.glob("etat-*.jss"), key=lambda f: int(f.name.split("-")[1]))]
     # Première image où l'écran lui-même diffère (l'état peut diverger plus tôt sans se voir).
     visible = next((n for n in range(premiere or a, b + 1) if tr.get(n, {}).get("image") != ta.get(n, {}).get("image")), None) if tr else None
     r["premiere_visible"] = visible
@@ -397,8 +397,8 @@ def rapport(resultats, sortie, ident, accepter):
             if r.get("differe"):
                 det.append("diffère : " + e(", ".join(r["differe"])))
             det.append("référence : " + e(r.get("reference", "")))
-            if r.get("kss"):
-                det.append("états : " + ", ".join(f'<a href="{k}">{e(k.split("/")[-1])}</a>' for k in r["kss"]))
+            if r.get("jss"):
+                det.append("états : " + ", ".join(f'<a href="{k}">{e(k.split("/")[-1])}</a>' for k in r["jss"]))
         if r.get("note"):
             det.append(e(r["note"]))
         medias = ""

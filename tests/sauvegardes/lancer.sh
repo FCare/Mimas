@@ -55,8 +55,8 @@ n=$(ls $d4/janus/saturn | wc -l)
 # 5. État pris avant la création des fichiers, chargé sur la mémoire qui les contient : la mémoire de
 #    l'état est reprise (déterminisme) et l'ancienne gardée dans .avant-etat.
 d5=$SORTIE/5-etat; mkdir -p $d5/vide $d5/janus/saturn; cp "$m" $d5/janus/saturn/
-kr --disc "$A" --frames 60 --save-dir $d5/vide --state-save $d5/etat.kss --state-save-at 60 > /dev/null
-kr --disc "$A" --frames 30 --save-dir $d5 --state-load $d5/etat.kss > $d5/sortie.txt
+kr --disc "$A" --frames 60 --save-dir $d5/vide --state-save $d5/etat.jss --state-save-at 60 > /dev/null
+kr --disc "$A" --frames 30 --save-dir $d5 --state-load $d5/etat.jss > $d5/sortie.txt
 a_fichier "$d5/janus/saturn/$NOM.ram.avant-etat" YUNO______9 && ! a_fichier "$d5/janus/saturn/$NOM.ram" YUNO______9; verdict "état chargé : ancienne sauvegarde gardée dans .avant-etat" $?
 
 [ $echec = 0 ] && echo "sauvegardes : tout est conforme" || echo "sauvegardes : ÉCARTS (détails dans $SORTIE)"

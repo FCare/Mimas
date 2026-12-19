@@ -599,12 +599,12 @@ change n'est pas forcément une régression : comparer les planches.
 
 ## Sauvegardes d'état (branche `savestate`, 6 décembre 2026)
 
-Format KSS à sections (en-tête avec commit git, arbre sale et empreinte du diff, jeu, BIOS,
+Format JSS à sections (en-tête avec commit git, arbre sale et empreinte du diff, jeu, BIOS,
 réglages ; zlib et CRC par section), toutes les unités en champs explicites, ancien format
 YSS et code `MemState*` retirés. Le chargement est déterministe : la suite est bit à bit
 celle de l'exécution qui a continué (état, son, image), sur le BIOS et 17 jeux, avec les deux
 cœurs SH-2, première image affichée comprise. Convertisseur à part des anciens `.yss` :
-`outils/yss2kss.py`. Détail, outils et résultats : `docs/SAVESTATE.md`.
+`outils/yss2jss.py`. Détail, outils et résultats : `docs/SAVESTATE.md`.
 
 ## Sprites en double densité et double entrelacement du VDP1 (branche `sprites-double-densite`, 6 décembre 2026)
 
@@ -623,7 +623,7 @@ Corrigé ensuite sur cette branche (sources : MiSTer `VDP1.sv` et `VDP2.sv`, Med
   donc sa disposition matérielle et l'image en double densité montre la ligne R/2 du tampon affiché,
   avec ou sans DIE. Le tracé agrandi (2X, 4X) garde l'ancien procédé (PROVISOIRE, non exact) ;
 - DIE et DIL pris au départ du tracé, comme MiSTer (`Vdp1Regs->drawFBCR`, section VDP1 des sauvegardes
-  KSS en version 4) ;
+  JSS en version 4) ;
 - composition entrelacée : la trame ODD = 1 va sur les rangées paires (MiSTer `WSCRNY = {SCRNY, ~ODD}`,
   Mednafen `InterlaceField = !Odd`). Janus les avait inversées, sans effet visible tant que le VDP1
   traçait toutes les lignes ; avec le tracé exact, VF2 montrait ses rangées 2k et 2k + 1 échangées.
@@ -855,7 +855,7 @@ sans avance (traces dans `tests/ordonnanceur/references`, `frontend/test/sched-j
     Dark change (il entre dans la partie). Banc matériel NTSC et PAL : verdicts identiques avant et
     après (1342 conformes sur 1384 et 1393).
 - **Interface autonome** (fusionné dans `modernisation` le 7 décembre) : sauvegardes d'état par
-  emplacement (F5, F7, F6, menu Émulation ; `~/.config/janus/etats/<jeu>.<n>.kss`) ; hq4x n'écrivait
+  emplacement (F5, F7, F6, menu Émulation ; `~/.config/janus/etats/<jeu>.<n>.jss`) ; hq4x n'écrivait
   pas l'alpha et sortait noir (l'interface mélange l'image) ; fenêtre bornée à l'écran et chaîne
   d'images refaite à chaque changement de taille (Wayland ne le signale pas toujours) : le jeu ne
   sort plus de la fenêtre. Test : `janus --resize-at N LxH --capture M f.ppm`, avec un
@@ -942,7 +942,7 @@ Vulkan et dans l'oracle, son par l'entrée CD du SCSP, section `MPEG` des sauveg
   illégal, ASERR, un paquet par secteur, reprise dès la partition vide, seuil sans P-STD, vidéo par
   mots de 16 bits), bits matériels de l'état vidéo de 90H, A5H en largeur double. Disque témoin
   « Crocodile Dundee II » : Janus rend 90H 0344 / 03C1 / 0103 et 91H 2D0B1D, la console 3D0B1D
-  (ADERR en plus). Sections KSS `CS2` v3 et `MPEG` v3.
+  (ADERR en plus). Sections JSS `CS2` v3 et `MPEG` v3.
 - PROVISOIRE (19 décembre) : délais de prise des tâches 4 et 5 du bloc CD (50 et 20 µs, non mesurés ;
   `cs2.c`, `CS2_TACHE4_US`) ; critères d'erreur du décodeur vidéo (fautes de syntaxe et zéros au
   milieu d'une image, `mpeg_dec.c`) et du son (synchronisation, en-tête) ; indice de palette tiré du
@@ -1009,16 +1009,16 @@ moteur de voix du SCSP et includes inutilisés retirés (lots 10 à 12), même n
 ## Campagne de non-régression par parties rejouées (branche `campagne`, 8 décembre 2026)
 
 `tests/campagne.sh` (une commande, sans surveillance) rejoue les parties de `tests/parties/` (voir son
-`LISEZMOI.md`) : enregistreur F9 dans l'interface (appuis image par image, KSS de départ, disque,
+`LISEZMOI.md`) : enregistreur F9 dans l'interface (appuis image par image, JSS de départ, disque,
 options), rejeu `janus-run --partie` sans fenêtre, empreintes image/son/état aux images clés,
 comparaison aux attendus versionnés avec arrêt à la première image clé en écart (garde-fou en
 images), recherche de la première image en écart contre les binaires de référence (reconstruits
 depuis le commit des attendus), planche avant/après, extraits WAV, rapport HTML, code 1 en cas de
 régression, `--accepter`. Première série : les 8 jeux de référence en parties programmées
 (`programmer.py`, 6000 images ; en jeu pour NiGHTS, Guardian Heroes, VF2, Sega Rally, AITD,
-Virtual Hydlide ; Daytona reste dans la démo, 3D Baseball au menu) et `nights-depart-kss`.
+Virtual Hydlide ; Daytona reste dans la démo, 3D Baseball au menu) et `nights-depart-jss`.
 Vérifié : deux campagnes de suite identiques ; régression provoquée (mémoire de travail modifiée à
-l'image 2500) trouvée à l'image 2500 dans les 8 parties concernées, la partie KSS restée identique.
+l'image 2500) trouvée à l'image 2500 dans les 8 parties concernées, la partie JSS restée identique.
 Mémoire : 0,97 Go par janus-run (JANUS_MEM=2G), 8 parties en parallèle.
 
 Akumajou Dracula X (8 décembre 2026, branche `akumajou`) : écran noir après le logo SEGA. Le jeu
@@ -1352,7 +1352,7 @@ Tout est dans `tests/materiel` (`LISEZMOI.md`, plan dans `COUVERTURE.md`, écart
     code n'existe plus.
   - Correction : le calcul des NBG ligne par ligne sur le GPU (b6fd2a833, `vk_nbg.c`) prend la
     coordonnée du manuel en entiers, partie fractionnaire jetée, sans atlas ni cache ni dépendance au
-    fil : déterministe par construction. Aucun nouvel état émulé (rien à ajouter aux KSS).
+    fil : déterministe par construction. Aucun nouvel état émulé (rien à ajouter aux JSS).
   - Preuve : tranche « plans » du banc (`BANC_TRANCHES=4`, 615 scènes) jouée 5 fois avec le cœur de
     la branche, une prise du verrou par passe : les 615 captures identiques octet pour octet entre les
     5 passes. Le cœur 7cc2e4720 avec `JANUS_VDP2_NBG=cpu` (ancien tracé), 2 passes : 6 scènes de
@@ -1689,7 +1689,7 @@ ne se figeait pas.
   Diviseur (`sh2core.c` `SH2DivuAccess`) : tout accès attend la division en cours (y compris
   l'écriture qui en lance une, DVCR et VCRDIV) et coûte un cycle de plus (bus interne, manuel du
   SH7604 7.11.2 et 10.4.1). La fin de division et celle du multiplieur passent d'une image à l'autre
-  (le diviseur repartait de zéro à chaque image). KSS : sections MSH2/SSH2 en version 4 (`multUntil`).
+  (le diviseur repartait de zéro à chaque image). JSS : sections MSH2/SSH2 en version 4 (`multUntil`).
 - Règle des sources : MiSTer ne fait pas attendre une multiplication qui en suit une autre de près
   (`MULT.sv` remet `MM_DONE` à 1 dès le premier opérande) ; le manuel et Mednafen (`MM_until`) la font
   attendre. Le banc de MiSTer retire cette ligne (`MULT_MISTER=1` la garde) ; attendus alignés sur le
@@ -1968,7 +1968,7 @@ Autour : 46H, 47H, 30H, 70H, 71H et 74H rejettent un filtre ou une partition hor
 débranche l'entrée qu'il avait (une seule entrée par filtre : micrologiciel, Mednafen), ce qui interdit
 les boucles ; les lectures du système de fichiers (70H, 71H, 74H) remettent la sortie « vrai » du filtre f
 sur la partition f et débranchent sa sortie « faux » (micrologiciel, Mednafen). Aucun état nouveau :
-rien à ajouter au KSS.
+rien à ajouter au JSS.
 
 Banc matériel : 15 vérifications (`rom/cd.c`, « CD VRAI FFH »), conformes en NTSC et PAL. Le disque du
 banc a grandi : avec le binaire d'avant comme avec le nouveau, quelques relevés de durée bougent
@@ -2010,7 +2010,7 @@ de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le j
 - Porte des commandes de données du bloc CD (`cs2.c`, `cs2_porte_donnees`) : 61H, 63H et 64H ouvrent un
   transfert ; tant qu'il est ouvert, puis après 06H jusqu'à la fin par la « tâche 12 » (EHST différé),
   ces commandes répondent WAIT et ne sont pas exécutées (RE `data-transfer.md`, console : écart 11 de
-  `ECARTS_A_LA_DOC.md`). 04H ferme la porte. Section KSS CS2 version 4. PROVISOIRE : durée de la tâche 12
+  `ECARTS_A_LA_DOC.md`). 04H ferme la porte. Section JSS CS2 version 4. PROVISOIRE : durée de la tâche 12
   (20 µs + 2 µs par secteur) ; À FAIRE : 02H, 20H et 73H passent aussi par la porte sur la console.
 - Banc MPEG (`tests/mpeg/lancer.sh`) aligné sur les mesures console : 80 conformes sur 80, référence
   réécrite. Démo et mesure : WAIT reconnu au bit 7 du statut (le WAIT porte l'état du lecteur).

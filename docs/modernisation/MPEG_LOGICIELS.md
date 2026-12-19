@@ -44,7 +44,7 @@ Complète `CARTE_MPEG.md` (ce que Janus émule) et `ETUDE_CARTE_MPEG.md`.
 | `iso.py liste/ip/extraire/lire <disque.cue>` | Système de fichiers ISO 9660 et en-tête IP.BIN d'une image redump (pistes mises bout à bout) |
 | `tracer.sh <nom> <disque.cue> [images] [options janus-run]` | Lance le jeu dans Janus (via `janus-verrou`), carte branchée : trace du bloc CD avec pile (`JANUS_CD_LOG=2`), journal de la carte, captures et états toutes les 600 images, dans `~/.cache/janus-mpeg-etude/traces/<nom>` |
 | `resume.py <trace.log> [--depuis 93]` | Table des commandes de la carte (valeurs CR, statuts de réponse) et séquence chronologique condensée |
-| `memoire.py <etat.kss> <dossier>` | Mémoires haute et basse d'un état KSS, dans l'ordre du SH-2, à passer à `sh-elf-objdump -b binary -m sh2 -EB` |
+| `memoire.py <etat.jss> <dossier>` | Mémoires haute et basse d'un état JSS, dans l'ordre du SH-2, à passer à `sh-elf-objdump -b binary -m sh2 -EB` |
 | `appels.py <trace.log> <dossier mémoire> [--cmd 94,93] [--sig N]` | Chaîne d'appels de chaque commande : mots de la pile dont l'instruction 4 octets avant est un appel (JSR, BSR, BSRF) ; `--sig` donne les octets autour de chaque retour, pour reconnaître la même bibliothèque d'un jeu à l'autre |
 | `signatures.py faire/chercher` | Signatures des fonctions CDC_Mp* et MPG_* des objets COFF de SBL 6.01 (version GCC) ; aucun jeu étudié n'est lié à cette version (ils utilisent la version SHC), l'outil sert pour un homebrew ou un jeu tardif |
 

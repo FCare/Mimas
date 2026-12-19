@@ -48,10 +48,10 @@ mkdir -p "$HOME/.cache"
 un_essai() {  # $1 jeu, $2 cœur, $3 préfixe
   local g="$1" c="$2" p="$3"
   JANUS_SH2="$c" "${VERROU[@]}" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
-    --frames $((N + K)) --tap-start 300 --state-save "$p.kss" --state-save-at "$N" \
+    --frames $((N + K)) --tap-start 300 --state-save "$p.jss" --state-save-at "$N" \
     --state-trace "$p.a.trace" --state-trace-from $((N + 1)) > "$p.a.log" 2>&1
   JANUS_SH2="$c" "${VERROU[@]}" "$RUN" --quiet --core "$CORE" --bios "$BIOS" --disc "$R/Sega - Saturn - redump/$g.zip" \
-    --state-load "$p.kss" --frame-base "$N" --frames "$K" --tap-start 300 --state-resave "$p.resave.kss" \
+    --state-load "$p.jss" --frame-base "$N" --frames "$K" --tap-start 300 --state-resave "$p.resave.jss" \
     --state-trace "$p.b.trace" > "$p.b.log" 2>&1
 }
 
@@ -70,11 +70,11 @@ status=0
 for n in $(seq 1 $i); do
   IFS='|' read -r g c < "$OUT/e$n.nom"
   p="$OUT/e$n"
-  if [ ! -s "$p.kss" ] || [ ! -s "$p.b.trace" ]; then
+  if [ ! -s "$p.jss" ] || [ ! -s "$p.b.trace" ]; then
     echo "ÉCHEC      $g [$c] : pas de sauvegarde ou pas de trace (voir $p.a.log, $p.b.log)"; status=1; continue
   fi
-  taille=$(stat -c %s "$p.kss")
-  if cmp -s "$p.kss" "$p.resave.kss"; then ar="aller-retour identique"; else ar="ALLER-RETOUR DIFFÉRENT"; status=1; fi
+  taille=$(stat -c %s "$p.jss")
+  if cmp -s "$p.jss" "$p.resave.jss"; then ar="aller-retour identique"; else ar="ALLER-RETOUR DIFFÉRENT"; status=1; fi
   # première image qui diffère, et les champs en cause
   ecart=$(awk 'NR==FNR { a[$1] = $0; next }
                { if (!($1 in a)) next; if (a[$1] != $0) { n = split(a[$1], x, " "); split($0, y, " "); s = "";

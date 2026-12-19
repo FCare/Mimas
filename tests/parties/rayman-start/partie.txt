@@ -3,7 +3,7 @@
 # (manettes lues 19 lignes avant V-BLANK-IN, comme le SMPC de MiSTer), le menu « CHOOSE A GAME »
 # arrive une vingtaine d'images plus tard qu'avant ; START marche toujours.
 disque /run/media/francois/Archives/Saturn/Saturn no redump/Rayman (Europe) (En,Fr,De) (6S)/Rayman (Europe) (En,Fr,De) (6S).cue
-depart depart.kss
+depart depart.jss
 option janus_mpeg_card=disabled
 option janus_upscale_filter=none
 option janus_video_filter_type=0

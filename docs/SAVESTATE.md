@@ -4,31 +4,31 @@ But : reproduire un bug. Un fichier dit quel programme l'a écrit (commit, arbre
 non), se recharge de façon déterministe (la suite est bit à bit celle de l'exécution qui a
 continué) et reste petit.
 
-Extension des fichiers : `.kss`. L'ancienne extension `.yss` et l'ancien format de Yabause
-ne sont plus ni écrits ni lus par l'émulateur ; `outils/yss2kss.py` en convertit une partie
+Extension des fichiers : `.jss`. L'ancienne extension `.yss` et l'ancien format de Yabause
+ne sont plus ni écrits ni lus par l'émulateur ; `outils/yss2jss.py` en convertit une partie
 (voir plus bas).
 
 ## Usage
 
 ```bash
 # Savoir d'où vient un fichier (commit à extraire, arbre sale, jeu, instant) : sans le cœur
-build/frontend/janus-run --state-info bug.kss
-outils/kss.py info bug.kss
+build/frontend/janus-run --state-info bug.jss
+outils/jss.py info bug.jss
 
 # Sauver après l'image N ; recharger et continuer (images numérotées à partir de N + 1)
-build/frontend/janus-run --core ... --bios ... --disc ... --frames N --state-save bug.kss --state-save-at N
-build/frontend/janus-run --core ... --bios ... --disc ... --state-load bug.kss --frame-base N --frames 600
+build/frontend/janus-run --core ... --bios ... --disc ... --frames N --state-save bug.jss --state-save-at N
+build/frontend/janus-run --core ... --bios ... --disc ... --state-load bug.jss --frame-base N --frames 600
 
 # Diagnostic : sections qui diffèrent entre deux états, octet par octet ; charges utiles brutes
-outils/kss.py diff a.kss b.kss
-outils/kss.py extraire a.kss dossier/
+outils/jss.py diff a.jss b.jss
+outils/jss.py extraire a.jss dossier/
 
 # Test : déterminisme du chargement et aller-retour, recompilateur et interpréteur
 # (au plus PARALLELE=2 essais en même temps, 1,3 Go chacun ; dossier dans ~/.cache, pas /tmp)
 frontend/test/savestate.sh <dossier> [N, défaut 900] [K, défaut 300] [jeu...]
 
-# Ancienne sauvegarde .yss : conversion par-dessus une vraie sauvegarde .kss du même jeu
-outils/yss2kss.py ancien.yss modele.kss sortie.kss
+# Ancienne sauvegarde .yss : conversion par-dessus une vraie sauvegarde .jss du même jeu
+outils/yss2jss.py ancien.yss modele.jss sortie.jss
 ```
 
 Le test échoue sur tout écart, y compris la première image après le chargement : chaque
@@ -38,7 +38,7 @@ Les frontaux libretro passent par `retro_serialize` / `retro_unserialize`. `janu
 --state-trace <fichier>` écrit à chaque image l'empreinte de l'état par section, de l'image
 et du son (symbole `janus_state_fingerprint` du cœur, hors API libretro).
 
-## Format KSS, version 1
+## Format JSS, version 1
 
 Tout est petit-boutiste, champ par champ, largeur fixe. Code : `yabause/src/sys/state`
 (`savestate.c` conteneur, `savestate_io.c` primitives, `savestate_info.c` lecture de
@@ -48,7 +48,7 @@ l'en-tête sans l'émulateur).
 
 | Décalage | Taille | Champ |
 |---|---|---|
-| 0 | 8 | magie `JANUSST` |
+| 0 | 8 | magie `JANUS_ST` (`KRONOSST` et fin `KSSE` avant le renommage : `outils/kss2jss.py` convertit) |
 | 8 | 4 | version du format (incrémentée à toute rupture de l'en-tête ou du conteneur) |
 | 12 | 4 | taille de l'en-tête |
 | 16 | 20 | hash git complet du commit |
@@ -71,7 +71,7 @@ l'en-tête sans l'émulateur).
 | 108 | 4 | taille du fichier |
 | 112 | 4 | empreinte de l'état : CRC32 des couples (étiquette, CRC de section) |
 | 116 | 32 | branche git |
-| 148 | 8 | réservé (« YSS » : fichier converti par `outils/yss2kss.py`) |
+| 148 | 8 | réservé (« YSS » : fichier converti par `outils/yss2jss.py`) |
 | 156 | 4 | CRC32 des 156 octets précédents |
 
 Identité git : `outils/git-info.sh`, lancé par la cible CMake `janus_git_info` **à chaque
@@ -85,7 +85,7 @@ dossiers : deux arbres sales différents donnent deux empreintes.
 En-tête de 20 octets : étiquette (4), version (2), drapeaux (1 ; bit 0 : charge compressée),
 réservé (1), taille stockée (4), taille décompressée (4), CRC32 de la charge décompressée
 (4). Compression zlib (deflate) par section : zlib est déjà dans le dépôt avec libchdr ; ni
-zstd ni LZ4 n'y sont. Fin de fichier : `KSSE` + CRC32 de tout ce qui précède.
+zstd ni LZ4 n'y sont. Fin de fichier : `JSSE` + CRC32 de tout ce qui précède.
 
 | Section | Contenu |
 |---|---|
@@ -156,9 +156,9 @@ est refusé. La version du **format** ne change que si l'en-tête ou le conteneu
 
 ## Convertir une ancienne sauvegarde .yss
 
-`outils/yss2kss.py ancien.yss modele.kss sortie.kss`, hors de l'émulateur. Le `.yss` écrivait
+`outils/yss2jss.py ancien.yss modele.jss sortie.jss`, hors de l'émulateur. Le `.yss` écrivait
 des structures C brutes dont la disposition a changé d'une version à l'autre, et ne dit pas
-de quel jeu il vient : on part d'une vraie sauvegarde `.kss` du même jeu (le modèle, qui
+de quel jeu il vient : on part d'une vraie sauvegarde `.jss` du même jeu (le modèle, qui
 donne l'en-tête et tout ce qui n'est pas converti) et on y recopie ce qui se lit sans
 ambiguïté : RAM haute et basse, VDP2 (registres, VRAM, CRAM, mode de couleur), VDP1
 (registres, VRAM ; tampons d'image remis à zéro), registres des processeurs des deux SH-2.

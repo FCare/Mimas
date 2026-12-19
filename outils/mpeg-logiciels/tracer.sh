@@ -4,7 +4,7 @@
 #
 # Usage : tracer.sh <nom> <disque.cue> [images] [options de janus-run...]
 #   ex. tracer.sh gungriffon-jp ".../Gungriffon (Japan).cue" 2400 --tap start:900:300
-# Sortie : ~/.cache/janus-mpeg-etude/traces/<nom>/ (trace.log, img.N.ppm, etat.N.kss)
+# Sortie : ~/.cache/janus-mpeg-etude/traces/<nom>/ (trace.log, img.N.ppm, etat.N.jss)
 # Binaires : JANUS_BIN (dossier de compilation), build/ du dépôt par défaut.
 # JANUS_SH2=janus pour le recompilateur (plus rapide, PC et PR moins exacts).
 # BIOS : BIOS (multinorm v1.01 par défaut ; le BIOS EU pour une console PAL).

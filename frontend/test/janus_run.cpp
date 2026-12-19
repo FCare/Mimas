@@ -120,7 +120,7 @@ void usage(const char* argv0) {
                "          [--state-trace <fichier> [--state-trace-from N]]   une ligne par image : empreinte de l'état\n"
                "                               par section, de l'image et du son\n"
                "       %s --state-info <fichier>   affiche l'en-tête d'une sauvegarde (commit, arbre sale, jeu...)\n"
-               "          [--state <fichier.kss>] [--state-at N]   charge une sauvegarde d'état à l'image N (120 par défaut)\n"
+               "          [--state <fichier.jss>] [--state-at N]   charge une sauvegarde d'état à l'image N (120 par défaut)\n"
                "          [--state-out <préfixe>] [--state-every N]   écrit une sauvegarde d'état toutes les N images\n"
                "          [--tap <bouton>:<début>:<période>]   appuie 4 images sur a, b, c, x, y, z, l, r, start, select (pièce du ST-V), haut, bas, gauche, droite\n"
                "          [--partie <fichier>]  rejoue une partie enregistrée (frontend/host/partie.h) : appuis, état de\n"
@@ -268,9 +268,9 @@ int main(int argc, char** argv) {
     // Sans cœur : l'en-tête se lit avec n'importe quelle version de janus-run du même format.
     const std::vector<uint8_t> data = read_file(state_info);
     static char text[8192];
-    const int err = KssDescribe(data.data(), data.size(), text, sizeof text);
+    const int err = JssDescribe(data.data(), data.size(), text, sizeof text);
     std::fputs(text, stdout);
-    if (err) std::fprintf(stderr, "erreur : %s\n", KssErrorText(err));
+    if (err) std::fprintf(stderr, "erreur : %s\n", JssErrorText(err));
     return err ? 1 : 0;
   }
   if (core.empty() || bios.empty() || disc.empty()) {
@@ -509,7 +509,7 @@ int main(int argc, char** argv) {
       }
       if (!state_out.empty() && state_every && f > state_at && (f - state_at) % state_every == 0) {
         const std::vector<uint8_t> etat = host.save_state();
-        if (std::FILE* out = std::fopen((state_out + "." + std::to_string(f) + ".kss").c_str(), "wb")) {
+        if (std::FILE* out = std::fopen((state_out + "." + std::to_string(f) + ".jss").c_str(), "wb")) {
           std::fwrite(etat.data(), 1, etat.size(), out);
           std::fclose(out);
         }
