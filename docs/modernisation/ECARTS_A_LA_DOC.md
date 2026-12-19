@@ -38,6 +38,67 @@ implémenté, et où est l'écart à la doc.
   donc tout l'écran transparent en OU comme en ET). Kronos applique la même règle ; aucun jeu
   de la campagne ne l'utilise à notre connaissance.
 
+## Vérifiés sur console, à reproduire dans Kronos
+
+### VDP2 : bitmap RVB 16 bits de NBG0 mal lu avec 6 créneaux NBG0 et 2 créneaux CPU
+
+- **Constaté** : portage Wipeout (`~/workspace/WipeoutSaturn`), Saturn PAL de Francois, 19 décembre
+  2026. L'image de chargement (bitmap 512 x 256, RVB 32768 couleurs, banques A0 et A1) sort en
+  escalier : les points y sont déplacés par groupes de 4, et une diagonale d'un point à 45° devient
+  des paires de tirets de 4 points décalées de 4. Kronos et Mednafen l'affichent proprement.
+- **Ce n'est pas la VRAM** : le programme relit la VRAM après l'écriture et la trouve exacte. Le
+  défaut est dans la lecture du bitmap par le VDP2 pour l'affichage.
+- **Banc** : `WipeoutSaturn/test-iso/wipeout-diag6.iso` (source `src/saturn/diag_ecran.c`, construit
+  par `ECRAN_SEUL=ON DEFS_EXTRA=-DDIAG_CYCP make`). Une image photographique puis des diagonales,
+  pour 7 réglages de CYCA0/CYCA1 (mêmes valeurs pour A0 et A1). Résultats sur la console (photos de
+  Francois) :
+
+  | Réglage | T0-T7 de A0 et A1 | Console |
+  |---|---|---|
+  | 1 | NBG0 ×4, puis F ×4 | propre |
+  | 2 | NBG0 ×8 | propre |
+  | 3 | NBG0 ×6, puis E (CPU) ×2 | **escalier** |
+  | 4 | NBG0 ×4, puis E ×4 | propre |
+  | 5 | NBG0 ×2, puis F ×6 | **escalier** (et colonnes noires sur la photo) |
+  | 6 | comme 1, RAMCTL VRAMD = 1 | propre |
+  | 7 | comme 1, RAMCTL VRAMD = 0 | propre |
+
+  Codes : 4 = lecture des données de caractère/bitmap de NBG0, E = lecture/écriture CPU, F = sans
+  accès. RAMCTL laissé comme libyaul le règle pour les réglages 1 à 5. TVMD : 320 points, PAL,
+  essayé en 224, 240 et 256 lignes, avec et sans changement d'horloge (même défaut partout en
+  réglage 3).
+- **Ce que dit le manuel** (VDP2 corrigé, tableau 3.3) : un bitmap 32768 couleurs non réduit
+  demande 4 accès par cycle. Le réglage 5 (2 accès) est donc hors règle et son défaut est attendu.
+  Le manuel ne dit pas que 6 accès NBG0 suivis de 2 créneaux CPU cassent l'image (le réglage 2,
+  8 accès, est propre). Le paragraphe sur l'accès CPU pendant l'affichage prévient seulement que
+  l'image peut être perturbée selon le moment de l'accès.
+- **À reproduire** : dans le réglage 3, les données affichées sont décalées par groupes de 4 points
+  (une lecture de bitmap = 4 points en 16 bits). Hypothèse à vérifier contre le cœur MiSTer : le
+  VDP2 n'utilise pour le bitmap que 4 créneaux, et un créneau NBG0 surnuméraire placé après le 4e,
+  suivi d'un créneau CPU, décale l'ordre des lectures d'un groupe. Le réglage 5 doit aussi casser
+  l'image. Le portage utilise maintenant le réglage 4.
+
+### Carte MPEG (Video CD Card MK-80310, PAL) : sept écarts relevés avec la démo des effets
+
+- **Constaté** : console PAL de Francois avec la carte MK-80310, disque `tests/mpeg/disques/effets-pal`
+  (programme `tests/mpeg/rom/effets.c`, diagnostic à l'écran), 17 au 19 décembre 2026. Détail, valeurs
+  brutes et photos décrites : `docs/modernisation/MPEG_LOGICIELS.md`, « Relevés sur console PAL » ;
+  historique des disques : `tests/mpeg/disques/LISEZMOI.md`. Kronos affichait la vidéo à chaque
+  étape où la console échouait.
+
+  | # | Point | Doc Sega (ou silence) | Console | Kronos |
+  |---|---|---|---|---|
+  | 1 | Balayage de `94H` | CDC MPEG part : bit 1 = PAL, bit 0 = non entrelacé, sans restriction | la MK-80310 (code SH-1 v2) **rejette un balayage NTSC** ; les cartes NTSC (v1) rejettent le PAL (RE `mpeg-firmware-revisions.md`) | accepte tout ; `KRONOS_MPEG_VERSION=1/2` (outil) applique le contrôle |
+  | 2 | Réglages `40H`-`48H`, `30H` | réponse puis ESEL, sans plus | exécutés plus tard par des tâches ; un `48H` en retard défait les filtres et débranche le lecteur (31H = FFH, 43H/45H relus à 0) ; WAIT = non exécuté | appliqués immédiatement |
+  | 3 | Multiplexage du flux | « taille du tampon STD : données à avoir reçu avant la lecture » ; transfert auto à STD + 16 Ko ; 2296 / 2279 octets par secteur (ST-129) | flux sans taille P-STD (ffmpeg) : vidéo en reprise, VDERR ; **charge vidéo impaire** dans un paquet : flux décalé d'un octet, refusé (transfert par mots de 16 bits) | pl_mpeg décode tout |
+  | 4 | Écran externe et CHCTLA | VDP2 table 2.2 : réglages de NBG1 utilisés pour l'écran externe | NBG1 à 16 couleurs (CHCTLA = 0) : bruit coloré ; 32 768 couleurs (3000H) : image juste | image juste quel que soit CHCTLA |
+  | 5 | DASEL (EXTEN bit 1) | écran externe dans toute la zone standard | bandes de la couleur de fond en haut et en bas en PAL, comme le lecteur de la MK-80310 (EXTEN = 0003H) | ignoré |
+  | 6 | `A5H` et MPEGRGB (sortie hôte) | CDC MPEG part : nombre de mots à lire | la carte annonce en CR3 une **largeur double** (01E0H pour 240 points, compte F000H) et rend deux mots par point ; lire un mot sur deux | largeur et hauteur de la fenêtre, un mot par point, CR3 = 0A00H |
+  | 7 | Indicateurs de 91H | — | VDERR, ADERR, ASERR apparaissent même avec un flux réel qui joue | jamais |
+
+- **À reproduire dans Kronos** : la liste et les fichiers à toucher sont dans `MPEG_LOGICIELS.md`,
+  « À corriger dans Kronos » (fil « Corriger l'émulation de la carte MPEG »).
+
 ## Tranchés par le cœur MiSTer et Mednafen
 
 Règle de Francois (5 décembre 2026) : quand le cœur MiSTer et Mednafen s'accordent contre le
