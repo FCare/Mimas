@@ -4310,8 +4310,14 @@ u8 Cs2GetIP(int autoregion) {
 
 //////////////////////////////////////////////////////////////////////////////
 
+/* KRONOS_REGION=<code de zone SMPC> (1 Japon, 4 Amérique du Nord, 12 Europe...) : impose la zone
+   de la console et le format vidéo qui en découle (PAL à partir de 0AH), quel que soit le disque.
+   Outil d'étude : un Video CD n'a pas de zone et la console serait sinon japonaise (NTSC) ; la carte
+   MPEG PAL MK-80310 et son lecteur ne se chargent que sur une console européenne. */
 u8 Cs2GetRegionID(void)
 {
+   const char *e = getenv("KRONOS_REGION");
+   if (e && atoi(e) > 0) return (u8)atoi(e);
    return Cs2GetIP(1);
 }
 

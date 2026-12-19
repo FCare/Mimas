@@ -28,8 +28,7 @@ Complète `CARTE_MPEG.md` (ce que Kronos émule) et `ETUDE_CARTE_MPEG.md`.
    tous ces jeux ». Prédiction vérifiable sur la console de Francois (MK-80310) avec Lunar MPEG-ban,
    si la console lit les disques japonais.
 3. **Le seul logiciel qui pilote la carte en PAL est le lecteur Video CD de la MK-80310**, dans la
-   ROM de cette carte, qui n'est pas dans les archives (MAME `vcd`, MPR-17896 ; règle : pas de
-   téléchargement de ROM). C'est la seule référence PAL qui manque. Les lecteurs des cartes NTSC
+   ROM de cette carte (récupérée le 19 décembre, relevé au § 5 : balayage 03H, affichage 352 × 288). Les lecteurs des cartes NTSC
    jouent un Video CD PAL en laissant le balayage NTSC : ils ne disent rien de ce qu'attend la
    version 2.
 4. **Kronos, Mednafen et MiSTer** : Kronos accepte tout balayage et ne distingue pas les versions
@@ -203,6 +202,31 @@ Les lecteurs NTSC jouent donc un Video CD PAL sur une carte version 1 sans jamai
 sur une MK-80310 ils seraient rejetés dès leur premier `94H` (sans conséquence pratique : la
 MK-80310 a son propre lecteur PAL).
 
+### 5. Lecteur Video CD de la MK-80310 (PAL), relevé le 19 décembre
+
+ROM récupérée par Francois dans l'historique de retrobios (commit 15568b37, `bios/Sega/Saturn/mpeg_card.bin`,
+rangée sous `Archives/Saturn/mpeg_card_mk-80310.bin`) : SHA-1 `2f5ebd434f6d5b82e93d03e5626007bd5380f652`,
+en-tête « SEGAVIEWER V1.105 1995-07-19 », zone E, « SEGASATURN VIDEO CD PLAYER PAL ». Le
+`mpeg_card.bin` actuel de retrobios est la Movie Card japonaise HSS-0119 (v1.102, SHA-1 `f7171b2a…`),
+rangée sous `Archives/Saturn/mpeg_card.bin`.
+
+Lancée par le BIOS européen v1.01a sur « Crocodile Dundee II (UK) », console européenne
+(`KRONOS_REGION=12`, sinon un Video CD sans zone donne une console japonaise et le BIOS refuse
+l'en-tête de zone E : « Disc requires system application »), carte en version 2
+(`KRONOS_MPEG_VERSION=2`), bouton C à l'image 1500 : la vidéo PAL joue (générique Paramount), aucun
+rejet. Différences avec les lecteurs NTSC, tout le reste étant identique :
+
+| Commande | Lecteurs NTSC | Lecteur MK-80310 |
+|---|---|---|
+| `94H` mise en route | `94FF FFFF 0100` (balayage 01H, NTSC non entrelacé) | `94FF FFFF 0300` (balayage **03H, PAL non entrelacé**) |
+| `A1H` sous-code 3 (taille d'affichage) | `A103 0001 0160 00F0` (352 × 240) | `A103 0001 0160 0120` (352 × 288) |
+| `A1H` sous-code 0 (position de l'image) | `A100 0001 0010 0022` | `A100 0001 0010 0000` |
+| `E2H` (lecteur chargé) | 64 pages (`E200 0004 0000 0040`) | 160 pages (`E200 0004 0000 00A0`) |
+| `9FH` | une fois (RG-VC20 v3) | jamais |
+
+C'est la référence PAL qui manquait : un balayage avec le bit 1 posé (03H, ou 02H entrelacé), une
+fenêtre d'affichage de 288 lignes, et rien d'autre de propre au PAL dans les commandes.
+
 ## PAL et NTSC
 
 | | Carte version 1 (7 cartes NTSC) | MK-80310 (version 2, PAL) |
@@ -277,5 +301,5 @@ et appliquer le contrôle du balayage de `94H` dans les deux cas. Avec la versio
   Chisato Moritaka et Yuukyuu no Kobako (menus à parcourir à la main, F9 pour enregistrer une
   partie) ; Sofdec 1.15 (Nightruth) pilote la carte, Sofdec 1.22 (Hanagumi) la contrôle à son écran
   de démarrage.
-- La ROM de la MK-80310 (lecteur PAL) : seule référence d'un logiciel qui pose un balayage PAL ;
-  Francois a la carte, un vidage par la console (`E2H`, pages de 2048 octets) la donnerait.
+- Vérifier que la ROM de retrobios est celle de la carte de Francois : SHA-1 calculé sur la console
+  à partir des pages lues par `E2H`.
