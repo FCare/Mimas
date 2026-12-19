@@ -42,8 +42,9 @@ else video="testsrc=size=$taille:rate=$cadence:duration=$duree"; fi
 # Flux « à paramètres contraints » (constrained_parameters_flag = 1) comme un vrai Video CD : sans
 # -me_range, ffmpeg met ce drapeau à 0 et le décodeur de la carte (HD814102) signale une erreur de
 # décodage (VDERR) sur console, la vidéo restant en reprise (relevé du 19 décembre). Rapport d'aspect
-# 4/3 (codes 8 en PAL, 12 en NTSC, ceux des vrais Video CD) et images B, comme eux.
-contraint="-aspect 4:3 -me_range 63 -bf 2"
+# 4/3 (codes 8 en PAL, 12 en NTSC, ceux des vrais Video CD) et images B, GOP de 12 images et 0,8 s
+# d'avance du multiplexage (Crocodile Dundee II : PTS de la 1re image 0,81 s), comme eux.
+contraint="-aspect 4:3 -me_range 63 -bf 2 -g 12 -muxpreload 0.8 -muxdelay 0.8"
 if [ -n "${FLUX:-}" ]; then
   # FLUX : flux système MPEG-1 déjà fait, en paquets de 2324 octets (ex. paquets d'un vrai Video CD, pour
   # un disque témoin hors dépôt) ; recopié tel quel
