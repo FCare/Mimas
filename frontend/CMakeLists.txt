@@ -20,6 +20,9 @@ add_executable(janus-run test/janus_run.cpp ${JANUS_STATE}/src/savestate_info.c)
 target_include_directories(janus-run PRIVATE ${JANUS_STATE}/include)
 target_link_libraries(janus-run PRIVATE libretro_host Vulkan::Vulkan)
 target_compile_options(janus-run PRIVATE -Wall -Wextra)
+# kronos-run : ancien nom, gardé pour les scripts des autres projets (lien vers janus-run)
+add_custom_command(TARGET janus-run POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E create_symlink janus-run ${CMAKE_CURRENT_BINARY_DIR}/kronos-run)
 
 if(JANUS_BUILD_APP)
   include(FetchContent)

@@ -6,6 +6,7 @@
 //
 // Le BIOS est donné par chemin : le dossier système passé au cœur est un
 // dossier temporaire qui contient un lien vers lui (rien n'est copié).
+#include <cstring>
 #include <unistd.h>
 
 #include <algorithm>
@@ -306,6 +307,9 @@ int main(int argc, char** argv) {
 
   const fs::path tmp = fs::temp_directory_path() / ("janus-run-" + std::to_string(getpid()));
   fs::create_directories(tmp / "janus");
+  // Les cœurs d'avant le renommage (kronos_libretro.so, encore utilisés par d'autres projets via le
+  // lien kronos-run) cherchent <système>/kronos : même dossier.
+  fs::create_directory_symlink("janus", tmp / "kronos");
   fs::create_symlink(fs::absolute(bios), tmp / "janus" / "saturn_bios.bin");
   // ST-V : le cœur cherche stvbios.zip dans <système>/janus (libretro.c) ; --disc est alors le zip du jeu.
   if (!stv_bios.empty()) fs::create_symlink(fs::absolute(stv_bios), tmp / "janus" / "stvbios.zip");
@@ -509,7 +513,9 @@ int main(int argc, char** argv) {
       }
       if (!state_out.empty() && state_every && f > state_at && (f - state_at) % state_every == 0) {
         const std::vector<uint8_t> etat = host.save_state();
-        if (std::FILE* out = std::fopen((state_out + "." + std::to_string(f) + ".jss").c_str(), "wb")) {
+        // Un cœur d'avant le renommage écrit l'ancien format (KRONOSST) : on garde alors l'extension .kss.
+        const bool ancien = etat.size() >= 8 && std::memcmp(etat.data(), "KRONOSST", 8) == 0;
+        if (std::FILE* out = std::fopen((state_out + "." + std::to_string(f) + (ancien ? ".kss" : ".jss")).c_str(), "wb")) {
           std::fwrite(etat.data(), 1, etat.size(), out);
           std::fclose(out);
         }
