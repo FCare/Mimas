@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construit le disque de test et le fait tourner dans Janus.
+# Construit le disque de test et le fait tourner dans Mimas.
 #
 #   tests/materiel/lancer.sh [--enregistrer] [--pal] [racine des sources]
 #   (--vulkan est accepté et sans effet : le rendu Vulkan est le seul)
@@ -8,7 +8,7 @@
 # --pal : disque en zone E (console PAL) ; référence reference/resultats-<rendu>-pal.tsv.
 #
 # Le banc réussit si les résultats sont ceux de la référence enregistrée
-# (reference/resultats-<rendu>.tsv) : les écarts connus de Janus avec la doc y figurent, on
+# (reference/resultats-<rendu>.tsv) : les écarts connus de Mimas avec la doc y figurent, on
 # vérifie que rien n'a bougé. --enregistrer : après une correction voulue.
 # Le rapport complet (avec les zones du tampon d'image en écart) est dans
 # banc-materiel-build/<copie>/rapport-<rendu>.txt.
@@ -16,11 +16,11 @@
 #
 # Compile d'abord <racine>/build (BANC_SANS_COMPILER=1 pour s'en passer). Sur des sources sans
 # modification, ce sont les binaires canoniques de ces sources qui tournent (tests/parties/binaires.py).
-# Résultat gardé dans ~/.cache/janus-banc/<clé> : mêmes binaires (sha256), mêmes sources du banc,
+# Résultat gardé dans ~/.cache/mimas-banc/<clé> : mêmes binaires (sha256), mêmes sources du banc,
 # même passe (NTSC/PAL, cartouche, manettes) => pas de nouvelle passe. BANC_SANS_CACHE=1 pour rejouer ;
 # jamais de cache avec ORACLE=1.
 # ORACLE=1 : pendant la passe, chaque image composée est aussi rendue par l'oracle et comparée au
-# point près (JANUS_ORACLE, docs/RENDU_ORACLE.md) ; journal dans <sortie>/oracle-<rendu>/oracle.log.
+# point près (MIMAS_ORACLE, docs/RENDU_ORACLE.md) ; journal dans <sortie>/oracle-<rendu>/oracle.log.
 set -uo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
@@ -40,14 +40,14 @@ if [ "${1:-}" = "--tout" ]; then
   [ $c1 -ne 0 ] && exit $c1; exit $c2
 fi
 enregistrer=0; rendu=vulkan; opt="--vulkan"; pal=""; disque=banc.cue
-# CARTOUCHE=<valeur de janus_addon_cartridge> : autre cartouche (rom/cartouche.c s'adapte à son identifiant)
+# CARTOUCHE=<valeur de mimas_addon_cartridge> : autre cartouche (rom/cartouche.c s'adapte à son identifiant)
 # par défaut, la cartouche de sauvegarde de 512 Ko (valeur par défaut du cœur libretro)
-opt="$opt --option janus_addon_cartridge=${CARTOUCHE:-512K_backup_ram}"
+opt="$opt --option mimas_addon_cartridge=${CARTOUCHE:-512K_backup_ram}"
 # MANETTES=<p1>,<p2> (pad, 3d, volant, souris, aucune) (liste jusqu'à 12 ports), MULTITAP=1 (adaptateur 6 joueurs sur le port 1) ou 2 (sur les deux) :
 # autres branchements (rom/manettes.c lit ce qui est branché ; tests/materiel/manettes.sh les joue tous)
 [ -n "${MANETTES:-}" ] && opt="$opt --manettes $MANETTES"   # ports 0 à 11 dans l'ordre
-[ -n "${MULTITAP:-}" ] && opt="$opt --option janus_multitap_port1=enabled"
-[ "${MULTITAP:-}" = 2 ] && opt="$opt --option janus_multitap_port2=enabled"   # MULTITAP=2 : un adaptateur sur chaque port
+[ -n "${MULTITAP:-}" ] && opt="$opt --option mimas_multitap_port1=enabled"
+[ "${MULTITAP:-}" = 2 ] && opt="$opt --option mimas_multitap_port2=enabled"   # MULTITAP=2 : un adaptateur sur chaque port
 while [ "${1:-}" = "--enregistrer" ] || [ "${1:-}" = "--vulkan" ] || [ "${1:-}" = "--pal" ]; do
   [ "$1" = "--enregistrer" ] && enregistrer=1
   [ "$1" = "--pal" ] && { pal="-pal"; disque=banc-pal.cue; }
@@ -58,9 +58,9 @@ racine="$(cd "${1:-$depot}" && pwd)"
 sortie="$depot/banc-materiel-build/$(basename "$racine")"
 BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin}"
 if [ -z "${BANC_SANS_COMPILER:-}" ]; then cmake --build "$racine/build" > /dev/null || { echo "erreur : compilation de $racine/build"; exit 2; }; fi
-run="$racine/build/frontend/janus-run"; so="$racine/build/yabause/src/libretro/janus_libretro.so"
+run="$racine/build/frontend/mimas-run"; so="$racine/build/yabause/src/libretro/mimas_libretro.so"
 canon=$(python3 "$depot/tests/parties/binaires.py" --adopter "$racine")
-[ -n "$canon" ] && { run="$canon/janus-run"; so="$canon/janus_libretro.so"; }
+[ -n "$canon" ] && { run="$canon/mimas-run"; so="$canon/mimas_libretro.so"; }
 
 # Clé du résultat : binaires, sources du disque de test et de son modèle, passe, environnement.
 cache=""
@@ -73,9 +73,9 @@ if [ -z "${ORACLE:-}" ] && [ -z "${BANC_SANS_CACHE:-}" ] && [ -f "$run" ] && [ -
     # la mémoire de sauvegarde persiste d'une passe à l'autre (test BUP PERSISTANCE : la toute
     # première passe d'une copie diffère de la référence) : son contenu fait partie des entrées
     (cd "$sortie/sauvegardes-$rendu" 2>/dev/null && sha256sum ./* 2>/dev/null)
-    env | grep -E '^(JANUS_|V1X_)' | grep -vE '^JANUS_(BIN|MEM|FIL|EMPLACEMENTS|COMPILE|SANS_CACHE)=' | sort
+    env | grep -E '^(MIMAS_|V1X_)' | grep -vE '^MIMAS_(BIN|MEM|FIL|EMPLACEMENTS|COMPILE|SANS_CACHE)=' | sort
   } | sha256sum | cut -c1-16)
-  cache="$HOME/.cache/janus-banc/$cle"
+  cache="$HOME/.cache/mimas-banc/$cle"
 fi
 if [ -n "$cache" ] && [ -f "$cache/$rendu.tsv" ]; then
   echo "Résultat gardé (mêmes binaires, mêmes sources du banc) : $cache"
@@ -97,23 +97,23 @@ if [ -n "${BANC_JETON:-}" ]; then
 else
   "$ici/construire.sh" "$sortie" || exit 2
 fi
-# Un emplacement de campagne (outils/janus-verrou, installé dans ~/.local/bin) pour ce janus-run.
-verrou=(janus-verrou); { [ -n "${BANC_SANS_VERROU:-}" ] || ! command -v janus-verrou >/dev/null; } && verrou=()
+# Un emplacement de campagne (outils/mimas-verrou, installé dans ~/.local/bin) pour ce mimas-run.
+verrou=(mimas-verrou); { [ -n "${BANC_SANS_VERROU:-}" ] || ! command -v mimas-verrou >/dev/null; } && verrou=()
 rm -f "$sortie/$rendu".scene-* "$sortie/$rendu.bin"
 oracle=()
-if [ -n "${ORACLE:-}" ]; then rm -rf "$sortie/oracle-$rendu"; oracle=(env JANUS_ORACLE="$sortie/oracle-$rendu"); fi
+if [ -n "${ORACLE:-}" ]; then rm -rf "$sortie/oracle-$rendu"; oracle=(env MIMAS_ORACLE="$sortie/oracle-$rendu"); fi
 "${verrou[@]}" "${oracle[@]}" "$run" --quiet $opt \
   --core "$so" --bios "$BIOS" \
-  --disc "$sortie/$disque" --frames 60000 --option janus_usecache=enabled --sauvegardes "$sortie/sauvegardes-$rendu" --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
-# pas de bloc de résultats : janus-run s'est arrêté net (plantage de l'émulateur)
-[ -f "$sortie/$rendu.bin" ] || { echo "janus-run n'a pas écrit de résultats (arrêt brutal de l'émulateur ?)"; exit 3; }
-# le rapport compare les scènes en parallèle (BANC_TRAVAUX, 2 par défaut) : dans un emplacement du verrou, comme un janus
+  --disc "$sortie/$disque" --frames 60000 --option mimas_usecache=enabled --sauvegardes "$sortie/sauvegardes-$rendu" --banc "$sortie/$rendu" 2>&1 | grep -v "stvbios\|^[0-9]* images"
+# pas de bloc de résultats : mimas-run s'est arrêté net (plantage de l'émulateur)
+[ -f "$sortie/$rendu.bin" ] || { echo "mimas-run n'a pas écrit de résultats (arrêt brutal de l'émulateur ?)"; exit 3; }
+# le rapport compare les scènes en parallèle (BANC_TRAVAUX, 2 par défaut) : dans un emplacement du verrou, comme un mimas
 "${verrou[@]}" python3 "$ici/outils/rapport.py" "$sortie/$rendu.bin" --releves --scenes "$sortie/$rendu" --modele "$sortie/vdp2ref" --tsv "$sortie/$rendu.tsv" > "$sortie/rapport-$rendu.txt"
 code=$?
 if [ $code -eq 0 ] && [ -n "$cache" ]; then
   mkdir -p "$cache.$$" && cp "$sortie/rapport-$rendu.txt" "$sortie/$rendu.tsv" "$cache.$$/" &&
     cp -r "$sortie/sauvegardes-$rendu" "$cache.$$/sauvegardes" && { mv -T "$cache.$$" "$cache" 2>/dev/null || rm -rf "$cache.$$"; }
-  find "$HOME/.cache/janus-banc" -mindepth 1 -maxdepth 1 -type d -mtime +21 -exec rm -rf {} + 2>/dev/null
+  find "$HOME/.cache/mimas-banc" -mindepth 1 -maxdepth 1 -type d -mtime +21 -exec rm -rf {} + 2>/dev/null
 fi
 fi
 grep -E "ECART|relevé " "$sortie/rapport-$rendu.txt" | grep -v "^[A-Z0-9 ]* : zone"

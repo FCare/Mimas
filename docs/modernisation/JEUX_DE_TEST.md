@@ -2,16 +2,16 @@
 
 Liste établie le 4 décembre 2026 à la demande de Francois : les huit jeux de référence
 (`reference.sh`) changent rarement le VDP2 pendant l'affichage et ne suffisent pas à juger
-le rendu par bandes. Ces 36 jeux viennent de l'historique de Janus : commits de correction
+le rendu par bandes. Ces 36 jeux viennent de l'historique de Mimas : commits de correction
 du rendu VDP2 (`git log` sur `sys/vdp2`, `core/video`, et les anciens `vidogl.c`, `ygl*`)
-et issues de FCare/Janus (recherches « par ligne », « line scroll », « color ram », « VRAM »,
+et issues de FCare/Mimas (recherches « par ligne », « line scroll », « color ram », « VRAM »,
 « registres », « moitié de l'écran », « dégradé »…). Tous sont dans
 `/run/media/francois/Archives/Saturn/Sega - Saturn - redump` (lecture seule).
 
 - Liste lue par le script : `frontend/test/jeux-vdp2.txt` (un nom de fichier sans `.zip` par ligne).
 - Lancer : `frontend/test/jeux.sh frontend/test/jeux-vdp2.txt <dossier> [images]`
   (six jeux à la fois, captures toutes les 2000 images, empreintes, planche).
-- Mesure des changements en cours d'image : `JANUS_COUNT_BANDS=1` (retirée du code le
+- Mesure des changements en cours d'image : `MIMAS_COUNT_BANDS=1` (retirée du code le
   4 décembre ; les chiffres ci-dessous restent la référence, voir RENDU_PAR_BANDES.md).
 
 **Limite** : avec `--tap-start 300` seul, la plupart des jeux ne dépassent pas le démarrage,
@@ -69,7 +69,7 @@ l'historique de ce dépôt.
 
 ## Comment s'en servir
 
-- **Rendu par bandes** (RENDU_PAR_BANDES.md) : comparer `JANUS_VDP2_BANDES=0` (préparation en
+- **Rendu par bandes** (RENDU_PAR_BANDES.md) : comparer `MIMAS_VDP2_BANDES=0` (préparation en
   fin d'image, comportement d'avant) et `=1`. Les jeux du haut du tableau sont ceux où les
   images doivent changer ; ceux du bas doivent rester identiques.
 - **Non-régression** : les empreintes ne sont pas encore figées pour cette liste (le rendu par

@@ -28,7 +28,7 @@ for nom in sys.argv[1:]:
         for y in range(224): src.setdefault(ligne(m,y),(oy+y)&0x7FF)
     lig=[src.get(ligne(c,y)) for y in range(12)]
     att=[((sy+zy*(y-(y%(((reg(0x22)>>12)&15)+1) if reg(0x22)&1 else 0)))>>8)&0x7FF for y in range(12)]
-    print(nom,'\n  lignes sources Janus',lig,'\n  lignes sources modèle',att)
+    print(nom,'\n  lignes sources Mimas',lig,'\n  lignes sources modèle',att)
     e3=bytearray(e); setreg(e3,0x78,1); setreg(e3,0x7A,0); setreg(e3,0x72,0); setreg(e3,0x22,reg(0x22)&0xF0FF)
     srcx={}
     for ox in range(0,2048,320):
@@ -36,4 +36,4 @@ for nom in sys.argv[1:]:
         for x in range(320): srcx.setdefault(colonne(m,x),(ox+x)&0x7FF)
     col=[srcx.get(colonne(c,x)) for x in range(12)]
     attx=[((sx+zx*x)>>8)&0x7FF for x in range(12)]
-    print('  colonnes sources Janus',col,'\n  colonnes sources modèle',attx)
+    print('  colonnes sources Mimas',col,'\n  colonnes sources modèle',attx)

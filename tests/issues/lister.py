@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Relève les issues ouvertes de FCare/Janus (lecture seule, gh) et les compare à catalogue.tsv.
+"""Relève les issues ouvertes de FCare/Mimas (lecture seule, gh) et les compare à catalogue.tsv.
 
   tests/issues/lister.py
 
-Écrit ~/.cache/janus-issues/issues.json et affiche les issues ouvertes absentes du catalogue (à classer
+Écrit ~/.cache/mimas-issues/issues.json et affiche les issues ouvertes absentes du catalogue (à classer
 à la main) et celles du catalogue qui ne sont plus ouvertes. Ne commente, ne ferme et ne modifie rien.
 """
 import json
@@ -11,12 +11,12 @@ import subprocess
 from pathlib import Path
 
 ICI = Path(__file__).resolve().parent
-CACHE = Path.home() / ".cache/janus-issues"
+CACHE = Path.home() / ".cache/mimas-issues"
 
 
 def main():
     CACHE.mkdir(parents=True, exist_ok=True)
-    brut = subprocess.run(["gh", "issue", "list", "-R", "FCare/Janus", "--state", "open", "--limit", "2000",
+    brut = subprocess.run(["gh", "issue", "list", "-R", "FCare/Mimas", "--state", "open", "--limit", "2000",
                            "--json", "number,title,body,labels,createdAt,comments"],
                           check=True, capture_output=True, text=True).stdout
     (CACHE / "issues.json").write_text(brut)

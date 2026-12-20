@@ -7,7 +7,7 @@ Le dossier des outils contient `scene` (oracle, construit par lancer.sh), `vdp2r
 manuel) et, si possible, `vdp2sim` (VDP2 du cœur MiSTer simulé, référence prioritaire). Pour chaque
 état : oracle contre vdp2sim (s'il existe), oracle contre vdp2ref (s'il accepte l'état ; il refuse
 ce qu'il ne modélise pas). Les images des modèles sont mises en cache comme dans
-tests/materiel/outils/rapport.py (~/.cache/janus-banc-attendus), pour ne pas relancer la simulation.
+tests/materiel/outils/rapport.py (~/.cache/mimas-banc-attendus), pour ne pas relancer la simulation.
 Sortie : une ligne par état en écart, puis le décompte. Code de retour 0 si aucun écart contre la
 référence prioritaire disponible.
 """

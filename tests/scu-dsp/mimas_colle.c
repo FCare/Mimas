@@ -1,4 +1,4 @@
-/* Exécute un essai sur le DSP de la SCU de Janus.
+/* Exécute un essai sur le DSP de la SCU de Mimas.
 
    scu.c est compilé tel quel ; on fournit ici ce qu'il attend du reste de l'émulateur. Les
    accès du DMA du DSP sont journalisés. Le programme est lancé par les ports, comme le
@@ -16,7 +16,7 @@
 SH2_struct *MSH2 = NULL, *SSH2 = NULL;
 yabsys_struct yabsys;
 extern scudspregs_struct *ScuDsp;
-#ifndef JANUS_DSP_NOUVEAU
+#ifndef MIMAS_DSP_NOUVEAU
 void step_dsp_dma(scudspregs_struct *sc);
 #endif
 static SH2_struct faux_sh2;
@@ -54,9 +54,9 @@ static void port(const EvPort *ev, ResI *r) {
   }
 }
 
-void janus_executer(const Essai *e, ResI *r) {
+void mimas_executer(const Essai *e, ResI *r) {
   static int pret;
-  const int max_instr = e->maxc * 4;   /* large : le DMA de Janus n'a pas la durée de celui du banc */
+  const int max_instr = e->maxc * 4;   /* large : le DMA de Mimas n'a pas la durée de celui du banc */
   int n = 0, i, nev, suiv = 0;
   EvPort ev[4];
   if (!pret) { ScuInit(); MSH2 = SSH2 = &faux_sh2; pret = 1; }
@@ -66,7 +66,7 @@ void janus_executer(const Essai *e, ResI *r) {
   irq_dsp = 0;
   memcpy(ScuDsp->ProgramRam, e->depart.prog, sizeof ScuDsp->ProgramRam);
   memcpy(ScuDsp->MD, e->depart.md, sizeof ScuDsp->MD);
-#ifdef JANUS_DSP_NOUVEAU
+#ifdef MIMAS_DSP_NOUVEAU
   ScuDsp->AC.all = (s64)e->depart.r.ac; ScuDsp->P.all = (s64)e->depart.r.p;
   ScuDsp->fS = e->depart.r.s; ScuDsp->fZ = e->depart.r.z; ScuDsp->fC = e->depart.r.c; ScuDsp->fV = e->depart.r.v;
   ScuDsp->RA0B = (e->ra0 << 2) & 0x07FFFFFF; ScuDsp->WA0B = (e->wa0 << 2) & 0x07FFFFFF;
@@ -85,7 +85,7 @@ void janus_executer(const Essai *e, ResI *r) {
   r->instr = -1;
   nev = evenements_port(e, ev);
   for (;;) {
-#ifdef JANUS_DSP_NOUVEAU
+#ifdef MIMAS_DSP_NOUVEAU
     /* Le premier cycle lit la première instruction (comme le matériel) : il ne compte pas. */
     const int faites = n - 1;
 #else
@@ -93,7 +93,7 @@ void janus_executer(const Essai *e, ResI *r) {
 #endif
     int en_marche;
     while (suiv < nev && faites >= instr_avant(ev[suiv].cycle)) port(&ev[suiv++], r);
-#ifdef JANUS_DSP_NOUVEAU
+#ifdef MIMAS_DSP_NOUVEAU
     en_marche = ScuDsp->fEX || ScuDsp->fES;
 #else
     en_marche = ScuDsp->ProgControlPort.part.EX;
@@ -104,7 +104,7 @@ void janus_executer(const Essai *e, ResI *r) {
     n++;
   }
   /* Le temps passe : un DMA encore en attente se termine. */
-#ifdef JANUS_DSP_NOUVEAU
+#ifdef MIMAS_DSP_NOUVEAU
   for (i = 0; i < 4096 && ScuDsp->fT0; i++) ScuExec(2);
   ScuDspSyncPublic();
   ScuDsp->PC--;      /* adresse de reprise : une instruction avant le pointeur de lecture */
@@ -121,7 +121,7 @@ void janus_executer(const Essai *e, ResI *r) {
   r->ra0 = ScuDsp->RA0; r->wa0 = ScuDsp->WA0;
   memcpy(r->md, ScuDsp->MD, sizeof r->md);
   memcpy(r->prog, ScuDsp->ProgramRam, sizeof r->prog);
-#ifdef JANUS_DSP_NOUVEAU
+#ifdef MIMAS_DSP_NOUVEAU
   ScuDsp->PC++;
   r->statut = ScuReadLong(&faux_sh2, NULL, 0x80);
   r->statut = (r->statut & ~0xFFu) | ((r->statut - 1) & 0xFF);
@@ -134,7 +134,7 @@ void janus_executer(const Essai *e, ResI *r) {
 /* Mesure de vitesse : une boucle de calcul typique (lecture de deux banques, multiplication,
    accumulation sur 48 bits, écriture en RAM, BTM), exécutée par tranches comme dans
    l'émulateur. Rend le nombre d'instructions demandées. */
-long janus_vitesse(long instructions) {
+long mimas_vitesse(long instructions) {
   static const u32 prog[] = {
     0x00000000u, 0xA80000FFu, 0x00001B03u, 0x1B4D4000u, 0x10003209u, 0xE0000000u, 0x28040000u, 0xD0000001u, 0x00000000u };
   static int pret;
@@ -156,7 +156,7 @@ long janus_vitesse(long instructions) {
   return faites;
 }
 
-unsigned long long janus_vitesse_empreinte(void) {
+unsigned long long mimas_vitesse_empreinte(void) {
   unsigned long long h = (unsigned long long)ScuDsp->AC.all * 31 + (unsigned long long)ScuDsp->P.all;
   int i;
   for (i = 0; i < 64; i++) h = h * 1099511628211ull + ScuDsp->MD[2][i];

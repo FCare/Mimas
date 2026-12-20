@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """État de scène KBE1 (banc matériel : vdp2sim, vdp2ref, tests/oracle/scene) tiré d'une sauvegarde
-d'état JSS : registres du VDP2, VRAM, CRAM ; le tampon du VDP1 est laissé vide (pas de sprites).
+d'état MSS : registres du VDP2, VRAM, CRAM ; le tampon du VDP1 est laissé vide (pas de sprites).
 
-    outils/jss2kbe.py <sauvegarde.jss> <état.kbe>
+    outils/mss2kbe.py <sauvegarde.mss> <état.kbe>
 
 Sert à confronter le VDP2 de MiSTer simulé à l'oracle et au rendu Vulkan sur une image de jeu
 (registres de l'instant de la sauvegarde : convient à une image sans changement en cours d'image).
@@ -11,7 +11,7 @@ import struct
 import sys
 
 sys.path.insert(0, __import__("os").path.dirname(__file__))
-import jss  # noqa: E402
+import mss  # noqa: E402
 
 # Ordre de Vdp2RegsStateSync (vdp2.c) : (adresse, taille en mots)
 ORDRE = [(0x00, 1), (0x02, 1), (0x04, 1), (0x06, 1), (0x08, 1), (0x0A, 1), (0x0E, 1)]
@@ -30,7 +30,7 @@ O_REGS, O_CRAM, O_TAMPON, O_VRAM, TAILLE = 4, 0x200, 0x2000, 0x42000, 0xC2000
 
 
 def main():
-    sections = {s[0].strip(): s[4] for s in jss.lire(sys.argv[1])[1]}
+    sections = {s[0].strip(): s[4] for s in mss.lire(sys.argv[1])[1]}
     v = sections["VDP2"]
     e = bytearray(TAILLE)
     e[0:4] = b"KBE1"
@@ -44,9 +44,9 @@ def main():
             val = struct.unpack_from("<I", v, p)[0]
             p += 4
             e[O_REGS + adr:O_REGS + adr + 4] = struct.pack(">I", val)
-    e[O_VRAM:O_VRAM + 0x80000] = v[p:p + 0x80000]   # VRAM de Janus : octets dans l'ordre de la Saturn
+    e[O_VRAM:O_VRAM + 0x80000] = v[p:p + 0x80000]   # VRAM de Mimas : octets dans l'ordre de la Saturn
     p += 0x100000
-    cram = v[p:p + 0x1000]   # disposition de Janus (mots de 16 bits natifs)
+    cram = v[p:p + 0x1000]   # disposition de Mimas (mots de 16 bits natifs)
     for i in range(0x800):
         w = cram[i * 2] | (cram[i * 2 + 1] << 8)
         e[O_CRAM + i * 2] = w >> 8

@@ -1,9 +1,9 @@
 #!/bin/bash
-# Construit et lance le banc du DSP du SCSP : Janus contre le DSP du cœur MiSTer (SCSP.sv
+# Construit et lance le banc du DSP du SCSP : Mimas contre le DSP du cœur MiSTer (SCSP.sv
 # simulé par Verilator, mister/dspsim), Mednafen en second avis.
 #   tests/scsp-dsp/lancer.sh [--enregistrer] [--essais N] [racine des sources]
 # Réussit s'il n'y a aucun écart avec MiSTer et si l'empreinte est celle de
-# reference/empreinte.txt. Sans Docker ni copie du cœur MiSTer : Janus contre Mednafen
+# reference/empreinte.txt. Sans Docker ni copie du cœur MiSTer : Mimas contre Mednafen
 # seulement (les deux divergent depuis décembre 2026 : MiSTer l'emporte, voir LISEZMOI.md).
 set -uo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
@@ -25,14 +25,14 @@ if "$ici/mister/construire.sh" "$depot/banc-scsp-dsp-build/mister" >/dev/null; t
   "$depot/banc-scsp-dsp-build/mister/dspsim" "$sortie/cas.bin" "$sortie/mister.bin" || exit 2
   mister=(--mister "$sortie/mister.bin")
 else
-  echo "MiSTer non simulé (Docker ou copie du cœur absents) : Janus contre Mednafen seulement."
+  echo "MiSTer non simulé (Docker ou copie du cœur absents) : Mimas contre Mednafen seulement."
 fi
 "$sortie/banc" --essais "$essais" "${mister[@]}" > "$sortie/rapport.txt"; code=$?
 grep -A6 "^DSP du SCSP" "$sortie/rapport.txt"
 empreinte="$(tail -n 1 "$sortie/rapport.txt")"
 if [ ${#mister[@]} -gt 0 ]; then
   # MiSTer fait foi : les écarts avec Mednafen ne font pas échouer le banc
-  read -r ecarts <<< "$(grep 'Janus contre MiSTer' "$sortie/rapport.txt" | sed 's/.*: \([0-9]*\) en ecart.*/\1/')"
+  read -r ecarts <<< "$(grep 'Mimas contre MiSTer' "$sortie/rapport.txt" | sed 's/.*: \([0-9]*\) en ecart.*/\1/')"
   code=0; [ "$ecarts" != "0" ] && code=1
 fi
 if [ $enregistrer -eq 1 ]; then

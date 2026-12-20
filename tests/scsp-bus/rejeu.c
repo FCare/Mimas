@@ -1,4 +1,4 @@
-/* Rejeu d'une trace de bussim (SCSP.sv et FX68K du cœur MiSTer simulés) par l'arbitre de Janus
+/* Rejeu d'une trace de bussim (SCSP.sv et FX68K du cœur MiSTer simulés) par l'arbitre de Mimas
    (yabause/src/sys/scsp/src/scspbus.c, sans le rafraîchissement du manuel, que MiSTer ne fait
    pas) : pour chaque cycle de bus du 68000, la date de DTACK ; pour chaque cycle de la mémoire,
    son propriétaire. L'occupation par le générateur et le DSP est prise dans la trace.
@@ -84,7 +84,7 @@ int main(int argc, char **argv) {
   fclose(f);
   (void)reset;
   /* deux passes : avec la trace des cycles de la mémoire (pas à pas), puis sans (avec les sauts
-     de l'arbitre, comme dans Janus) ; DTACK et fins de la SCU comparés aux deux */
+     de l'arbitre, comme dans Mimas) ; DTACK et fins de la SCU comparés aux deux */
   unsigned long ok = 0, ko = 0, ignore = 0, ok2 = 0, ko2 = 0;
   for (int passe = 0; passe < 2; passe++) {
   unsigned long *pok = passe ? &ok2 : &ok, *pko = passe ? &ko2 : &ko;

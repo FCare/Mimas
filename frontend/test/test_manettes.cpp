@@ -10,7 +10,7 @@
 
 #include "app/input.h"
 
-using namespace janus;
+using namespace mimas;
 
 namespace {
 

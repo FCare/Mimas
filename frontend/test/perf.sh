@@ -1,13 +1,13 @@
 #!/bin/bash
 # Mesure de performance, machine calme : compare plusieurs jeux de binaires sur quelques jeux.
 #   frontend/test/perf.sh <sortie> <nom>=<dossier binaires>... 
-# Chaque dossier contient janus-run et janus_libretro.so (ceux que reference.sh et jeux.sh
+# Chaque dossier contient mimas-run et mimas_libretro.so (ceux que reference.sh et jeux.sh
 # figent dans <sortie>/bin conviennent). Pour chaque passe et chaque jeu, le script prend les
-# 8 emplacements de janus-verrou (aucun autre janus ne tourne pendant la mesure), fait
+# 8 emplacements de mimas-verrou (aucun autre mimas ne tourne pendant la mesure), fait
 # tourner les versions l'une après l'autre (ordre inversé une passe sur deux), puis rend les
 # emplacements : le verrou n'est tenu que le temps d'un jeu.
 # Un journal par jeu, version et passe : temps réel et processeur (/usr/bin/time), compte rendu
-# JANUS_TIMING (boucle principale, fil VDP2, rendu, temps GPU par tampon de commandes), charge
+# MIMAS_TIMING (boucle principale, fil VDP2, rendu, temps GPU par tampon de commandes), charge
 # de la machine au départ. Synthèse : frontend/test/perf_analyse.py <sortie> <noms>.
 # Variables : PERF_PASSES (3), PERF_IMAGES (3000), PERF_JEUX (noms redump séparés par « | »).
 set -u
@@ -16,16 +16,16 @@ OUT="${1:?sortie}"; shift
 PASSES=${PERF_PASSES:-3}
 IMAGES=${PERF_IMAGES:-3000}
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
-export JANUS_RTC="${JANUS_RTC:-915148800}" JANUS_TIMING="${JANUS_TIMING:-1}"
+export MIMAS_RTC="${MIMAS_RTC:-915148800}" MIMAS_TIMING="${MIMAS_TIMING:-1}"
 IFS='|' read -r -a JEUX <<< "${PERF_JEUX:-Virtua Fighter 2 (USA)|Sega Rally Championship (USA)|NiGHTS into Dreams. (USA, Brazil)|Grandia (Japan) (Disc 1) (1M)|Guardian Heroes (USA)}"
 mkdir -p "$OUT"
 D=$HOME/.cache
-N=${JANUS_EMPLACEMENTS:-8}
+N=${MIMAS_EMPLACEMENTS:-8}
 for p in $(seq 1 "$PASSES"); do
   for j in "${JEUX[@]}"; do
     (
       for i in $(seq 0 $((N - 1))); do
-        f=$D/janus-campagne.lock; [ "$i" -gt 0 ] && f=$D/janus-campagne.$i.lock
+        f=$D/mimas-campagne.lock; [ "$i" -gt 0 ] && f=$D/mimas-campagne.$i.lock
         eval "exec $((20 + i))>>\"$f\""; flock $((20 + i))
       done
       vs=("$@"); [ $((p % 2)) -eq 0 ] && mapfile -t vs < <(printf '%s\n' "$@" | tac)
@@ -33,7 +33,7 @@ for p in $(seq 1 "$PASSES"); do
         v=${vb%%=*}; b=${vb#*=}
         f="$OUT/$(echo "$j" | cut -c1-12 | tr ' ' '_').$v.$p.log"
         echo "CHARGE $(cut -d' ' -f1 /proc/loadavg)" > "$f"
-        /usr/bin/time -f "TEMPS %e %U %S" "$b/janus-run" --core "$b/janus_libretro.so" \
+        /usr/bin/time -f "TEMPS %e %U %S" "$b/mimas-run" --core "$b/mimas_libretro.so" \
           --bios "$R/Sega Saturn BIOS v1.01 (multinorm).bin" --disc "$R/Sega - Saturn - redump/$j.zip" \
           --frames "$IMAGES" --tap-start 300 >> "$f" 2>&1
       done

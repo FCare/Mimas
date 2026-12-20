@@ -360,7 +360,7 @@ void FASTCALL Cs2WriteWord(SH2_struct *context, UNUSED u8* memory, u32 addr, u16
     case 0x00:
     case 0x02:
       // Put Sector Data par le registre de données en 16 bits (Mednafen accepte les deux largeurs ;
-      // Janus n'acceptait que 32 bits, en 18000H)
+      // Mimas n'acceptait que 32 bits, en 18000H)
       if (Cs2Area->datatranstype == CDB_DATATRANSTYPE_PUTSECTOR && Cs2Area->datanumsecttrans < Cs2Area->datasectstotrans)
       {
         block_struct *b = Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans];
@@ -460,7 +460,7 @@ u32 FASTCALL Cs2ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr) {
     case 0x00:
                   // Table des matières et informations de fichier lues en 32 bits : la même file que
                   // la lecture en 16 bits, deux mots de suite (Mednafen sert une seule file pour les
-                  // deux largeurs ; Janus rendait 0).
+                  // deux largeurs ; Mimas rendait 0).
                   if (Cs2Area->infotranstype >= 0 && Cs2Area->infotranstype <= 2)
                   {
                      u32 haut = Cs2ReadWord(context, memory, 0x00);
@@ -601,12 +601,12 @@ int Cs2Init(int coreid, const char *cdpath, const char *mpegpath) {
    Cs2Area->cdi=NULL;
 
    // Carte MPEG : branchée par l'option du cœur (yabsys.mpeg_carte : 1 carte NTSC, version 1 ;
-   // 2 MK-80310 PAL, version 2) ou JANUS_MPEG_CARTE=1 (ou 2) ; JANUS_MPEG_VERSION=1 ou 2 choisit la
-   // version d'une carte branchée. ROM facultative (lecteur Video CD), par mpegpath ou JANUS_MPEG_ROM.
+   // 2 MK-80310 PAL, version 2) ou MIMAS_MPEG_CARTE=1 (ou 2) ; MIMAS_MPEG_VERSION=1 ou 2 choisit la
+   // version d'une carte branchée. ROM facultative (lecteur Video CD), par mpegpath ou MIMAS_MPEG_ROM.
    {
-      const char *e = getenv("JANUS_MPEG_CARTE");
-      const char *r = getenv("JANUS_MPEG_ROM");
-      const char *v = getenv("JANUS_MPEG_VERSION");
+      const char *e = getenv("MIMAS_MPEG_CARTE");
+      const char *r = getenv("MIMAS_MPEG_ROM");
+      const char *v = getenv("MIMAS_MPEG_VERSION");
       int version = yabsys.mpeg_carte;
       if (!version && e && *e && *e != '0') version = atoi(e) == 2 ? 2 : 1;
       if (version && v && (atoi(v) == 1 || atoi(v) == 2)) version = atoi(v);
@@ -1133,7 +1133,7 @@ static void Cs2Exec_unit(u32 timing) {
 #define CS2_TACHE5_US 20
 typedef struct { u8 cmd; u16 cr[4]; s32 reste; } cs2_reglage_t;
 static cs2_reglage_t cs2_tache4, cs2_tache5;
-static int cdlog;   /* défini plus bas (JANUS_CD_LOG) */
+static int cdlog;   /* défini plus bas (MIMAS_CD_LOG) */
 
 static void cs2_reglage_execute(cs2_reglage_t *t) {
   const u16 sauve[4] = { Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4 };
@@ -1296,8 +1296,8 @@ void Cs2SetCommandTiming(u8 cmd) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-/* JANUS_CD_LOG=1 : chaque commande du bloc CD (image, ligne, CR1 à CR4, HIRQ), sur la sortie
-   d'erreur, avec PC et PR du SH-2 maître (exacts avec JANUS_SH2=interp). Outil d'étude (Mass
+/* MIMAS_CD_LOG=1 : chaque commande du bloc CD (image, ligne, CR1 à CR4, HIRQ), sur la sortie
+   d'erreur, avec PC et PR du SH-2 maître (exacts avec MIMAS_SH2=interp). Outil d'étude (Mass
    Destruction, docs/modernisation/CACHE_SH2.md ; logiciels MPEG, docs/modernisation/MPEG_LOGICIELS.md). */
 static int cdlog = -1;
 static void Cs2ExecuteCorps(void);
@@ -1307,9 +1307,9 @@ static void dbg_avant_commande(void) {
   sh2regs_struct m, s;
   if (dbg_pc < 0) {
     const char *e;
-    dbg_pc = getenv("JANUS_CD_PC") != NULL;
-    dbg_file = getenv("JANUS_DUMP_FILE");
-    e = getenv("JANUS_DUMP_FRAME");
+    dbg_pc = getenv("MIMAS_CD_PC") != NULL;
+    dbg_file = getenv("MIMAS_DUMP_FILE");
+    e = getenv("MIMAS_DUMP_FRAME");
     dbg_frame = e ? atoi(e) : -1;
   }
   if (dbg_pc) {
@@ -1341,11 +1341,11 @@ void Cs2Execute(void) {
 }
 static void Cs2ExecuteCorps(void) {
   u16 instruction = Cs2Area->reg.CR1 >> 8;
-  if (cdlog < 0) { const char *e = getenv("JANUS_CD_LOG"); cdlog = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
+  if (cdlog < 0) { const char *e = getenv("MIMAS_CD_LOG"); cdlog = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
   if (cdlog) fprintf(stderr, "[cd] image %u ligne %d cmd %02x CR %04x %04x %04x %04x HIRQ %04x PC %08x PR %08x\n", yabsys.frame_count, yabsys.LineCount,
                      instruction, Cs2Area->reg.CR1, Cs2Area->reg.CR2, Cs2Area->reg.CR3, Cs2Area->reg.CR4, Cs2Area->reg.HIRQ,
                      MSH2 ? MSH2->regs.PC : 0, MSH2 ? MSH2->regs.PR : 0);
-  /* JANUS_CD_LOG=2 : en plus, les mots de la pile du maître qui ressemblent à des adresses de
+  /* MIMAS_CD_LOG=2 : en plus, les mots de la pile du maître qui ressemblent à des adresses de
      code (mémoire haute, basse, BIOS) : pile d'appels approchée, pour remonter à l'appelant. */
   if (cdlog > 1 && MSH2) {
     u32 sp = MSH2->regs.R[15], k;
@@ -1672,14 +1672,14 @@ void Cs2GetHardwareInfo(void) {
 
   Cs2Area->reg.CR1 = Cs2Area->status << 8;
   // Indicateur matériel (bit 1 : carte MPEG) et version du bloc CD : 02H (Mednafen, cdb.cpp,
-  // COMMAND_GET_HWINFO ; Janus rendait 01H)
+  // COMMAND_GET_HWINFO ; Mimas rendait 01H)
   Cs2Area->reg.CR2 = (MpegCartePresente() ? 0x0200 : 0) | 0x0002;
   // Version MPEG : octet +0 du code de la carte chargé par E0H, 0 avant (RE host-commands.md, 01)
   Cs2Area->reg.CR3 = MpegCarteVersion();
 
   // drive info/revision
   // 0600H : valeur de Mednafen (cdb.cpp, COMMAND_GET_HWINFO). Le manuel (ST-038, CDC_GetHwInfo)
-  // ne détaille pas ce mot ; Janus rendait 0400H. PROVISOIRE : pas de lecture possible dans le
+  // ne détaille pas ce mot ; Mimas rendait 0400H. PROVISOIRE : pas de lecture possible dans le
   // cœur MiSTer, dont le bloc CD exécute le programme d'origine.
   Cs2Area->reg.CR4 = 0x0600;
   Cs2SetIRQ(CDB_HIRQ_CMOK);
@@ -2769,7 +2769,7 @@ void Cs2SetSectorLength(void) {
 //////////////////////////////////////////////////////////////////////////////
 
 /* Longueur de secteur appliquée au transfert (Mednafen, cdb.cpp : les secteurs sont gardés bruts et
-   convertis selon GetSecLen à la lecture) : Janus les convertit au remplissage ; un secteur rangé dans une
+   convertis selon GetSecLen à la lecture) : Mimas les convertit au remplissage ; un secteur rangé dans une
    autre longueur que celle demandée maintenant est relu sur le disque par son FAD et reconverti (banc
    matériel, CD SECTEUR 2352). Les secteurs écrits par Put Sector Data (FAD < 150) restent tels quels. */
 static void Cs2ApplyGetSectLen(partition_struct *p, u32 offs, u32 num) {
@@ -2795,7 +2795,7 @@ static void Cs2ApplyGetSectLen(partition_struct *p, u32 offs, u32 num) {
 /* Get/Delete/Get Then Delete Sector Data (61H-63H) : plage demandée résolue comme Mednafen (cdb.cpp :
    FFFFH pour le dernier secteur ou pour « jusqu'au dernier », les deux indépendamment) ; nombre nul,
    partition vide ou plage qui dépasse : réponse WAIT, seulement CMOK (manuel ST-038 4.1 : « WAIT :
-   Command was received, but has not currently been executed »). Janus rendait REJECT, ou acceptait
+   Command was received, but has not currently been executed »). Mimas rendait REJECT, ou acceptait
    un nombre nul : Independence Day demande 63H avec le nombre rendu par 51H (0), relance tant que la
    réponse est WAIT, et lisait sinon un transfert vide puis sautait à l'adresse 0. */
 static int Cs2PlageSecteurs(u32 bufno, u32 *offs, u32 *num) {
@@ -4396,7 +4396,7 @@ u8 Cs2GetIP(int autoregion) {
       // Make sure we're dealing with a saturn game
       if (memcmp(buf, "SEGA SEGASATURN", 15) == 0)
       {
-         cdip->ipcrc = JssCrc32(0, buf, 2048);
+         cdip->ipcrc = MssCrc32(0, buf, 2048);
          memcpy(cdip->system, buf, 16);
          cdip->system[16]='\0';
          memcpy(cdip->company, buf+0x10, 16);
@@ -4510,13 +4510,13 @@ u8 Cs2GetIP(int autoregion) {
 
 //////////////////////////////////////////////////////////////////////////////
 
-/* JANUS_REGION=<code de zone SMPC> (1 Japon, 4 Amérique du Nord, 12 Europe...) : impose la zone
+/* MIMAS_REGION=<code de zone SMPC> (1 Japon, 4 Amérique du Nord, 12 Europe...) : impose la zone
    de la console et le format vidéo qui en découle (PAL à partir de 0AH), quel que soit le disque.
    Outil d'étude : un Video CD n'a pas de zone et la console serait sinon japonaise (NTSC) ; la carte
    MPEG PAL MK-80310 et son lecteur ne se chargent que sur une console européenne. */
 u8 Cs2GetRegionID(void)
 {
-   const char *e = getenv("JANUS_REGION");
+   const char *e = getenv("MIMAS_REGION");
    if (e && atoi(e) > 0) return (u8)atoi(e);
    return Cs2GetIP(1);
 }

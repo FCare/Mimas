@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Deux modes d'ordonnancement (frontend/test/sched-modes.inc) sur une liste de jeux : état des deux
-# SH-2 et de la RAM de travail à chaque image (JANUS_SH2_TRACE), temps « SH-2+SCU », première image
+# SH-2 et de la RAM de travail à chaque image (MIMAS_SH2_TRACE), temps « SH-2+SCU », première image
 # qui diffère. Liste par défaut : les huit jeux qui servent à l'étape D (docs/BUS_CYCLE_ETAPE_D.md).
 # usage : frontend/test/sched-jeux.sh <mode A> <mode B> [images, défaut 1500] [sortie] [jeu...]
-#   ex. : frontend/test/sched-jeux.sh exact avance 1500 ~/.cache/janus-avance
+#   ex. : frontend/test/sched-jeux.sh exact avance 1500 ~/.cache/mimas-avance
 #         frontend/test/sched-jeux.sh enr avance        (enr : traces de la référence à un cycle
 #         enregistrées dans tests/ordonnanceur/references, 1500 images, sans la relancer)
-# JANUS_ENREGISTRE=1 avec le mode A ref : copie les traces de la référence dans tests/ordonnanceur/references.
+# MIMAS_ENREGISTRE=1 avec le mode A ref : copie les traces de la référence dans tests/ordonnanceur/references.
 # Les traces restent dans <sortie> (défaut : dossier temporaire sous ~/.cache). Rend 0 si tout est
-# identique. JANUS_BIN=<dossier> pour des binaires déjà compilés ; chaque exécution prend un
-# emplacement de campagne (janus-verrou) ; les jeux tournent les uns après les autres, les deux modes
+# identique. MIMAS_BIN=<dossier> pour des binaires déjà compilés ; chaque exécution prend un
+# emplacement de campagne (mimas-verrou) ; les jeux tournent les uns après les autres, les deux modes
 # d'un jeu en même temps.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -21,17 +21,17 @@ JEUX=("$@")
 [ ${#JEUX[@]} -eq 0 ] && JEUX=("Sega Rally Championship (USA)" "Virtua Fighter 2 (USA)" "Burning Rangers (Europe)" "Astal (USA)"
   "Mass Destruction (USA)" "Doom (Europe)" "Quake (USA)" "Grandia (Japan) (Disc 1) (1M)")
 R="${SATURN_DIR:-/run/media/francois/Archives/Saturn}"
-[ -z "$O" ] && O="$(mktemp -d -p "${TMPDIR_JANUS:-$HOME/.cache}")"
+[ -z "$O" ] && O="$(mktemp -d -p "${TMPDIR_MIMAS:-$HOME/.cache}")"
 mkdir -p "$O"
 W="$O/bin"; mkdir -p "$W"
-if [ -n "${JANUS_BIN:-}" ]; then cp "$JANUS_BIN/janus-run" "$JANUS_BIN/janus_libretro.so" "$W/"
-else cmake --build build >/dev/null && cp build/frontend/janus-run build/yabause/src/libretro/janus_libretro.so "$W/"; fi
+if [ -n "${MIMAS_BIN:-}" ]; then cp "$MIMAS_BIN/mimas-run" "$MIMAS_BIN/mimas_libretro.so" "$W/"
+else cmake --build build >/dev/null && cp build/frontend/mimas-run build/yabause/src/libretro/mimas_libretro.so "$W/"; fi
 ulimit -v 6000000
-export JANUS_RTC="${JANUS_RTC:-915148800}" JANUS_TIMING=1
-V=(janus-verrou); [ -n "${JANUS_SANS_VERROU:-}" ] && V=()
+export MIMAS_RTC="${MIMAS_RTC:-915148800}" MIMAS_TIMING=1
+V=(mimas-verrou); [ -n "${MIMAS_SANS_VERROU:-}" ] && V=()
 run() { # $1 : jeu ; $2 : trace ; le reste : variables
   local g="$1" tr="$2"; shift 2
-  "${V[@]}" env "$@" JANUS_SH2_TRACE="$tr" "$W/janus-run" --core "$W/janus_libretro.so" \
+  "${V[@]}" env "$@" MIMAS_SH2_TRACE="$tr" "$W/mimas-run" --core "$W/mimas_libretro.so" \
     --bios "$R/Sega Saturn BIOS v1.01 (multinorm).bin" --disc "$R/Sega - Saturn - redump/$g.zip" --frames "$F" --tap-start 300 2>&1 \
     | grep -a -o "SH-2+SCU [0-9.]* s" | head -1
 }
@@ -42,7 +42,7 @@ for g in "${JEUX[@]}"; do
   # shellcheck disable=SC2086
   if [ "$A" = enr ]; then cp "$REF/$g.trace" "$ta"; echo "(enregistrée)" > "$O/$g.$A.temps"; run "$g" "$tb" $EB > "$O/$g.$B.temps"
   else run "$g" "$ta" $EA > "$O/$g.$A.temps" & run "$g" "$tb" $EB > "$O/$g.$B.temps"; wait; fi
-  if [ "$A" = ref ] && [ -n "${JANUS_ENREGISTRE:-}" ]; then mkdir -p "$REF"; cp "$ta" "$REF/$g.trace"; fi
+  if [ "$A" = ref ] && [ -n "${MIMAS_ENREGISTRE:-}" ]; then mkdir -p "$REF"; cp "$ta" "$REF/$g.trace"; fi
   if cmp -s "$ta" "$tb"; then r="identiques"; else r="DIFFÉRENTES dès la ligne $(cmp "$ta" "$tb" | grep -o 'ligne [0-9]*')"; code=1; fi
   echo "$g | $A $(cat "$O/$g.$A.temps") | $B $(cat "$O/$g.$B.temps") | $r"
 done

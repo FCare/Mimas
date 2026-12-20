@@ -20,7 +20,7 @@ tests/vdp1/lancer.sh [nombre d'états, 200] [première graine, 1] [famille, 0]
   l'ordre des clés) et compare les tampons.
 - Le banc ne garde ni les états ni les journaux (des centaines de Ko et des dizaines de Mo par
   état) : seulement un résumé par état (nombre et empreinte des écritures, débuts des commandes)
-  dans `~/.cache/janus-vdp1-banc/resumes`. Détail d'un écart : `gen <graine> e.kbv1 <famille>`,
+  dans `~/.cache/mimas-vdp1-banc/resumes`. Détail d'un écart : `gen <graine> e.kbv1 <famille>`,
   `VDP1REF_JOURNAL=j.txt vdp1ref e.kbv1 /dev/null`, puis `compare e.kbv1 j.txt`.
 - `V1X_TEMPS=1` : `compare` écrit aussi, par commande, la durée chez MiSTer et les grandeurs du
   marcheur ; `temps.py resultats.txt` cale les coûts du modèle de temps (table `v1x_couts`).

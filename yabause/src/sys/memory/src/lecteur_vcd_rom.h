@@ -1,4 +1,4 @@
-/* Lecteur Video CD de Janus : contenu de la ROM de la carte MPEG à partir de 5000H.
+/* Lecteur Video CD de Mimas : contenu de la ROM de la carte MPEG à partir de 5000H.
    Fichier produit par lecteur-vcd/construire.sh (sources dans lecteur-vcd/, GPL v2 ou plus) ;
    sans le bloc de sécurité ni les codes de zone, recopiés du BIOS par mpeg_carte.c. */
 static const unsigned char lecteur_vcd_rom[32768] = {

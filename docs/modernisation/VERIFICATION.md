@@ -2,7 +2,7 @@
 
 Demande de Francois (8 décembre 2026) : chaque fil refaisait sa vérification complète (campagne et
 banc matériel) sur sa branche, puis la refaisait après chaque rebase dès qu'un autre fil avait
-fusionné. Beaucoup de janus relancés pour rien. Le flux est désormais le suivant.
+fusionné. Beaucoup de mimas relancés pour rien. Le flux est désormais le suivant.
 
 ## 1. Un fil vérifie sa branche une seule fois
 
@@ -14,7 +14,7 @@ et les attendus sont committés avec le code.
 - **Pas de rebase pour revérifier.** Que `modernisation` ait bougé entre-temps n'oblige à rien : la
   file de fusion vérifie le résultat de la fusion.
 - **L'« avant » d'une comparaison** se prend dans les binaires canoniques de `modernisation`, déjà
-  vérifiés par la file : `JANUS_BIN=$(tests/parties/binaires.py modernisation) tests/campagne.sh`.
+  vérifiés par la file : `MIMAS_BIN=$(tests/parties/binaires.py modernisation) tests/campagne.sh`.
   Ces binaires et leurs résultats sont dans le cache : rien n'est rejoué.
 
 ## 2. Les fusions passent par une file unique
@@ -31,8 +31,8 @@ outils/fusionner.sh --verifier     # vérifier la tête après une fusion faite 
    une fusion à la fois). Conflit : le script annule ; fusionner `modernisation` dans la branche,
    résoudre, committer, relancer. Pas de nouvelle vérification de la branche pour autant.
 2. Puis **une seule vérification commune** : campagne complète et banc matériel NTSC et PAL sur la
-   tête de `modernisation`, dans un worktree à part (`~/.cache/janus-fusion/src`, emplacements de
-   `janus-verrou` au nom du fil `fusion`). Une seule à la fois : un fil qui fusionne pendant qu'une
+   tête de `modernisation`, dans un worktree à part (`~/.cache/mimas-fusion/src`, emplacements de
+   `mimas-verrou` au nom du fil `fusion`). Une seule à la fois : un fil qui fusionne pendant qu'une
    vérification tourne attend la suivante, qui prend la tête du moment et couvre donc toutes les fusions
    arrivées pendant l'attente. Les fils dont la fusion est déjà couverte reçoivent le verdict sans rien
    relancer.
@@ -46,9 +46,9 @@ un écart dont sa fusion est la cause, il corrige dans sa branche et repasse par
 l'accord de Francois, `git revert -m 1 <fusion>`) ; sur un écart causé par une autre fusion, il le
 signale et peut nettoyer.
 
-État hors dépôt : `~/.cache/janus-fusion/` (`verifie` : dernier commit sans écart ; `verdicts/` ;
+État hors dépôt : `~/.cache/mimas-fusion/` (`verifie` : dernier commit sans écart ; `verdicts/` ;
 `journal.txt` ; `campagnes/` : les 10 derniers rapports ; `banc-<commit>.txt`). Le worktree `src` y
-reste d'une vérification à l'autre (compilation incrémentale), comme `~/.cache/janus-campagne/reference-src`.
+reste d'une vérification à l'autre (compilation incrémentale), comme `~/.cache/mimas-campagne/reference-src`.
 
 ## 3. Rien n'est rejoué deux fois
 
@@ -56,39 +56,39 @@ reste d'une vérification à l'autre (compilation incrémentale), comme `~/.cach
 worktrees ne donnent pas les mêmes octets (chemins dans les infos de débogage). La « clé des sources »
 est l'arbre git de `CMakeLists.txt`, `yabause/` et `frontend/` plus les réglages de compilation de
 `CMakeCache.txt` (type, drapeaux, compilateurs) ; les binaires d'une clé sont rangés une fois dans
-`~/.cache/janus-campagne/binaires/src-<clé>` (40 gardés, les plus récemment utilisés). Quand
+`~/.cache/mimas-campagne/binaires/src-<clé>` (40 gardés, les plus récemment utilisés). Quand
 `tests/campagne.sh` ou `tests/materiel/lancer.sh` vient de compiler des sources sans modification
 non commitée, c'est cette copie qui tourne. Un commit qui ne touche que `tests/`, `docs/` ou `outils/`
 (attendus acceptés, documentation) garde donc les mêmes binaires.
 
-**Résultats gardés par empreinte des binaires** (sha256 de `janus-run` et `janus_libretro.so`) :
+**Résultats gardés par empreinte des binaires** (sha256 de `mimas-run` et `mimas_libretro.so`) :
 
-- campagne : `~/.cache/janus-campagne/resultats/<empreinte>/<partie>-<clé des entrées>/` (empreintes
+- campagne : `~/.cache/mimas-campagne/resultats/<empreinte>/<partie>-<clé des entrées>/` (empreintes
   par image clé et captures d'un rejeu allé au bout). Clé des entrées : fichiers de la partie hors
-  `attendu.txt`, disque, BIOS, variables `JANUS_*` qui touchent l'émulation. La comparaison aux
+  `attendu.txt`, disque, BIOS, variables `MIMAS_*` qui touchent l'émulation. La comparaison aux
   attendus est refaite à chaque fois ; seul le rejeu est évité. Un écart n'est pas gardé (son analyse
   rejoue la fenêtre de toute façon). `--accepter` reprend aussi un rejeu gardé.
-- banc matériel : `~/.cache/janus-banc/<clé>/` (`<passe>.tsv` et rapport) ; clé : binaires, sources
+- banc matériel : `~/.cache/mimas-banc/<clé>/` (`<passe>.tsv` et rapport) ; clé : binaires, sources
   du disque de test et de ses modèles (`tests/materiel` hors références et `.md`, oracle), passe
-  (NTSC/PAL, cartouche, manettes), variables `JANUS_*`, et contenu de la mémoire de sauvegarde de
+  (NTSC/PAL, cartouche, manettes), variables `MIMAS_*`, et contenu de la mémoire de sauvegarde de
   la copie (`sauvegardes-<passe>`, qui persiste d'une passe à l'autre ; un résultat repris du cache la
   remet dans l'état où la passe l'aurait laissée). La toute première passe d'une copie diffère de la
   référence (`BUP PERSISTANCE : PREMIER LANCEMENT`) : c'est normal, la deuxième est la bonne ; la
   file de fusion fait une passe d'amorçage dans sa copie. Le rapport du banc compare les scènes avec
-  `BANC_TRAVAUX` processus (2 par défaut) dans un emplacement de `janus-verrou`. Jamais avec `ORACLE=1`.
-- 21 jours sans usage : effacé. `--sans-cache` / `JANUS_SANS_CACHE=1` (campagne) et
+  `BANC_TRAVAUX` processus (2 par défaut) dans un emplacement de `mimas-verrou`. Jamais avec `ORACLE=1`.
+- 21 jours sans usage : effacé. `--sans-cache` / `MIMAS_SANS_CACHE=1` (campagne) et
   `BANC_SANS_CACHE=1` (banc) pour rejouer quand même (soupçon de non-déterminisme, disque changé).
 
 Limites connues : un fichier source non suivi n'entre pas dans la clé des sources (l'ajouter à git
 avant de vérifier) ; une mise à jour du compilateur sans changement de son chemin non plus ; le
 disque et le BIOS sont supposés ne pas changer sous le même chemin.
 
-## Quota par projet de `janus-verrou`
+## Quota par projet de `mimas-verrou`
 
-Consigne de Francois (8 décembre 2026, soir) : tous les fils de la mise au point de Janus se
-partagent **4 emplacements** ; chaque autre projet qui lance janus (portages Wipeout, Full
+Consigne de Francois (8 décembre 2026, soir) : tous les fils de la mise au point de Mimas se
+partagent **4 emplacements** ; chaque autre projet qui lance mimas (portages Wipeout, Full
 Throttle...) en a **2**. Le projet est le dépôt git d'où l'on lance (tous les worktrees de
-`kronos-claude` comptent ensemble), ou `JANUS_PROJET`. Une place libérée va au projet qui en
+`kronos-claude` comptent ensemble), ou `MIMAS_PROJET`. Une place libérée va au projet qui en
 tient le moins, puis au fil de ce projet qui en tient le moins. Les quotas sont écrits dans
-`outils/janus-verrou` (copie installée : `install -m 755 outils/janus-verrou ~/.local/bin/`).
+`outils/mimas-verrou` (copie installée : `install -m 755 outils/mimas-verrou ~/.local/bin/`).
 

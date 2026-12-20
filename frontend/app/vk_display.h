@@ -10,7 +10,7 @@
 
 #include "host/libretro_host.h"
 
-namespace janus {
+namespace mimas {
 
 class VkDisplay {
  public:
@@ -41,4 +41,4 @@ class VkDisplay {
   Impl* impl_ = nullptr;
 };
 
-}  // namespace janus
+}  // namespace mimas

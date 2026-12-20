@@ -6,10 +6,10 @@
 # 1. Avec --mister : le modèle de référence (dspref.c) contre le DSP du cœur MiSTer simulé par
 #    Verilator, sur les mêmes essais, état par état à chaque cycle (une dizaine de minutes,
 #    demande Docker et la copie locale du cœur MiSTer). À refaire quand le modèle change.
-# 2. Le DSP de Janus, et celui de Mednafen si sa copie locale est là, contre le modèle :
+# 2. Le DSP de Mimas, et celui de Mednafen si sa copie locale est là, contre le modèle :
 #    22,9 millions d'essais, huit catégories lancées en parallèle (environ deux minutes).
 #
-# Réussit si Janus n'a aucun écart avec le modèle et si l'empreinte de ses résultats est
+# Réussit si Mimas n'a aucun écart avec le modèle et si l'empreinte de ses résultats est
 # celle de reference/empreinte.txt. --enregistrer : enregistre l'empreinte après un
 # changement voulu.
 set -uo pipefail
@@ -50,10 +50,10 @@ wait
   echo
   sed -n 7,8p "$sortie/cat0.txt"
   echo
-  for c in 0 1 2 3 4 5 6 7; do sed -n '/^=== Sortes d.ecart de Janus/,/^$/p' "$sortie/cat$c.txt" | sed -n '2,$p'; done | grep -v '^$' > "$sortie/ecarts-janus.txt"
+  for c in 0 1 2 3 4 5 6 7; do sed -n '/^=== Sortes d.ecart de Mimas/,/^$/p' "$sortie/cat$c.txt" | sed -n '2,$p'; done | grep -v '^$' > "$sortie/ecarts-mimas.txt"
   for c in 0 1 2 3 4 5 6 7; do sed -n '/^=== Sortes d.ecart de Mednafen/,/^$/p' "$sortie/cat$c.txt" | sed -n '2,$p'; done | grep -v '^$' > "$sortie/ecarts-mednafen.txt"
-  echo "=== Écarts de Janus avec le modèle (valeurs : modèle/Janus) ==="
-  cat "$sortie/ecarts-janus.txt"; [ -s "$sortie/ecarts-janus.txt" ] || echo "aucun"
+  echo "=== Écarts de Mimas avec le modèle (valeurs : modèle/Mimas) ==="
+  cat "$sortie/ecarts-mimas.txt"; [ -s "$sortie/ecarts-mimas.txt" ] || echo "aucun"
   echo
   echo "=== Écarts de Mednafen avec le modèle, donc avec MiSTer (valeurs : modèle/Mednafen) ==="
   cat "$sortie/ecarts-mednafen.txt"; [ -s "$sortie/ecarts-mednafen.txt" ] || echo "aucun (ou Mednafen absent)"
@@ -61,11 +61,11 @@ wait
 sed -n 1,13p "$sortie/rapport.txt"
 echo "Rapport complet : $sortie/rapport.txt"
 empreinte="$(for c in 0 1 2 3 4 5 6 7; do tail -n 1 "$sortie/cat$c.txt"; done | sha256sum | cut -c1-16)"
-echo "Empreinte des résultats de Janus : $empreinte"
-if [ -s "$sortie/ecarts-janus.txt" ]; then
+echo "Empreinte des résultats de Mimas : $empreinte"
+if [ -s "$sortie/ecarts-mimas.txt" ]; then
   echec=1
-  echo "JANUS A DES ÉCARTS AVEC LE MODÈLE :"
-  head -n 12 "$sortie/ecarts-janus.txt" | cut -c1-220
+  echo "MIMAS A DES ÉCARTS AVEC LE MODÈLE :"
+  head -n 12 "$sortie/ecarts-mimas.txt" | cut -c1-220
 fi
 if [ $enregistrer -eq 1 ]; then
   mkdir -p "$ici/reference"

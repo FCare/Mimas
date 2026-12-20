@@ -1,6 +1,6 @@
 # Issues GitHub ouvertes : vérification automatique
 
-But : savoir, pour chaque issue ouverte de FCare/Janus, si le problème existe encore dans la
+But : savoir, pour chaque issue ouverte de FCare/Mimas, si le problème existe encore dans la
 modernisation. Lecture seule sur GitHub : on ne commente, ne ferme et ne pousse rien.
 
 ## Fichiers
@@ -9,7 +9,7 @@ modernisation. Lecture seule sur GitHub : on ne commente, ne ferme et ne pousse 
 |---|---|
 | `catalogue.tsv` | toutes les issues ouvertes, classées à la main : type, vérification, jeu, note, titre |
 | `scenarios.tsv` | une ligne par vérification lancée sans fenêtre : critère, disque, nombre d'images, appuis, options |
-| `verifier.py` | lance les scénarios (Janus et Mednafen), fait les planches et un verdict automatique |
+| `verifier.py` | lance les scénarios (Mimas et Mednafen), fait les planches et un verdict automatique |
 | `lister.py` | relève les issues ouvertes (`gh`, lecture seule) et signale celles à classer ou fermées |
 | `RAPPORT.md` | constats jugés sur les planches, à une date et un commit donnés |
 
@@ -18,7 +18,7 @@ Types (`catalogue.tsv`) : `demarrage`, `blocage` (plus loin que le démarrage), 
 `stv`, `fonction` (demande), `etat` (sauvegardes d'état), `autre`.
 
 Vérification : `auto` (scénario `demarrage` ou `blocage`, verdict calculé), `visuel` (scénario
-`ecran`, jugé à l'œil sur la planche), `absent` (jeu hors archive), `stv` (janus-run ne lance pas
+`ecran`, jugé à l'œil sur la planche), `absent` (jeu hors archive), `stv` (mimas-run ne lance pas
 encore le ST-V), `non:<raison>` (scène profonde, sauvegarde d'état de l'ancien format, interface Qt,
 problème propre à Windows, son à juger à l'oreille...).
 
@@ -28,15 +28,15 @@ problème propre à Windows, son à juger à l'oreille...).
 tests/issues/lister.py                                    # issues ouvertes contre le catalogue
 tests/issues/verifier.py [--parallele 4] [numéro...]      # toutes les vérifications ou quelques-unes
 tests/issues/verifier.py --sortie <dossier> --reanalyser  # refait planches et verdicts sans relancer (garde bin/ et les captures)
-JANUS_BUILD=<build> tests/issues/verifier.py ...         # binaires d'un autre build (défaut build/ du dépôt)
+MIMAS_BUILD=<build> tests/issues/verifier.py ...         # binaires d'un autre build (défaut build/ du dépôt)
 ```
 
-Sortie : `~/.cache/janus-issues/<date>` (lien `dernier`) : `rapport.html`, `resultats.tsv` et, par
-scénario, `planche.png` (captures Janus en haut, Mednafen en bas), `janus/k.<image>.png`,
+Sortie : `~/.cache/mimas-issues/<date>` (lien `dernier`) : `rapport.html`, `resultats.tsv` et, par
+scénario, `planche.png` (captures Mimas en haut, Mednafen en bas), `mimas/k.<image>.png`,
 `mednafen/m.<image>.png`, journaux. Les binaires sont figés dans `bin/` (commit dans `commit.txt`).
 
-Chaque émulateur passe par `janus-verrou` (un emplacement de campagne, mémoire plafonnée par
-`JANUS_MEM`, 4G par défaut ici). Mednafen est celui de `outils/mednafen-ak` (construire avec
+Chaque émulateur passe par `mimas-verrou` (un emplacement de campagne, mémoire plafonnée par
+`MIMAS_MEM`, 4G par défaut ici). Mednafen est celui de `outils/mednafen-ak` (construire avec
 `outils/mednafen-ak/construire.sh`) ; il lit le `.cue` extrait du zip dans un dossier de travail
 effacé après le lancement, avec son propre `MEDNAFEN_HOME` par scénario.
 
@@ -45,14 +45,14 @@ effacé après le lancement, avec son propre `MEDNAFEN_HOME` par scénario.
 36 captures par scénario. Une capture est « noire » si sa moyenne est sous 6/255 ; deux captures
 sont « distinctes » si leurs réductions 32 × 24 en gris diffèrent de plus de 4/255 en moyenne.
 
-- `demarrage` : `démarre` si Janus montre au moins 3 images distinctes non noires après l'image
+- `demarrage` : `démarre` si Mimas montre au moins 3 images distinctes non noires après l'image
   900 (fin du BIOS) et au moins 40 % de ce que montre Mednafen ; sinon `bloqué`.
-- `blocage` : `avance` si les 8 dernières captures de Janus contiennent au moins 2 images
-  distinctes (ou si Mednafen est lui aussi immobile sans que Janus soit noir) ; sinon `figé`.
+- `blocage` : `avance` si les 8 dernières captures de Mimas contiennent au moins 2 images
+  distinctes (ou si Mednafen est lui aussi immobile sans que Mimas soit noir) ; sinon `figé`.
 - `ecran` : `à juger` ; on compare la planche à Mednafen et à la capture de l'issue.
-- `plantage` : janus-run s'est arrêté avant la dernière image. Un plantage à la fermeture (après
+- `plantage` : mimas-run s'est arrêté avant la dernière image. Un plantage à la fermeture (après
   la dernière image) est signalé à côté du verdict.
 
 Le verdict automatique dégrossit ; le statut final (`RAPPORT.md`) est donné après avoir regardé la
-planche. Les numéros d'image de Mednafen ne correspondent pas exactement à ceux de Janus (BIOS
+planche. Les numéros d'image de Mednafen ne correspondent pas exactement à ceux de Mimas (BIOS
 plus court d'environ 100 images).

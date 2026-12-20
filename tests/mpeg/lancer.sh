@@ -1,6 +1,6 @@
 #!/bin/bash
 # Démonstration et vérification de la carte MPEG : construit le disque (construire.sh), le joue
-# dans janus-run avec la carte branchée, puis affiche le rapport (tests/materiel/outils/rapport.py).
+# dans mimas-run avec la carte branchée, puis affiche le rapport (tests/materiel/outils/rapport.py).
 #
 #   tests/mpeg/lancer.sh [dossier de sortie] [--video]
 #
@@ -15,13 +15,13 @@ region="${REGION:-pal}"
 nom=mpeg; [ "$region" = pal ] && nom=mpeg-pal
 BIOS="${BIOS:-/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin}"
 REGION="$region" "$ici/construire.sh" "$sortie" >/dev/null
-cmake --build "$depot/build" --target janus_libretro janus-run >/dev/null
+cmake --build "$depot/build" --target mimas_libretro mimas-run >/dev/null
 opts=()
 [ "$video" = "--video" ] && { rm -f "$sortie"/v.*.ppm; opts=(--screenshot "$sortie/v" --screenshot-every 2 --son); }
-VERROU=(janus-verrou); [ -n "${JANUS_SANS_VERROU:-}" ] && VERROU=()
+VERROU=(mimas-verrou); [ -n "${MIMAS_SANS_VERROU:-}" ] && VERROU=()
 carte=1; [ "$region" = pal ] && carte=2   # MK-80310 en PAL : chaque carte rejette le balayage de l'autre
-JANUS_RTC=915148800 JANUS_MPEG_CARTE=$carte JANUS_WAV="$sortie/demo.wav" "${VERROU[@]}" "$depot/build/frontend/janus-run" \
-  --core "$depot/build/yabause/src/libretro/janus_libretro.so" --bios "$BIOS" --disc "$sortie/$nom.cue" \
+MIMAS_RTC=915148800 MIMAS_MPEG_CARTE=$carte MIMAS_WAV="$sortie/demo.wav" "${VERROU[@]}" "$depot/build/frontend/mimas-run" \
+  --core "$depot/build/yabause/src/libretro/mimas_libretro.so" --bios "$BIOS" --disc "$sortie/$nom.cue" \
   --frames 3000 --banc "$sortie/res" "${opts[@]}" > "$sortie/run.log" 2>&1 || true
 python3 "$depot/tests/materiel/outils/rapport.py" "$sortie/res.bin" --tsv "$sortie/res.tsv"
 # référence : tests/mpeg/reference/resultats.tsv (MPEG_ENREGISTRER=1 l'écrit) ; code 1 si différent

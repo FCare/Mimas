@@ -10,7 +10,7 @@ REGION=pal tests/mpeg/construire.sh [dossier]   # disque PAL (zone E, 352 x 288)
 ```
 
 - Piste 1 : `rom/mpeg.c`, lié au socle du banc matériel (`tests/materiel/rom/banc.c` : console de
-  texte, bloc de résultats lu par `janus-run --banc` et `tests/materiel/outils/rapport.py`).
+  texte, bloc de résultats lu par `mimas-run --banc` et `tests/materiel/outils/rapport.py`).
 - Piste 2 : flux libre fait par ffmpeg (mire « testsrc » avec compteur, 440 Hz), au format Video CD
   (paquets de 2324 octets, `-target ntsc-vcd` ; `pal-vcd`, 352 x 288 à 25 images/s, avec
   `REGION=pal`), en secteurs mode 2 forme 2, sous-mode vidéo (62H) ou son (64H) ; derniers secteurs
@@ -63,7 +63,7 @@ REGION=pal tests/mpeg/construire.sh [dossier]   # disque PAL (zone E, 352 x 288)
   chargée en 0x06002000+ ; au démarrage d'un jeu elle est vide et le module plante (opcode invalide
   au PC 0x0602603C). La voie complète se vérifie avec le Video CD lui-même (voir plus bas). En
   émulation : 66 conformes sur 66. Disque prêt à graver :
-  `~/.cache/janus-mpeg/gravure-banc-v10/mpeg-pal.{bin,cue}`.
+  `~/.cache/mimas-mpeg/gravure-banc-v10/mpeg-pal.{bin,cue}`.
 - Disque v8 (17 décembre) : image brute comme un jeu (`ode.py`, vérifié octet pour octet contre
   WipEout : piste 1 MODE1/2352 avec synchro, en-tête, EDC et ECC), EDC des secteurs forme 2 de la
   piste 2 comme sur un vrai Video CD, et prégap de 2 s déclarée (INDEX 00/INDEX 01) avant la piste
@@ -72,7 +72,7 @@ REGION=pal tests/mpeg/construire.sh [dossier]   # disque PAL (zone E, 352 x 288)
   secteurs trop tôt, ce qui expliquait l'absence de secteurs et de vidéo sur console alors que
   l'émulation, qui suit le cue à la lettre, donnait 64 conformes. `lancer.sh` construit désormais le
   disque PAL par défaut et la référence est PAL. Disque prêt à graver :
-  `~/.cache/janus-mpeg/gravure-banc-pal/mpeg-pal.{bin,cue}`.
+  `~/.cache/mimas-mpeg/gravure-banc-pal/mpeg-pal.{bin,cue}`.
 - Disque v11 (19 décembre, 80 vérifications) : copies alignées sur les mesures console de
   `rom/formats.c` (`docs/modernisation/ECARTS_A_LA_DOC.md`, carte MPEG, points 8, 9 et 11). A8H sans
   secteur de marge reste en cours et fait rejeter A7H, puis la carte est relancée (93H 0, 93H 1, MPED,
@@ -84,16 +84,16 @@ REGION=pal tests/mpeg/construire.sh [dossier]   # disque PAL (zone E, 352 x 288)
 
 `python3 tests/mpeg/vcd.py <flux.mpg> <sortie>` fait un Video CD 2.0 minimal (piste 1 ISO avec
 VCD/INFO.VCD et VCD/ENTRIES.VCD, piste 2 MPEG) jouable par le lecteur de la carte sans programme
-Saturn. Disque PAL prêt : `~/.cache/janus-mpeg/vcd-pal/vcd-pal.cue` (un seul .bin vcdimager, cue
+Saturn. Disque PAL prêt : `~/.cache/mimas-mpeg/vcd-pal/vcd-pal.cue` (un seul .bin vcdimager, cue
 sans `FLAGS DCP`, piste 2 avec INDEX 00 00:04:00 et INDEX 01 00:06:00 comme un vrai Video CD) ;
-autres formes gardées : `~/.cache/janus-mpeg/vcd-pal-split/vcd-pal.cue` (même .bin découpé en
-deux fichiers), `~/.cache/janus-mpeg/vcd-pal-v2/vcd.cue` (vcd.py, deux fichiers) et
-`~/.cache/janus-mpeg/vcd-pal-vcdimager/vcd-pal.cue` (le cue d'origine, `FLAGS DCP` refusé par le
+autres formes gardées : `~/.cache/mimas-mpeg/vcd-pal-split/vcd-pal.cue` (même .bin découpé en
+deux fichiers), `~/.cache/mimas-mpeg/vcd-pal-v2/vcd.cue` (vcd.py, deux fichiers) et
+`~/.cache/mimas-mpeg/vcd-pal-vcdimager/vcd-pal.cue` (le cue d'origine, `FLAGS DCP` refusé par le
 graveur). `vcd.py` écrit maintenant l'EDC et, en forme 1, les ECC P et Q comme un vrai Video CD
 (`ode.py`). Mire 352 × 288, 25 images/s, 10 s. Sur console, le lecteur affiche son menu puis
 attend le bouton Play (manette, **C**) ; la vidéo et le compteur défilent jusqu'à Stop.
 
-Voie du BIOS vérifiée dans Janus le 17 décembre, avec ce disque (`vcd-pal.cue`), la ROM Hitachi
+Voie du BIOS vérifiée dans Mimas le 17 décembre, avec ce disque (`vcd-pal.cue`), la ROM Hitachi
 v1.011 et **les deux BIOS** (multinorm v1.01 et EU v1.01a M6) : E0H/E1H, E2H pages 0-1 puis 2-3,
 module de la carte qui rend 5 (Video CD), `SYS_GETMPEGROM(4, 64, 0x00204000)`, écran bleu
 Victor/Sega/Hitachi, puis lecture de la piste 2 après l'appui sur C (94H, 96H, 95H, 9AH ; mires et

@@ -1,7 +1,7 @@
 /* Second avis du banc de la SCU : le moteur de DMA de Mednafen, compilé tel quel (voir
    adapte.py), joue les scripts de DMA. Il ne connaît que les registres des trois niveaux de
    DMA, la RAM haute et les bus A et B du banc ; les autres lectures rendent 0. Sert à vérifier
-   que la SCU de Janus, qui reprend ce moteur, donne les mêmes adresses et la même mémoire.
+   que la SCU de Mimas, qui reprend ce moteur, donne les mêmes adresses et la même mémoire.
 
      mednafen <scripts.bin> <resultats.bin> */
 #include <cstdint>

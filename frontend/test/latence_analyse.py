@@ -3,7 +3,7 @@
 
 usage : latence_analyse.py <dossier> [<dossier>...]
 
-Pour chaque dossier (images.csv, presentations.csv, appuis.csv écrits par JANUS_LATENCE) :
+Pour chaque dossier (images.csv, presentations.csv, appuis.csv écrits par MIMAS_LATENCE) :
   - étapes d'une image : sondage SDL -> état remis au cœur -> lecture INTBACK -> image rendue
     (video_cb, au VBLANK-IN) -> fin de retro_run -> vkQueuePresentKHR -> affichage (VK_KHR_present_wait) ;
   - appuis injectés : appui -> état remis au cœur -> lecture INTBACK -> affichage de l'image suivante

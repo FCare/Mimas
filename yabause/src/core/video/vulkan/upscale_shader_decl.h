@@ -2,7 +2,7 @@
 #define UPSCALE_SHADER_DECL_H
 
 /*  Déclarations des shaders d'agrandissement (hq4x, xBRZ), propres à chaque rendu.
-    OpenGL : texte d'origine. Vulkan (JANUS_VK_BUILD) : emplacements explicites,
+    OpenGL : texte d'origine. Vulkan (MIMAS_VK_BUILD) : emplacements explicites,
     tailles en constantes poussées (TextureSize, DrawingSize), Texture en liaison 0
     et LUT en liaison 1. */
 

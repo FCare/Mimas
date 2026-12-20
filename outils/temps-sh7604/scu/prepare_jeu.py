@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Programme de reprise pour banc_jeu (lancer_jeu.sh) : remet les registres des deux SH-2 relevés par
-Janus (JANUS_DUMP_PC) puis saute au PC relevé par RTE. Le maître règle le bus (comme prog_2sh.S),
+Mimas (MIMAS_DUMP_PC) puis saute au PC relevé par RTE. Le maître règle le bus (comme prog_2sh.S),
 allume le cache, lève le drapeau 0x20180000 (le banc libère l'esclave) ; l'esclave reconnaît son rôle
 à ce drapeau.
   prepare_jeu.py <dump.bin> <sortie.S>

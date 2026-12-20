@@ -286,7 +286,7 @@ Moira::execute()
         // If the CPU is stopped, poll the IPL lines and return
         if (flags & STOPPED) {
 
-            // JANUS : FX68K arrêté par STOP regarde IPL tous les 4 cycles, au milieu de chaque
+            // MIMAS : FX68K arrêté par STOP regarde IPL tous les 4 cycles, au milieu de chaque
             // période de 4 cycles comptée depuis la fin du STOP (tests/m68k/irq_moira)
             if (compat == Compatibility::DEFAULT && cpuModel == CPUModel::M68000) {
                 sync(2);

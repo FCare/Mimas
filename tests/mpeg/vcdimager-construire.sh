@@ -2,12 +2,12 @@
 # Construit vcdimager (outil libre qui fabrique des Video CD conformes : MPEGAV, PSD, segments) et
 # libcdio, depuis leurs sources GitHub, sans droits d'administrateur, dans un dossier hors dépôt.
 #
-#   tests/mpeg/vcdimager-construire.sh [dossier, défaut ~/workspace/janus-deps/vcd]
+#   tests/mpeg/vcdimager-construire.sh [dossier, défaut ~/workspace/mimas-deps/vcd]
 #
 # Résultat : <dossier>/install/bin/vcdimager (utilisé par tests/mpeg/vcd-conforme.sh).
 # Il faut : git, gcc, autoconf, automake, libtool, pkg-config, les en-têtes de libxml2.
 set -euo pipefail
-d="${1:-$HOME/workspace/janus-deps/vcd}"
+d="${1:-$HOME/workspace/mimas-deps/vcd}"
 mkdir -p "$d"
 cd "$d"
 [ -d libcdio ] || git clone -q --depth 1 https://github.com/libcdio/libcdio

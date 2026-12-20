@@ -3,12 +3,12 @@
 
     Il rend une rangée de l'image à partir de ce que le VDP2 voit à cette ligne : ses registres,
     la VRAM, la CRAM, et les points que le VDP1 lui envoie. Il ne dépend de rien d'autre dans
-    Janus (C portable, sans état global caché), pour servir aussi bien dans le cœur (comparaison
-    avec le rendu Vulkan, JANUS_ORACLE) que sur l'hôte (bancs, tests/oracle).
+    Mimas (C portable, sans état global caché), pour servir aussi bien dans le cœur (comparaison
+    avec le rendu Vulkan, MIMAS_ORACLE) que sur l'hôte (bancs, tests/oracle).
 
     Sources de vérité, dans l'ordre (règle de Francois) : le cœur MiSTer Saturn (VDP2.sv,
     VDP2_pkg.sv), puis Mednafen (src/ss/vdp2_render.cpp), puis le manuel du VDP2 corrigé
-    (« Janus Team Fixes »). Quand MiSTer et Mednafen concordent ils l'emportent sur le manuel ;
+    (« Mimas Team Fixes »). Quand MiSTer et Mednafen concordent ils l'emportent sur le manuel ;
     s'ils divergent, MiSTer gagne. Chaque choix discutable porte PROVISOIRE dans vdp2_oracle.c.
 
     Le modèle de référence du banc matériel (tests/materiel/modele/vdp2ref.c, écrit d'après le

@@ -1,6 +1,6 @@
 # Code mort (branche `nettoyage-code-mort`, 7 décembre 2026)
 
-Demande de Francois : « est-ce qu'il reste du code mort dans Janus ? Utilise des outils libres
+Demande de Francois : « est-ce qu'il reste du code mort dans Mimas ? Utilise des outils libres
 d'analyse statique pour nettoyer au mieux le code. »
 
 ## Outils
@@ -11,7 +11,7 @@ d'analyse statique pour nettoyer au mieux le code. »
   `-ffunction-sections -fdata-sections` et `--gc-sections --print-gc-sections` ; sources suivies
   par git qu'aucun build ne compile ni n'inclut (dépendances de ninja) ; cppcheck 2.22
   (`unusedFunction`, style) ; clang-tidy 23 (`misc-unused-*`, `misc-include-cleaner`,
-  déclarations redondantes). Outils installés par pip, versions figées, dans `~/.cache/janus-code-mort`.
+  déclarations redondantes). Outils installés par pip, versions figées, dans `~/.cache/mimas-code-mort`.
 - `retirer.py`, `si0.py`, `locales.py` : retraits mécaniques (définitions et prototypes, blocs
   `#if 0`, variables locales sans effet). Chaque lot a été relu et recompilé.
 
@@ -25,21 +25,21 @@ peut y figurer quand le compilateur a prouvé la branche morte (`infoFile` de cd
 | Outil | Constat |
 |---|---|
 | Compilateur | 38 fonctions statiques inutilisées, 117 variables inutilisées, 25 écrites jamais lues, 49 macros inutilisées (hors dépendances) |
-| Éditeur de liens | 805 sections retirées dans le cœur, dont 345 dans les sources de Janus (le reste : bibliothèques tierces, pl_mpeg, Musashi) |
-| Fichiers | 1063 sources suivies jamais compilées ni incluses : 735 dans les dépendances de libchdr, 261 dans libretro-common, 28 sources de Janus, le reste dans mini18n, nanovg, GLEW et Musashi |
+| Éditeur de liens | 805 sections retirées dans le cœur, dont 345 dans les sources de Mimas (le reste : bibliothèques tierces, pl_mpeg, Musashi) |
+| Fichiers | 1063 sources suivies jamais compilées ni incluses : 735 dans les dépendances de libchdr, 261 dans libretro-common, 28 sources de Mimas, le reste dans mini18n, nanovg, GLEW et Musashi |
 | cppcheck | 536 `unusedFunction`, dont 334 hors bibliothèques tierces (sh2_opcodes.c exclu : trop long pour cppcheck) |
-| clang-tidy | 42 fonctions inutilisées, 16 globales écrites jamais lues, 587 déclarations redondantes, 18 includes en double ; misc-include-cleaner : 2454 remarques, dont 123 includes inutilisés (68 dans Janus) et 2331 « aucun en-tête inclus directement ne fournit X » (à ajouter, pas à retirer) |
+| clang-tidy | 42 fonctions inutilisées, 16 globales écrites jamais lues, 587 déclarations redondantes, 18 includes en double ; misc-include-cleaner : 2454 remarques, dont 123 includes inutilisés (68 dans Mimas) et 2331 « aucun en-tête inclus directement ne fournit X » (à ajouter, pas à retirer) |
 
 ## Après nettoyage (même analyse)
 
 | Outil | Avant | Après |
 |---|---|---|
 | Sources jamais compilées ni incluses | 1063 | 4 (gardées : `m68k_in.c`, `m68kdasm.c`, `sh2dyn_a64.h`, `debug.c`) |
-| Sections retirées par l'éditeur de liens (sources de Janus) | 345 | 44 (gardées, voir plus bas) |
+| Sections retirées par l'éditeur de liens (sources de Mimas) | 345 | 44 (gardées, voir plus bas) |
 | `-Wunused-function` / `-Wunused-variable` / `-Wunused-macros` | 38 / 117 / 49 | 16 / 27 / 32 |
 | cppcheck `unusedFunction` (hors tiers) | 334 | 169 |
 | clang-tidy déclarations redondantes | 587 | 226 |
-| Includes inutilisés (Janus) | 68 | 7 (gardés, voir plus bas) |
+| Includes inutilisés (Mimas) | 68 | 7 (gardés, voir plus bas) |
 
 Chiffres « après » mesurés sur la branche rebasée sur modernisation 52abb180e.
 
@@ -69,7 +69,7 @@ Chiffres « après » mesurés sur la branche rebasée sur modernisation 52abb18
 
 ## Gardé volontairement
 
-- Tout ce que nomment les bancs ou `janus-run` : `JssDescribe` (savestate_info.c),
+- Tout ce que nomment les bancs ou `mimas-run` : `MssDescribe` (savestate_info.c),
   `ScuSendPadInterrupt`, `v1x_liste` ; `get_vdp1_tex` (patches de `outils/mesure-lots-vdp1`).
 - `sh2dyn_a64.h` (dynarec ARM64, non compilé sur x86-64), les émetteurs x64 inutilisés
   (`be_ori`, `be_xori`, `be_dyn_inc`) et les décalages `DYN_*` du dynarec.
@@ -113,7 +113,7 @@ d'analyse), compilée de la même façon.
   effet du dossier de sauvegardes vide, pas du nettoyage.
 - Sauvegardes d'état (`frontend/test/savestate.sh`, VF2, Guardian Heroes, Daytona, dynarec et
   interpréteur) : identiques, aller-retour identique.
-- Builds : CMake officiel (cœur, janus, janus-run, test-manettes), `make -C yabause/src/libretro`,
+- Builds : CMake officiel (cœur, mimas, mimas-run, test-manettes), `make -C yabause/src/libretro`,
   lecteur VCD (en-tête de ROM inchangé), constructions des bancs.
 
 ## Non-régression après les lots 10 à 12 et le rebase sur modernisation 52abb180e (7 décembre 2026, soir)

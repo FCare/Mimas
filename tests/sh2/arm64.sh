@@ -16,17 +16,17 @@ ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
 sortie="$depot/banc-sh2-build/arm64"
 mkdir -p "$sortie"
-docker build -q -t janus-banc-arm64 "$ici/arm64" >/dev/null
+docker build -q -t mimas-banc-arm64 "$ici/arm64" >/dev/null
 if [ -n "${NDK:-}" ]; then
   CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang" LDFLAGS=-static "$ici/construire.sh" "$depot" "$sortie" | tail -n 1
 else
   docker run --rm -u "$(id -u):$(id -g)" -v "$depot:/src:ro" -v "$sortie:/out" -e CC=aarch64-linux-gnu-gcc -e LDFLAGS=-static \
-    janus-banc-arm64 bash -c 'cd /src && tests/sh2/construire.sh /src /out 2>&1 | tail -n 1'
+    mimas-banc-arm64 bash -c 'cd /src && tests/sh2/construire.sh /src /out 2>&1 | tail -n 1'
 fi
 args="$*"
 extrait="--code 4000-47FF --sequences 3000"
 [ -n "${BANC_ARM64_COMPLET:-}" ] && extrait=""
-docker run --rm -u "$(id -u):$(id -g)" -v "$sortie:/out" janus-banc-arm64 bash -c "
+docker run --rm -u "$(id -u):$(id -g)" -v "$sortie:/out" mimas-banc-arm64 bash -c "
   cd /out
   (qemu-aarch64 ./banc $args | tail -n 1 > e_interp.txt) &
   (BANC_SH2=dynarec BANC_DYN_SEUIL=2 qemu-aarch64 ./banc $args | tail -n 1 > e_seuil.txt) &

@@ -73,7 +73,7 @@ void YabThreadWait(unsigned int id)
 void YabThreadYield(void)
 {
   // Linux per default is SCHED_OTHER.
-  // As we are not forcing janus to be SCHED_RR o SCHED_FIFO
+  // As we are not forcing mimas to be SCHED_RR o SCHED_FIFO
   // This call is meaningless.
    // sched_yield();
 }

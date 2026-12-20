@@ -133,7 +133,7 @@ void bm_init(void) {
   for (i = 0; i < 0x40 / 4; i++) bloc[i] = 0;
   bloc[0] = 0x4B424D31;                         // "KBM1"
   bm_affichage();
-  ecrit(1, 1, 0, "BANC MATERIEL JANUS");
+  ecrit(1, 1, 0, "BANC MATERIEL MIMAS");
   (void)bm_tics_nominaux();                     // horloge 320 ou 352 relevée dès le départ (INTBACK, état seul)
 }
 
@@ -287,7 +287,7 @@ void bm_ecarts(void) {
 
 // BM_TRANCHES (construire.sh, variable BANC_TRANCHES) : masque des tranches à jouer, pour ne relancer
 // que les tests touchés par un correctif (1 VDP1, 2 scènes, 4 plans, 8 registres, 16 tracé, 32 cache,
-// 64 SMPC, 128 CD, 256 SCSP, 512 SH7604, 2048 SCU ; 1024 ajoute les cas qui font planter Janus). Les verdicts d'une passe partielle ne se comparent pas à la référence enregistrée.
+// 64 SMPC, 128 CD, 256 SCSP, 512 SH7604, 2048 SCU ; 1024 ajoute les cas qui font planter Mimas). Les verdicts d'une passe partielle ne se comparent pas à la référence enregistrée.
 #ifndef BM_TRANCHES
 #define BM_TRANCHES 0xBFF
 #endif

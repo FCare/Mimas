@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Montre, page par page, ce que la doc corrigée (Janus Team Fixes) change par rapport à la
+"""Montre, page par page, ce que la doc corrigée (Mimas Team Fixes) change par rapport à la
 traduction d'origine. Usage : doc_pages_diff.py <origine.pdf> <corrigée.pdf> <pages,séparées,par,des,virgules>
 (numéros imprimés des pages ; il faut pdftotext et pdfinfo)."""
 import subprocess,sys,difflib,re

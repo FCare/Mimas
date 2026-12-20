@@ -1,5 +1,5 @@
 // Réglages de l'interface autonome, dans un fichier texte « clé=valeur »
-// ($XDG_CONFIG_HOME/janus/janus.ini, ou ~/.config/janus/janus.ini).
+// ($XDG_CONFIG_HOME/mimas/mimas.ini, ou ~/.config/mimas/mimas.ini).
 #pragma once
 
 #include <string>
@@ -7,7 +7,7 @@
 
 #include "input.h"
 
-namespace janus {
+namespace mimas {
 
 struct Settings {
   std::string core_path;   // vide : à côté de l'exécutable, puis dossier du cœur dans le dépôt
@@ -24,26 +24,26 @@ struct Settings {
   // Mode de présentation avec synchro (clé presentation) : auto (FIFO sur un écran au moins
   // 1,5 fois plus rapide que l'émulation, sinon MAILBOX), fifo, mailbox, immediate.
   std::string presentation = "auto";
-  // Options du cœur : agrandissement (janus_upscale_filter : none, hq4x, 4xbrz, 6xbrz) et
-  // filtre de sortie (janus_video_filter_type : 0 aucun, 1 bilinéaire, 2 bicubique, 3 adaptatif, 5 bob,
+  // Options du cœur : agrandissement (mimas_upscale_filter : none, hq4x, 4xbrz, 6xbrz) et
+  // filtre de sortie (mimas_video_filter_type : 0 aucun, 1 bilinéaire, 2 bicubique, 3 adaptatif, 5 bob,
   // 6 lignes de balayage).
   std::string upscale_filter = "none";
   std::string output_filter = "0";
-  // Carte Video CD (MPEG) branchée (option du cœur janus_mpeg_card, prise en compte au lancement
+  // Carte Video CD (MPEG) branchée (option du cœur mimas_mpeg_card, prise en compte au lancement
   // d'un disque) et ROM de la carte (lecteur Video CD intégré, facultative ; clés mpeg_card, mpeg_rom).
   // 0 absente, 1 carte NTSC (version 1), 2 carte PAL MK-80310 (version 2, rejette le balayage NTSC).
   int mpeg_card = 0;
   std::string mpeg_rom_path;
-  // Cartouche du port d'extension (option du cœur janus_addon_cartridge, prise en compte au
+  // Cartouche du port d'extension (option du cœur mimas_addon_cartridge, prise en compte au
   // lancement d'un disque ; clé cartridge) : none, 1M_extended_ram, 4M_extended_ram,
   // 16M_extended_ram, 512K_backup_ram, 1M_backup_ram, 2M_backup_ram, 4M_backup_ram. Le cœur
   // branche de lui-même la RAM ou la ROM qu'exigent les jeux de sa base (utils/src/db.c).
   std::string cartridge = "none";
-  // Cartouche de sauvegarde commune à tous les jeux, comme une vraie (janus_addon_cartridge_shared ;
+  // Cartouche de sauvegarde commune à tous les jeux, comme une vraie (mimas_addon_cartridge_shared ;
   // clé shared_cartridge). Sinon, un fichier par jeu.
   bool shared_cartridge = true;
   // Volume de la sortie son en pour cent (0 à 100) et coupure (clés volume, mute). Appliqué au
-  // flux SDL seulement : le cœur, son SCSP et l'enregistrement JANUS_WAV n'en voient rien.
+  // flux SDL seulement : le cœur, son SCSP et l'enregistrement MIMAS_WAV n'en voient rien.
   int volume = 100;
   bool mute = false;
   InputConfig input;  // manettes et clavier (clés « input.* »)
@@ -58,4 +58,4 @@ struct Settings {
   std::vector<std::string> recent_labels(size_t n) const;
 };
 
-}  // namespace janus
+}  // namespace mimas

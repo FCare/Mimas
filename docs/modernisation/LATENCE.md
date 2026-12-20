@@ -2,8 +2,8 @@
 
 Question de Francois : d'un appui sur un bouton à l'affichage du résultat, combien ajoute
 l'émulateur, sans compter la latence du jeu lui-même ? Analyse seule, rien de changé dans la
-boucle. Outil : `JANUS_LATENCE=<dossier>` (voir `frontend/app/latence.h`), lancement par
-`frontend/test/latence.sh <sortie> <nom> [--no-vsync]` (sous `janus-verrou`, fenêtre sur
+boucle. Outil : `MIMAS_LATENCE=<dossier>` (voir `frontend/app/latence.h`), lancement par
+`frontend/test/latence.sh <sortie> <nom> [--no-vsync]` (sous `mimas-verrou`, fenêtre sur
 l'écran, manette virtuelle qui appuie au hasard), analyse par `frontend/test/latence_analyse.py`.
 
 Machine de mesure : RTX 2060 SUPER, pilote NVIDIA 595, GNOME (Mutter) sous Wayland, écran
@@ -28,7 +28,7 @@ Machine de mesure : RTX 2060 SUPER, pilote NVIDIA 595, GNOME (Mutter) sous Wayla
 ## Formule
 
 Sur console, un jeu lit la manette par l'INTBACK à la ligne L de l'image N et montre le
-résultat dès la ligne 0 de l'image N+1. Dans Janus, la photo est prise au début de l'image N
+résultat dès la ligne 0 de l'image N+1. Dans Mimas, la photo est prise au début de l'image N
 (ligne 0), et la ligne 0 de l'image N+1 n'est à l'écran qu'après l'émulation de cette image et
 la présentation. Surcoût de l'émulateur sur la console :
 
@@ -82,11 +82,11 @@ console), balayage de l'écran, plein écran (Mutter peut alors afficher sans co
 | piste | gain | coût |
 |---|---|---|
 | FIFO au lieu de MAILBOX sur cette machine | ~8 ms mesurés | une ligne ; mais sur un écran à 60 Hz, FIFO avec la cadence propre de la boucle ferait la queue : choisir selon la fréquence de l'écran, ou réglage |
-| Sondage tardif : `input_poll_cb` de l'hôte refait `SDL_PumpEvents` + lecture des ports au moment de l'INTBACK | L/263 x E, au plus ~6 ms (machine calme), 0 pour Sega Rally ; supprime aussi la photo périmée de la 2e image des tours à deux images | petit : l'hôte appelle un rappel du frontal ; sondage sur le fil principal (là où tourne `retro_run`), quelques dizaines de µs par appel ; sans effet sur `janus-run` |
+| Sondage tardif : `input_poll_cb` de l'hôte refait `SDL_PumpEvents` + lecture des ports au moment de l'INTBACK | L/263 x E, au plus ~6 ms (machine calme), 0 pour Sega Rally ; supprime aussi la photo périmée de la 2e image des tours à deux images | petit : l'hôte appelle un rappel du frontal ; sondage sur le fil principal (là où tourne `retro_run`), quelques dizaines de µs par appel ; sans effet sur `mimas-run` |
 | Émulation plus rapide | E entier est sur le chemin (7 ms calme, 17 ms chargée) | travail de fond déjà en cours |
 | Caler la présentation sur le cycle de Mutter (VK_EXT_present_timing ou retours de present_wait, puis attendre avant d'émuler pour finir juste avant le cycle) | jusqu'à une demi-période d'écran, ~5 ms à 100 Hz | moyen : cadence pilotée par l'écran au lieu de 60 Hz fixes, risque d'à-coups si E varie (machine chargée) |
 | Plein écran (affichage direct sans composition) | à mesurer, quelques ms possibles | F11 existe ; seulement mesurer |
-| Avance (run-ahead) d'une image | -16,7 ms (efface une image de retard interne du jeu) | lourd : deux images émulées + sauvegarde/rechargement d'état par image affichée, état GPU du VDP1 à recharger, déterminisme requis ; hors de portée tant que E + E + JSS > 16,7 ms |
+| Avance (run-ahead) d'une image | -16,7 ms (efface une image de retard interne du jeu) | lourd : deux images émulées + sauvegarde/rechargement d'état par image affichée, état GPU du VDP1 à recharger, déterminisme requis ; hors de portée tant que E + E + MSS > 16,7 ms |
 | Images en vol (cœur ou chaîne d'images) | aucun : rien ne s'y empile | — |
 
 ## Corrections faites (branche `latence-manettes`, accord de Francois du 7 décembre)
@@ -94,7 +94,7 @@ console), balayage de l'écran, plein écran (Mutter peut alors afficher sans co
 - **Sondage tardif** : l'hôte libretro appelle un rappel du frontal (`set_input_poll`) à chaque
   `input_poll_cb` du cœur (début de `retro_run`, INTBACK, lecture directe des ports) ;
   l'interface y repompe SDL (au plus une fois par demi-milliseconde) et redonne l'état des
-  ports. `janus-run` ne pose pas de rappel : rien ne change pour lui.
+  ports. `mimas-run` ne pose pas de rappel : rien ne change pour lui.
 - **Présentation** : réglage `presentation` (menu Affichage > Présentation, défaut `auto`).
   `auto` prend FIFO quand l'écran rafraîchit au moins 1,5 fois plus vite que l'émulation
   (fréquence lue par SDL pour l'écran de la fenêtre), sinon l'ordre d'avant (MAILBOX, IMMEDIATE,

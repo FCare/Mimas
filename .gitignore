@@ -26,7 +26,7 @@ yabause/src/libchdr/deps/lzma-16.04/CS/7zip/Compress/LzmaAlone/obj/Debug/LzmaAlo
 yabause/src/libchdr/deps/lzma-16.04/CS/7zip/Compress/LzmaAlone/obj/Release/LzmaAlone.csproj.CoreCompileInputs.cache
 *.cache
 yabause/src/perfetto
-.vs/Janus/v15/.suo
+.vs/Mimas/v15/.suo
 *.db
 *.opendb
 *.json

@@ -1,5 +1,5 @@
 // Manettes de tous types (ST-169, chapitre 3) : INTBACK des périphériques en mode 15 octets sur les deux
-// ports, puis lecture des données selon le format du manuel, quel que soit ce qui est branché (janus-run
+// ports, puis lecture des données selon le format du manuel, quel que soit ce qui est branché (mimas-run
 // --manette1 / --manette2, multitap par option ; tests/materiel/manettes.sh joue chaque branchement).
 // État de port (figures 3.11 à 3.20) : F0H rien, F1H un périphérique direct, 1nH multitap à n connecteurs ;
 // identifiant de périphérique : type dans le quartet haut, taille des données dans le bas (FFH : connecteur

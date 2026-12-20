@@ -1,14 +1,14 @@
 [Desktop Entry]
 Type=Application
-Name=Janus
+Name=Mimas
 GenericName=Sega Saturn Emulator
 GenericName[fr]=Émulateur Sega Saturn
 Comment=Sega Saturn and ST-V emulator (Vulkan)
 Comment[fr]=Émulateur Sega Saturn et ST-V (Vulkan)
-Exec=janus %f
-Icon=janus
+Exec=mimas %f
+Icon=mimas
 Terminal=false
 Categories=Game;Emulator;
 Keywords=saturn;sega;emulator;emulateur;stv;
 MimeType=application/x-cue;application/x-cd-image;
-StartupWMClass=janus
+StartupWMClass=mimas

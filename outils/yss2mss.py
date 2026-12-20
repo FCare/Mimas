@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Convertit une ancienne sauvegarde d'état .yss (format hérité de Yabause, que Janus ne lit
-plus) en sauvegarde .jss (docs/SAVESTATE.md). Outil à part : l'émulateur ne lit pas les .yss.
+"""Convertit une ancienne sauvegarde d'état .yss (format hérité de Yabause, que Mimas ne lit
+plus) en sauvegarde .mss (docs/SAVESTATE.md). Outil à part : l'émulateur ne lit pas les .yss.
 
-  outils/yss2jss.py <ancien.yss> <modele.jss> <sortie.jss>
-  outils/yss2jss.py --essai <dossier des archives des tickets> <dossier de modèles>
+  outils/yss2mss.py <ancien.yss> <modele.mss> <sortie.mss>
+  outils/yss2mss.py --essai <dossier des archives des tickets> <dossier de modèles>
 
 Le .yss écrivait des structures C brutes dont la disposition a changé d'une version de
-Janus à l'autre : on n'en reprend que ce qui se lit sans ambiguïté, par-dessus un modèle,
-c'est-à-dire une vraie sauvegarde .jss du MÊME jeu faite par janus-run (qui fournit
+Mimas à l'autre : on n'en reprend que ce qui se lit sans ambiguïté, par-dessus un modèle,
+c'est-à-dire une vraie sauvegarde .mss du MÊME jeu faite par mimas-run (qui fournit
 l'en-tête, le jeu, et tout l'état non converti) :
 
   - RAM haute et RAM basse (bloc OTHR) ;
@@ -21,7 +21,7 @@ affichage (VDP1, VDP2, mémoire) ; la suite de l'émulation n'est pas garantie. 
 réservé de l'en-tête (décalage 148) porte « YSS » pour signaler une conversion.
 
 --essai : convertit chaque .yss des archives <ticket>_<n>.zip dont le jeu a un modèle
-<dossier de modèles>/<numéro de produit>.jss, et dit pour chaque bloc ce qui a été repris.
+<dossier de modèles>/<numéro de produit>.mss, et dit pour chaque bloc ce qui a été repris.
 """
 import os
 import struct
@@ -30,10 +30,10 @@ import zipfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import jss  # noqa: E402
+import mss  # noqa: E402
 
 # Disposition de la structure Vdp2 (yabause/src/sys/vdp2/include/vdp2.h, 288 octets) et de
-# Vdp1 (48 octets), dans l'ordre où la section JSS les écrit : nom:largeur:décalage.
+# Vdp1 (48 octets), dans l'ordre où la section MSS les écrit : nom:largeur:décalage.
 VDP2_REGS = [(n, int(w), int(o)) for n, w, o in (c.split(":") for c in "TVMD:16:0 EXTEN:16:2 TVSTAT:16:4 VRSIZE:16:6 HCNT:16:8 VCNT:16:10 RAMCTL:16:12 CYCA0L:16:14 CYCA0U:16:16 CYCA1L:16:18 CYCA1U:16:20 CYCB0L:16:22 CYCB0U:16:24 CYCB1L:16:26 CYCB1U:16:28 BGON:16:30 MZCTL:16:32 SFSEL:16:34 SFCODE:16:36 CHCTLA:16:38 CHCTLB:16:40 BMPNA:16:42 BMPNB:16:44 PNCN0:16:46 PNCN1:16:48 PNCN2:16:50 PNCN3:16:52 PNCR:16:54 PLSZ:16:56 MPOFN:16:58 MPOFR:16:60 MPABN0:16:62 MPCDN0:16:64 MPABN1:16:66 MPCDN1:16:68 MPABN2:16:70 MPCDN2:16:72 MPABN3:16:74 MPCDN3:16:76 MPABRA:16:78 MPCDRA:16:80 MPEFRA:16:82 MPGHRA:16:84 MPIJRA:16:86 MPKLRA:16:88 MPMNRA:16:90 MPOPRA:16:92 MPABRB:16:94 MPCDRB:16:96 MPEFRB:16:98 MPGHRB:16:100 MPIJRB:16:102 MPKLRB:16:104 MPMNRB:16:106 MPOPRB:16:108 SCXIN0:16:110 SCXDN0:16:112 SCYIN0:16:114 SCYDN0:16:116 ZMXN0.all:32:120 ZMYN0.all:32:124 SCXIN1:16:128 SCXDN1:16:130 SCYIN1:16:132 SCYDN1:16:134 ZMXN1.all:32:136 ZMYN1.all:32:140 SCXN2:16:144 SCYN2:16:146 SCXN3:16:148 SCYN3:16:150 ZMCTL:16:152 SCRCTL:16:154 VCSTA.all:32:156 LSTA0.all:32:160 LSTA1.all:32:164 LCTA.all:32:168 BKTAU:16:172 BKTAL:16:174 RPMD:16:176 RPRCTL:16:178 KTCTL:16:180 KTAOF:16:182 OVPNRA:16:184 OVPNRB:16:186 RPTA.all:32:188 WPSX0:16:192 WPSY0:16:194 WPEX0:16:196 WPEY0:16:198 WPSX1:16:200 WPSY1:16:202 WPEX1:16:204 WPEY1:16:206 WCTLA:16:208 WCTLB:16:210 WCTLC:16:212 WCTLD:16:214 LWTA0.all:32:216 LWTA1.all:32:220 SPCTL:16:224 SDCTL:16:226 CRAOFA:16:228 CRAOFB:16:230 LNCLEN:16:232 SFPRMD:16:234 CCCTL:16:236 SFCCMD:16:238 PRISA:16:240 PRISB:16:242 PRISC:16:244 PRISD:16:246 PRINA:16:248 PRINB:16:250 PRIR:16:252 CCRSA:16:254 CCRSB:16:256 CCRSC:16:258 CCRSD:16:260 CCRNA:16:262 CCRNB:16:264 CCRR:16:266 CCRLB:16:268 CLOFEN:16:270 CLOFSL:16:272 COAR:16:274 COAG:16:276 COAB:16:278 COBR:16:280 COBG:16:282 COBB:16:284 ".split())]
 VDP1_REGS = [(n, int(w), int(o)) for n, w, o in (c.split(":") for c in "TVMR:16:0 FBCR:16:2 PTMR:16:4 EWDR:16:6 EWLR:16:8 EWRR:16:10 ENDR:16:12 EDSR:16:14 LOPR:16:16 COPR:16:18 MODR:16:20 lCOPR:16:22 addr:32:24 localX:16:28 localY:16:30 systemclipX1:16:32 systemclipY1:16:34 systemclipX2:16:36 systemclipY2:16:38 userclipX1:16:40 userclipY1:16:42 userclipX2:16:44 userclipY2:16:46 ".split())]
 TAILLE_VDP2 = 288
@@ -62,8 +62,8 @@ def lire_yss(d):
     return version, blocs
 
 
-def regs_jss(ancien, table):
-    """Registres dans l'ordre et la largeur de la section JSS, lus dans la structure brute."""
+def regs_mss(ancien, table):
+    """Registres dans l'ordre et la largeur de la section MSS, lus dans la structure brute."""
     out = bytearray()
     for _nom, w, o in table:
         out += ancien[o:o + w // 8]
@@ -75,9 +75,9 @@ def taille_regs(table):
 
 
 def convertir(yss, modele):
-    """Rend (octets du .jss, liste de ce qui a été repris ou laissé)."""
+    """Rend (octets du .mss, liste de ce qui a été repris ou laissé)."""
     _v, blocs = lire_yss(yss)
-    entete, sections = jss.lire_brut(modele)
+    entete, sections = mss.lire_brut(modele)
     sec = {nom: bytearray(charge) for nom, _ver, _dr, _st, charge in sections}
     notes = []
 
@@ -88,7 +88,7 @@ def convertir(yss, modele):
 
     v2 = blocs["VDP2"][1]
     if "VDP2" in sec and len(v2) >= TAILLE_VDP2 + 0x100000 + 0x1000:
-        r = regs_jss(v2[:TAILLE_VDP2], VDP2_REGS)
+        r = regs_mss(v2[:TAILLE_VDP2], VDP2_REGS)
         n = len(r)
         s = sec["VDP2"]
         s[0:n] = r
@@ -102,7 +102,7 @@ def convertir(yss, modele):
 
     v1 = blocs["VDP1"][1]
     if "VDP1" in sec and len(v1) >= TAILLE_VDP1 + 0x80000:
-        r = regs_jss(v1[:TAILLE_VDP1], VDP1_REGS)
+        r = regs_mss(v1[:TAILLE_VDP1], VDP1_REGS)
         n = len(r)
         s = sec["VDP1"]
         s[0:n] = r
@@ -121,7 +121,7 @@ def convertir(yss, modele):
             notes.append(f"{nom} (registres du processeur)")
 
     nouvelles = [(nom, ver, bytes(sec[nom])) for nom, ver, _dr, _st, _c in sections]
-    return jss.ecrire(entete, nouvelles, reserve=b"YSS"), notes
+    return mss.ecrire(entete, nouvelles, reserve=b"YSS"), notes
 
 
 def essai(dossier, modeles):
@@ -145,7 +145,7 @@ def essai(dossier, modeles):
                 continue
             n_sans += 1
             for f in sorted(os.listdir(modeles)):
-                if f.endswith(".jss"):
+                if f.endswith(".mss"):
                     try:
                         _o, notes = convertir(d, os.path.join(modeles, f))
                     except Exception as e:

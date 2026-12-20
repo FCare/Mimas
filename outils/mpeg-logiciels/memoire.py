@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Tire les mémoires de travail d'une sauvegarde d'état Janus, dans l'ordre du SH-2 (gros-boutiste).
+"""Tire les mémoires de travail d'une sauvegarde d'état Mimas, dans l'ordre du SH-2 (gros-boutiste).
 
-Usage : memoire.py <etat.jss> <dossier>
+Usage : memoire.py <etat.mss> <dossier>
 Écrit <dossier>/hwram.bin (06000000H, 1 Mo) et <dossier>/lwram.bin (00200000H, 1 Mo), à
 désassembler par :
   sh-elf-objdump -D -b binary -m sh2 -EB --adjust-vma=0x06000000 hwram.bin
-La section MEM du JSS (outils/jss.py) range les mots de 16 bits dans l'ordre de l'hôte : on les
+La section MEM du MSS (outils/mss.py) range les mots de 16 bits dans l'ordre de l'hôte : on les
 remet dans l'ordre de la console.
 """
 import os
@@ -17,7 +17,7 @@ ici = os.path.dirname(os.path.abspath(__file__))
 etat, dossier = sys.argv[1], sys.argv[2]
 os.makedirs(dossier, exist_ok=True)
 with tempfile.TemporaryDirectory(dir=dossier) as t:
-    subprocess.run([sys.executable, os.path.join(ici, '..', 'jss.py'), 'extraire', etat, t],
+    subprocess.run([sys.executable, os.path.join(ici, '..', 'mss.py'), 'extraire', etat, t],
                    check=True, stdout=subprocess.DEVNULL)
     d = open(os.path.join(t, 'MEM.bin'), 'rb').read()
 

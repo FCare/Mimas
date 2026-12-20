@@ -9,7 +9,7 @@
 //
 // Attendus : guide Sega « CD communication I/F (MPEG part) » (formats des réponses, drapeaux, états) ;
 // ce que le guide ne chiffre pas (délais) est relevé ou marqué PROVISOIRE.
-// Résultats dans le bloc du banc matériel (tests/materiel/rom/banc.h), lus par janus-run --banc.
+// Résultats dans le bloc du banc matériel (tests/materiel/rom/banc.h), lus par mimas-run --banc.
 #include "banc.h"
 
 #define HIRQ   REG16(0x25890008)

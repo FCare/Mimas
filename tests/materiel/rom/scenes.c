@@ -1,6 +1,6 @@
 // Tranche « scènes » : ce que voient les jeux, c'est-à-dire la sortie du VDP2 avec les
 // sprites du VDP1 dedans. La sortie vidéo n'est pas relisible par le programme : chaque scène
-// est affichée, signalée à janus-run qui la capture, et accompagnée de l'image attendue,
+// est affichée, signalée à mimas-run qui la capture, et accompagnée de l'image attendue,
 // calculée ici point par point d'après le manuel et rangée par plages (longueur, couleur).
 // outils/rapport.py compare la capture à cette image.
 //
@@ -785,7 +785,7 @@ static void calcul_sprites(void) {
   v2w(0xEC, 0);
 }
 
-// ================== cas tirés des tickets de FCare/Janus =================================
+// ================== cas tirés des tickets de FCare/Mimas =================================
 // Réglages de fenêtres relevés dans les sauvegardes d'état jointes aux tickets (rom/tickets.h,
 // produit par outils/tickets_yss.py) : positions, tables par ligne et réglage de chaque écran
 // tels que les jeux les posent, rejoués sur les plans unis. Seule la résolution normale est

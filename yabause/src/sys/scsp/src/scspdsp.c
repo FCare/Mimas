@@ -112,7 +112,7 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
 
   /* Décaleur (DSPShifter de SCSP_pkg.sv, MiSTer) : le décalage d'un bit se fait dans les 26 bits
      du registre (le bit 25 est perdu), puis la saturation lit le signe au bit 25 et les bits 24-23
-     du résultat. Janus et Mednafen décalaient sur 32 bits et gardaient le signe d'origine : la
+     du résultat. Mimas et Mednafen décalaient sur 32 bits et gardaient le signe d'origine : la
      saturation partait dans l'autre sens quand le bit 24 différait du signe. */
   {
     const u32 a = dsp->shift_reg & 0x3FFFFFF;
@@ -164,7 +164,7 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
        MiSTer respecte et Mednafen (128) non ;
      - une écriture charge aussi DSP_INP_REG (le mot écrit) ; au-delà de 40000H mots, rien n'est
        écrit et la lecture voit l'adresse repliée (A18-A1).
-     Janus et Mednafen accédaient à chaque pas, convertissaient à la lecture et lisaient 0 au-delà
+     Mimas et Mednafen accédaient à chaque pas, convertissaient à la lecture et lisaient 0 au-delà
      de la RAM. PROVISOIRE pour le mot chargé par une écriture : vu sur la simulation de MiSTer.
      Le manuel ST-077 ne décrit pas ces détails (seulement la liste des mémoires du DSP, 5.2) :
      on suit MiSTer (règle de Francois : manuel muet, MiSTer). */

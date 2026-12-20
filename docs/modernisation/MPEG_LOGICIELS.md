@@ -4,19 +4,19 @@
 Mednafen ni MiSTer n'ont raison »). Objet : trouver les logiciels commerciaux qui se servent de la
 carte MPEG (Movie Card, Video CD Card, Twin Operator), voir lesquels sont dans les archives, et
 relever précisément comment ils la pilotent, en particulier ce qui change entre NTSC et PAL.
-Complète `CARTE_MPEG.md` (ce que Janus émule) et `ETUDE_CARTE_MPEG.md`.
+Complète `CARTE_MPEG.md` (ce que Mimas émule) et `ETUDE_CARTE_MPEG.md`.
 
 ## Conclusions
 
 1. **Aucun logiciel commercial étudié ne pose un balayage PAL.** Les huit jeux et logiciels qui
-   ont piloté la carte dans Janus, et les lecteurs Video CD des cinq ROM de cartes NTSC (y compris
+   ont piloté la carte dans Mimas, et les lecteurs Video CD des cinq ROM de cartes NTSC (y compris
    sur un Video CD PAL 352 × 288 à 25 images/s), envoient tous `94H` avec un balayage NTSC dans
    CR3 (00H entrelacé ou 01H non entrelacé). Aucun ne touche au chemin PAL que prévoit la
    bibliothèque Sega (`MPG_Init` avec le bit PAL, puis `CDC_MpSetWinDofs(150, 45)`).
 2. **La carte PAL MK-80310 refuse ce balayage.** Son code SH-1 (version 2, seule carte dans ce cas)
    inverse le contrôle de `94H` : elle rejette un balayage dont le bit 1 est clair (NTSC), quand la
    version 1 des sept autres cartes rejette le bit 1 posé (PAL) (RE
-   `mpeg-firmware-revisions.md`, « Video mode »). Simulé dans Janus (`JANUS_MPEG_VERSION=2`,
+   `mpeg-firmware-revisions.md`, « Video mode »). Simulé dans Mimas (`MIMAS_MPEG_VERSION=2`,
    ci-dessous), ce rejet fait échouer `MPG_Init` dans tous les logiciels :
    - **Lunar MPEG-ban** (la carte y est obligatoire) refuse de démarrer : « cette application
      demande la Twin Operator, la Movie Card ou la Hi-Saturn » ;
@@ -31,8 +31,8 @@ Complète `CARTE_MPEG.md` (ce que Janus émule) et `ETUDE_CARTE_MPEG.md`.
    ROM de cette carte (récupérée le 19 décembre, relevé au § 5 : balayage 03H, affichage 352 × 288). Les lecteurs des cartes NTSC
    jouent un Video CD PAL en laissant le balayage NTSC : ils ne disent rien de ce qu'attend la
    version 2.
-4. **Janus, Mednafen et MiSTer** : Janus accepte tout balayage et ne distingue pas les versions
-   (d'où une démo qui passe dans Janus et échoue sur console) ; Mednafen amont n'a pas de carte ;
+4. **Mimas, Mednafen et MiSTer** : Mimas accepte tout balayage et ne distingue pas les versions
+   (d'où une démo qui passe dans Mimas et échoue sur console) ; Mednafen amont n'a pas de carte ;
    MiSTer exécute le vrai firmware du bloc CD mais ne simule pas la carte (le firmware ne la
    reconnaît donc jamais). Beetle Saturn (HLE, 2026) accepte aussi tout balayage. Détail plus bas.
 
@@ -42,18 +42,18 @@ Complète `CARTE_MPEG.md` (ce que Janus émule) et `ETUDE_CARTE_MPEG.md`.
 |---|---|
 | `recenser.py <archives redump> [sortie.tsv]` | Pour chaque .zip, lit le .cue ; pour les pistes MODE2 au-delà de la première, décompresse les 1500 premiers secteurs à la volée et compte ceux qui contiennent un en-tête de pack ou de séquence MPEG-1 |
 | `iso.py liste/ip/extraire/lire <disque.cue>` | Système de fichiers ISO 9660 et en-tête IP.BIN d'une image redump (pistes mises bout à bout) |
-| `tracer.sh <nom> <disque.cue> [images] [options janus-run]` | Lance le jeu dans Janus (via `janus-verrou`), carte branchée : trace du bloc CD avec pile (`JANUS_CD_LOG=2`), journal de la carte, captures et états toutes les 600 images, dans `~/.cache/janus-mpeg-etude/traces/<nom>` |
+| `tracer.sh <nom> <disque.cue> [images] [options mimas-run]` | Lance le jeu dans Mimas (via `mimas-verrou`), carte branchée : trace du bloc CD avec pile (`MIMAS_CD_LOG=2`), journal de la carte, captures et états toutes les 600 images, dans `~/.cache/mimas-mpeg-etude/traces/<nom>` |
 | `resume.py <trace.log> [--depuis 93]` | Table des commandes de la carte (valeurs CR, statuts de réponse) et séquence chronologique condensée |
-| `memoire.py <etat.jss> <dossier>` | Mémoires haute et basse d'un état JSS, dans l'ordre du SH-2, à passer à `sh-elf-objdump -b binary -m sh2 -EB` |
+| `memoire.py <etat.mss> <dossier>` | Mémoires haute et basse d'un état MSS, dans l'ordre du SH-2, à passer à `sh-elf-objdump -b binary -m sh2 -EB` |
 | `appels.py <trace.log> <dossier mémoire> [--cmd 94,93] [--sig N]` | Chaîne d'appels de chaque commande : mots de la pile dont l'instruction 4 octets avant est un appel (JSR, BSR, BSRF) ; `--sig` donne les octets autour de chaque retour, pour reconnaître la même bibliothèque d'un jeu à l'autre |
 | `signatures.py faire/chercher` | Signatures des fonctions CDC_Mp* et MPG_* des objets COFF de SBL 6.01 (version GCC) ; aucun jeu étudié n'est lié à cette version (ils utilisent la version SHC), l'outil sert pour un homebrew ou un jeu tardif |
 
-Ajouts à Janus (outils d'étude, sans effet si les variables ne sont pas posées) :
+Ajouts à Mimas (outils d'étude, sans effet si les variables ne sont pas posées) :
 
-- `JANUS_CD_LOG=1` note maintenant PC et PR du maître à chaque commande ; `JANUS_CD_LOG=2` ajoute
+- `MIMAS_CD_LOG=1` note maintenant PC et PR du maître à chaque commande ; `MIMAS_CD_LOG=2` ajoute
   les mots de la pile qui ressemblent à des adresses de code (pile d'appels approchée). Exacts avec
-  `JANUS_SH2=interp`.
-- `JANUS_MPEG_VERSION=1|2` : la carte rend cette version à `01H` et `94H` applique le contrôle du
+  `MIMAS_SH2=interp`.
+- `MIMAS_MPEG_VERSION=1|2` : la carte rend cette version à `01H` et `94H` applique le contrôle du
   balayage du code SH-1 de cette version (`mpeg_carte.c`, `version_etude()`, PROVISOIRE). Sans la
   variable, rien ne change (version 1, aucun contrôle).
 
@@ -81,7 +81,7 @@ rangent leurs films en secteurs forme 1 (fichiers .SFD), d'où quelques dizaines
 seulement dans le relevé. Les disques à un seul secteur trouvé (NiGHTS, Saturn Super…) sont du bruit
 (motif rencontré dans d'autres données).
 
-| Titre (archive) | Produit, date | Dans l'archive | Piloté dans Janus | Bibliothèque |
+| Titre (archive) | Produit, date | Dans l'archive | Piloté dans Mimas | Bibliothèque |
 |---|---|---|---|---|
 | Lunar - Silver Star Story MPEG-ban | T-27904G, 1997-05 | oui (redump et `Saturn no redump`) | oui (intro) | SBL MPG |
 | Gungriffon - The Eurasian Conflict | T-4502G, 1996-01 | oui | oui (intro) | SBL MPG (version ancienne) |
@@ -113,7 +113,7 @@ SpyFamily en VCD 2.0, tous en 352 × 288 à 25 images/s.
 
 Deux étapes, toujours dans cet ordre :
 
-1. `01H` (Get Hardware Info) : bit MPEG du drapeau matériel (CR2 haut, `0202H` dans Janus), et
+1. `01H` (Get Hardware Info) : bit MPEG du drapeau matériel (CR2 haut, `0202H` dans Mimas), et
    version MPEG dans CR3 (0 tant que la carte n'a pas été contrôlée, 1 après).
 2. si la carte n'est pas encore utilisable : vecteur BIOS `SYS_CHKMPEG` (`06000274H`), qui envoie
    `E0H` sous-code 1 puis `E1H` sous-code 1 et accepte la carte si l'octet bas de CR2 vaut 2. La
@@ -211,9 +211,9 @@ en-tête « SEGAVIEWER V1.105 1995-07-19 », zone E, « SEGASATURN VIDEO CD PLAY
 rangée sous `Archives/Saturn/mpeg_card.bin`.
 
 Lancée par le BIOS européen v1.01a sur « Crocodile Dundee II (UK) », console européenne
-(`JANUS_REGION=12`, sinon un Video CD sans zone donne une console japonaise et le BIOS refuse
+(`MIMAS_REGION=12`, sinon un Video CD sans zone donne une console japonaise et le BIOS refuse
 l'en-tête de zone E : « Disc requires system application »), carte en version 2
-(`JANUS_MPEG_VERSION=2`), bouton C à l'image 1500 : la vidéo PAL joue (générique Paramount), aucun
+(`MIMAS_MPEG_VERSION=2`), bouton C à l'image 1500 : la vidéo PAL joue (générique Paramount), aucun
 rejet. Différences avec les lecteurs NTSC, tout le reste étant identique :
 
 | Commande | Lecteurs NTSC | Lecteur MK-80310 |
@@ -241,7 +241,7 @@ fenêtre d'affichage de 288 lignes, et rien d'autre de propre au PAL dans les co
 `SCANMODE_PAL` = 02H, décalage de fenêtre d'affichage 150 × 45 points par `A1H`/`CDC_MpSetWinDofs`),
 mais aucun logiciel commercial étudié ne l'utilise : tous ont été faits pour le Japon.
 
-Mesure dans Janus avec `JANUS_MPEG_VERSION=2` (version 2 et contrôle du balayage), même BIOS et
+Mesure dans Mimas avec `MIMAS_MPEG_VERSION=2` (version 2 et contrôle du balayage), même BIOS et
 mêmes appuis que la version 1 :
 
 | Logiciel | Carte version 1 | Carte version 2 simulée |
@@ -283,7 +283,7 @@ Points où la démo s'écarte de tous les logiciels commerciaux relevés :
 
 Console PAL de Francois, carte MK-80310, disque `tests/mpeg/disques/effets-pal` (programme
 `tests/mpeg/rom/effets.c`) gravé ou sur ODE. Chaque étape a été mesurée par des lignes de diagnostic à
-l'écran (`tests/mpeg/disques/LISEZMOI.md`), photographiées par Francois. Janus affichait la vidéo à
+l'écran (`tests/mpeg/disques/LISEZMOI.md`), photographiées par Francois. Mimas affichait la vidéo à
 chaque étape : aucun de ces défauts n'y était visible.
 
 | Étape | Relevé console | Cause | Correction dans la démo |
@@ -302,13 +302,13 @@ Valeurs brutes relevées (lignes 26-27 de la démo) :
 |---|---|---|---|
 | Console, notre flux | 0336 004F..0173 02C0 0106 | 010B15 | 0 à 0DH / 08H à 8EH |
 | Console, témoin Crocodile Dundee | 0344 004F..0163 02C1..03C1 0103..0143 | 3D0B1D | 08H à 4DH / 0 |
-| Janus, notre flux | 0444 00F6 02C1 0101 | 0D0B0D | 36H / 0 |
+| Mimas, notre flux | 0444 00F6 02C1 0101 | 0D0B0D | 36H / 0 |
 
 Lecture : CR1 = statut du bloc CD et état MPEG (son en haut, vidéo en bas : 1 arrêt, 2-3 préparation,
 4 transfert, 6 reprise) ; 91H : bits de `CDC_MPINT_*` de SBL (VSRDY 1, VORDY 4, VOSTRT 8, VDERR 10H,
 PSTRT 100H, GSTRT 200H, SQSTRT 800H, ASRDY 10000H, AORDY 40000H, AOSTRT 80000H, ADERR 100000H, ASERR
 200000H). Sur console, VDERR apparaît même avec le flux réel (sans empêcher la lecture), et ADERR, ASERR
-aussi ; Janus ne les produit jamais.
+aussi ; Mimas ne les produit jamais.
 
 Différences de flux entre Crocodile Dundee (joue) et notre premier flux ffmpeg (refusé) : drapeau de
 paramètres contraints 1 / 0, aspect 8 / 1, images IBBP / IPPP, GOP 12 / 15, 12 / 16 tranches par image,
@@ -338,47 +338,47 @@ Parties 7 (`A8H`, écriture d'image) et 8 (`A9H`/`AAH`, tampon de secteurs) : me
 `tests/mpeg/rom/formats.c` (disque `formats-pal`). `A8H` ne finit que si chaque partition contient au moins
 un secteur de plus que nécessaire ; `AAH` n'aboutit qu'avec un secteur à la fois ; un travail resté en cours
 fait rejeter les commandes `A7H`-`AAH` suivantes. Formats (Y W × H, Cr et Cb séparés) conformes à ce que
-suppose Janus. Démo corrigée en conséquence (marge d'un secteur, `AAH`/`A9H` secteur par secteur) ;
+suppose Mimas. Démo corrigée en conséquence (marge d'un secteur, `AAH`/`A9H` secteur par secteur) ;
 détail dans `ECARTS_A_LA_DOC.md`, points 8 et 9.
 
-## À corriger dans Janus (pour que l'émulation montre ce que montre la console)
+## À corriger dans Mimas (pour que l'émulation montre ce que montre la console)
 
 **Fait le 19 décembre (branche `mpeg-console`)**, sauf DASEL (point 4). Résumé de ce qui a été
 émulé, et où :
 
-| # | Janus | Où |
+| # | Mimas | Où |
 |---|---|---|
-| 1 | Option `janus_mpeg_card` : `enabled` (NTSC, version 1) ou `mk80310` (version 2) ; contrôle du balayage de 94H toujours actif | `mpeg_carte.c` (`cmd_94`), `libretro.c`, interface (Réglages) |
+| 1 | Option `mimas_mpeg_card` : `enabled` (NTSC, version 1) ou `mk80310` (version 2) ; contrôle du balayage de 94H toujours actif | `mpeg_carte.c` (`cmd_94`), `libretro.c`, interface (Réglages) |
 | 2 | 40H, 42H, 44H, 46H, 48H, 52H, 55H : réponse tout de suite, exécution 50 µs plus tard par la « tâche 4 », ESEL à la fin ; WAIT (non exécuté) si une demande attend ; 30H par la « tâche 5 » (20 µs) ; 48H bit 5 débranche le lecteur ; 43H/45H ne lèvent plus ESEL | `cs2.c` (`cs2_reglage_recu`), banc matériel « CD RE SECTOR-BUFFER TASK 4 » |
 | 3 | NBG1 autre que 32 768 couleurs : le mot RVB 555 de la carte est lu comme un point en palette (bruit coloré) | `vk_nbg.c` (`exbg`), `vdp2_oracle.c` |
-| 4 | DASEL : **pas fait** (la zone hors affichage réglé n'est pas rendue par Janus) | — |
+| 4 | DASEL : **pas fait** (la zone hors affichage réglé n'est pas rendue par Mimas) | — |
 | 5 | VDERR (fautes de syntaxe du flux vidéo, trois octets nuls ou plus qui ne précèdent pas un code de départ), ADERR (trame son sans synchronisation, trames reprises à leur place), audio illégal, ASERR (paquet qui n'est pas du son, secteur son sans pack), un seul paquet par secteur, reprise dès la partition vide avec l'image en pause (0106H), seuil STD + 16 Ko avec une taille 0 sans P-STD, vidéo par mots de 16 bits | `mpeg_carte.c`, `mpeg_dec.c` |
 | 6 | 90H : bit « image affichée », champ seulement en balayage entrelacé | `mpeg_carte.c` (`MpegCarteIntervalle`) |
 | 7 | A5H en résolution normale : CR3 = largeur × 2, deux mots par point | `mpeg_carte.c` (`cmd_a5`) |
 | 8 | A8H sans secteur de marge et AAH de plusieurs secteurs restent en cours ; commandes A7H-AAH suivantes rejetées ; 93H efface (branche `mpeg-copies`) | `mpeg_carte.c` (`passe_a8`, `passe_aa`) |
 | 9 | 61H, 63H, 64H en WAIT tant que le transfert précédent est ouvert, puis jusqu'à EHST après 06H (branche `mpeg-copies`) | `cs2.c` (`cs2_porte_donnees`) |
 
-Disque témoin `temoin-croco-pal` dans Janus (carte MK-80310, BIOS multinorm, `JANUS_REGION=12`) :
+Disque témoin `temoin-croco-pal` dans Mimas (carte MK-80310, BIOS multinorm, `MIMAS_REGION=12`) :
 90H = 0344 077B 03C1 0103, 91H cumulé 2D0B1D (VDERR et ASERR viennent de secteurs nuls marqués vidéo ou
 son), aucune reprise : comme la console (3D0B1D ; il manque ADERR, cause non trouvée). L'octet d'état
-du bloc CD vaut 03H comme sur console ; avec `effets-pal` Janus rend encore 04H (tampon du bloc CD
-plein : Janus se met alors en SEEK), écart non étudié.
+du bloc CD vaut 03H comme sur console ; avec `effets-pal` Mimas rend encore 04H (tampon du bloc CD
+plein : Mimas se met alors en SEEK), écart non étudié.
 
-Constat : la démo marchait dans Janus à chaque étape où la console échouait. Ce qu'il faut émuler, du
+Constat : la démo marchait dans Mimas à chaque étape où la console échouait. Ce qu'il faut émuler, du
 plus simple au plus long :
 
 1. **Version de la carte** : option NTSC (version 1, 01H rend 1) ou MK-80310 (version 2, 01H rend 2), et
    contrôle du balayage de 94H toujours actif (v1 rejette le bit 1 posé, v2 le bit 1 clair, bit 7 =
-   inchangé). Existe déjà comme outil (`JANUS_MPEG_VERSION`, `mpeg_carte.c`, `version_etude()`).
+   inchangé). Existe déjà comme outil (`MIMAS_MPEG_VERSION`, `mpeg_carte.c`, `version_etude()`).
 2. **Réglages asynchrones du bloc CD** : 40H, 42H, 44H, 46H, 48H, 52H, 55H (tâche 4) et 30H (tâche 5)
    répondent tout de suite et agissent plus tard, en levant ESEL à la fin ; un réglage envoyé pendant
    qu'un autre attend que la tâche le prenne reçoit WAIT et **n'est pas exécuté** ; 48H avec le bit 5
    débranche le lecteur du filtre choisi par 30H (RE `sector-buffer.md`, « Task 4 » et « Settings »).
-   Janus applique tout immédiatement (`cs2.c`).
+   Mimas applique tout immédiatement (`cs2.c`).
 3. **CHCTLA pour l'écran externe** : les données de la carte passent par les réglages de NBG1 ; avec un
-   nombre de couleurs autre que 32 768 la console affiche du bruit coloré. Janus affiche l'image juste
+   nombre de couleurs autre que 32 768 la console affiche du bruit coloré. Mimas affiche l'image juste
    quel que soit CHCTLA (`vk_nbg.c`, chemin EXBG).
-4. **DASEL** (EXTEN bit 1) : zone d'affichage de l'écran externe (zone réglée ou zone standard). Janus
+4. **DASEL** (EXTEN bit 1) : zone d'affichage de l'écran externe (zone réglée ou zone standard). Mimas
    l'ignore.
 5. **Décodeur strict** : le HD814102 refuse le flux ffmpeg (VDERR, reprise sans fin) ; pl_mpeg décode
    tout. Il faut au moins : VDERR (bit 4 de 91H, bit 7 de l'état vidéo), la reprise quand la partition
@@ -386,26 +386,26 @@ plus simple au plus long :
    P-STD du flux + 16 Ko, documentation Sega) : c'est lui qui fait refuser le multiplexage de ffmpeg
    (flux réel remultiplexé par ffmpeg refusé sur console, 19 décembre).
 6. **Sortie hôte** : `A5H` doit annoncer en CR3 la largeur en points lumineux (double en résolution
-   normale) et MPEGRGB rendre deux mots par point, comme la console (Janus : un mot par point,
+   normale) et MPEGRGB rendre deux mots par point, comme la console (Mimas : un mot par point,
    CR3 = 0A00H).
 7. **Compteurs de 90H** : CR2 (compteur d'intervalles) et CR4 (état vidéo) diffèrent ; à aligner sur
    `video-and-audio.md` et sur ces relevés.
 
-## Janus, Mednafen, MiSTer
+## Mimas, Mednafen, MiSTer
 
-| Point | Matériel (RE du firmware, traces) | Janus (`mpeg_carte.c`) | Mednafen amont (2024) | Beetle Saturn (mpeg.c, 2026) | MiSTer (Saturn_MiSTer, nov. 2026) |
+| Point | Matériel (RE du firmware, traces) | Mimas (`mpeg_carte.c`) | Mednafen amont (2024) | Beetle Saturn (mpeg.c, 2026) | MiSTer (Saturn_MiSTer, nov. 2026) |
 |---|---|---|---|---|---|
 | Carte présente | firmware du bloc CD : contrôles `E0H` (séquence vidéo, mots son, 512 Ko de mémoire relus), puis code SH-1 de la carte chargé | option, contrôles réussis d'office, MPED immédiat (PROVISOIRE) | pas de carte : `E0H` ne connaît que le contrôle du disque | option, HLE | firmware réel du bloc CD exécuté par le SH-1 ; port de la carte réduit à une lecture fixe (`006CH` au registre 02H, 0 ailleurs) : les contrôles échouent, carte jamais reconnue |
-| Version (`01H`) | 1 (NTSC) ou 2 (MK-80310) | 1 ; 2 avec `JANUS_MPEG_VERSION=2` | — | 1 | — |
-| `94H` balayage | v1 rejette PAL, v2 rejette NTSC | accepté sans contrôle ; contrôle avec `JANUS_MPEG_VERSION` | — | accepté, ne règle que la cadence | — |
+| Version (`01H`) | 1 (NTSC) ou 2 (MK-80310) | 1 ; 2 avec `MIMAS_MPEG_VERSION=2` | — | 1 | — |
+| `94H` balayage | v1 rejette PAL, v2 rejette NTSC | accepté sans contrôle ; contrôle avec `MIMAS_MPEG_VERSION` | — | accepté, ne règle que la cadence | — |
 | Fenêtre PAL (décalage 150 × 45 de SBL) | appliquée par la carte | non distinguée | — | non | — |
 | `94H` WAIT (drapeaux de registre) | réponse WAIT possible | jamais | — | jamais | — |
 | Tâches asynchrones des filtres (ESEL) | WAIT si occupé, réglage différé | appliqué tout de suite | (bloc CD) | (bloc CD) | firmware réel |
 
-Ce que Janus devrait changer pour coller aux logiciels relevés (non fait, décision de Francois
+Ce que Mimas devrait changer pour coller aux logiciels relevés (non fait, décision de Francois
 attendue) : choisir la version de la carte (option : NTSC version 1 par défaut, MK-80310 version 2)
 et appliquer le contrôle du balayage de `94H` dans les deux cas. Avec la version 1, la démo PAL de
-`tests/mpeg` (balayage 02H) serait alors rejetée dans Janus comme elle le serait sur une carte NTSC.
+`tests/mpeg` (balayage 02H) serait alors rejetée dans Mimas comme elle le serait sur une carte NTSC.
 
 ## Reste à faire
 
@@ -416,4 +416,4 @@ et appliquer le contrôle du balayage de `94H` dans les deux cas. Avec la versio
 - Vérifier que la ROM de retrobios est celle de la carte de Francois : SHA-1 calculé sur la console
   à partir des pages lues par `E2H`.
 - Trouver ce qui, dans le flux ffmpeg, fait refuser le décodeur (relevé du témoin remultiplexé), puis
-  les corrections de Janus listées plus haut.
+  les corrections de Mimas listées plus haut.

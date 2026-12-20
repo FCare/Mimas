@@ -471,7 +471,7 @@ static u8 sh2CachedArea[0x1000];
    deux SH-2 se parlent (leurs caches ne se voient pas). sh2RunSpan resserre l'entrelacement
    quand il en voit une (ORDONNANCEUR.md, « Mass Destruction »). */
 int g_sh2_signal = 0;
-u8 g_ahead_nodata = 0;   // étude : JANUS_AHEAD_NODATA=1, aucune lecture de donnée pendant l'avance (yabause.c)
+u8 g_ahead_nodata = 0;   // étude : MIMAS_AHEAD_NODATA=1, aucune lecture de donnée pendant l'avance (yabause.c)
 u8 sh2MemKind[0x1000];   // genre de mémoire pour les temps d'accès (sh2core.h)
 extern u8 sh2FetchQ[0x1000];
 
@@ -773,7 +773,7 @@ u16 FASTCALL DMAMappedMemoryReadWord(u32 addr) {
 
 
 /* Lecture d'une instruction par l'interpréteur (décodage, créneau de retard). Son coût est
-   compté à part (coût de lecture d'instruction cache éteint, sh2int_janus.h), et elle ne
+   compté à part (coût de lecture d'instruction cache éteint, sh2int_mimas.h), et elle ne
    passe pas par le cache de données. L'état d'accès au bus est tenu comme pour une donnée. */
 /* Lecture d'un mot d'instruction pour le décodage. Le décodage est propre à l'émulateur (il
    n'a lieu qu'une fois par adresse, ou après un changement) : il ne touche pas à l'état du bus,
@@ -943,15 +943,15 @@ void FASTCALL DMAMappedMemoryWriteByte(u32 addr, u8 val)
     WriteByteList[(addr >> 16) & 0xFFF](NULL, *(MemoryBuffer[(addr >> 16) & 0xFFF]), addr, val);
 }
 
-/* JANUS_WATCH=<adresse hexa> : écrit sur la sortie d'erreur chaque écriture d'un SH-2 dans le
+/* MIMAS_WATCH=<adresse hexa> : écrit sur la sortie d'erreur chaque écriture d'un SH-2 dans le
    mot long de cette adresse (qui, d'où, quelle valeur, quelle ligne). Outil d'étude ; à utiliser avec
-   JANUS_SH2=interp, le code du dynarec écrivant la RAM haute sans passer par ici. */
+   MIMAS_SH2=interp, le code du dynarec écrivant la RAM haute sans passer par ici. */
 u32 g_watch_addr = 0;
 static void watch_hit(SH2_struct *context, u32 addr, u32 val)
 {
    static unsigned long n = 0;
    static long from = -1;
-   if (from < 0) from = getenv("JANUS_WATCH_FROM") ? atol(getenv("JANUS_WATCH_FROM")) : 0;  /* première image suivie */
+   if (from < 0) from = getenv("MIMAS_WATCH_FROM") ? atol(getenv("MIMAS_WATCH_FROM")) : 0;  /* première image suivie */
    if ((long)yabsys.frame_count >= from && n++ < 400)
       fprintf(stderr, "[watch] %s écrit %08x en %08x, PC %08x PR %08x, image %u ligne %d, cache %d\n", (context == SSH2) ? "esclave" : "maître",
               val, addr, context ? context->regs.PC : 0, context ? context->regs.PR : 0, yabsys.frame_count, yabsys.LineCount, context ? context->cacheOn : 0);
@@ -1428,7 +1428,7 @@ int YabLoadStateBuffer(const void * buffer, size_t size)
 }
 
 /* Section « MEM » : RAM de travail haute et basse, mémoire de sauvegarde interne.
-   Les RAM sont écrites dans la disposition mémoire de Janus sur hôte petit-boutiste
+   Les RAM sont écrites dans la disposition mémoire de Mimas sur hôte petit-boutiste
    (mots de 16 bits de la console rangés dans l'ordre de l'hôte). La mémoire de sauvegarde
    est restaurée elle aussi : le jeu la lit, la suite de l'émulation en dépend. */
 void MemoryStateSync(StateIO *io)

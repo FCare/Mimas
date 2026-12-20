@@ -1,7 +1,7 @@
 # Écarts à la doc
 
-Comportements implémentés dans Janus qui s'écartent des manuels Sega corrigés (VDP1
-« ST-013-R3 Fixed v1.0 », VDP2 « ST-058-R2 Fixed v1.0 », Janus Team Fixes), ou que ces
+Comportements implémentés dans Mimas qui s'écartent des manuels Sega corrigés (VDP1
+« ST-013-R3 Fixed v1.0 », VDP2 « ST-058-R2 Fixed v1.0 », Mimas Team Fixes), ou que ces
 manuels ne décrivent pas. Le banc matériel (`tests/materiel`) suit la doc ; quand un jeu
 montre autre chose, c'est le jeu qui fait foi et l'écart est noté ici.
 
@@ -29,23 +29,23 @@ implémenté, et où est l'écart à la doc.
   « n'utilise pas la fenêtre de sprites », et (registres WCTL, bit xxLOG) que lorsque les bits
   d'activation de W0, W1 et SW sont tous à 0, la logique ET rend tout l'écran zone active.
   Lu ensemble, SPWINEN = 0 retirerait la fenêtre de sprites ; RBG0 n'aurait alors plus
-  aucune fenêtre, et en ET tout l'écran deviendrait transparent. C'est ce que faisait Janus
+  aucune fenêtre, et en ET tout l'écran deviendrait transparent. C'est ce que faisait Mimas
   du 4 au 5 décembre 2026 (commit a1ee35c46) : l'eau disparaissait et laissait voir le décor
   derrière, comme un reflet net. Le jeu montre que la console ne retire pas la fenêtre :
   xxSWE = 1 suffit à la compter, et SPWINEN = 0 ne fait que la vider. Le manuel ne décrit pas
   cette combinaison.
 - **Non vérifié** : SPWINEN = 0 avec xxSWA = 1 (zone active à l'extérieur d'une fenêtre vide,
-  donc tout l'écran transparent en OU comme en ET). Janus applique la même règle ; aucun jeu
+  donc tout l'écran transparent en OU comme en ET). Mimas applique la même règle ; aucun jeu
   de la campagne ne l'utilise à notre connaissance.
 
-## Vérifiés sur console, à reproduire dans Janus
+## Vérifiés sur console, à reproduire dans Mimas
 
 ### VDP2 : bitmap RVB 16 bits de NBG0 mal lu avec 6 créneaux NBG0 et 2 créneaux CPU
 
 - **Constaté** : portage Wipeout (`~/workspace/WipeoutSaturn`), Saturn PAL de Francois, 19 décembre
   2026. L'image de chargement (bitmap 512 x 256, RVB 32768 couleurs, banques A0 et A1) sort en
   escalier : les points y sont déplacés par groupes de 4, et une diagonale d'un point à 45° devient
-  des paires de tirets de 4 points décalées de 4. Janus et Mednafen l'affichent proprement.
+  des paires de tirets de 4 points décalées de 4. Mimas et Mednafen l'affichent proprement.
 - **Ce n'est pas la VRAM** : le programme relit la VRAM après l'écriture et la trouve exacte. Le
   défaut est dans la lecture du bitmap par le VDP2 pour l'affichage.
 - **Banc** : `WipeoutSaturn/test-iso/wipeout-diag6.iso` (source `src/saturn/diag_ecran.c`, construit
@@ -83,12 +83,12 @@ implémenté, et où est l'écart à la doc.
 - **Constaté** : console PAL de Francois avec la carte MK-80310, disque `tests/mpeg/disques/effets-pal`
   (programme `tests/mpeg/rom/effets.c`, diagnostic à l'écran), 17 au 19 décembre 2026. Détail, valeurs
   brutes et photos décrites : `docs/modernisation/MPEG_LOGICIELS.md`, « Relevés sur console PAL » ;
-  historique des disques : `tests/mpeg/disques/LISEZMOI.md`. Janus affichait la vidéo à chaque
+  historique des disques : `tests/mpeg/disques/LISEZMOI.md`. Mimas affichait la vidéo à chaque
   étape où la console échouait.
 
-  | # | Point | Doc Sega (ou silence) | Console | Janus |
+  | # | Point | Doc Sega (ou silence) | Console | Mimas |
   |---|---|---|---|---|
-  | 1 | Balayage de `94H` | CDC MPEG part : bit 1 = PAL, bit 0 = non entrelacé, sans restriction | la MK-80310 (code SH-1 v2) **rejette un balayage NTSC** ; les cartes NTSC (v1) rejettent le PAL (RE `mpeg-firmware-revisions.md`) | accepte tout ; `JANUS_MPEG_VERSION=1/2` (outil) applique le contrôle |
+  | 1 | Balayage de `94H` | CDC MPEG part : bit 1 = PAL, bit 0 = non entrelacé, sans restriction | la MK-80310 (code SH-1 v2) **rejette un balayage NTSC** ; les cartes NTSC (v1) rejettent le PAL (RE `mpeg-firmware-revisions.md`) | accepte tout ; `MIMAS_MPEG_VERSION=1/2` (outil) applique le contrôle |
   | 2 | Réglages `40H`-`48H`, `30H` | réponse puis ESEL, sans plus | exécutés plus tard par des tâches ; un `48H` en retard défait les filtres et débranche le lecteur (31H = FFH, 43H/45H relus à 0) ; WAIT = non exécuté | appliqués immédiatement |
   | 3 | Multiplexage du flux | « taille du tampon STD : données à avoir reçu avant la lecture » ; transfert auto à STD + 16 Ko ; 2296 / 2279 octets par secteur (ST-129) | flux sans taille P-STD (ffmpeg) : vidéo en reprise, VDERR ; **charge vidéo impaire** dans un paquet : flux décalé d'un octet, refusé (transfert par mots de 16 bits) | pl_mpeg décode tout |
   | 4 | Écran externe et CHCTLA | VDP2 table 2.2 : réglages de NBG1 utilisés pour l'écran externe | NBG1 à 16 couleurs (CHCTLA = 0) : bruit coloré ; 32 768 couleurs (3000H) : image juste | image juste quel que soit CHCTLA |
@@ -110,11 +110,11 @@ implémenté, et où est l'écart à la doc.
   1/1/2 : seul Y 4, C 2 finit (consomme Y 2, Cr 1, Cb 1) ; mesure 3 : 2 secteurs par plan, finit, consomme 1
   par plan, relecture A7H exacte (Y, Cr A0-AF, Cb 50-5F), fenêtre 64 × 64 relue : 2e moitié nulle.
   La règle exacte de consommation reste à préciser (2 secteurs de Y consommés dans la mesure 2).
-- **À reproduire dans Janus** : la liste et les fichiers à toucher sont dans `MPEG_LOGICIELS.md`,
-  « À corriger dans Janus » (fil « Corriger l'émulation de la carte MPEG »).
-- **Reproduit dans Janus** (19 décembre, branche `mpeg-console`) : écarts 1, 2, 3, 4, 6 et 7 (tableau
-  et emplacements dans `MPEG_LOGICIELS.md`, « À corriger dans Janus ») ; l'écart 5 (DASEL) reste à
-  faire, Janus ne rendant pas la zone hors de l'affichage réglé.
+- **À reproduire dans Mimas** : la liste et les fichiers à toucher sont dans `MPEG_LOGICIELS.md`,
+  « À corriger dans Mimas » (fil « Corriger l'émulation de la carte MPEG »).
+- **Reproduit dans Mimas** (19 décembre, branche `mpeg-console`) : écarts 1, 2, 3, 4, 6 et 7 (tableau
+  et emplacements dans `MPEG_LOGICIELS.md`, « À corriger dans Mimas ») ; l'écart 5 (DASEL) reste à
+  faire, Mimas ne rendant pas la zone hors de l'affichage réglé.
   Écarts 8, 9 et 11 reproduits le 19 décembre (branche `mpeg-copies`), le 10 l'était déjà ; vérifiés par
   `tests/mpeg/lancer.sh` (section « CARTE MPEG : COPIES » et « CDB 06H »). Ce qu'un programme doit faire
   pour marcher sur console : `CARTE_MPEG_GUIDE.md`.

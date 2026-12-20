@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <fstream>
 
-namespace janus {
+namespace mimas {
 
 namespace {
 
@@ -29,11 +29,11 @@ std::string Settings::config_dir() {
   const char* xdg = std::getenv("XDG_CONFIG_HOME");
   const char* home = std::getenv("HOME");
   std::filesystem::path base = xdg && *xdg ? xdg : std::filesystem::path(home ? home : ".") / ".config";
-  return (base / "janus").string();
+  return (base / "mimas").string();
 }
 
 void Settings::load() {
-  std::ifstream in(config_dir() + "/janus.ini");
+  std::ifstream in(config_dir() + "/mimas.ini");
   std::string line;
   while (std::getline(in, line)) {
     const auto eq = line.find('=');
@@ -69,7 +69,7 @@ void Settings::load() {
 
 void Settings::save() const {
   std::filesystem::create_directories(config_dir());
-  std::ofstream out(config_dir() + "/janus.ini");
+  std::ofstream out(config_dir() + "/mimas.ini");
   out << "core=" << core_path << "\nbios=" << bios_path << "\nlast_dir=" << last_dir << "\nwindow_w=" << window_w
       << "\nwindow_h=" << window_h << "\ninteger_scale=" << (integer_scale ? 1 : 0) << "\nsmooth=" << (smooth ? 1 : 0)
       << "\nshow_fps=" << (show_fps ? 1 : 0) << "\nno_vsync=" << (no_vsync ? 1 : 0) << "\npresentation=" << presentation
@@ -107,4 +107,4 @@ std::vector<std::string> Settings::recent_labels(size_t n) const {
   return labels;
 }
 
-}  // namespace janus
+}  // namespace mimas

@@ -6,7 +6,7 @@
     CD et du code des cartes (LysergicWarp, Sega-Saturn-CDblock-Reverse-Engineering-Documentation).
     Voir docs/ETUDE_CARTE_MPEG.md et docs/modernisation/CARTE_MPEG.md.
 
-    This file is part of Janus (GPL v2 or later, see cs2.c).
+    This file is part of Mimas (GPL v2 or later, see cs2.c).
 */
 
 #ifndef MPEG_CARTE_H

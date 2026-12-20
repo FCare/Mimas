@@ -51,7 +51,7 @@ static void AllocAmendPrintString(const char *string1, const char *string2)
 
 /* Opcodes invalides rencontrés depuis le démarrage. Un jeu qui part dans les choux peut en exécuter des
    millions (Independence Day, 9 décembre 2026 : 12,8 Go de journal) : le registre n'est écrit que pour
-   les 8 premiers puis à chaque puissance de 2 ; libretro.c demande l'arrêt au-delà de JANUS_ARRET_OPCODE. */
+   les 8 premiers puis à chaque puissance de 2 ; libretro.c demande l'arrêt au-delà de MIMAS_ARRET_OPCODE. */
 unsigned long yab_opcodes_invalides = 0;
 
 void YabSetError(int type, const void *extra)

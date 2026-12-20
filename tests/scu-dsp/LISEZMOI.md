@@ -1,20 +1,20 @@
 # Banc de test du DSP de la SCU
 
-Vérifie le DSP de la SCU de Janus (`yabause/src/sys/scu/src/scudsp.c`) instruction par
+Vérifie le DSP de la SCU de Mimas (`yabause/src/sys/scu/src/scudsp.c`) instruction par
 instruction et programme par programme. Rien ici n'est compilé dans l'émulateur.
 
 ## Lancer
 
 ```bash
-tests/scu-dsp/lancer.sh                       # Janus (et Mednafen) contre le modèle : 22,9 millions d'essais, 2 à 3 min
+tests/scu-dsp/lancer.sh                       # Mimas (et Mednafen) contre le modèle : 22,9 millions d'essais, 2 à 3 min
 tests/scu-dsp/lancer.sh --mister              # d'abord le modèle contre le DSP de MiSTer simulé (10 min de plus, Docker)
-tests/scu-dsp/lancer.sh --enregistrer         # après un changement voulu du DSP de Janus
+tests/scu-dsp/lancer.sh --enregistrer         # après un changement voulu du DSP de Mimas
 tests/scu-dsp/lancer.sh /chemin/autre/copie   # le même banc sur une autre copie des sources
 banc-scu-dsp-build/<copie>/banc --vitesse     # temps d'une boucle de calcul (BANC_TRANCHE=cycles par appel, BANC_NOP=1)
 banc-scu-dsp-build/<copie>/banc --cat 5 --debut 34188 --nombre 1    # un essai précis
 ```
 
-`lancer.sh` rend 0 si Janus n'a aucun écart avec le modèle et si l'empreinte de ses
+`lancer.sh` rend 0 si Mimas n'a aucun écart avec le modèle et si l'empreinte de ses
 résultats est celle de `reference/empreinte.txt`. Le rapport est dans
 `banc-scu-dsp-build/<copie>/rapport.txt`.
 
@@ -28,7 +28,7 @@ résultats est celle de `reference/empreinte.txt`. Le rapport est dans
 Quand MiSTer et Mednafen sont d'accord, ils l'emportent sur le manuel ; quand ils diffèrent,
 MiSTer l'emporte et le cas est listé plus bas.
 
-Le banc quotidien n'a besoin ni de Verilator ni de Docker : il compare Janus à un **modèle
+Le banc quotidien n'a besoin ni de Verilator ni de Docker : il compare Mimas à un **modèle
 de référence en C** (`dspref.c`), écrit d'après le manuel et aligné sur MiSTer. Ce modèle
 est validé à part : il doit passer par les mêmes états que le DSP de MiSTer simulé, à
 chaque cycle, sur tous les essais (`mister/`, `lancer.sh --mister`). Résultat au
@@ -107,14 +107,14 @@ Tiré du cœur MiSTer, confirmé par Mednafen sauf mention contraire.
 | LPS dont l'instruction répétée arrête le programme (END) : LOP et PC à l'arrêt | voir `rapport.txt`, classe LPS | une unité d'écart |
 | DMA vers D0 depuis une « banque » 4 à 7 | la banque désignée par les deux bits bas, relue sans avancer | FFFFFFFFH |
 
-## Écarts de Janus avant la réécriture (5 décembre 2026)
+## Écarts de Mimas avant la réécriture (5 décembre 2026)
 
 Le DSP d'origine (dans `scu.c`) avait 3 208 454 essais en écart sur les 17 956 864
 commandes d'opération, 22 564 sur 131 072 MVI et 25 610 sur 32 768 JMP ; les autres
 catégories faisaient planter le banc (un compte de DMA lu en RAM n'était pas borné, le
 chargement de programme écrivait au-delà de la RAM de programme). Par sorte :
 
-| Écart | Janus faisait | Matériel |
+| Écart | Mimas faisait | Matériel |
 |---|---|---|
 | V | jamais calculé ; la lecture du port n'effaçait ni V ni E | collant, effacé à la lecture |
 | Z de AD2 | testé sur 64 bits | sur 48 bits |
@@ -150,10 +150,10 @@ Depuis la réécriture : aucun écart.
 | `dspref.c`, `dspref.h` | modèle de référence, au cycle près |
 | `essai.h` | description d'un essai, pilote commun au modèle et à MiSTer simulé, comparaison |
 | `tirage.h` | tirage des essais par catégorie |
-| `instr.h` | résultat d'un essai au niveau de l'instruction (Janus, Mednafen), journal des bus |
-| `banc.c` | Janus et Mednafen contre le modèle, rapport, empreinte, mesure de vitesse |
-| `janus_colle.c` | branche `scu.c` et `scudsp.c` de Janus sur le banc |
+| `instr.h` | résultat d'un essai au niveau de l'instruction (Mimas, Mednafen), journal des bus |
+| `banc.c` | Mimas et Mednafen contre le modèle, rapport, empreinte, mesure de vitesse |
+| `mimas_colle.c` | branche `scu.c` et `scudsp.c` de Mimas sur le banc |
 | `mednafen/` | assemble et branche le DSP de Mednafen (`adapte.py`, `cale.h`, `bus.h`, `colle.cpp`) |
 | `mister/` | modèle contre le DSP de MiSTer sous Verilator (`adapte.py`, `ram_sim.sv`, `valide.cpp`, `construire.sh`) |
 | `construire.sh`, `lancer.sh` | construction et lancement |
-| `reference/empreinte.txt` | empreinte enregistrée des résultats de Janus |
+| `reference/empreinte.txt` | empreinte enregistrée des résultats de Mimas |

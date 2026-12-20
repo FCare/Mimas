@@ -1,12 +1,12 @@
-# Lecteur Video CD et Photo CD de Janus
+# Lecteur Video CD et Photo CD de Mimas
 
 ROM libre pour la carte MPEG (Video CD) émulée : quand aucune ROM de carte Sega n'est fournie,
-Janus sert celle-ci, et le BIOS lance notre lecteur quand on met un Video CD. Programme écrit pour
-Janus (GPL v2 ou plus, comme le reste du dépôt), sans code ni données de Sega.
+Mimas sert celle-ci, et le BIOS lance notre lecteur quand on met un Video CD. Programme écrit pour
+Mimas (GPL v2 ou plus, comme le reste du dépôt), sans code ni données de Sega.
 
 ## Utilisation
 
-Carte cochée (option `janus_mpeg_card`, ou « Carte Video CD (MPEG) » dans les réglages de
+Carte cochée (option `mimas_mpeg_card`, ou « Carte Video CD (MPEG) » dans les réglages de
 l'interface autonome), aucune ROM de carte choisie, Video CD ou Photo CD dans le lecteur : le BIOS
 reconnaît le disque et lance le lecteur. Un Video CD avec contrôle de lecture (PSD, Video CD 2.0)
 démarre sur ses menus ; sinon la première piste se joue toute seule.

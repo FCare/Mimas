@@ -824,7 +824,7 @@ static void drawPolygonLine(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, u3
 #include <time.h>
 unsigned long long g_tm_vdp1_add_ns, g_vdp1_add_count;
 static int vdp1_add_in(vdp1cmd_struct* cmd, int clipcmd);
-int vdp1_add(vdp1cmd_struct* cmd, int clipcmd) {  /* mesure JANUS_TIMING */
+int vdp1_add(vdp1cmd_struct* cmd, int clipcmd) {  /* mesure MIMAS_TIMING */
   struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a);
   int r = vdp1_add_in(cmd, clipcmd);
   clock_gettime(CLOCK_MONOTONIC, &b);

@@ -1,4 +1,4 @@
-core=/home/francois/.cache/janus-novsync/apres1/janus_libretro.so
+core=/home/francois/.cache/mimas-novsync/apres1/mimas_libretro.so
 bios=/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin
 last_dir=/run/media/francois/Archives/Saturn/Sega - Saturn - redump
 window_w=1280

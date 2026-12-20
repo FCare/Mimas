@@ -1,5 +1,5 @@
-/*  Sauvegarde d'état de Janus : lecture de l'en-tête et de la table des sections.
-    Ce fichier ne dépend pas de l'émulateur : il est aussi compilé dans janus-run
+/*  Sauvegarde d'état de Mimas : lecture de l'en-tête et de la table des sections.
+    Ce fichier ne dépend pas de l'émulateur : il est aussi compilé dans mimas-run
     (--state-info) pour savoir quel commit a écrit un fichier. Format : docs/SAVESTATE.md. */
 #include "savestate.h"
 
@@ -8,7 +8,7 @@
 
 static uint32_t crc_table[256];
 
-uint32_t JssCrc32(uint32_t crc, const void *data, size_t size) {
+uint32_t MssCrc32(uint32_t crc, const void *data, size_t size) {
   const uint8_t *p = (const uint8_t *)data;
   size_t i;
   if (crc_table[1] == 0) {
@@ -28,32 +28,32 @@ static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); 
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
 static uint64_t rd64(const uint8_t *p) { return (uint64_t)rd32(p) | ((uint64_t)rd32(p + 4) << 32); }
 
-const char *JssErrorText(int err) {
+const char *MssErrorText(int err) {
   switch (err) {
     case 0: return "aucune erreur";
-    case JSS_ERR_TRUNCATED: return "fichier tronqué";
-    case JSS_ERR_MAGIC: return "ce n'est pas une sauvegarde d'état Janus";
-    case JSS_ERR_VERSION: return "version de format inconnue";
-    case JSS_ERR_CRC: return "somme de contrôle fausse (fichier abîmé)";
-    case JSS_ERR_GAME: return "sauvegarde d'un autre jeu";
-    case JSS_ERR_SECTION: return "section illisible ou de version inconnue";
-    case JSS_ERR_ABI: return "écrite sur une machine de boutisme différent";
-    case JSS_ERR_MEMORY: return "mémoire épuisée";
-    case JSS_ERR_NOT_READY: return "machine pas prête";
+    case MSS_ERR_TRUNCATED: return "fichier tronqué";
+    case MSS_ERR_MAGIC: return "ce n'est pas une sauvegarde d'état Mimas";
+    case MSS_ERR_VERSION: return "version de format inconnue";
+    case MSS_ERR_CRC: return "somme de contrôle fausse (fichier abîmé)";
+    case MSS_ERR_GAME: return "sauvegarde d'un autre jeu";
+    case MSS_ERR_SECTION: return "section illisible ou de version inconnue";
+    case MSS_ERR_ABI: return "écrite sur une machine de boutisme différent";
+    case MSS_ERR_MEMORY: return "mémoire épuisée";
+    case MSS_ERR_NOT_READY: return "machine pas prête";
     default: return "erreur inconnue";
   }
 }
 
-int JssParseHeader(const void *data, size_t size, JssHeader *h) {
+int MssParseHeader(const void *data, size_t size, MssHeader *h) {
   const uint8_t *p = (const uint8_t *)data;
   memset(h, 0, sizeof *h);
-  if (size < 16) return JSS_ERR_TRUNCATED;
-  if (memcmp(p, JSS_MAGIC, 8) != 0) return JSS_ERR_MAGIC;
+  if (size < 16) return MSS_ERR_TRUNCATED;
+  if (memcmp(p, MSS_MAGIC, 8) != 0) return MSS_ERR_MAGIC;
   h->format = rd32(p + 8);
   h->header_size = rd32(p + 12);
   /* La version est lue avant tout le reste : un format futur peut avoir un autre en-tête. */
-  if (h->format != JSS_FORMAT_VERSION) return JSS_ERR_VERSION;
-  if (size < JSS_HEADER_SIZE || h->header_size != JSS_HEADER_SIZE) return JSS_ERR_TRUNCATED;
+  if (h->format != MSS_FORMAT_VERSION) return MSS_ERR_VERSION;
+  if (size < MSS_HEADER_SIZE || h->header_size != MSS_HEADER_SIZE) return MSS_ERR_TRUNCATED;
   memcpy(h->git_hash, p + 16, 20);
   h->git_dirty = p[36];
   h->sh2_core = p[37];
@@ -80,21 +80,21 @@ int JssParseHeader(const void *data, size_t size, JssHeader *h) {
   h->state_crc = rd32(p + 112);
   memcpy(h->git_branch, p + 116, 32); h->git_branch[31] = 0;
   h->header_crc = rd32(p + 156);
-  if (JssCrc32(0, p, 156) != h->header_crc) return JSS_ERR_CRC;
+  if (MssCrc32(0, p, 156) != h->header_crc) return MSS_ERR_CRC;
   return 0;
 }
 
-int JssNextSection(const void *data, size_t size, size_t *pos, JssSection *s) {
+int MssNextSection(const void *data, size_t size, size_t *pos, MssSection *s) {
   const uint8_t *p = (const uint8_t *)data + *pos;
-  if (*pos + JSS_SECTION_HEADER_SIZE > size) return JSS_ERR_TRUNCATED;
+  if (*pos + MSS_SECTION_HEADER_SIZE > size) return MSS_ERR_TRUNCATED;
   memcpy(s->tag, p, 4); s->tag[4] = 0;
   s->version = rd16(p + 4);
   s->flags = p[6];
   s->stored_size = rd32(p + 8);
   s->raw_size = rd32(p + 12);
   s->crc = rd32(p + 16);
-  s->offset = *pos + JSS_SECTION_HEADER_SIZE;
-  if (s->stored_size > size - s->offset) return JSS_ERR_TRUNCATED;
+  s->offset = *pos + MSS_SECTION_HEADER_SIZE;
+  if (s->stored_size > size - s->offset) return MSS_ERR_TRUNCATED;
   *pos = s->offset + s->stored_size;
   return 0;
 }
@@ -117,18 +117,18 @@ static int add(char *out, size_t out_size, size_t *n, const char *fmt, ...) {
   return w;
 }
 
-int JssDescribe(const void *data, size_t size, char *out, size_t out_size) {
+int MssDescribe(const void *data, size_t size, char *out, size_t out_size) {
   static const char *const cores[] = {"interpréteur", "recompilateur dynamique", "interpréteur de débogage"};
   static const char *const scsp[] = {"fil libre", "synchrone", "horizons d'une ligne"};
-  JssHeader h;
-  JssSection s;
+  MssHeader h;
+  MssSection s;
   size_t n = 0, pos, raw = 0;
   uint32_t i;
   char hex[41];
-  int err = JssParseHeader(data, size, &h);
+  int err = MssParseHeader(data, size, &h);
   if (out_size) out[0] = 0;
-  if (err == JSS_ERR_VERSION) {
-    add(out, out_size, &n, "version de format %u (ce programme lit la version %u)\n", h.format, JSS_FORMAT_VERSION);
+  if (err == MSS_ERR_VERSION) {
+    add(out, out_size, &n, "version de format %u (ce programme lit la version %u)\n", h.format, MSS_FORMAT_VERSION);
     return err;
   }
   if (err) return err;
@@ -148,17 +148,17 @@ int JssDescribe(const void *data, size_t size, char *out, size_t out_size) {
   add(out, out_size, &n, "hôte          : %s-boutiste, pointeurs de %u bits\n", (h.abi & 1) ? "gros" : "petit", ((h.abi >> 1) & 3) * 32);
   add(out, out_size, &n, "empreinte     : %08X (état), fichier de %u octets\n", h.state_crc, h.file_size);
   add(out, out_size, &n, "sections      : %u\n", h.nb_sections);
-  pos = JSS_HEADER_SIZE;
+  pos = MSS_HEADER_SIZE;
   for (i = 0; i < h.nb_sections; i++) {
-    if ((err = JssNextSection(data, size, &pos, &s)) != 0) return err;
+    if ((err = MssNextSection(data, size, &pos, &s)) != 0) return err;
     raw += s.raw_size;
     add(out, out_size, &n, "  %-4s v%-2u %8u octets (%8u décompressés) CRC %08X\n", s.tag, s.version, s.stored_size, s.raw_size, s.crc);
   }
   add(out, out_size, &n, "total décompressé : %zu octets\n", raw);
-  if (pos + 8 > size || memcmp((const uint8_t *)data + pos, "JSSE", 4) != 0) return JSS_ERR_TRUNCATED;
-  if (JssCrc32(0, data, pos) != rd32((const uint8_t *)data + pos + 4)) {
+  if (pos + 8 > size || memcmp((const uint8_t *)data + pos, "MSSE", 4) != 0) return MSS_ERR_TRUNCATED;
+  if (MssCrc32(0, data, pos) != rd32((const uint8_t *)data + pos + 4)) {
     add(out, out_size, &n, "ATTENTION : somme de contrôle globale fausse\n");
-    return JSS_ERR_CRC;
+    return MSS_ERR_CRC;
   }
   return 0;
 }

@@ -1,11 +1,11 @@
-/* Joue des scripts d'essai de la SCU (script.h) sur la SCU de Janus.
+/* Joue des scripts d'essai de la SCU (script.h) sur la SCU de Mimas.
 
    scu.c et scudsp.c sont compilés tels quels ; ce fichier fournit la mémoire (RAM haute, bus A
    et B du banc de simulation), le SH-2 réduit à son masque d'interruption, et joue chaque
    opération : écriture et lecture de registre par ScuWriteLong et ScuReadLong, attente par
    ScuExec, lignes d'interruption par les fonctions ScuSend*.
 
-     janus <scripts.bin> <resultats.bin> */
+     mimas <scripts.bin> <resultats.bin> */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,7 +71,7 @@ int main(int argc, char **argv) {
   if (getenv("BANC_CYC_UNITE")) cyc_unite = (u32)atoi(getenv("BANC_CYC_UNITE"));
   if (getenv("BANC_CYC_OP")) cyc_op = (u32)atoi(getenv("BANC_CYC_OP"));
   FILE *fs, *fr; u32 nmots; long n = 0;
-  if (argc < 3) { fprintf(stderr, "usage : janus <scripts.bin> <resultats.bin>\n"); return 2; }
+  if (argc < 3) { fprintf(stderr, "usage : mimas <scripts.bin> <resultats.bin>\n"); return 2; }
   fs = fopen(argv[1], "rb"); fr = fopen(argv[2], "wb");
   if (!fs || !fr) { perror("fichier"); return 2; }
   ScuInit(); MSH2 = SSH2 = &faux_sh2;

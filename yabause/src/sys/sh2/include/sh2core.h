@@ -623,7 +623,7 @@ static INLINE void SH2BusQuarters(SH2_struct *sh, u32 q) {
    extended until the mm ends »). SH2MultUse(sh, c, mm) se place avant que l'instruction compte ses c
    cycles : elle ajoute l'attente, et note la fin du calcul qu'elle lance (mm = 0 : aucun). Le
    recouvrement des étages MA et IF (lecture des instructions) n'est pas compté, comme partout dans
-   Janus : les suites mesurées restent un peu plus courtes que sur MiSTer (tests/materiel/ECARTS.md). */
+   Mimas : les suites mesurées restent un peu plus courtes que sur MiSTer (tests/materiel/ECARTS.md). */
 static INLINE void SH2MultUse(SH2_struct *sh, u32 c, u32 mm) {
   const s32 w = (s32)(sh->multUntil + 1 - (sh->cycles + c));
   if (w > 0) sh->cycles += (u32)w;
@@ -753,8 +753,8 @@ void SH2StateSync(SH2_struct *context, struct StateIO *io);   // sauvegarde d'é
 extern SH2Interface_struct SH2Dyn;
 extern SH2Interface_struct SH2DynDebug;
 
-extern SH2Interface_struct SH2JanusInterpreter;
-extern SH2Interface_struct SH2JanusDebugInterpreter;
+extern SH2Interface_struct SH2MimasInterpreter;
+extern SH2Interface_struct SH2MimasDebugInterpreter;
 
 #ifdef __cplusplus
 }

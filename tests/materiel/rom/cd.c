@@ -457,7 +457,7 @@ void tests_cd(void) {
   // sortie « vrai » d'un filtre débranchée (FFH) : chaque secteur qui passe le filtre est jeté, sans
   // erreur. Manuel (ST-038, CSCT : un secteur lu « rangé dans une partition ou effacé ») ; micrologiciel
   // du bloc CD, que MiSTer exécute (sector_route : sans destination le secteur retourne au pool, dernière
-  // destination FFH, CSCT écrit quand même) ; Mednafen (cdb.cpp, FilterBuf). Janus plantait
+  // destination FFH, CSCT écrit quand même) ; Mednafen (cdb.cpp, FilterBuf). Mimas plantait
   // (partition[0xFF]).
   {
     u32 k, p0, p1, libres;
@@ -530,7 +530,7 @@ void tests_cd(void) {
   }
   // en pause, le rapport périodique (SCDQ, HIRQ bit 10) part toutes les 16,7 ms (manuel ST-038 : « periodic
   // response », Mednafen : PeriodicIdleCounter) : effacé, il ne remonte pas tout de suite mais avant deux
-  // images. Janus le relançait à chaque pas du bloc CD.
+  // images. Mimas le relançait à chaque pas du bloc CD.
   {
     u16 h0;
     HIRQ = (u16)~0x0400;

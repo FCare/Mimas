@@ -28,7 +28,7 @@
 #include "memory.h"
 #include "bios.h"
 #include "yabause.h"
-#include "sh2int_janus.h"
+#include "sh2int_mimas.h"
 
 extern void SH2HandleInterrupts(SH2_struct *context);
 extern void SH2ExecCb(SH2_struct *context);
@@ -110,7 +110,7 @@ static void SH2delay(SH2_struct * sh, u32 addr)
 // Same as SH2delay once the slot instruction has been fetched (used by the dynarec, which
 // does the fetch itself).
 // Same, the instruction fetch already counted by the caller (dynarec with the emulated cache).
-void SH2JanusDelaySlotExecNoFetch(SH2_struct * sh, u32 addr, u32 op)
+void SH2MimasDelaySlotExecNoFetch(SH2_struct * sh, u32 addr, u32 op)
 {
    sh->isDelayed = addr;
    sh->instruction = (u16)op;
@@ -121,7 +121,7 @@ void SH2JanusDelaySlotExecNoFetch(SH2_struct * sh, u32 addr, u32 op)
    sh->isDelayed = 0;
 }
 
-/* Registres lus par chaque instruction, pour l'attente d'une lecture mémoire (sh2int_janus.h,
+/* Registres lus par chaque instruction, pour l'attente d'une lecture mémoire (sh2int_mimas.h,
    manuel de programmation SH-1/SH-2, 7.5). Zéro pour une lecture mémoire et pour MAC. */
 u32 sh2LoadUse[0x10000];
 

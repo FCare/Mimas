@@ -1,7 +1,7 @@
 # Banc du 68000
 
-Vérifie le 68000 du son de Janus : Moira (Dirk W. Hoffmann, licence MIT,
-`yabause/src/core/m68k/moira`, réglages et ajouts de Janus dans `m68kbus.cpp` et
+Vérifie le 68000 du son de Mimas : Moira (Dirk W. Hoffmann, licence MIT,
+`yabause/src/core/m68k/moira`, réglages et ajouts de Mimas dans `m68kbus.cpp` et
 `MOIRA.txt`), en mode précis : chaque cycle de bus a sa date. La référence est FX68K, le 68000
 du cœur MiSTer, construit à partir du microprogramme du vrai 68000 et simulé par Verilator.
 Rien ici n'est compilé dans l'émulateur.
@@ -46,7 +46,7 @@ qu'un cycle après AS : 0 à 2 états d'attente.
 MULU, accès mémoire ou STOP ; niveau 1 à 7 présenté au cycle T (0 à 159) ; masque nul,
 inférieur ou égal.
 
-## Ce que Janus a dû ajouter à Moira
+## Ce que Mimas a dû ajouter à Moira
 
 Voir `yabause/src/core/m68k/MOIRA.txt`. Moira (mode « DEFAULT », celui du vrai 68000) rendait
 d'emblée 999 987 tests sur 1 000 460 au cycle de bus près ; le reste, d'après FX68K :
@@ -79,5 +79,5 @@ comptée depuis la remise à zéro) : 5 à 14 cycles de plus que ce que Moira co
 | `mister/irq.cpp`, `mister/construire_irq.sh` | interruptions et STOP sur FX68K |
 | `bus_banc.cpp` | le cœur contre FX68K, cycle de bus par cycle de bus |
 | `irq_moira.cpp` | interruptions et STOP contre FX68K |
-| `construire.sh`, `lancer.sh` | construction (aussi `tests/scsp-bus/debit_janus`) et lancement |
+| `construire.sh`, `lancer.sh` | construction (aussi `tests/scsp-bus/debit_mimas`) et lancement |
 | `reference/empreinte.txt` | empreinte enregistrée des résultats du cœur |

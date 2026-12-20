@@ -4,15 +4,15 @@
 #   tests/oracle/lancer.sh <dossier d'états .etat>... [--jobs J]
 #
 # Construit `scene` (l'oracle sur un état) et `vdp2ref` (modèle du manuel) dans
-# ~/.cache/janus-oracle/outils, y copie `vdp2sim` (VDP2 de MiSTer simulé, référence prioritaire)
+# ~/.cache/mimas-oracle/outils, y copie `vdp2sim` (VDP2 de MiSTer simulé, référence prioritaire)
 # s'il a été construit par tests/materiel (banc-materiel-build/<copie>/vdp2sim ou VDP2SIM=<chemin>),
 # puis compare l'oracle aux deux modèles état par état (scenes.py).
-# Les états viennent d'une passe du banc matériel (janus-run --banc écrit <préfixe>.scene-N.etat).
+# Les états viennent d'une passe du banc matériel (mimas-run --banc écrit <préfixe>.scene-N.etat).
 # Les images sont écrites à côté des états : copier les états hors du dépôt avant.
 set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
-outils="${ORACLE_OUTILS:-$HOME/.cache/janus-oracle/outils}"
+outils="${ORACLE_OUTILS:-$HOME/.cache/mimas-oracle/outils}"
 mkdir -p "$outils"
 cc -O2 -Wall -o "$outils/scene" "$ici/scene.c" "$depot/yabause/src/core/video/oracle/vdp2_oracle.c" -I"$depot/yabause/src/core/video/oracle"
 cc -O2 -o "$outils/vdp2ref" "$depot/tests/materiel/modele/vdp2ref.c"

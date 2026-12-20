@@ -12,11 +12,11 @@
         du VDP1 de cet instant ;
       - écritures du processeur dans le tampon (vdp1.c, Vdp1FrameBuffer*Write*) : appliquées
         comme une mémoire (octet, mot, long à l'adresse en octets), au moment où elles ont lieu ;
-      - effacement : au moment où Janus le fait (VIDCSEraseWriteVdp1), sur la zone du manuel
+      - effacement : au moment où Mimas le fait (VIDCSEraseWriteVdp1), sur la zone du manuel
         corrigé (4.4 ; un point si X1 >= X3 ou Y1 > Y3) ;
-      - échange des tampons : celui de Janus (_Ygl->drawframe / readframe), lu à chaque usage.
+      - échange des tampons : celui de Mimas (_Ygl->drawframe / readframe), lu à chaque usage.
 
-    Le moment de l'effacement et de l'échange reste celui de Janus : l'oracle juge le tracé,
+    Le moment de l'effacement et de l'échange reste celui de Mimas : l'oracle juge le tracé,
     la disposition du tampon et la lecture par le VDP2, pas l'ordonnancement du VDP1.
 
     Lecture par le VDP2 (VDP1.sv, FB_DISP_A et VOUTO) :
@@ -28,7 +28,7 @@
 
     Ce fichier ne fait quelque chose que si vdp1_exact.h est présent (branche vdp1-exact
     fusionnée) ; sinon il ne fournit que des fonctions vides et l'oracle reste en mode A.
-    JANUS_ORACLE_VDP1=A force le mode A. */
+    MIMAS_ORACLE_VDP1=A force le mode A. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -108,7 +108,7 @@ static void crochet_ligne(const V1xLigne* l) {
 /* Appelée par vk_oracle_actif quand l'oracle s'active. */
 int vk_oracle_v1_init(void) {
   if (B.etat >= 0) return B.etat;
-  const char* e = getenv("JANUS_ORACLE_VDP1");
+  const char* e = getenv("MIMAS_ORACLE_VDP1");
   B.etat = 0;
   if (e && (*e == 'A' || *e == 'a')) return 0;
   if (!g_v1x_cmd_hook || !g_v1x_ligne_hook) return 0;   /* tracé exact absent du rendu */

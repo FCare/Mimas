@@ -94,7 +94,7 @@ void tests_smpc(void) {
   }
   // INTBACK des périphériques seuls (IREG1 = 0AH : PEN, OPE, ports en mode 15 octets). Attendu tiré du
   // manuel (ST-169, données des périphériques) pour une manette numérique au repos sur chaque port, ce que
-  // janus-run branche : état du port F1H (direct, un périphérique), identifiant 02H (manette numérique,
+  // mimas-run branche : état du port F1H (direct, un périphérique), identifiant 02H (manette numérique,
   // 2 octets), puis FFFFH. À FAIRE : la simulation de MiSTer ne reconnaît pas encore la manette simulée.
   {
     static const u8 attendu[8] = {0xF1, 0x02, 0xFF, 0xFF, 0xF1, 0x02, 0xFF, 0xFF};

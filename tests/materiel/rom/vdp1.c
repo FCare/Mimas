@@ -881,7 +881,7 @@ static void limites(void) {
   trace_verifie("DECOUPE UTIL UN POINT EXT");
 }
 
-// Cas tirés des tickets de FCare/Janus (le numéro est dans le nom de la vérification).
+// Cas tirés des tickets de FCare/Mimas (le numéro est dans le nom de la vérification).
 // Attend que l'image suivante soit en cours d'affichage et que le changement de tampon soit
 // fait. Le manuel (4.2) place ce changement entre le premier H-blank IN qui suit le V-blank OUT
 // et le H-blank IN suivant : on laisse donc passer quatre lignes après la fin du retour de trame
@@ -899,7 +899,7 @@ static void image_suivante(void) {
 static void tickets(void) {
   const u16 F = RVB(0, 31, 10), T = RVB(31, 1, 20), C = RVB(9, 9, 9), E = 0x8010;
   int x, y;
-  bm_section("VDP1 TICKETS JANUS");
+  bm_section("VDP1 TICKETS MIMAS");
 
   // #691 (Powerslave) : deux polygones demi-transparents de suite sur les mêmes points se
   // cumulent. Le manuel ne dit pas ce que vaut le bit 15 après le premier ; je le suppose à 1
@@ -1167,7 +1167,7 @@ static void listes_sans_fin(void) {
   // (dans la section « VDP1 CHANGEMENT ET ARRET » : une section de plus renumérote toutes les suivantes
   // dans les références enregistrées)
 
-  // 3000 commandes de tracé (au-delà des 2048 où Janus s'arrêtait) : 2999 carrés de 2 points, puis un
+  // 3000 commandes de tracé (au-delà des 2048 où Mimas s'arrêtait) : 2999 carrés de 2 points, puis un
   // carré sur la sonde ; la commande de fin est lue (CEF = 1) et le carré est tracé
   bm_ref("VDP1 4.6");
   carre(RVB(0, 0, 0));

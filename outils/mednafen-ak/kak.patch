@@ -17,7 +17,7 @@ index 3a33c42..13a783b 100644
   return SS_EVENT_DISABLED_TS;
  }
  
-+static uint8* kak_p0 = NULL;   /* Janus : appuis programmés (KAK_TAPS) et captures (KAK_SNAP) */
++static uint8* kak_p0 = NULL;   /* Mimas : appuis programmés (KAK_TAPS) et captures (KAK_SNAP) */
 +static unsigned kak_frame = 0;
 +static void kak_input(void)
 +{

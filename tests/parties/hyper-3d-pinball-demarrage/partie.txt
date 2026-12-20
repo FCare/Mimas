@@ -1,9 +1,9 @@
-# partie Janus 1 (format : frontend/host/partie.h)
+# partie Mimas 1 (format : frontend/host/partie.h)
 # Hyper 3D Pinball restait noir après les logos depuis cd40a416b (rapport périodique du bloc CD pendant
 # une recherche) ; il redémarre de nouveau à 5d89457e6 (course de temps, réglée en passant par d'autres
 # corrections). Garde le démarrage : allumage, vidéos d'intro, titre, Start, menu, chargement d'une table.
 # Raccourcie à 5400 images : vers l'image 5524 (menu), la mémoire diffère d'une passe à l'autre avec
-# les mêmes binaires (non-déterminisme de Janus, À FAIRE).
+# les mêmes binaires (non-déterminisme de Mimas, À FAIRE).
 disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Hyper 3D Pinball (Japan).zip
 depart allumage
 rtc 915148800

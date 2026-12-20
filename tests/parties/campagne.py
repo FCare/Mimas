@@ -2,8 +2,8 @@
 """Campagne de non-régression par parties rejouées (appelée par tests/campagne.sh).
 
 Voir tests/parties/LISEZMOI.md. Une partie = un dossier de tests/parties/ avec partie.txt (format :
-frontend/host/partie.h), éventuellement l'état de départ (depart.jss) et les attendus (attendu.txt,
-une ligne par image clé, écrite par janus-run --empreintes et acceptée par --accepter).
+frontend/host/partie.h), éventuellement l'état de départ (depart.mss) et les attendus (attendu.txt,
+une ligne par image clé, écrite par mimas-run --empreintes et acceptée par --accepter).
 """
 import argparse
 import concurrent.futures
@@ -22,20 +22,20 @@ import binaires  # noqa: E402  binaires canoniques par état des sources (binair
 
 ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parent.parent
-CACHE = Path.home() / ".cache" / "janus-campagne"
+CACHE = Path.home() / ".cache" / "mimas-campagne"
 SATURN = Path(os.environ.get("SATURN_DIR", "/run/media/francois/Archives/Saturn"))
 BIOS = SATURN / "Sega Saturn BIOS v1.01 (multinorm).bin"
 REDUMP = SATURN / "Sega - Saturn - redump"
-# Un janus-run rejouant une partie monte à ~1 Go (mesuré le 8 décembre 2026 : 0,97 Go sur NiGHTS) :
-# plafond par commande pour janus-verrou, et marge pour choisir le parallélisme.
-MEM_PAR_JANUS = os.environ.get("JANUS_MEM", "2G")
-OCTETS_PAR_JANUS = 2 * 1024**3
+# Un mimas-run rejouant une partie monte à ~1 Go (mesuré le 8 décembre 2026 : 0,97 Go sur NiGHTS) :
+# plafond par commande pour mimas-verrou, et marge pour choisir le parallélisme.
+MEM_PAR_MIMAS = os.environ.get("MIMAS_MEM", "2G")
+OCTETS_PAR_MIMAS = 2 * 1024**3
 # Résultats gardés : <empreinte des binaires>/<partie>-<clé des entrées>/ (empreintes.txt, captures).
 # Une partie déjà jouée en entier par les mêmes binaires n'est pas rejouée (voir LISEZMOI.md).
 RESULTATS = CACHE / "resultats"
 JOURS_RESULTATS = 21
 # Variables d'environnement des scripts eux-mêmes, sans effet sur l'émulation.
-ENV_SANS_EFFET = {"JANUS_BIN", "JANUS_MEM", "JANUS_FIL", "JANUS_EMPLACEMENTS", "JANUS_COMPILE", "JANUS_SANS_CACHE"}
+ENV_SANS_EFFET = {"MIMAS_BIN", "MIMAS_MEM", "MIMAS_FIL", "MIMAS_EMPLACEMENTS", "MIMAS_COMPILE", "MIMAS_SANS_CACHE"}
 
 
 def git(*args, cwd=DEPOT):
@@ -54,7 +54,7 @@ def identite_arbre():
 
 
 def lire_partie(chemin):
-    """En-tête d'une partie : ce dont la campagne a besoin (janus-run lit le reste)."""
+    """En-tête d'une partie : ce dont la campagne a besoin (mimas-run lit le reste)."""
     p = {"disque": "", "images": 0, "cle": 60, "captures": [], "depart": "allumage"}
     for ligne in chemin.read_text().splitlines():
         if not ligne or ligne.startswith("#"):
@@ -95,11 +95,11 @@ def champs(reste):
     return out
 
 
-def janus_run(binaires, disque, partie, *extra, log):
-    cmd = ["janus-verrou"] if shutil.which("janus-verrou") else []
-    cmd += [str(binaires / "janus-run"), "--quiet", "--core", str(binaires / "janus_libretro.so"), "--bios", str(BIOS),
+def mimas_run(binaires, disque, partie, *extra, log):
+    cmd = ["mimas-verrou"] if shutil.which("mimas-verrou") else []
+    cmd += [str(binaires / "mimas-run"), "--quiet", "--core", str(binaires / "mimas_libretro.so"), "--bios", str(BIOS),
             "--disc", str(disque), "--partie", str(partie), *map(str, extra)]
-    env = dict(os.environ, JANUS_MEM=MEM_PAR_JANUS)
+    env = dict(os.environ, MIMAS_MEM=MEM_PAR_MIMAS)
     with open(log, "w") as f:
         f.write(" ".join(cmd) + "\n")
         f.flush()
@@ -119,7 +119,7 @@ def png(ppm, dest, largeur=None):
 def binaires_reference(ident, commit):
     """Binaires qui ont produit les attendus : cache, sinon reconstruits depuis le commit (arbre propre)."""
     d = CACHE / "binaires" / ident
-    if (d / "janus-run").exists():
+    if (d / "mimas-run").exists():
         return d, "cache"
     if "-sale-" in ident or not commit:
         return None, "attendus acceptés sur un arbre modifié : binaires de référence absents du cache"
@@ -128,8 +128,8 @@ def binaires_reference(ident, commit):
 
 def ranger_binaires(run, so, d):
     d.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(run, d / "janus-run")
-    shutil.copy2(so, d / "janus_libretro.so")
+    shutil.copy2(run, d / "mimas-run")
+    shutil.copy2(so, d / "mimas_libretro.so")
 
 
 # ---------------------------------------------------------------------------- analyse d'un écart
@@ -202,11 +202,11 @@ def analyser(r, sortie, bin_actuel, refs):
     ref_bin, ref_info = refs.get(r["ident_ref"], (None, "attendus sans identité"))
     r["reference"] = ref_info
     jobs = [("actuel", bin_actuel)] + ([("reference", ref_bin)] if ref_bin else [])
-    # JSS de la dernière image clé identique (même état pour les deux binaires : point de départ du débogage).
-    jss_k0 = lambda q: ["--state-save", d / f"etat-{k0}-{q}.jss", "--state-save-at", k0] if k0 else []
+    # MSS de la dernière image clé identique (même état pour les deux binaires : point de départ du débogage).
+    mss_k0 = lambda q: ["--state-save", d / f"etat-{k0}-{q}.mss", "--state-save-at", k0] if k0 else []
     with concurrent.futures.ThreadPoolExecutor(len(jobs)) as ex:
-        list(ex.map(lambda j: janus_run(j[1], r["disque_chemin"], r["partie"], "--fenetre", a, b, d / f"fenetre-{j[0]}",
-                                         *jss_k0(j[0]), log=d / f"fenetre-{j[0]}.log"), jobs))
+        list(ex.map(lambda j: mimas_run(j[1], r["disque_chemin"], r["partie"], "--fenetre", a, b, d / f"fenetre-{j[0]}",
+                                         *mss_k0(j[0]), log=d / f"fenetre-{j[0]}.log"), jobs))
     act, ref = d / "fenetre-actuel", (d / "fenetre-reference" if ref_bin else None)
     ta = lire_trace(act / "trace.txt")
     tr = lire_trace(ref / "trace.txt") if ref else {}
@@ -228,15 +228,15 @@ def analyser(r, sortie, bin_actuel, refs):
         x, y = champs(r["attendus"][k]), champs(r["empreintes"].get(k, ""))
         r["differe"] = sorted(c for c in set(x) | set(y) if c != "total" and x.get(c) != y.get(c))
     r["premiere"] = premiere
-    # JSS à la première image en écart, avec chacun des deux binaires (janus-run --state-load, outils/jss.py diff).
+    # MSS à la première image en écart, avec chacun des deux binaires (mimas-run --state-load, outils/mss.py diff).
     if premiere:
         with concurrent.futures.ThreadPoolExecutor(len(jobs)) as ex:
-            list(ex.map(lambda j: janus_run(j[1], r["disque_chemin"], r["partie"], "--fenetre", premiere, premiere,
-                                             d / f"jss-{j[0]}", "--state-save", d / f"etat-{premiere}-{j[0]}.jss",
-                                             "--state-save-at", premiere, log=d / f"jss-{j[0]}.log"), jobs))
+            list(ex.map(lambda j: mimas_run(j[1], r["disque_chemin"], r["partie"], "--fenetre", premiere, premiere,
+                                             d / f"mss-{j[0]}", "--state-save", d / f"etat-{premiere}-{j[0]}.mss",
+                                             "--state-save-at", premiere, log=d / f"mss-{j[0]}.log"), jobs))
         for j in jobs:
-            shutil.rmtree(d / f"jss-{j[0]}", ignore_errors=True)
-    r["jss"] = [f"{nom}/{f.name}" for f in sorted(d.glob("etat-*.jss"), key=lambda f: int(f.name.split("-")[1]))]
+            shutil.rmtree(d / f"mss-{j[0]}", ignore_errors=True)
+    r["mss"] = [f"{nom}/{f.name}" for f in sorted(d.glob("etat-*.mss"), key=lambda f: int(f.name.split("-")[1]))]
     # Première image où l'écran lui-même diffère (l'état peut diverger plus tôt sans se voir).
     visible = next((n for n in range(premiere or a, b + 1) if tr.get(n, {}).get("image") != ta.get(n, {}).get("image")), None) if tr else None
     r["premiere_visible"] = visible
@@ -266,7 +266,7 @@ def cle_entrees(dossier, disque):
         h.update(str(f.relative_to(dossier)).encode() + b"\0" + f.read_bytes() + b"\0")
     h.update(f"{disque}\0{BIOS}\0".encode())
     for k in sorted(os.environ):
-        if (k.startswith("JANUS_") or k.startswith("V1X_")) and k not in ENV_SANS_EFFET:
+        if (k.startswith("MIMAS_") or k.startswith("V1X_")) and k not in ENV_SANS_EFFET:
             h.update(f"{k}={os.environ[k]}\0".encode())
     return h.hexdigest()[:16]
 
@@ -331,13 +331,13 @@ def jouer(nom, sortie, bin_actuel, accepter, emp=None):
         os.utime(entree.parent)
         for f in entree.iterdir():
             shutil.copy2(f, d / f.name)
-        (d / "janus-run.log").write_text(f"résultat repris de {entree} (mêmes binaires, mêmes entrées)\n")
+        (d / "mimas-run.log").write_text(f"résultat repris de {entree} (mêmes binaires, mêmes entrées)\n")
         code = 0
     else:
         extra = ["--empreintes", d / "empreintes.txt", "--screenshot", d / "capture"]
         if r["attendus"] and not accepter:
             extra += ["--attendus", attendu]
-        code = janus_run(bin_actuel, disque, partie, *extra, log=d / "janus-run.log")
+        code = mimas_run(bin_actuel, disque, partie, *extra, log=d / "mimas-run.log")
     r["empreintes"], _ = lire_empreintes(d / "empreintes.txt")
     r["jouees"] = max(r["empreintes"], default=0)
     r["captures"] = []
@@ -360,7 +360,7 @@ def jouer(nom, sortie, bin_actuel, accepter, emp=None):
 def statut_rejeu(r, code, accepter):
     nom = r["nom"]
     if code not in (0, 3):
-        r["note"] = f"janus-run a échoué (code {code}, journal {nom}/janus-run.log)"
+        r["note"] = f"mimas-run a échoué (code {code}, journal {nom}/mimas-run.log)"
         return "erreur"
     if accepter:
         return "accepte"
@@ -397,8 +397,8 @@ def rapport(resultats, sortie, ident, accepter):
             if r.get("differe"):
                 det.append("diffère : " + e(", ".join(r["differe"])))
             det.append("référence : " + e(r.get("reference", "")))
-            if r.get("jss"):
-                det.append("états : " + ", ".join(f'<a href="{k}">{e(k.split("/")[-1])}</a>' for k in r["jss"]))
+            if r.get("mss"):
+                det.append("états : " + ", ".join(f'<a href="{k}">{e(k.split("/")[-1])}</a>' for k in r["mss"]))
         if r.get("note"):
             det.append(e(r["note"]))
         medias = ""
@@ -413,7 +413,7 @@ def rapport(resultats, sortie, ident, accepter):
 <td>{r.get('jouees', 0)} / {r.get('images', '?')}</td><td>{'<br>'.join(det)}{medias}</td><td class="caps">{caps}</td></tr>""")
     n = {s: sum(1 for r in resultats if r["statut"] == s) for s in COULEURS}
     resume = " ; ".join(f"{v} {k}" for k, v in n.items() if v)
-    page = f"""<!doctype html><html lang="fr"><meta charset="utf-8"><title>Campagne Janus {e(ident)}</title>
+    page = f"""<!doctype html><html lang="fr"><meta charset="utf-8"><title>Campagne Mimas {e(ident)}</title>
 <style>body{{font-family:sans-serif;margin:1.5em;background:#fafafa}}table{{border-collapse:collapse;width:100%}}
 td,th{{border:1px solid #ccc;padding:.5em;vertical-align:top;text-align:left}}.st{{color:#fff;padding:.2em .6em;border-radius:.3em}}
 .caps img{{width:160px;image-rendering:pixelated}}figure{{display:inline-block;margin:.2em}}figcaption{{font-size:.8em;text-align:center}}
@@ -431,7 +431,7 @@ def main():
     ap.add_argument("--accepter", action="store_true", help="rejouer en entier et remplacer les attendus")
     ap.add_argument("--sortie", type=Path)
     ap.add_argument("--parallele", type=int, default=0, help="parties en même temps (défaut : selon la mémoire libre)")
-    ap.add_argument("--sans-cache", action="store_true", help="rejouer même si ces binaires ont déjà joué la partie (aussi JANUS_SANS_CACHE=1)")
+    ap.add_argument("--sans-cache", action="store_true", help="rejouer même si ces binaires ont déjà joué la partie (aussi MIMAS_SANS_CACHE=1)")
     ap.add_argument("parties", nargs="*")
     a = ap.parse_args()
 
@@ -444,20 +444,20 @@ def main():
     commit, ident, sale = identite_arbre()
     sortie = a.sortie or CACHE / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     sortie.mkdir(parents=True, exist_ok=True)
-    src = Path(os.environ["JANUS_BIN"]) if os.environ.get("JANUS_BIN") else None
+    src = Path(os.environ["MIMAS_BIN"]) if os.environ.get("MIMAS_BIN") else None
     # Compilé par tests/campagne.sh sur des sources sans modification : binaires canoniques de ces
     # sources (mêmes octets d'un worktree à l'autre, donc mêmes résultats gardés).
-    if not src and os.environ.get("JANUS_COMPILE"):
+    if not src and os.environ.get("MIMAS_COMPILE"):
         src = binaires.adopter(DEPOT)
         if src:
             print(f"Binaires canoniques des sources : {src}", flush=True)
     bin_actuel = sortie / "bin"
-    ranger_binaires((src or DEPOT / "build/frontend") / "janus-run",
-                    (src or DEPOT / "build/yabause/src/libretro") / "janus_libretro.so", bin_actuel)
+    ranger_binaires((src or DEPOT / "build/frontend") / "mimas-run",
+                    (src or DEPOT / "build/yabause/src/libretro") / "mimas_libretro.so", bin_actuel)
     if a.parallele <= 0:
         dispo = next(int(l.split()[1]) * 1024 for l in open("/proc/meminfo") if l.startswith("MemAvailable"))
-        a.parallele = max(1, min(8, len(noms), dispo // 2 // OCTETS_PAR_JANUS))
-    emp = None if (a.sans_cache or os.environ.get("JANUS_SANS_CACHE")) else binaires.empreinte(bin_actuel)
+        a.parallele = max(1, min(8, len(noms), dispo // 2 // OCTETS_PAR_MIMAS))
+    emp = None if (a.sans_cache or os.environ.get("MIMAS_SANS_CACHE")) else binaires.empreinte(bin_actuel)
     print(f"Campagne {ident} : {len(noms)} parties, {a.parallele} en parallèle, binaires {emp or '(sans cache)'}, sortie {sortie}", flush=True)
 
     with concurrent.futures.ThreadPoolExecutor(a.parallele) as ex:
@@ -472,8 +472,8 @@ def main():
     if a.accepter:
         if sale:
             print("note : arbre modifié ; les binaires sont gardés dans le cache, mais ne pourront pas être reconstruits")
-        if not (CACHE / "binaires" / ident / "janus-run").exists():
-            ranger_binaires(bin_actuel / "janus-run", bin_actuel / "janus_libretro.so", CACHE / "binaires" / ident)
+        if not (CACHE / "binaires" / ident / "mimas-run").exists():
+            ranger_binaires(bin_actuel / "mimas-run", bin_actuel / "mimas_libretro.so", CACHE / "binaires" / ident)
         for r in resultats:
             if r["statut"] != "accepte":
                 continue

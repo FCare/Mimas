@@ -2154,7 +2154,7 @@ Moira::execCmpm(u16 opcode)
 
             // MAME advances the source register by 2 if the upper word of a long operand fails
             try { readOp<C, M, S, AE_INC_PC>(src, &ea1, &data1); }
-            // JANUS : FX68K laisse le registre source intact sur une erreur d'adresse (aucun cycle de bus)
+            // MIMAS : FX68K laisse le registre source intact sur une erreur d'adresse (aucun cycle de bus)
             catch (const AddressError &) { if constexpr (S == Long && compat == Compatibility::MAME) U32_INC(reg.a[src], 2); throw; }
             catch (const BusError &e) { if (S == Long && e.upperWord) U32_INC(reg.a[src], 2); throw; }
             POLL_IPL;
@@ -3121,7 +3121,7 @@ Moira::execMove4(u16 opcode)
         SYNC(2);
         auto frame = makeFrame<AE_WRITE|AE_DATA>(ea);
 
-        // JANUS : bit I/N du mot d'état d'après FX68K (microcode : inExcept01, pris au passage
+        // MIMAS : bit I/N du mot d'état d'après FX68K (microcode : inExcept01, pris au passage
         // de IR dans IRD). IRD est déjà l'instruction suivante : I/N vaut 1 si elle lève une
         // exception de groupe 1 (illégale, ligne A ou F, privilégiée en mode utilisateur).
         // Trace ou interruption en attente à ce moment : non modélisé.
@@ -3621,7 +3621,7 @@ Moira::execMovemEaRg(u16 opcode)
     }
 
     // MAME does not read ahead, it reads one word too many at the end. UAE neither reads ahead nor too far.
-    // JANUS : FX68K (68000 du cœur MiSTer, tiré du microcode) lit aussi un mot de trop à la
+    // MIMAS : FX68K (68000 du cœur MiSTer, tiré du microcode) lit aussi un mot de trop à la
     // fin, comme MAME : pas de lecture anticipée (tests/m68k/bus_banc).
     constexpr bool readAhead = false;
     if constexpr (readAhead) (void)read<C, AddrSpace::DATA, Word>(ea);
@@ -5492,7 +5492,7 @@ Moira::execTasEa(u16 opcode)
 
         constexpr Flags tas = AE_INC_PC;
 
-        // JANUS : lecture et écriture dans un seul cycle de bus (AS tenu) : signalé à l'hôte
+        // MIMAS : lecture et écriture dans un seul cycle de bus (AS tenu) : signalé à l'hôte
         RmwGuard rmw(rmwCycle);
 
         try { readOp<C, M, Byte, tas>(dst, &ea, &data); } catch (BusError &e) {

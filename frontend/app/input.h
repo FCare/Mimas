@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace janus {
+namespace mimas {
 
 enum SaturnButton {
   kSatUp, kSatDown, kSatLeft, kSatRight,
@@ -135,4 +135,4 @@ class InputManager {
   std::string message_;
 };
 
-}  // namespace janus
+}  // namespace mimas

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construit le banc du DSP de la SCU contre une copie des sources de Janus.
+# Construit le banc du DSP de la SCU contre une copie des sources de Mimas.
 #
 #   tests/scu-dsp/construire.sh [racine des sources] [dossier de sortie]
 #
@@ -27,7 +27,7 @@ kflags=(-w "${defs[@]}" "${incs[@]}")
 objs_k=("$sortie/scu.o")
 # Le DSP réécrit vit dans scudsp.c ; les copies plus anciennes l'ont dans scu.c.
 if [ -f "$src/sys/scu/src/scudsp.c" ]; then
-  kflags+=(-DJANUS_DSP_NOUVEAU)
+  kflags+=(-DMIMAS_DSP_NOUVEAU)
   "$CC" "${OPT[@]}" "${kflags[@]}" -c "$src/sys/scu/src/scudsp.c" -o "$sortie/scudsp.o"
   objs_k+=("$sortie/scudsp.o")
 fi
@@ -36,10 +36,10 @@ if [ -f "$src/sys/state/src/savestate_io.c" ]; then
   "$CC" "${OPT[@]}" "${kflags[@]}" -c "$src/sys/state/src/savestate_io.c" -o "$sortie/savestate_io.o"
   objs_k+=("$sortie/savestate_io.o")
 fi
-"$CC" "${OPT[@]}" "${kflags[@]}" -I"$ici" -c "$ici/janus_colle.c" -o "$sortie/janus_colle.o"
+"$CC" "${OPT[@]}" "${kflags[@]}" -I"$ici" -c "$ici/mimas_colle.c" -o "$sortie/mimas_colle.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -c "$ici/dspref.c" -o "$sortie/dspref.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -Wno-unused-function -c "$ici/banc.c" -o "$sortie/banc.o"
-objs=("$sortie/banc.o" "$sortie/dspref.o" "$sortie/janus_colle.o" "${objs_k[@]}")
+objs=("$sortie/banc.o" "$sortie/dspref.o" "$sortie/mimas_colle.o" "${objs_k[@]}")
 if [ -f "$MEDNAFEN/scu_dsp_gen.cpp" ]; then
   python3 "$ici/mednafen/adapte.py" "$MEDNAFEN" "$sortie"
   "$CXX" -O2 -w -fpermissive -I"$ici/mednafen" -I"$MEDNAFEN" -c "$sortie/mednafen_dsp.cpp" -o "$sortie/mednafen_dsp.o"

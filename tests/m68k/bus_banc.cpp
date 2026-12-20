@@ -1,4 +1,4 @@
-// Banc des cycles de bus du 68000 : le cœur de Janus (Moira, réglé comme dans Janus) contre
+// Banc des cycles de bus du 68000 : le cœur de Mimas (Moira, réglé comme dans Mimas) contre
 // FX68K, le 68000 du cœur MiSTer simulé (mister/valide).
 //
 // Pour chaque test de la suite SingleStepTests/680x0, FX68K a relevé chaque cycle de bus de
@@ -133,7 +133,7 @@ int main(int argc, char **argv) {
   const int nf = scandir(dossier, &liste, nullptr, alphasort);
   unsigned long tot[7] = { 0 };
   uint64_t empreinte = 0;
-  printf("Banc des cycles de bus du 68000 : coeur de Janus contre FX68K%s\n", attente_max ? " (avec etats d'attente)" : "");
+  printf("Banc des cycles de bus du 68000 : coeur de Mimas contre FX68K%s\n", attente_max ? " (avec etats d'attente)" : "");
   printf("%-12s %7s %8s %8s %8s %8s %8s\n", "instruction", "tests", "conforme", "etat", "duree", "bus", "err.adr");
   for (int fi = 0; fi < nf; fi++) {
     const char *nomf = liste[fi]->d_name; const size_t l = strlen(nomf);

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Outil de diagnostic des sauvegardes d'état de Janus (docs/SAVESTATE.md).
+"""Outil de diagnostic des sauvegardes d'état de Mimas (docs/SAVESTATE.md).
 
-  outils/jss.py info <fichier>                 en-tête et table des sections
-  outils/jss.py extraire <fichier> <dossier>   une charge utile décompressée par section
-  outils/jss.py diff <a> <b>                   sections qui diffèrent, avec les plages d'octets
+  outils/mss.py info <fichier>                 en-tête et table des sections
+  outils/mss.py extraire <fichier> <dossier>   une charge utile décompressée par section
+  outils/mss.py diff <a> <b>                   sections qui diffèrent, avec les plages d'octets
 
 Ne dépend pas de l'émulateur : sert à savoir quel commit a écrit un fichier et quelle
 partie de l'état diffère entre deux sauvegardes.
@@ -12,13 +12,13 @@ import struct
 import sys
 import zlib
 
-MAGIC = b"JANUS_ST"
+MAGIC = b"MIMAS_ST"
 
 
 def lire(chemin):
     d = open(chemin, "rb").read()
     if d[:8] != MAGIC:
-        sys.exit(f"{chemin} : ce n'est pas une sauvegarde d'état Janus")
+        sys.exit(f"{chemin} : ce n'est pas une sauvegarde d'état Mimas")
     version, taille_entete = struct.unpack_from("<II", d, 8)
     if version != 1:
         sys.exit(f"{chemin} : format version {version}, cet outil lit la version 1")
@@ -55,13 +55,13 @@ def lire(chemin):
             sys.exit(f"{chemin} : section {nom} abîmée")
         sections.append((nom, ver, drapeaux, stocke, charge))
         pos += 20 + stocke
-    if d[pos:pos + 4] != b"JSSE" or zlib.crc32(d[:pos]) != struct.unpack_from("<I", d, pos + 4)[0]:
+    if d[pos:pos + 4] != b"MSSE" or zlib.crc32(d[:pos]) != struct.unpack_from("<I", d, pos + 4)[0]:
         sys.exit(f"{chemin} : somme de contrôle globale fausse")
     return e, sections
 
 
 def lire_brut(chemin):
-    """Rend (en-tête brut, sections) : pour réécrire un fichier (outils/yss2jss.py)."""
+    """Rend (en-tête brut, sections) : pour réécrire un fichier (outils/yss2mss.py)."""
     e, sections = lire(chemin)
     d = open(chemin, "rb").read(160)
     return d, sections
@@ -72,7 +72,7 @@ HORS_EMPREINTE = ("AFFI",)
 
 
 def ecrire(entete, sections, reserve=b""):
-    """Fichier .jss à partir d'un en-tête modèle et de (nom, version, charge brute)."""
+    """Fichier .mss à partir d'un en-tête modèle et de (nom, version, charge brute)."""
     corps = bytearray()
     empreinte = 0
     for nom, ver, charge in sections:
@@ -92,7 +92,7 @@ def ecrire(entete, sections, reserve=b""):
     h[148:156] = (reserve + bytes(8))[:8]
     struct.pack_into("<I", h, 156, zlib.crc32(bytes(h[:156])))
     out = bytes(h) + bytes(corps)
-    return out + b"JSSE" + struct.pack("<I", zlib.crc32(out))
+    return out + b"MSSE" + struct.pack("<I", zlib.crc32(out))
 
 
 def info(chemin):

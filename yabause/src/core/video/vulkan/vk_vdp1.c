@@ -90,7 +90,7 @@ typedef struct {
   int recording, submitted;
   unsigned gen;       /* enregistrements commencés (repères de temps : un lot mesuré par enregistrement) */
   VkDeviceSize used;  /* octets utilisés dans la tranche de ce lot */
-  void* timer;        /* mesure du temps GPU (JANUS_TIMING) */
+  void* timer;        /* mesure du temps GPU (MIMAS_TIMING) */
 } Vk1Batch;
 
 enum { L_DRAW = 0, L_CLEAR, L_WRITE, L_READ, L_COUNT };
@@ -171,12 +171,12 @@ static Vk1Batch* begin(void) {
   return b;
 }
 
-/* Mesure (JANUS_VK_TRACE) : soumissions et attentes du GPU par le fil principal. */
+/* Mesure (MIMAS_VK_TRACE) : soumissions et attentes du GPU par le fil principal. */
 static unsigned long long g_flushes, g_waits, g_reads, g_wait_ns;
 #include <time.h>
 static unsigned long long now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned long long)t.tv_sec * 1000000000ull + t.tv_nsec; }
 void vk1_report(void) {
-  if (getenv("JANUS_VK_TRACE"))
+  if (getenv("MIMAS_VK_TRACE"))
     YuiMsg("[vdp1] %llu soumissions, %llu attentes (%llu relectures), %.2f s d'attente\n", g_flushes, g_waits, g_reads, g_wait_ns / 1e9);
 }
 

@@ -1,12 +1,12 @@
 # Banc de test de la SCU
 
-Vérifie la SCU de Janus (`yabause/src/sys/scu/src/scu.c`) hors DSP : registres, interruptions,
+Vérifie la SCU de Mimas (`yabause/src/sys/scu/src/scu.c`) hors DSP : registres, interruptions,
 minuteries et DMA. Le DSP a son banc (`tests/scu-dsp`). Rien ici n'est compilé dans l'émulateur.
 
 ## Lancer
 
 ```bash
-tests/scu/lancer.sh                          # Janus contre les résultats enregistrés de MiSTer : 2 secondes
+tests/scu/lancer.sh                          # Mimas contre les résultats enregistrés de MiSTer : 2 secondes
 tests/scu/lancer.sh --mister                 # rejoue d'abord les scripts sur MiSTer simulé (5 min, Docker, sh-elf)
 tests/scu/lancer.sh --mister --enregistrer   # après un changement de generer.py ou du montage de simulation
 tests/scu/lancer.sh /chemin/copie            # le même banc sur une autre copie des sources
@@ -29,7 +29,7 @@ interruptions prises forment le résultat.
   `outils/temps-sh7604/scu`. Bus A : chaque mot est une fonction de son adresse ; bus B :
   toujours 5678H ; bus C : la RAM haute. Les résultats sont enregistrés dans
   `reference/mister.bin.xz`.
-- **Janus** : `janus.c` joue les mêmes scripts sur `scu.c` compilé tel quel, avec les mêmes bus.
+- **Mimas** : `mimas.c` joue les mêmes scripts sur `scu.c` compilé tel quel, avec les mêmes bus.
 - **Second avis** : le moteur de DMA de Mednafen, compilé tel quel (`mednafen/`), joue les
   scripts de DMA et rend les adresses finales et la mémoire.
 
@@ -74,7 +74,7 @@ ailleurs. **Décision à confirmer par Francois.** Les raisons :
   sans que ses sources le disent en toutes lettres. MiSTer applique une règle générale.
 
 Sur les cas courants (source et destination multiples de 4, pas d'écriture autre que 2 vers
-la RAM haute) les deux références donnent la même mémoire et Janus aussi. La SCU de Janus
+la RAM haute) les deux références donnent la même mémoire et Mimas aussi. La SCU de Mimas
 reprend le moteur de Mednafen ; `comparer.py` vérifie qu'elle rend bien ses adresses et sa
 mémoire sur les 850 scripts de DMA direct et indirect (aucun écart).
 
@@ -85,7 +85,7 @@ Autres points où MiSTer et Mednafen diffèrent, MiSTer retenu :
 | Bus B | 05A00000H à 05FDFFFFH | jusqu'à 05FBFFFFH |
 | Bus C | 06000000H à 06FFFFFFH | à partir de 06000000H, 07xxxxxxH compris |
 
-## Ce que le matériel fait et que Janus ne faisait pas
+## Ce que le matériel fait et que Mimas ne faisait pas
 
 MiSTer et Mednafen d'accord, sauf mention.
 
@@ -112,13 +112,13 @@ MiSTer et Mednafen d'accord, sauf mention.
 
 ## Ce que le banc ne couvre pas
 
-- La **durée** d'un DMA et l'arrêt du SH-2 pendant un transfert : Janus garde son découpage
+- La **durée** d'un DMA et l'arrêt du SH-2 pendant un transfert : Mimas garde son découpage
   par tranches de temps.
 - Les DMA dont la **destination** est le bus A ou le bus B (mémoire écrite non relue ; seules
   les interruptions et les registres le sont).
 - Le DMA du DSP à travers la SCU (adresses RA0 et WA0), DSTP, l'interruption du bus A et son
   acquittement, la priorité entre les trois niveaux de DMA lancés ensemble.
-- Les durées de `janus.c` (40 cycles par tour d'attente, 30 par opération) sont calées sur la
+- Les durées de `mimas.c` (40 cycles par tour d'attente, 30 par opération) sont calées sur la
   simulation ; les minuteries passent de 36 à 64 cycles par tour.
 
 ## Fichiers
@@ -127,7 +127,7 @@ MiSTer et Mednafen d'accord, sauf mention.
 |---|---|
 | `script.h` | opérations d'un script, format des fichiers |
 | `generer.py` | tirage des scripts |
-| `janus.c` | les scripts joués sur la SCU de Janus |
+| `mimas.c` | les scripts joués sur la SCU de Mimas |
 | `mednafen/` | le moteur de DMA de Mednafen extrait (`adapte.py`) et branché (`colle.cpp`, `bus_dma.h`) |
 | `sim/` | SH7604 et SCU de MiSTer sous Verilator : amorce, interprète, banc |
 | `comparer.py` | classement des scripts et rapport |

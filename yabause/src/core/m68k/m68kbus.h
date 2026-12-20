@@ -1,5 +1,5 @@
 /* 68000 du son, exact au cycle de bus : Moira (Dirk W. Hoffmann, licence MIT) en mode
-   « précis » (PRECISE_TIMING), habillé pour Janus et pour les bancs de tests/m68k.
+   « précis » (PRECISE_TIMING), habillé pour Mimas et pour les bancs de tests/m68k.
 
    Le temps est celui de l'horloge du 68000 (11,2896 MHz sur Saturn), compté par
    M68kBusNow(). Chaque cycle de bus appelle les fonctions de lecture et d'écriture au

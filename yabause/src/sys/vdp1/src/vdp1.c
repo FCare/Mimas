@@ -139,7 +139,7 @@ static void abortVdp1() {
    écriture en VRAM, 22 dans le tampon, 41 par lecture de la VRAM, 44 du tampon, bornés par le temps
    écoulé depuis l'accès précédent (des accès serrés arrêtent le tracé tout le temps qu'ils durent,
    pas plus). Mednafen ne le fait que pour une liste de jeux, dont YU-NO (« Reduces FMV tearing ») ;
-   avant, Janus ne retirait que 1 à 4 cycles par écriture : dans l'intro de YU-NO, le SH-2 réécrivait
+   avant, Mimas ne retirait que 1 à 4 cycles par écriture : dans l'intro de YU-NO, le SH-2 réécrivait
    le haut de la texture du film avant que le VDP1 ne la lise (bande de l'image suivante en haut).
    PROVISOIRE : durées de Mednafen, pas mesurées sur MiSTer ni sur console. Les accès sans processeur
    (context NULL : lectures du VDP1 lui-même, DMA de la SCU) gardent l'ancien compte. */
@@ -707,7 +707,7 @@ static void updateFBCRVBE() {
 
 static int edsrShifted = 0;
 static void Vdp1TryDraw(void) {
-  /* les deux lignes avant l'échange des tampons (Vdp1FrameChange, ligne 0 de Janus,
+  /* les deux lignes avant l'échange des tampons (Vdp1FrameChange, ligne 0 de Mimas,
      déciligne VDP1_FRAME_CHANGE_STEP) */
   if ((yabsys.LineCount == yabsys.MaxLineCount-1) || (yabsys.LineCount == 0 && yabsys.DecilineCount < VDP1_FRAME_CHANGE_STEP)) {
     // Le tracé ne partira qu'après ces deux lignes, mais CEF tombe dès la demande (cœur MiSTer,
@@ -754,7 +754,7 @@ static void checkFBSync() {
   }
 }
 
-/* Enregistrement pour le rejeu sur le VDP1 de MiSTer simulé (JANUS_V1_REJEU=<fichier>,
+/* Enregistrement pour le rejeu sur le VDP1 de MiSTer simulé (MIMAS_V1_REJEU=<fichier>,
    tests/materiel/modele/vdp1_mister/vdp1rejeu.cpp) : instants en lignes (image, ligne, déciligne),
    écritures des registres du VDP1 et, avant chaque ordre de tracé (PTMR) et chaque changement de tampon,
    les mots de la VRAM changés depuis la fois précédente. Lignes de texte :
@@ -765,7 +765,7 @@ static int v1_rejeu_init, v1_rejeu_image, v1_rejeu_ligne_av = -1;
 static u16 *v1_rejeu_vram;
 static int v1_rejeu_ouvert(void) {
   if (!v1_rejeu_init) {
-    const char *f = getenv("JANUS_V1_REJEU");
+    const char *f = getenv("MIMAS_V1_REJEU");
     v1_rejeu_init = 1;
     if (f && (v1_rejeu = fopen(f, "w")) != NULL) v1_rejeu_vram = (u16 *)calloc(0x40000, 2);
   }
@@ -1455,7 +1455,7 @@ static int sameCmd(vdp1cmd_struct* a, vdp1cmd_struct* b) {
 /* Tracé exact (docs/modernisation/VDP1_EXACT.md) : le marcheur suit l'automate de tracé du
    VDP1 de MiSTer (vdp1_exact.c) et rend chaque ligne au rendu, qui la trace sur le GPU. Les
    crochets sont posés par le rendu (vk_vdp1_fil.c) ; g_v1x_actif dit si le tracé exact sert pour
-   la liste qui commence (pas en tracé agrandi, ni avec JANUS_VDP1=ancien). */
+   la liste qui commence (pas en tracé agrandi, ni avec MIMAS_VDP1=ancien). */
 void (*g_v1x_cmd_hook)(const V1xCmd*) = NULL;
 void (*g_v1x_ligne_hook)(const V1xLigne*) = NULL;
 int (*g_v1x_actif)(void) = NULL;
@@ -1538,7 +1538,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
    /* La liste est suivie jusqu'à la commande de fin, sans plafond sur le nombre de commandes : le manuel
       n'en fixe aucun (VDP1 corrigé 3.1 et 4.6 : CEF passe à 1 quand la commande de fin est lue ; sans
       commande de fin atteignable, CEF reste à 0), le VDP1 de MiSTer (CMDS_END → CMDS_READ jusqu'à
-      CMD.CMDCTRL.END) et Mednafen (DoDrawing) non plus. Janus s'arrêtait à 2048 commandes de tracé
+      CMD.CMDCTRL.END) et Mednafen (DoDrawing) non plus. Mimas s'arrêtait à 2048 commandes de tracé
       (CMD_QUEUE_SIZE) sans poser CEF et laissait le tracé en suspens jusqu'au tracé suivant.
       Ce qui borne une liste longue, ou qui boucle sans fin, c'est le temps : chaque commande lue, sautée
       ou non, coûte des cycles du VDP1 et attend la ligne suivante quand le budget de la ligne est épuisé ;
@@ -1562,7 +1562,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
          Vdp1ReadCommand(&cmd, regs->addr, ram);
          if (v1x_on && (command & 0x000F) <= 0xB) {
            /* tracé exact : toutes les commandes passent par l'automate (découpes comprises,
-              qui gardent aussi les registres de Janus à jour) */
+              qui gardent aussi les registres de Mimas à jour) */
            yabsys.vdp1cycles += v1x_exec(ram, regs);
            v1x_derniere_tracee = v1x_cmd_envoyee;
            switch (command & 0x000F) {
@@ -1732,7 +1732,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
    _Ygl->vdp1fb_read_buf[_Ygl->drawframe] = NULL;
 }
 
-unsigned long long g_tm_vdp1_ns = 0;  /* mesure (JANUS_TIMING) */
+unsigned long long g_tm_vdp1_ns = 0;  /* mesure (MIMAS_TIMING) */
 static int Vdp1Draw(void)
 {
   FRAMELOG_CMD("Vdp1Draw %d\n", yabsys.LineCount);
@@ -2006,20 +2006,20 @@ static void Vdp1EraseWrite(int id, int budget){
 /* Changement de tampon : au début de la ligne 0 du VDP2, juste après la fin de VBLANK (VDP2.sv de
    MiSTer : VTIM retombe au point HTIM_START, 3DFH, de la ligne VCT = 0, et VDP1.sv fait FRAME_CHANGE
    11 points plus tard), soit 59 points (236 cycles) après le changement de ligne du VDP2 : déciligne
-   VDP1_FRAME_CHANGE_STEP de la ligne 0 de Janus (yabause.c). Le manuel (VDP1 corrigé, 4.2) ne date
+   VDP1_FRAME_CHANGE_STEP de la ligne 0 de Mimas (yabause.c). Le manuel (VDP1 corrigé, 4.2) ne date
    l'échange qu'à une ligne près (FBCR interdit du premier HBLANK-IN après VBLANK-OUT jusqu'au
-   HBLANK-IN suivant). Avant : HBLANK-IN de la ligne 0 de Janus, fin de la ligne 262 du VDP2
+   HBLANK-IN suivant). Avant : HBLANK-IN de la ligne 0 de Mimas, fin de la ligne 262 du VDP2
    (Mednafen), 236 cycles plus tôt. Alone in the Dark 2 lit EDSR et COPR dans ce créneau, depuis son
    traitement de VBLANK-OUT : lu après l'échange, il croyait le tracé inachevé et effaçait son menu. */
 void Vdp1FrameChange(void)
 {
     v1_rejeu_vram_diff();
-    /* JANUS_V1_REJEU_IMAGE=<n> : les deux tampons rangés dans <rejeu>.tampon au changement de tampon de
+    /* MIMAS_V1_REJEU_IMAGE=<n> : les deux tampons rangés dans <rejeu>.tampon au changement de tampon de
        l'image n (avant l'échange), 2 x 512 x 256 mots de 16 bits gros-boutistes */
-    if (v1_rejeu && getenv("JANUS_V1_REJEU_IMAGE") && v1_rejeu_image == atoi(getenv("JANUS_V1_REJEU_IMAGE"))) {
+    if (v1_rejeu && getenv("MIMAS_V1_REJEU_IMAGE") && v1_rejeu_image == atoi(getenv("MIMAS_V1_REJEU_IMAGE"))) {
       char nom[1024];
       FILE *f;
-      snprintf(nom, sizeof nom, "%s.tampon", getenv("JANUS_V1_REJEU"));
+      snprintf(nom, sizeof nom, "%s.tampon", getenv("MIMAS_V1_REJEU"));
       if ((f = fopen(nom, "wb")) != NULL) {
         extern u32* vk_vdp1_tampon(int frame);
         int t;
@@ -2062,7 +2062,7 @@ void Vdp1FrameChange(void)
 void Vdp1HBlankIN(void)
 {
   int changeDelay = 0;
-  if (v1_rejeu || !v1_rejeu_init) v1_rejeu_ouvert();   // compte des images du rejeu (JANUS_V1_REJEU)
+  if (v1_rejeu || !v1_rejeu_init) v1_rejeu_ouvert();   // compte des images du rejeu (MIMAS_V1_REJEU)
   /* premier HBLANK-IN après VBLANK-IN, qui tombe maintenant à la déciligne VLINE_STEP de la ligne
      VBlankLineCount - 1 (yabause.c) : celui de la ligne VBlankLineCount */
   if (yabsys.LineCount == yabsys.VBlankLineCount) {

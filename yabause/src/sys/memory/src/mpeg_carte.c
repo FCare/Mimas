@@ -11,7 +11,7 @@
     Ce qui n'est pas mesuré (délais en intervalles, capacité des tampons de la carte, moment de
     l'intervalle) est marqué PROVISOIRE.
 
-    This file is part of Janus (GPL v2 or later, see cs2.c).
+    This file is part of Mimas (GPL v2 or later, see cs2.c).
 */
 
 #include <stdio.h>
@@ -190,7 +190,7 @@ static struct {
 static u8 memoire[MSP_NB * 2048];
 
 /* Ajouts de la section MPEG version 3 (relevés sur console du 19 décembre 2026,
-   docs/modernisation/MPEG_LOGICIELS.md, « À corriger dans Janus ») ; à part de C pour que les
+   docs/modernisation/MPEG_LOGICIELS.md, « À corriger dans Mimas ») ; à part de C pour que les
    sauvegardes plus anciennes se relisent. */
 static struct {
    u8  balayage;                 /* dernier balayage accepté par 94H (bit 0 : non entrelacé, bit 1 : PAL) */
@@ -201,7 +201,7 @@ static struct {
 
 static u8 version_branchee;      /* version du code SH-1 de la carte branchée : 1 NTSC, 2 MK-80310 */
 static u8 *rom;                  /* ROM de la carte (512 Ko), facultative */
-static u8 *rom_janus(void);     /* ROM du lecteur Video CD de Janus (sans ROM fournie) */
+static u8 *rom_mimas(void);     /* ROM du lecteur Video CD de Mimas (sans ROM fournie) */
 static MpegSortie sortie;
 static int journal = -1;
 
@@ -501,7 +501,7 @@ static void alimente(int partie) {
          /* plus de secteur à la position quand le décodeur en demande : tampon de partition vide,
             reprise (état 6), sans attendre que le décodeur ait vidé ce qu'il a reçu (RE task-8.md,
             « Sector feeds »). Avant : seulement sous 2 Ko d'avance, et la console restait en
-            reprise là où Janus continuait (relevés du 19 décembre). */
+            reprise là où Mimas continuait (relevés du 19 décembre). */
          if (partie == P_VID) C.stat_v |= SV_VIDE; else C.stat_a |= SA_VIDE;
          if (C.etat[partie] == E_TRNS) {
             C.etat_ancien[partie] = C.etat[partie];
@@ -708,7 +708,7 @@ static void son_intervalle(void) {
 /* Intervalle (RE extensions.md « Capture B » et task-8.md « Card events ») */
 /* ------------------------------------------------------------------------ */
 
-/* JANUS_MPEG_DUMP=dossier : chaque image affichée (une sur JANUS_MPEG_DUMP_PAS) en PPM. Outil d'étude. */
+/* MIMAS_MPEG_DUMP=dossier : chaque image affichée (une sur MIMAS_MPEG_DUMP_PAS) en PPM. Outil d'étude. */
 static void dump_image(void) {
    static int pas = -1, n = 0;
    static const char *dossier;
@@ -716,7 +716,7 @@ static void dump_image(void) {
    const MpegImage *im;
    FILE *f;
    int x, y;
-   if (pas < 0) { const char *e = getenv("JANUS_MPEG_DUMP_PAS"); dossier = getenv("JANUS_MPEG_DUMP"); pas = e ? atoi(e) : 30; if (pas < 1) pas = 1; }
+   if (pas < 0) { const char *e = getenv("MIMAS_MPEG_DUMP_PAS"); dossier = getenv("MIMAS_MPEG_DUMP"); pas = e ? atoi(e) : 30; if (pas < 1) pas = 1; }
    if (!dossier || C.affiche < 0) return;
    if ((n++ % pas) != 0) return;
    im = MpegDecBanc(C.affiche);
@@ -758,7 +758,7 @@ void MpegCarteIntervalle(void) {
    /* Bits matériels de l'état vidéo, remplacés à chaque intervalle (RE extensions.md, « Capture B »).
       Champ : il n'alterne qu'en balayage entrelacé (bit 0 du balayage clair) ; relevés sur console en
       PAL non entrelacé (03H) : jamais posé. Image affichée (bit 1) : posé quand le décodeur montre
-      une image (relevés console 0103H à 0143H pendant la vidéo ; Janus rendait 0101H). PROVISOIRE :
+      une image (relevés console 0103H à 0143H pendant la vidéo ; Mimas rendait 0101H). PROVISOIRE :
       moment exact où le bit tombe. */
    C.champ ^= 1;
    if (C.champ && !(N.balayage & 1)) C.stat_v |= SV_FIELD; else C.stat_v &= ~SV_FIELD;
@@ -1509,7 +1509,7 @@ static void cmd_e2(void) {
    u32 nb = Cs2Area->reg.CR4, page, pages = 0;
    int plein = 0;
    if (!C.version || C.active || f >= MAX_SELECTORS || offset > 0x7FF || offset + nb > 0x800) { rejet(); return; }
-   if (!rom) rom = rom_janus();
+   if (!rom) rom = rom_mimas();
    if (!rom) { LOG("E2 : pas de ROM de carte, rien à lire\n"); rejet(); return; }
    doCDReportExterne();
    Cs2LeveIRQ(HIRQ_CMOK);
@@ -1534,7 +1534,7 @@ static void cmd_e2(void) {
 }
 
 int MpegCarteCommande(u8 cmd) {
-   if (journal < 0) journal = getenv("JANUS_MPEG_LOG") != NULL;
+   if (journal < 0) journal = getenv("MIMAS_MPEG_LOG") != NULL;
    if (cmd >= 0xE0 && cmd <= 0xE2) {
       if (cmd != 0xE2 && (Cs2Area->reg.CR2 & 0xFF) != 1) return 0;   /* sous-code 0 : le disque */
       if (!C.presente) { rejet(); return 1; }
@@ -1628,9 +1628,9 @@ const MpegSortie *MpegCarteSortie(void) {
 int MpegCartePresente(void) { return C.presente; }
 u8 MpegCarteVersion(void) { return C.version; }
 
-/* ROM du lecteur Video CD de Janus (lecteur-vcd/, GPL), servie quand aucune ROM de carte n'est
+/* ROM du lecteur Video CD de Mimas (lecteur-vcd/, GPL), servie quand aucune ROM de carte n'est
    fournie. Le bloc de sécurité et les codes de zone que le BIOS exige dans l'en-tête (pages 0 et 1)
-   ne sont pas dans Janus : ils sont recopiés du BIOS de l'utilisateur, qui les contient tels quels
+   ne sont pas dans Mimas : ils sont recopiés du BIOS de l'utilisateur, qui les contient tels quels
    (v1.01 : sécurité en 6200H, codes de zone en 6F00H). Repérés par leurs textes : « PRODUCED BY » à
    66CH du début du bloc de sécurité (long de D00H), « For JAPAN. » etc. 4 octets après le début de
    chaque code de zone (32 octets). PROVISOIRE : vérifié sur le BIOS v1.01 seulement. */
@@ -1643,13 +1643,13 @@ static int bios_cherche(const char *t, u32 depuis) {
    }
    return -1;
 }
-static u8 *rom_janus(void) {
+static u8 *rom_mimas(void) {
    static const char *const zones[4] = { "For JAPAN.", "For TAIWAN", "For USA", "For EUROPE." };
    int sec, z, i;
    u8 *r;
    if (!BiosRom) return NULL;
    sec = bios_cherche("PRODUCED BY", 0);
-   if (sec < 0x66C) { LOG("ROM du lecteur de Janus : bloc de sécurité introuvable dans le BIOS\n"); return NULL; }
+   if (sec < 0x66C) { LOG("ROM du lecteur de Mimas : bloc de sécurité introuvable dans le BIOS\n"); return NULL; }
    sec -= 0x66C;
    r = (u8 *)calloc(0x80000, 1);
    if (!r) return NULL;
@@ -1657,10 +1657,10 @@ static u8 *rom_janus(void) {
    for (i = 0; i < 0xD00; i++) r[0x5100 + i] = T2ReadByte(BiosRom, (u32)sec + i);
    for (z = 0; z < 4; z++) {
       int a = bios_cherche(zones[z], (u32)sec);
-      if (a < 4) { LOG("ROM du lecteur de Janus : code de zone absent du BIOS (%s)\n", zones[z]); free(r); return NULL; }
+      if (a < 4) { LOG("ROM du lecteur de Mimas : code de zone absent du BIOS (%s)\n", zones[z]); free(r); return NULL; }
       for (i = 0; i < 32; i++) r[0x5E00 + z * 32 + i] = T2ReadByte(BiosRom, (u32)a - 4 + i);
    }
-   LOG("ROM du lecteur Video CD de Janus (sécurité du BIOS en %05XH)\n", sec);
+   LOG("ROM du lecteur Video CD de Mimas (sécurité du BIOS en %05XH)\n", sec);
    return r;
 }
 

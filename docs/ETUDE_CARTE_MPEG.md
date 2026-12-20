@@ -12,12 +12,12 @@
   **jouer une vidéo dans un jeu**. Une poignée de jeux japonais le fait. Seul *Lunar Silver Star Story
   MPEG-ban* exige la carte. *Vatlva*, *Moon Cradle* et *Gungriffon* (Japon) s'en servent s'ils la trouvent
   (voir §4).
-- Janus ne l'émule pas : `Cs2GetHardwareInfo` annonce « pas de carte », les commandes 90H-AFH ne font
+- Mimas ne l'émule pas : `Cs2GetHardwareInfo` annonce « pas de carte », les commandes 90H-AFH ne font
   que renvoyer un statut, et le VDP2 ignore EXTEN/EXBGEN. MiSTer et Mednafen (amont) ne l'émulent pas
   non plus. L'arbitrage « manuel, puis MiSTer, puis MiSTer+Mednafen » n'a donc **que le manuel** ici (§6).
 - Proposition : émulation haut niveau des commandes dans `cs2.c`, avec un décodeur MPEG-1 logiciel
   repris de pl_mpeg (MIT) et rendu sérialisable. L'écran externe est composé par le GPU comme une
-  couche NBG1, ligne par ligne. Le son va dans l'entrée CD du SCSP. Une section JSS `MPEG` complète
+  couche NBG1, ligne par ligne. Le son va dans l'entrée CD du SCSP. Une section MSS `MPEG` complète
   le tout. Le décodage reste sur le processeur, pas en compute shader.
 - Effort estimé : **14 à 21 jours de travail de fil**, en 7 étapes (§8). Le homebrew de démo demandé par
   Francois sert aussi de banc.
@@ -71,7 +71,7 @@ de couleurs, fenêtres, priorité, calcul de couleur) s'appliquent à l'image de
 
 | Projet | État |
 |---|---|
-| Janus (ce dépôt) | Squelette HLE : registres MPEG et MPEGRGB, E2H lisant un fichier ROM (`mpegpath`), aucun décodage, carte annoncée absente, EXBG ignoré. Lunar MPEG : écran noir (forum libretro) |
+| Mimas (ce dépôt) | Squelette HLE : registres MPEG et MPEGRGB, E2H lisant un fichier ROM (`mpegpath`), aucun décodage, carte annoncée absente, EXBG ignoré. Lunar MPEG : écran noir (forum libretro) |
 | Mednafen amont | Rien (commentaire « MPEG decoding » dans `cdb.cpp`) |
 | Beetle Saturn (libretro, 2026) | HLE dans `mednafen/ss/mpeg.c`, option désactivée par défaut, ROM `mpeg_card.bin`. Authentification corrigée en octobre 2026 (PR #99). Annoncé : lecteur VCD et intro de Lunar avec le son. Forums partagés sur la fiabilité |
 | MiSTer (copie 964714a) | Bloc CD = vrai firmware SH-1, mais la carte est absente (entrées TIOC fixées, zone MPEG du YGR019 sans rien derrière) |
@@ -135,7 +135,7 @@ disque ─► cs2.c (partitions, filtres) ─► connexion 9AH ─► démultipl
 - **Bloc CD** (`yabause/src/sys/memory/src/cs2.c` + un nouveau `mpeg.c`) : présence de la carte et
   authentification (E0H/E1H, Get Hardware Info), E2H depuis le fichier ROM, les 32 commandes 90H-AFH avec
   leurs états (REJECT/WAIT), HIRQ MPCM/MPST/MPED, facteur d'interruption, tampon de 256 secteurs
-  (A9H/AAH), Put Sector Data vers le décodeur. Haut niveau, pas de SH-1 : Janus émule déjà le bloc CD
+  (A9H/AAH), Put Sector Data vers le décodeur. Haut niveau, pas de SH-1 : Mimas émule déjà le bloc CD
   en haut niveau, et la voie bas niveau (firmware SH-1 + code de la carte + registres des LSI non
   documentés) serait un autre projet, bien plus gros.
 - **Décodeur** : pl_mpeg (MIT, un seul en-tête) copié dans le dépôt et réécrit pour avoir un état
@@ -146,10 +146,10 @@ disque ─► cs2.c (partitions, filtres) ─► connexion 9AH ─► démultipl
 - **Écran externe** : registre EXTEN (DASEL, EXBGEN) relevé à chaque ligne avec les autres registres,
   comme dans le rendu par ligne. L'image de la carte (YCbCr + paramètres de fenêtre) est envoyée au GPU.
   Conversion, fenêtre, bord, fondu, mosaïque, flou et clé de luminance se font dans le shader NBG1, ce qui
-  garde priorité, fenêtres et calcul de couleur du VDP2. Même calcul en C dans l'oracle (`JANUS_ORACLE`).
+  garde priorité, fenêtres et calcul de couleur du VDP2. Même calcul en C dans l'oracle (`MIMAS_ORACLE`).
 - **Son** : MP2 décodé (44,1 kHz sur VCD) rangé dans le même tampon que le CD-DA. Ce que fait la carte
   pour un flux à 32 ou 48 kHz est à vérifier (question ouverte).
-- **JSS** : section `MPEG` v1 (registres, connexions, fenêtres, tampons, état complet du décodeur, image
+- **MSS** : section `MPEG` v1 (registres, connexions, fenêtres, tampons, état complet du décodeur, image
   affichée). EXTEN s'ajoute à la section VDP2. Version de section augmentée.
 - **Option** : carte absente par défaut sauf si un fichier ROM est donné, ou forcée pour les jeux de la
   liste §4 (authentification simulée), à décider.
@@ -164,7 +164,7 @@ disque ─► cs2.c (partitions, filtres) ─► connexion 9AH ─► démultipl
   fondu, pause / ralenti, changement de flux à la volée. C'est la « vidéo dans un jeu » demandée.
 - Vérifications : suite des bits HIRQ et du facteur MPEG, time code et PTS lus à chaque VSYNC, délai entre
   Play et la 1re image, **somme de contrôle des points lus par MPEGRGB** (sortie hôte), et capture du
-  VDP2 par janus-run pour la sortie EXBG.
+  VDP2 par mimas-run pour la sortie EXBG.
 
 **Arbitrage** (règle du 6 décembre) :
 1. Manuel : guide CD MPEG + bibliothèque MPEG + VDP2 corrigé §2.5. Je téléchargerai et convertirai en
@@ -190,8 +190,8 @@ On peut viser l'identité avec ffmpeg, en tolérant ±1 sur certains points.
 | 2 | Bloc CD : carte, authentification, E2H, commandes 90H-AFH, interruptions, connexions, tampon de secteurs | banc : statuts et HIRQ conformes au manuel | 3–4 |
 | 3 | Décodeur sérialisable (pl_mpeg repris), démultiplexage, VBV, image fixe, sortie hôte MPEGRGB | sommes MPEGRGB = ffmpeg | 3–5 |
 | 4 | VDP2 : EXTEN, couche externe à la place de NBG1 dans le shader et dans l'oracle, fenêtre et effets | captures du banc conformes, oracle = Vulkan | 2–3 |
-| 5 | Son : MP2 vers l'entrée CD du SCSP, synchro A/V par PTS, coupure au début | WAV du banc conforme (`JANUS_WAV`) | 1–2 |
-| 6 | JSS `MPEG`, déterminisme, jeux (Vatlva, Moon Cradle, Gungriffon, Lunar), lecteur VCD avec ROM | `savestate.sh` exact en pleine vidéo, avant/après validés par Francois | 2–3 |
+| 5 | Son : MP2 vers l'entrée CD du SCSP, synchro A/V par PTS, coupure au début | WAV du banc conforme (`MIMAS_WAV`) | 1–2 |
+| 6 | MSS `MPEG`, déterminisme, jeux (Vatlva, Moon Cradle, Gungriffon, Lunar), lecteur VCD avec ROM | `savestate.sh` exact en pleine vidéo, avant/après validés par Francois | 2–3 |
 
 Total : 14 à 21 jours. Les étapes 1 à 3 peuvent avancer en parallèle de la 4 (fichiers séparés).
 

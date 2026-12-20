@@ -1,4 +1,4 @@
-# partie Janus 1 (format : frontend/host/partie.h)
+# partie Mimas 1 (format : frontend/host/partie.h)
 # GunBlaze-S restait noir à l'image 1094 : un DMA de la SCU de 1 Mo (compte 0) vers la VRAM du VDP1 en
 # 05C20620H déborde sur les registres du VDP1 ; PTMR et FBCR repassaient à 0 et le jeu attendait CEF
 # sans fin. Règle de Mednafen (PROVISOIRE, scu.c, ScuDmaWriteWordB) : la SCU n'écrit dans les registres

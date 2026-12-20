@@ -1,5 +1,5 @@
 /* Scripts d'essai de la SCU : une suite d'opérations que jouent, chacun à sa façon, le SH7604
-   et la SCU du cœur MiSTer simulés (sim/interp.c) et la SCU de Janus (janus.c).
+   et la SCU du cœur MiSTer simulés (sim/interp.c) et la SCU de Mimas (mimas.c).
 
    Mot d'opération : code sur 8 bits, argument sur 24. */
 #ifndef SCRIPT_H

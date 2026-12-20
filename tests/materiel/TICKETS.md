@@ -1,4 +1,4 @@
-# Suivi des tickets de FCare/Janus
+# Suivi des tickets de FCare/Mimas
 
 État au 4 décembre 2026. Les 338 tickets qui portent une pièce jointe (sur 1306) ont été lus un par un.
 Le classement ci-dessous est fait à la lecture, par ce que le ticket décrit ; un ticket peut mériter
@@ -248,9 +248,9 @@ le RBG0 ou des polygones quelconques, donc un modèle de rendu plus complet.
 | 226 | [Fantastep] Problème avec les FMVS, le menu, et plantage... (ouvert) |  |
 | 235 | [HatTrick Hero S] FMV n'est pas affiché correctement (OpenGL)... |  |
 | 300 | [Mr Bones] Plante à la fin du premier niveau sur un Master SH2 invalide opcode... |  |
-| 338 | Janus 1.5.0 Bicubic Upscale filter is broken |  |
-| 339 | Janus 1.5.0 All Embellishment filters are broken |  |
-| 341 | Janus 1.5.0 Upscaling Issues  |  |
+| 338 | Mimas 1.5.0 Bicubic Upscale filter is broken |  |
+| 339 | Mimas 1.5.0 All Embellishment filters are broken |  |
+| 341 | Mimas 1.5.0 Upscaling Issues  |  |
 | 345 | [ST-V] Problème des bios spécifiques |  |
 | 358 | [The Legend of Oasis] Impossible de charger sauvegarde |  |
 | 371 | Megaman 8 specific issue |  |
@@ -261,7 +261,7 @@ le RBG0 ou des polygones quelconques, donc un modèle de rendu plus complet.
 | 473 | [Earthworm Jim 2] Sprite glitches (ouvert) |  |
 | 497 | [Decathlete / Athlete Kings] Barre noire à l'écran titre et variation du haut de l'écran |  |
 | 500 | [Shining The Holy Ark] bugs graphiques |  |
-| 501 | [Shining The Holy Ark] bug chargement de state après relance de janus |  |
+| 501 | [Shining The Holy Ark] bug chargement de state après relance de mimas |  |
 | 621 | [Tama] Freeze au début de l'intro |  |
 | 625 | Branch accurate VDP1 régression... |  |
 | 627 | [Digital Dance Mix Vol. 1 - Namie Amuro] Baisse de FPS sur la vidéo... |  |
@@ -282,7 +282,7 @@ le RBG0 ou des polygones quelconques, donc un modèle de rendu plus complet.
 | 668 | [Scorcher] Ecran noir in game... |  |
 | 669 | [Taito Chase HQ SCI] Problème de VDP1... |  |
 | 682 | [Panzer dragoon] Semi-transparence VDP1 absente sur le radar en noyau compute shader |  |
-| 688 | Testing various issues with latest build of Janus |  |
+| 688 | Testing various issues with latest build of Mimas |  |
 | 697 | [All-Star Baseball '97 featuring Frank Thomas] Régression mais amélioration |  |
 | 714 | [Zap Snowboarding 98] Baisse des FPS sur certains jeux... |  |
 | 724 | [Code R] Missing Character and transparencie is not correct... |  |
@@ -302,10 +302,10 @@ le RBG0 ou des polygones quelconques, donc un modèle de rendu plus complet.
 | 897 | SF3 Crash during spellcasting battle animations (ouvert) |  |
 | 903 | [Grandia] Problème pendant les combats sur Grandia Saturn |  |
 | 906 | [Dark Seed II] Chute de FPS en CS... |  |
-| 909 | [Waku^2 Monster] Freeze avec l'interpreteur SH2 Janus... |  |
+| 909 | [Waku^2 Monster] Freeze avec l'interpreteur SH2 Mimas... |  |
 | 922 | [Sentimental Graffiti - First Window] Différence de couleur entre VDP1 et VDP2 |  |
 | 936 | Rémanence du mesh mode improved en noyau compute shader |  |
-| 943 | [Régression Janus 2.1.3] ManxxTT Superbike cassé en CS... |  |
+| 943 | [Régression Mimas 2.1.3] ManxxTT Superbike cassé en CS... |  |
 | 944 | [Régression] Rayman n'est plus jouable (CS)... |  |
 | 945 | [Black Fire] Artefacts avec les polygones... (ouvert) |  |
 | 946 | [Return Fire] Artefacts in game... |  |
@@ -356,10 +356,10 @@ le RBG0 ou des polygones quelconques, donc un modèle de rendu plus complet.
 | 1319 | [Régression] Entre le 17 et le 18 Janvier 2022... |  |
 | 1321 | [Jung Rythm (Japan)] Décalage avec la chanson... (ouvert) |  |
 | 1329 | [Koden Koureijutsu - Hyaku Monogatari - Honto ni Atta Kowai Hanashi (Japan)] Texte manquan |  |
-| 1352 | Sonic 3D Blast freezes if using savestate/loadstate with SH2 Janus Interpreter (ouvert) |  |
+| 1352 | Sonic 3D Blast freezes if using savestate/loadstate with SH2 Mimas Interpreter (ouvert) |  |
 | 1370 | [Densetsu no Ogre Battle - English Translation v1.0] Les boutons ne répondent pas sur les  (ouvert) |  |
 | 1371 | [Interface QT] L'outil transfer lance le bios au lieu du binaire en upload (ouvert) |  |
-| 1373 | [Sonic R (US)] Freezes after the Prepare for challenge screen. Standalone Janus. (ouvert) |  |
+| 1373 | [Sonic R (US)] Freezes after the Prepare for challenge screen. Standalone Mimas. (ouvert) |  |
 | 1379 | [Arcade's Greatest Hits (USA)] Ecran noir après avoir sélectionné un jeu dans le menu... |  |
 | 1380 | [Arthur to Astaroth no Nazo Makaimura - Incredible Toons (Japan)]  Les mots press start sc |  |
 | 1382 | [Big Ichigeki! Pachi-Slot Daikouryaku - Universal Museum (Japan) (1M)] Graphisme cassé in  |  |
@@ -375,9 +375,9 @@ le RBG0 ou des polygones quelconques, donc un modèle de rendu plus complet.
 | 1441 | Contenu des framebuffers non restauré au chargement des save states (ouvert) |  |
 | 1473 | [Dragon Force 2 (Japan) ] Failure to load battles + Graphic Issues + Audio Issues (ouvert) |  |
 | 1495 | [Pro Yakyuu Greatest Nine '97 - Make Miracle (Japan)]  Le jeu ne se lance plus... |  |
-| 1534 | [VDP2 Debug] Janus se ferme avec l'option Save As Bitmap... |  |
+| 1534 | [VDP2 Debug] Mimas se ferme avec l'option Save As Bitmap... |  |
 | 1541 | [X-Men vs. Street Fighter (Japan) (1M)]Le son boucle de manière aléatoire... (ouvert) |  |
-| 1543 | Random number generator, working on real hw, but exit at startup (back to bios) on janus  |  |
-| 1544 | Janus 2.6.1 become very unstable with the attached test application (ouvert) |  |
+| 1543 | Random number generator, working on real hw, but exit at startup (back to bios) on mimas  |  |
+| 1544 | Mimas 2.6.1 become very unstable with the attached test application (ouvert) |  |
 | 1556 | [Akumajou Dracula X (JAP) Ecran noir avec le personnage Alucard... (ouvert) |  |
 | 1557 | Gun (first) support does not work (ouvert) |  |

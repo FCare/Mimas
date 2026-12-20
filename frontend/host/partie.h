@@ -3,12 +3,12 @@
 //
 // Fichier texte, fait pour git (une ligne par changement d'appui) :
 //
-//   # partie Janus 1
+//   # partie Mimas 1
 //   disque /chemin/complet/du/disque.cue          chemin absolu de l'image (noté par F9), ou nom du
 //                                                fichier de l'archive redump sans .zip (NiGHTS into Dreams. (USA, Brazil))
-//   depart allumage                              ou : depart <fichier.jss> (à côté du fichier de partie)
+//   depart allumage                              ou : depart <fichier.mss> (à côté du fichier de partie)
 //   rtc 915148800                                horloge de la console au démarrage (allumage seulement)
-//   option janus_videoformattype=auto           options du cœur, dans l'ordre (facultatif)
+//   option mimas_videoformattype=auto           options du cœur, dans l'ordre (facultatif)
 //   port 0 pad                                   périphérique : pad, 3d, aucun
 //   images 6000                                  longueur de la partie
 //   cle 60                                       empreintes toutes les N images (défaut 60)
@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-namespace janus {
+namespace mimas {
 
 struct Partie {
   struct Appui {
@@ -37,7 +37,7 @@ struct Partie {
     int16_t x = 0, y = 0, l = 0, r = 0;   // manette 3D
   };
   std::string disque;
-  std::string depart;              // vide = allumage ; sinon chemin du JSS (relatif au fichier)
+  std::string depart;              // vide = allumage ; sinon chemin du MSS (relatif au fichier)
   uint32_t rtc = 0;                // 0 : non précisé
   std::vector<std::pair<std::string, std::string>> options;
   std::string port[2] = {"pad", "pad"};
@@ -68,4 +68,4 @@ class LecteurPartie {
   Partie::Appui courant_[2] = {{0, 0}, {0, 1}};
 };
 
-}  // namespace janus
+}  // namespace mimas

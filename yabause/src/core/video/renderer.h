@@ -1,8 +1,8 @@
 /*  Fonctions du rendu que l'émulation (sys/vdp1, sys/vdp2) appelle en dehors de la
     table VIDCore. Elles sont définies par le rendu Vulkan (core/video/vulkan).
 */
-#ifndef JANUS_RENDERER_H
-#define JANUS_RENDERER_H
+#ifndef MIMAS_RENDERER_H
+#define MIMAS_RENDERER_H
 
 #include "core.h"
 

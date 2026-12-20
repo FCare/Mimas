@@ -1,8 +1,8 @@
 /*  Noms de l'état VDP2 vus par les relevés du fil VDP2 (vidcs.c) :
     elle tourne dans le fil VDP2 et lit une copie figée de l'état (vk_vdp2_snap.c).
 */
-#ifndef JANUS_VK_SNAP_NAMES_H
-#define JANUS_VK_SNAP_NAMES_H
+#ifndef MIMAS_VK_SNAP_NAMES_H
+#define MIMAS_VK_SNAP_NAMES_H
 /* Préparation des plans VDP2 dans son fil : elle lit une copie figée de l'état
    (vk_vdp2_snap.c). Les zones de vidcs.c qui doivent lire l'état vivant (tracé VDP1,
    composition) annulent ces renvois (vk_live_begin.h / vk_live_end.h). */

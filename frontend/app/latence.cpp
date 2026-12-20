@@ -16,7 +16,7 @@
 
 #include <time.h>
 
-namespace janus::latence {
+namespace mimas::latence {
 namespace {
 
 struct Image {
@@ -85,7 +85,7 @@ uint64_t maintenant() {
 }
 
 int mode_impose() {
-  const char* m = std::getenv("JANUS_LATENCE_MODE");
+  const char* m = std::getenv("MIMAS_LATENCE_MODE");
   if (!m) return -1;
   if (!std::strcmp(m, "fifo")) return VK_PRESENT_MODE_FIFO_KHR;
   if (!std::strcmp(m, "immediate")) return VK_PRESENT_MODE_IMMEDIATE_KHR;
@@ -95,13 +95,13 @@ int mode_impose() {
 }
 
 void demarrer() {
-  const char* d = std::getenv("JANUS_LATENCE");
+  const char* d = std::getenv("MIMAS_LATENCE");
   if (!d || !*d) return;
   g_actif = true;
   g_dossier = d;
   g_images.reserve(1 << 16);
   g_presents.reserve(1 << 16);
-  const char* a = std::getenv("JANUS_LATENCE_APPUI");
+  const char* a = std::getenv("MIMAS_LATENCE_APPUI");
   g_appui = a && *a == '1';
   if (g_appui) {
     SDL_VirtualJoystickDesc desc;
@@ -202,4 +202,4 @@ void present_affiche(uint64_t id, uint64_t t) {
     }
 }
 
-}  // namespace janus::latence
+}  // namespace mimas::latence

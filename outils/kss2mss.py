@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Convertit une sauvegarde d'état d'avant le renommage en Janus (.kss, magie KRONOSST, fin KSSE)
-en sauvegarde Janus (.jss, magie JANUS_ST, fin JSSE). Seuls la magie, la fin et les deux sommes de
+"""Convertit une sauvegarde d'état d'avant le renommage en Mimas (.kss, magie KRONOSST, fin KSSE)
+en sauvegarde Mimas (.mss, magie MIMAS_ST, fin MSSE). Seuls la magie, la fin et les deux sommes de
 contrôle qui les couvrent changent : l'état lui-même (sections, empreinte) est identique.
 
-    outils/kss2jss.py <ancien.kss>... [--supprimer]
+    outils/kss2mss.py <ancien.kss>... [--supprimer]
 
-Écrit <ancien>.jss à côté de chaque fichier ; --supprimer retire le .kss une fois le .jss écrit.
+Écrit <ancien>.mss à côté de chaque fichier ; --supprimer retire le .kss une fois le .mss écrit.
 """
 import struct
 import sys
@@ -14,19 +14,19 @@ from pathlib import Path
 
 
 def convertir(d):
-    if d[:8] == b"JANUS_ST":
+    if d[:8] == b"MIMAS_ST":
         return d
     if d[:8] != b"KRONOSST":
-        raise ValueError("ni KRONOSST ni JANUS_ST")
+        raise ValueError("ni KRONOSST ni MIMAS_ST")
     if zlib.crc32(d[:156]) != struct.unpack_from("<I", d, 156)[0]:
         raise ValueError("somme de contrôle de l'en-tête fausse")
     pos = len(d) - 8
     if d[pos:pos + 4] != b"KSSE" or zlib.crc32(d[:pos]) != struct.unpack_from("<I", d, pos + 4)[0]:
         raise ValueError("fin KSSE absente ou somme globale fausse")
     h = bytearray(d[:pos])
-    h[:8] = b"JANUS_ST"
+    h[:8] = b"MIMAS_ST"
     struct.pack_into("<I", h, 156, zlib.crc32(bytes(h[:156])))
-    return bytes(h) + b"JSSE" + struct.pack("<I", zlib.crc32(bytes(h)))
+    return bytes(h) + b"MSSE" + struct.pack("<I", zlib.crc32(bytes(h)))
 
 
 def main():
@@ -43,7 +43,7 @@ def main():
             print(f"{src} : {e}", file=sys.stderr)
             code = 1
             continue
-        dst = src.with_suffix(".jss")
+        dst = src.with_suffix(".mss")
         dst.write_bytes(out)
         if supprimer and dst != src:
             src.unlink()

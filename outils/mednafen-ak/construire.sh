@@ -1,6 +1,6 @@
 #!/bin/bash
 # Mednafen (cœur Saturn seul) avec appuis de manette programmés et captures d'images, pour comparer une
-# scène de jeu à Janus sans jouer (voir LISEZMOI.md).
+# scène de jeu à Mimas sans jouer (voir LISEZMOI.md).
 #
 #   outils/mednafen-ak/construire.sh [--dev] [dossier]     # défaut : ~/.cache/mednafen-ak
 #

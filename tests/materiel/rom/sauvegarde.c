@@ -13,7 +13,7 @@
 // fonctions (pointeur en 06000354H : sélection de partition, formatage, état, écriture, lecture, suppression,
 // répertoire, vérification). Disposition de libyaul (bup.c, bup.h) et de SGL (sega_bup.h). Un fichier est
 // écrit, relu, vérifié, listé puis supprimé, dans la mémoire interne (0) et dans la cartouche (1) ; une
-// mémoire non formatée est formatée (elle ne contient alors rien). Les fichiers de sauvegarde de janus-run
+// mémoire non formatée est formatée (elle ne contient alors rien). Les fichiers de sauvegarde de mimas-run
 // sont propres au disque de test (banc.bkr, banc-ext*.ram).
 struct bup_cfg { u16 device; u16 partitions; };   // SGL : BupConfig (unit_id, partition)
 struct bup_rep { char nom[12]; char commentaire[11]; u8 langue; u32 date; u32 taille; u16 blocs; };
@@ -43,7 +43,7 @@ static void bup_fichier(u32 *tab, s32 dev, const char *quoi) {
   st = ((bup_stat_t)tab[3])(dev, 256, &etat);
   if (st == 2) { ((bup_fmt_t)tab[2])(dev); st = ((bup_stat_t)tab[3])(dev, 256, &etat); }   // non formatée
   nom[i] = 0;
-  for (n = 0; n < 12; n++) rep.nom[n] = "JANUS_BANC"[n];
+  for (n = 0; n < 12; n++) rep.nom[n] = "MIMAS_BANC"[n];
   for (n = 0; n < 11; n++) rep.commentaire[n] = "BANC MATER"[n];
   rep.langue = 1; rep.date = 0; rep.taille = 256; rep.blocs = 0;
   { const char *s = " ETAT"; for (n = 0; s[n]; n++) nom[i + n] = s[n]; nom[i + n] = 0; }
@@ -51,20 +51,20 @@ static void bup_fichier(u32 *tab, s32 dev, const char *quoi) {
   { const char *s = " ECRITURE"; for (n = 0; s[n]; n++) nom[i + n] = s[n]; nom[i + n] = 0; }
   bm_verifie(nom, 0, (u32)((bup_ecr_t)tab[4])(dev, &rep, donnees, 0));
   { const char *s = " LECTURE"; for (n = 0; s[n]; n++) nom[i + n] = s[n]; nom[i + n] = 0; }
-  st = ((bup_lec_t)tab[5])(dev, "JANUS_BANC", relu);
+  st = ((bup_lec_t)tab[5])(dev, "MIMAS_BANC", relu);
   for (n = 0; n < 256; n++) if (relu[n] != donnees[n]) break;
   bm_verifie(nom, 256, st == 0 ? n : 0x1000u + (u32)st);
   { const char *s = " VERIFICATION"; for (n = 0; s[n]; n++) nom[i + n] = s[n]; nom[i + n] = 0; }
-  bm_verifie(nom, 0, (u32)((bup_ver_t)tab[8])(dev, "JANUS_BANC", donnees));
+  bm_verifie(nom, 0, (u32)((bup_ver_t)tab[8])(dev, "MIMAS_BANC", donnees));
   { const char *s = " REPERTOIRE"; for (n = 0; s[n]; n++) nom[i + n] = s[n]; nom[i + n] = 0; }
-  st = ((bup_dir_t)tab[7])(dev, "JANUS_BANC", 4, liste);
+  st = ((bup_dir_t)tab[7])(dev, "MIMAS_BANC", 4, liste);
   bm_verifie(nom, 1, (u32)st);
   { const char *s = " TAILLE"; for (n = 0; s[n]; n++) nom[i + n] = s[n]; nom[i + n] = 0; }
   bm_verifie(nom, 256, st >= 1 ? liste[0].taille : 0);
   { const char *s = " SUPPRESSION"; for (n = 0; s[n]; n++) nom[i + n] = s[n]; nom[i + n] = 0; }
-  bm_verifie(nom, 0, (u32)((bup_sup_t)tab[6])(dev, "JANUS_BANC"));
+  bm_verifie(nom, 0, (u32)((bup_sup_t)tab[6])(dev, "MIMAS_BANC"));
   { const char *s = " SUPPRIME"; for (n = 0; s[n]; n++) nom[i + n] = s[n]; nom[i + n] = 0; }
-  bm_verifie(nom, 5, (u32)((bup_lec_t)tab[5])(dev, "JANUS_BANC", relu));      // 5 : pas trouvé
+  bm_verifie(nom, 5, (u32)((bup_lec_t)tab[5])(dev, "MIMAS_BANC", relu));      // 5 : pas trouvé
 }
 
 static void bup_bios(void) {
@@ -79,8 +79,8 @@ static void bup_bios(void) {
   bm_verifie("BUP INTERNE BRANCHE", 1, (u32)cfg[0].device);
   bup_fichier(tab, 0, "BUP INTERNE");
   if (cfg[1].device) bup_fichier(tab, 1, "BUP CARTOUCHE");
-  // persistance d'un lancement à l'autre : le fichier JANUS_PERS, laissé par le lancement précédent dans la
-  // mémoire interne (fichier banc.bkr de janus-run), doit se relire ; puis on le réécrit. Au tout premier
+  // persistance d'un lancement à l'autre : le fichier MIMAS_PERS, laissé par le lancement précédent dans la
+  // mémoire interne (fichier banc.bkr de mimas-run), doit se relire ; puis on le réécrit. Au tout premier
   // lancement il n'existe pas : relevé seulement.
   {
     static u8 pers[64], lu[64];
@@ -88,12 +88,12 @@ static void bup_bios(void) {
     u32 k;
     s32 st;
     for (k = 0; k < 64; k++) { pers[k] = (u8)(0xC0 ^ k); lu[k] = 0; }
-    st = ((bup_lec_t)tab[5])(0, "JANUS_PERS", lu);
+    st = ((bup_lec_t)tab[5])(0, "MIMAS_PERS", lu);
     if (st == 0) {
       for (k = 0; k < 64; k++) if (lu[k] != pers[k]) break;
       bm_verifie("BUP PERSISTANCE ENTRE LANCEMENTS", 64, k);
     } else bm_releve("BUP PERSISTANCE : PREMIER LANCEMENT", (u32)st);
-    for (k = 0; k < 12; k++) rep.nom[k] = "JANUS_PERS"[k];
+    for (k = 0; k < 12; k++) rep.nom[k] = "MIMAS_PERS"[k];
     for (k = 0; k < 11; k++) rep.commentaire[k] = "PERSISTANT"[k];
     rep.langue = 1; rep.date = 0; rep.taille = 64; rep.blocs = 0;
     bm_verifie("BUP PERSISTANCE : ECRITURE", 0, (u32)((bup_ecr_t)tab[4])(0, &rep, pers, 0));

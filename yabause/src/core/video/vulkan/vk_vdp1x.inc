@@ -213,7 +213,7 @@ void vk1x_flush_lot(void) {
     X.vue[X.frame] = V.fb[X.frame].view;
   }
   {
-    /* temps GPU de chaque passe (JANUS_TIMING) : le premier lot de chaque enregistrement */
+    /* temps GPU de chaque passe (MIMAS_TIMING) : le premier lot de chaque enregistrement */
     static KvkMarks lot_marks[VK1_BATCHES];
     static unsigned lot_gen[VK1_BATCHES];
     static const char* const lot_passes[] = {"remise à zéro", "compte", "sommes préfixes", "dépôt", "résolution", "gros mots", NULL};
@@ -301,7 +301,7 @@ void vk1x_ligne(const V1xLigne* l) {
 }
 
 void vk1x_report(void) {
-  if (getenv("JANUS_VK_TRACE"))
+  if (getenv("MIMAS_VK_TRACE"))
     YuiMsg("[vdp1 exact] %llu lots, %llu lignes, %llu coupés par la VRAM\n", X.lots, X.lignes, X.coupes_vram);
 }
 void vk1x_note_coupe_vram(void) { X.coupes_vram++; }

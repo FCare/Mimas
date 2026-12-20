@@ -99,7 +99,7 @@ HQ4X_F_DECL
 "	vec3 res = pixels * (weights / sum);\n"
 "\n"
 "	// alpha à 1 : l'interface autonome dessine l'image avec mélange alpha (ImGui) ; sans alpha\n"
-"	// écrit, l'image agrandie y sortait noire (janus-run, qui ignore l'alpha, ne le voyait pas)\n"
+"	// écrit, l'image agrandie y sortait noire (mimas-run, qui ignore l'alpha, ne le voyait pas)\n"
 "	fragColor = vec4(res, 1.0);\n"
 "}\n";
 

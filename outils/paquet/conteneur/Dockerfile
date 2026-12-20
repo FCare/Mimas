@@ -1,4 +1,4 @@
-# Environnement de construction du paquet .deb de Janus sur une Ubuntu donnée
+# Environnement de construction du paquet .deb de Mimas sur une Ubuntu donnée
 # (outils/paquet/conteneur.sh). Les en-têtes de développement listés décident des dorsaux
 # que SDL3 (lié en statique) sait ouvrir à l'exécution : X11, Wayland, PipeWire, PulseAudio, ALSA…
 ARG UBUNTU=24.04

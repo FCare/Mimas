@@ -14,7 +14,7 @@
 
 #include "app/latence.h"
 
-namespace janus {
+namespace mimas {
 
 struct VkDisplay::Impl {
   SDL_Window* window = nullptr;
@@ -36,7 +36,7 @@ struct VkDisplay::Impl {
   uint32_t last_index = 0;
   bool no_vsync = false;
 
-  // Mesure de latence (JANUS_LATENCE) : identifiant de présentation et attente de son
+  // Mesure de latence (MIMAS_LATENCE) : identifiant de présentation et attente de son
   // affichage par VK_KHR_present_wait, dans un fil à part pour ne pas changer le rythme.
   bool present_wait = false;
   PFN_vkWaitForPresentKHR wait_for_present = nullptr;
@@ -119,7 +119,7 @@ bool VkDisplay::init(SDL_Window* window, std::string* error) {
   const char* const* sdl_ext = SDL_Vulkan_GetInstanceExtensions(&n_ext);
   std::vector<const char*> exts(sdl_ext, sdl_ext + n_ext);
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
-  app.pApplicationName = "Janus";
+  app.pApplicationName = "Mimas";
   app.apiVersion = VK_API_VERSION_1_2;
   VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
   ici.pApplicationInfo = &app;
@@ -473,4 +473,4 @@ void VkDisplay::shutdown() {
   impl_ = nullptr;
 }
 
-}  // namespace janus
+}  // namespace mimas

@@ -6,7 +6,7 @@
 #
 #   tests/vdp1/lancer.sh [nombre d'états] [première graine] [famille]
 #
-# Variables : SORTIE (dossier de travail, défaut ~/.cache/janus-vdp1-banc), JOBS (défaut : nombre
+# Variables : SORTIE (dossier de travail, défaut ~/.cache/mimas-vdp1-banc), JOBS (défaut : nombre
 # de cœurs), V1X_TEMPS=1 (lignes « K » de durée par commande, pour temps.py). Rend 0 si tous les
 # états sont identiques. Ni les états ni les journaux de MiSTer ne sont gardés (des centaines de
 # Ko et des dizaines de Mo) : seulement un résumé par état (empreinte des écritures, débuts des
@@ -16,7 +16,7 @@ set -e
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/../.." && pwd)"
 n="${1:-200}"; g0="${2:-1}"; fam="${3:-0}"
-out="${SORTIE:-$HOME/.cache/janus-vdp1-banc}"
+out="${SORTIE:-$HOME/.cache/mimas-vdp1-banc}"
 jobs="${JOBS:-$(nproc)}"
 mkdir -p "$out/resumes" "$out/tmp"
 "$depot/tests/materiel/modele/vdp1_mister/construire.sh" "$out/mister" >/dev/null

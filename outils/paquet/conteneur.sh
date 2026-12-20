@@ -1,20 +1,20 @@
 #!/bin/bash
-# Construit le paquet .deb de Janus dans des conteneurs Docker d'Ubuntu plus anciennes, pour
+# Construit le paquet .deb de Mimas dans des conteneurs Docker d'Ubuntu plus anciennes, pour
 # qu'il s'installe aussi sur elles (un .deb compilé sur une Ubuntu exige sa libc ou plus récente).
 #
 #   outils/paquet/conteneur.sh [--sortie <dossier>] [--propre] [version Ubuntu...]   (défaut : 22.04 24.04)
 #
-# Pour chaque version : image janus-paquet:<version> (outils/paquet/conteneur/Dockerfile), puis
+# Pour chaque version : image mimas-paquet:<version> (outils/paquet/conteneur/Dockerfile), puis
 # outils/paquet/deb.sh dans le conteneur, sous l'utilisateur courant, sources en lecture seule.
-# Compilations dans ~/.cache/janus-paquet/build-ubuntu<version> (gardées pour les appels suivants,
-# --propre les vide) ; paquets dans ~/.cache/janus-paquet (ou --sortie), nommés
-# janus_<version>~ubuntu<version>_<arch>.deb.
+# Compilations dans ~/.cache/mimas-paquet/build-ubuntu<version> (gardées pour les appels suivants,
+# --propre les vide) ; paquets dans ~/.cache/mimas-paquet (ou --sortie), nommés
+# mimas_<version>~ubuntu<version>_<arch>.deb.
 set -euo pipefail
 ici=$(cd "$(dirname "$0")" && pwd)
 racine=$(cd "$ici/../.." && pwd)
 # dossier .git commun (un worktree pointe vers lui) : monté aussi, au même chemin
 commun=$(cd "$racine" && cd "$(git rev-parse --git-common-dir)" && pwd)
-cache="$HOME/.cache/janus-paquet"
+cache="$HOME/.cache/mimas-paquet"
 sortie="$cache"
 propre=()
 versions=()
@@ -34,13 +34,13 @@ mkdir -p "$cache" "$sortie"
 echec=0
 for v in "${versions[@]}"; do
   echo "== Ubuntu $v"
-  docker build -q --build-arg UBUNTU="$v" -t "janus-paquet:$v" "$ici/conteneur" >/dev/null
+  docker build -q --build-arg UBUNTU="$v" -t "mimas-paquet:$v" "$ici/conteneur" >/dev/null
   build="$cache/build-ubuntu$v"
   mkdir -p "$build"
   if ! docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
        -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
        -v "$racine:$racine:ro" -v "$commun:$commun:ro" -v "$build:$build" -v "$sortie:$sortie" \
-       "janus-paquet:$v" "$racine/outils/paquet/deb.sh" --build "$build" --sortie "$sortie" "${propre[@]}"; then
+       "mimas-paquet:$v" "$racine/outils/paquet/deb.sh" --build "$build" --sortie "$sortie" "${propre[@]}"; then
     echo "!! échec sur Ubuntu $v" >&2
     echec=1
   fi

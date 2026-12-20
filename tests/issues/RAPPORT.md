@@ -1,7 +1,7 @@
 # Issues GitHub ouvertes : état dans la modernisation (8 décembre 2026)
 
-273 issues ouvertes sur FCare/Janus (relevé du 8 décembre 2026, lecture seule). Classement complet :
-`catalogue.tsv`. Vérification sans fenêtre : `verifier.py` (Janus et Mednafen patché, mêmes appuis,
+273 issues ouvertes sur FCare/Mimas (relevé du 8 décembre 2026, lecture seule). Classement complet :
+`catalogue.tsv`. Vérification sans fenêtre : `verifier.py` (Mimas et Mednafen patché, mêmes appuis,
 planches jugées à l'œil). Campagne complète sur `2ac81cdc0` ; Aquazone, X-Men vs. Street Fighter,
 Die Hard Trilogy et les trois jeux qui ne démarrent plus ont été rejoués sur `55708254b` (tête de
 modernisation à 23 h).
@@ -42,7 +42,7 @@ sur le logo SEGA à `55708254b` ; un autre fil a une correction du SH-2, pas enc
 combat, une silhouette blanche à l'entrée d'un personnage à confirmer).
 
 **Non concluant** : #1210 Real Sound Kaze no Regret (écran noir aussi dans Mednafen : jeu sonore),
-#1178 Amagi Shien (le .cue de l'image nomme le .bin en majuscules : ni Janus ni Mednafen ne la lisent).
+#1178 Amagi Shien (le .cue de l'image nomme le .bin en majuscules : ni Mimas ni Mednafen ne la lisent).
 
 ## Blocages plus loin
 
@@ -83,7 +83,7 @@ de l'issue ?).
 **Non vérifiable** : #699 (pistes APE illisibles), #1378 (disque maître Aquazone exigé), #1040
 (manette Densha de Go exigée).
 
-## ST-V (janus-run lance maintenant le ST-V : `--stv-bios`, pièce = `select`)
+## ST-V (mimas-run lance maintenant le ST-V : `--stv-bios`, pièce = `select`)
 
 **Corrigées** : #146 Columns '97 (pas de blocage, partie de démonstration), #1436 Golden Axe The
 Duel, #1551 Othello Shiyouyo (start accepté après les pièces).
@@ -94,7 +94,7 @@ le défaut est intermittent).
 
 ## Fils de correction proposés (par cause probable)
 
-D'après le journal du bloc CD (`JANUS_CD_LOG=1`, 2400 images, `55708254b`) et la bissection.
+D'après le journal du bloc CD (`MIMAS_CD_LOG=1`, 2400 images, `55708254b`) et la bissection.
 
 1. **Régressions de la modernisation (les plus urgentes)** :
    - #1111 Hyper 3D Pinball : cassé par `cd40a416b` (bloc CD : rapport périodique et SCDQ pendant
@@ -118,7 +118,7 @@ D'après le journal du bloc CD (`JANUS_CD_LOG=1`, 2400 images, `55708254b`) et l
    #1189, #1542, #526). À traiter après le groupe 1, qui touche le même code.
 4. **Opcode invalide du maître juste après un chargement (10H / 63H / 06H)** : Sol Divide,
    Yoshimoto Mahjong Club, Independence Day (USA) (#1222, #1241, #1445). Independence Day boucle sur
-   l'erreur et janus-run ne s'arrête plus (journal de 12,8 Go) : janus-run devrait s'arrêter
+   l'erreur et mimas-run ne s'arrête plus (journal de 12,8 Go) : mimas-run devrait s'arrêter
    après une erreur d'opcode qui se répète.
 5. **Blocages plus loin**, un fil par jeu (causes sans lien apparent) : #1446 WWF In Your House
    (figé en combat), #1185 Flash SegaSaturn Vol. 1, #81 Bootleg Sampler, #663 Kuro no Danshou,

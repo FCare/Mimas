@@ -1,6 +1,6 @@
 ---
 name: vitesse-sh2
-description: Travailler sur la vitesse ou le fonctionnement des SH-2 de Janus (interpréteur, tranches, mémoire, fil son) sans changer le comportement émulé : où lire, comment mesurer, comment vérifier.
+description: Travailler sur la vitesse ou le fonctionnement des SH-2 de Mimas (interpréteur, tranches, mémoire, fil son) sans changer le comportement émulé : où lire, comment mesurer, comment vérifier.
 ---
 
 # Lire d'abord
@@ -22,7 +22,7 @@ Les temps ne valent que machine calme (`uptime` ; une campagne de tests fausse t
 et plus). Prendre le minimum de plusieurs passes, binaires alternés :
 
 ```bash
-mkdir -p /tmp/avant && cp build/frontend/janus-run build/yabause/src/libretro/janus_libretro.so /tmp/avant/
+mkdir -p /tmp/avant && cp build/frontend/mimas-run build/yabause/src/libretro/mimas_libretro.so /tmp/avant/
 # ... modifier, recompiler, copier dans /tmp/apres ...
 frontend/test/vitesse.sh "Virtua Fighter 2 (USA)" 3000 3 /tmp/avant /tmp/apres
 ```
@@ -32,15 +32,15 @@ Jeux de mesure : `Virtua Fighter 2 (USA)`, `Sega Rally Championship (USA)`,
 les trois : l'avance rapide des boucles d'attente gagnait 5 % sur le premier et en perdait
 10 sur le troisième.
 
-- `JANUS_TIMING=1` : temps par famille, temps processeur de la boucle, tranches, attente
-  du fil son, compteurs de l'invalidation. `JANUS_TIMING=2` : temps processeur par famille
+- `MIMAS_TIMING=1` : temps par famille, temps processeur de la boucle, tranches, attente
+  du fil son, compteurs de l'invalidation. `MIMAS_TIMING=2` : temps processeur par famille
   (ralentit, ne lire que les proportions).
 - `frontend/test/profil/profil.sh <disque.zip> 3000` : profil par fonction (les
   proportions seulement ; `perf` est interdit sur cette machine, pas de valgrind).
-- `build/frontend/janus-run --pace ...` : 60 images par seconde, pour mesurer le
+- `build/frontend/mimas-run --pace ...` : 60 images par seconde, pour mesurer le
   processeur consommé au rythme réel (`/usr/bin/time`), utile pour les attentes de fils.
 - Pour savoir si un coût est par tranche ou par instruction : compter (les tranches sont
-  dans le rapport `JANUS_TIMING`) avant d'optimiser. Les idées « évidentes » ont toutes
+  dans le rapport `MIMAS_TIMING`) avant d'optimiser. Les idées « évidentes » ont toutes
   été fausses ici ; mesurer d'abord.
 
 # Vérifier (dans cet ordre, du plus rapide au plus long)
@@ -55,12 +55,12 @@ les trois : l'avance rapide des boucles d'attente gagnait 5 % sur le premier et 
 4. `frontend/test/reference.sh <sortie> 6000`, comparer à
    `docs/modernisation/empreintes-reference.txt`.
 5. `frontend/test/jeux.sh frontend/test/jeux-vdp2.txt <sortie> 6000` avec les binaires
-   d'avant puis d'après (`JANUS_BIN=<dossier>`), `diff` des `empreintes.txt`.
+   d'avant puis d'après (`MIMAS_BIN=<dossier>`), `diff` des `empreintes.txt`.
 6. `frontend/test/determinisme.sh <sortie> 3000`.
 
-Les scripts de jeux prennent un emplacement de campagne par janus-run avec `janus-verrou`
-(`outils/janus-verrou`, 16 emplacements partagés équitablement entre les fils) ;
-`vitesse.sh` les prend tous (`janus-verrou --tout`) pour mesurer sur une machine calme. `ulimit -v 6000000` est posé par les scripts.
+Les scripts de jeux prennent un emplacement de campagne par mimas-run avec `mimas-verrou`
+(`outils/mimas-verrou`, 16 emplacements partagés équitablement entre les fils) ;
+`vitesse.sh` les prend tous (`mimas-verrou --tout`) pour mesurer sur une machine calme. `ulimit -v 6000000` est posé par les scripts.
 
 # Finir
 

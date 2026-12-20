@@ -2,13 +2,13 @@
 /* Banc de test du DSP de la SCU.
 
    Pour chaque essai : le modèle de référence (dspref.c, validé à part contre le DSP du cœur
-   MiSTer), le DSP de Mednafen et celui de Janus exécutent le même programme depuis le même
+   MiSTer), le DSP de Mednafen et celui de Mimas exécutent le même programme depuis le même
    état. On compare l'état à l'arrêt : registres, drapeaux, PC, RAM de données et de
    programme, mots échangés avec les bus, nombre d'instructions.
 
      banc [--cat N] [--debut N] [--nombre N] [--pas N] [--detail N] [--resume fichier] [--sans-mednafen]
 
-   Dernière ligne : l'empreinte de tous les résultats de Janus. */
+   Dernière ligne : l'empreinte de tous les résultats de Mimas. */
 #include <stdio.h>
 #include <stdlib.h>
 #define _POSIX_C_SOURCE 199309L
@@ -142,21 +142,21 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--resume")) resume = argv[++i];
     else if (!strcmp(argv[i], "--sans-mednafen")) mednafen = 0;
     else if (!strcmp(argv[i], "--vitesse")) {
-      /* Temps d'une boucle de calcul sur le DSP de Janus seul. */
+      /* Temps d'une boucle de calcul sur le DSP de Mimas seul. */
       const long n = 200000000L;
       struct timespec t0, t1;
       double s;
       clock_gettime(CLOCK_MONOTONIC, &t0);
-      janus_vitesse(n);
+      mimas_vitesse(n);
       clock_gettime(CLOCK_MONOTONIC, &t1);
       s = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
-      printf("%ld instructions en %.2f s : %.2f ns par instruction (controle %012llX)\n", n, s, s * 1e9 / (double)n, janus_vitesse_empreinte());
+      printf("%ld instructions en %.2f s : %.2f ns par instruction (controle %012llX)\n", n, s, s * 1e9 / (double)n, mimas_vitesse_empreinte());
       return 0;
     }
     else { fprintf(stderr, "option inconnue %s\n", argv[i]); return 2; }
   }
-  printf("Banc du DSP de la SCU : Janus et Mednafen contre le modele de reference\n\n");
-  printf("%-58s %10s %10s %10s %10s %10s\n", "categorie", "essais", "sans fin", "selon duree", "Janus", "Mednafen");
+  printf("Banc du DSP de la SCU : Mimas et Mednafen contre le modele de reference\n\n");
+  printf("%-58s %10s %10s %10s %10s %10s\n", "categorie", "essais", "sans fin", "selon duree", "Mimas", "Mednafen");
   for (cat = 0; cat < NB_CAT; cat++) {
     uint64_t n = 0, ek = 0, en = 0, coupes = 0, selon_duree = 0, k;
     const uint64_t fin = nombre ? debut + nombre * pas : taille_cat[cat];
@@ -167,7 +167,7 @@ int main(int argc, char **argv) {
       tirer(cat, k, &e);
       memset(&modele, 0, sizeof modele);
       executer(&dr, &e, &rm);
-      janus_executer(&e, &rk);
+      mimas_executer(&e, &rk);
       empreinte = mel(empreinte, mel(mel(rk.ac, rk.p), mel(rk.rx, rk.ry)));
       empreinte = mel(empreinte, mel(mel(rk.statut, rk.lop), mel(rk.pc | rk.top << 8, rk.ct[0] | rk.ct[1] << 8 | rk.ct[2] << 16 | (uint32_t)rk.ct[3] << 24)));
       empreinte = mel(empreinte, mel(mel(rk.hdonnees, rk.hadresses), mel((uint64_t)rk.instr, rk.ra0 ^ ((uint64_t)rk.wa0 << 32))));
@@ -217,7 +217,7 @@ int main(int argc, char **argv) {
       char champs[300];
       if (q == 1 && !mednafen) break;
       qsort(sortes[q], (size_t)nb_sortes[q], sizeof(Sorte), par_nombre);
-      printf("=== Sortes d'ecart de %s avec le modele (valeurs : modele/%s) ===\n", q ? "Mednafen" : "Janus", q ? "Mednafen" : "Janus");
+      printf("=== Sortes d'ecart de %s avec le modele (valeurs : modele/%s) ===\n", q ? "Mednafen" : "Mimas", q ? "Mednafen" : "Mimas");
       for (i = 0; i < nb_sortes[q]; i++) {
         const Sorte *s = &sortes[q][i];
         masque_en_texte(s->masque, champs, sizeof champs);

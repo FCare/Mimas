@@ -1,19 +1,19 @@
 #!/bin/bash
-# Construit la ROM du lecteur Video CD de Janus et l'en-tête C que le cœur embarque.
+# Construit la ROM du lecteur Video CD de Mimas et l'en-tête C que le cœur embarque.
 #
 #   lecteur-vcd/construire.sh [dossier de travail, défaut <dépôt>/lecteur-vcd-build]
 #
 # Résultats : <travail>/lecteur-vcd.bin (contenu de la ROM à partir de 5000H, sans les octets de Sega)
 # et yabause/src/sys/memory/src/lecteur_vcd_rom.h (le même, en tableau C ; suivi dans le dépôt, pour
 # que le cœur se construise sans compilateur SH).
-# Le bloc de sécurité (5100H-5DFFH) et les codes de zone (5E00H-5E7FH) restent à zéro : Janus les
+# Le bloc de sécurité (5100H-5DFFH) et les codes de zone (5E00H-5E7FH) restent à zéro : Mimas les
 # recopie du BIOS de l'utilisateur au moment de servir la ROM (mpeg_carte.c).
 # Il faut : le compilateur croisé sh-elf (SH_ELF, voir tests/materiel/LISEZMOI.md) et python3.
 set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 depot="$(cd "$ici/.." && pwd)"
 t="${1:-$depot/lecteur-vcd-build}"
-SH_ELF="${SH_ELF:-$HOME/workspace/janus-deps/sh-elf/install/bin/sh-elf-}"
+SH_ELF="${SH_ELF:-$HOME/workspace/mimas-deps/sh-elf/install/bin/sh-elf-}"
 [ -x "${SH_ELF}gcc" ] || { echo "compilateur ${SH_ELF}gcc introuvable"; exit 2; }
 mkdir -p "$t"
 CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -fno-strict-aliasing -ffunction-sections -fdata-sections"

@@ -1,4 +1,4 @@
-// Interruptions et STOP : le 68000 de Janus (Moira, m68kbus) contre FX68K (mister/irq.cpp).
+// Interruptions et STOP : le 68000 de Mimas (Moira, m68kbus) contre FX68K (mister/irq.cpp).
 // Mêmes scénarios : corps de NOP, MULU, accès mémoire ou STOP ; niveau L présenté sur IPL au
 // cycle T après S (fin du préchargement du deuxième mot du corps), au milieu d'une instruction
 // s'il le faut (M68kBusSetEvent). Compare la fin du traitement, le PC et le SR empilés et la
@@ -90,7 +90,7 @@ int main(int argc, char **argv) {
     else {
       ecart++;
       if (montres++ < detail)
-        printf("%s L%d masque %d T %d : Janus fin %ld pc %X sr %04X ; FX68K fin %ld pc %X sr %04X (acquittement %ld)\n",
+        printf("%s L%d masque %d T %d : Mimas fin %ld pc %X sr %04X ; FX68K fin %ld pc %X sr %04X (acquittement %ld)\n",
                corps_s, L, masque, T, fin, pc, sr, fx_fin, fx_pc, fx_sr, fx_iack);
     }
   }

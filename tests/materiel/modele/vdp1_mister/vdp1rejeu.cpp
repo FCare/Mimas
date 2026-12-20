@@ -2,7 +2,7 @@
 //
 //   vdp1rejeu <rejeu.txt> <image> <sortie.ppm> [points par ligne] [points affichés] [lignes] [lignes affichées]
 //
-// <rejeu.txt> : enregistré par Janus (JANUS_V1_REJEU, vdp1.c) : écritures des registres du VDP1 et mots
+// <rejeu.txt> : enregistré par Mimas (MIMAS_V1_REJEU, vdp1.c) : écritures des registres du VDP1 et mots
 // de la VRAM changés, datés en (image, ligne, déciligne). Le banc fait tourner le VDP1 avec ses temps vidéo
 // (NTSC 320 par défaut : 427 points par ligne dont 320 affichés, 263 lignes dont 224 affichées ; un point =
 // 8 cycles de l'horloge du système), écrit les registres par son bus et range les mots de la VRAM à leur

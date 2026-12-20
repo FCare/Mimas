@@ -1,7 +1,7 @@
-# Janus modernisé : cœur libretro et frontaux.
+# Mimas modernisé : cœur libretro et frontaux.
 #   cmake -S . -B build -G Ninja && cmake --build build
 cmake_minimum_required(VERSION 3.20)
-project(janus C CXX)
+project(mimas C CXX)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()

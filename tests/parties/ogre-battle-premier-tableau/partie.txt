@@ -1,4 +1,4 @@
-# partie Janus 1 (format : frontend/host/partie.h)
+# partie Mimas 1 (format : frontend/host/partie.h)
 # Densetsu no Ogre Battle : le premier tableau (Warren devant son feu, texte) ne montrait plus que le
 # dégradé bleu depuis 48f0323f9 (rapport périodique du bloc CD en pause). Vers l'image 3100, le maître
 # recopie un module par-dessus la boucle d'attente de l'esclave (06041FD6H) ; sur la console et dans

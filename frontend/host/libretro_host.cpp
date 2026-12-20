@@ -9,7 +9,7 @@
 #include <cstdarg>
 #include <cstring>
 
-namespace janus {
+namespace mimas {
 
 namespace {
 LibretroHost* g_host = nullptr;
@@ -86,7 +86,7 @@ bool LibretroHost::load_core(const std::string& path, std::string* error) {
   get(api_->serialize_size, "retro_serialize_size");
   get(api_->serialize, "retro_serialize");
   get(api_->unserialize, "retro_unserialize");
-  api_->state_fingerprint = reinterpret_cast<int (*)(char*, size_t)>(dlsym(lib_, "janus_state_fingerprint"));
+  api_->state_fingerprint = reinterpret_cast<int (*)(char*, size_t)>(dlsym(lib_, "mimas_state_fingerprint"));
   if (!ok) return false;
   retro_system_info info{};
   api_->get_system_info(&info);
@@ -119,11 +119,11 @@ bool LibretroHost::load_game(const std::string& path, std::string* error) {
     return false;
   }
   api_->get_system_av_info(&av_);
-  // JANUS_WAV=fichier.wav : enregistre toute la sortie son du cœur (un fichier par
+  // MIMAS_WAV=fichier.wav : enregistre toute la sortie son du cœur (un fichier par
   // exécution ; un deuxième disque chargé dans la même exécution s'ajoute au même fichier).
-  if (const char* wav = std::getenv("JANUS_WAV"); wav && *wav && !wav_.is_open()) {
+  if (const char* wav = std::getenv("MIMAS_WAV"); wav && *wav && !wav_.is_open()) {
     if (!wav_.open(wav, static_cast<unsigned>(av_.timing.sample_rate + 0.5)))
-      std::fprintf(stderr, "janus : impossible d'écrire %s\n", wav);
+      std::fprintf(stderr, "mimas : impossible d'écrire %s\n", wav);
   }
   if (hw_.context_type != RETRO_HW_CONTEXT_VULKAN) {
     if (error) *error = "le cœur n'a pas demandé de contexte Vulkan";
@@ -165,8 +165,8 @@ std::vector<uint8_t> LibretroHost::read_work_ram(uint32_t offset, size_t size, b
 
 void LibretroHost::run_frame() {
   frame_valid_ = false;
-  // Mesure (JANUS_TIMING=1) : temps dans retro_run et dans la soumission Vulkan de l'hôte.
-  static const bool timing = std::getenv("JANUS_TIMING") != nullptr;
+  // Mesure (MIMAS_TIMING=1) : temps dans retro_run et dans la soumission Vulkan de l'hôte.
+  static const bool timing = std::getenv("MIMAS_TIMING") != nullptr;
   static double t_run = 0, t_submit = 0;
   static unsigned frames = 0;
   const auto t0 = std::chrono::steady_clock::now();
@@ -229,7 +229,7 @@ std::vector<uint8_t> LibretroHost::read_rgb() const { return read_rgb_vulkan(); 
 void LibretroHost::log_cb(enum retro_log_level level, const char* fmt, ...) {
   if (g_host && g_host->quiet && level < RETRO_LOG_WARN) return;
   static const char* names[] = {"debug", "info", "warn", "erreur"};
-  std::fprintf(stderr, "[janus %s] ", names[level < 4 ? level : 3]);
+  std::fprintf(stderr, "[mimas %s] ", names[level < 4 ? level : 3]);
   va_list ap;
   va_start(ap, fmt);
   std::vfprintf(stderr, fmt, ap);
@@ -242,7 +242,7 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
       static_cast<retro_log_callback*>(data)->log = log_cb;
       return true;
-    case RETRO_ENVIRONMENT_SHUTDOWN:   // le cœur demande l'arrêt (JANUS_ARRET_OPCODE, libretro.c)
+    case RETRO_ENVIRONMENT_SHUTDOWN:   // le cœur demande l'arrêt (MIMAS_ARRET_OPCODE, libretro.c)
       h.shutdown_ = true;
       return true;
     case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
@@ -291,7 +291,7 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
       // La taille maximale reste celle retenue au chargement : l'image de rendu ne bouge pas.
       const auto* info = static_cast<const retro_system_av_info*>(data);
       h.av_.timing = info->timing;
-      if (std::getenv("JANUS_TRACE")) std::fprintf(stderr, "[hôte] cadence du cœur : %.2f images par seconde\n", info->timing.fps);
+      if (std::getenv("MIMAS_TRACE")) std::fprintf(stderr, "[hôte] cadence du cœur : %.2f images par seconde\n", info->timing.fps);
       h.av_.geometry.base_width = info->geometry.base_width;
       h.av_.geometry.base_height = info->geometry.base_height;
       h.av_.geometry.aspect_ratio = info->geometry.aspect_ratio;
@@ -370,4 +370,4 @@ void LibretroHost::set_port_device(unsigned port, unsigned device) {
   if (game_loaded_) api_->set_controller_port_device(port, device);
 }
 
-}  // namespace janus
+}  // namespace mimas

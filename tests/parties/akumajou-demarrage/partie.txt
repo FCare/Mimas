@@ -1,4 +1,4 @@
-# partie Janus 1 (format : frontend/host/partie.h)
+# partie Mimas 1 (format : frontend/host/partie.h)
 # Akumajou Dracula X restait sur écran noir après le logo SEGA (bloc CD : Play après un Seek
 # interrompu finissait en pause, 8 décembre 2026) ; la partie F9 de Francois partait d'un état déjà
 # bloqué, celle-ci part de l'allumage, passe l'écran titre et arrive à la saisie du nom.

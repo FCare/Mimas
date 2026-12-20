@@ -32,7 +32,7 @@
 #include "vidcs.h"
 #include "vk_core.h"
 #include "ygl.h"
-#include "sh2int_janus.h"
+#include "sh2int_mimas.h"
 #include "sh2dyn.h"
 #include "libretro_core_options.h"
 
@@ -67,7 +67,7 @@ static int upscale_filter = 0;  /* UP_NONE, UP_HQ4X, UP_4XBRZ, UP_6XBRZ */
 static int g_skipframe = 0;
 static int g_videoformattype = -1;
 /* Norme vidéo : la zone du disque décide (Europe = PAL, 50 images par seconde), sauf si
-   l'option janus_videoformattype force une norme. L'option est prise au démarrage et à
+   l'option mimas_videoformattype force une norme. L'option est prise au démarrage et à
    chaque redémarrage de la machine, jamais en cours de partie. */
 static int applied_videoformattype = -1; /* valeur de l'option en vigueur */
 static int announced_pal = -1;           /* norme de la dernière cadence donnée au frontal */
@@ -80,7 +80,7 @@ static int force_downsampling = 0;
 static int numthreads = 4;
 static int use_beetle_saves = 0;
 /* Cartouche de sauvegarde partagée entre tous les jeux (comme une vraie cartouche) plutôt qu'un
-   fichier par jeu (option janus_addon_cartridge_shared). */
+   fichier par jeu (option mimas_addon_cartridge_shared). */
 static int shared_addon_cart = 0;
 /* Images depuis le dernier contrôle des sauvegardes (écriture automatique, YabAutoSaveBackups). */
 static unsigned autosave_frames = 0;
@@ -652,9 +652,9 @@ M68K_struct *M68KCoreList[] = {
 };
 
 SH2Interface_struct *SH2CoreList[] = {
-    &SH2JanusInterpreter,
-    &SH2JanusDebugInterpreter,
-    &SH2JanusDynarec,
+    &SH2MimasInterpreter,
+    &SH2MimasDebugInterpreter,
+    &SH2MimasDynarec,
     NULL
 };
 
@@ -689,14 +689,14 @@ static void set_variable_visibility(void)
 
    // Hide settings specific to ST-V
    option_display.visible = stv_mode;
-   option_display.key = "janus_service_enabled";
+   option_display.key = "mimas_service_enabled";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-   option_display.key = "janus_stv_favorite_region";
+   option_display.key = "mimas_stv_favorite_region";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
    // Hide settings specific to compute shaders
    option_display.visible = 1;
-   option_display.key = "janus_videocoretype";
+   option_display.key = "mimas_videocoretype";
    environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 }
 
@@ -777,11 +777,11 @@ static void init_cheevos(void)
 static void vk_context_reset(void)
 {
    const struct retro_hw_render_interface_vulkan *iface = NULL;
-   /* cache des programmes Vulkan (SPIR-V et cache du pilote) : <sauvegardes>/janus/vulkan */
+   /* cache des programmes Vulkan (SPIR-V et cache du pilote) : <sauvegardes>/mimas/vulkan */
    if (g_save_dir[0])
    {
       char cache_dir[PATH_MAX];
-      snprintf(cache_dir, sizeof(cache_dir), "%s%cjanus%cvulkan", g_save_dir, slash, slash);
+      snprintf(cache_dir, sizeof(cache_dir), "%s%cmimas%cvulkan", g_save_dir, slash, slash);
       kvk_set_cache_dir(path_mkdir(cache_dir) ? cache_dir : NULL);
    }
    if (!environ_cb(RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE, (void **)&iface) || !kvk_init(iface))
@@ -819,7 +819,7 @@ static void vk_context_destroy(void)
 static const VkApplicationInfo *vk_application_info(void)
 {
    static const VkApplicationInfo info = {
-      VK_STRUCTURE_TYPE_APPLICATION_INFO, NULL, "Janus", 0, "Janus", 0, VK_API_VERSION_1_1 };
+      VK_STRUCTURE_TYPE_APPLICATION_INFO, NULL, "Mimas", 0, "Mimas", 0, VK_API_VERSION_1_1 };
    return &info;
 }
 
@@ -844,10 +844,10 @@ static bool try_init_vulkan(void)
 static bool init_hw_context()
 {
    /* Le rendu ne se fait qu'en Vulkan : le frontal doit fournir un contexte Vulkan
-      (pilote vidéo Vulkan de RetroArch, interface autonome, janus-run). */
+      (pilote vidéo Vulkan de RetroArch, interface autonome, mimas-run). */
    if (try_init_vulkan())
       return true;
-   log_cb(RETRO_LOG_ERROR, "Janus demande un contexte Vulkan : choisir le pilote vidéo Vulkan du frontal\n");
+   log_cb(RETRO_LOG_ERROR, "Mimas demande un contexte Vulkan : choisir le pilote vidéo Vulkan du frontal\n");
    return false;
 }
 
@@ -858,7 +858,7 @@ static bool init_hw_context()
 void retro_get_system_info(struct retro_system_info *info)
 {
    memset(info, 0, sizeof(*info));
-   info->library_name     = "Janus";
+   info->library_name     = "Mimas";
 #ifndef GIT_VERSION
 #define GIT_VERSION ""
 #endif
@@ -874,7 +874,7 @@ static void check_cart_variables(void)
 {
    struct retro_variable var;
 
-   var.key = "janus_use_beetle_saves";
+   var.key = "mimas_use_beetle_saves";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -884,7 +884,7 @@ static void check_cart_variables(void)
          use_beetle_saves = 1;
    }
 
-   var.key = "janus_addon_cartridge";
+   var.key = "mimas_addon_cartridge";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -906,7 +906,7 @@ static void check_cart_variables(void)
          addon_cart_type = CART_BACKUPRAM32MBIT;
    }
 
-   var.key = "janus_addon_cartridge_shared";
+   var.key = "mimas_addon_cartridge_shared";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
       shared_addon_cart = strcmp(var.value, "enabled") == 0;
@@ -916,7 +916,7 @@ void check_variables(void)
 {
    struct retro_variable var;
 
-   var.key = "janus_force_hle_bios";
+   var.key = "mimas_force_hle_bios";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -926,7 +926,7 @@ void check_variables(void)
          hle_bios_force = true;
    }
 
-   var.key = "janus_videoformattype";
+   var.key = "mimas_videoformattype";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -938,14 +938,14 @@ void check_variables(void)
          g_videoformattype = -1;
    }
 
-   var.key = "janus_mpeg_card";
+   var.key = "mimas_mpeg_card";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
       /* enabled : carte NTSC (code SH-1 version 1) ; mk80310 : carte PAL MK-80310 (version 2), qui
          rejette un balayage NTSC (docs/modernisation/MPEG_LOGICIELS.md) */
       yabsys.mpeg_carte = strcmp(var.value, "mk80310") == 0 ? 2 : strcmp(var.value, "enabled") == 0 ? 1 : 0;
 
-   var.key = "janus_skipframe";
+   var.key = "mimas_skipframe";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -964,7 +964,7 @@ void check_variables(void)
    }
 
 #ifdef USE_CACHE
-   var.key = "janus_usecache";
+   var.key = "mimas_usecache";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -975,7 +975,7 @@ void check_variables(void)
    }
 #endif
 
-   var.key = "janus_force_hle_bios";
+   var.key = "mimas_force_hle_bios";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -987,7 +987,7 @@ void check_variables(void)
 
    check_cart_variables();
 
-   var.key = "janus_multitap_port1";
+   var.key = "mimas_multitap_port1";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -997,7 +997,7 @@ void check_variables(void)
          multitap[0] = 1;
    }
 
-   var.key = "janus_multitap_port2";
+   var.key = "mimas_multitap_port2";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1007,7 +1007,7 @@ void check_variables(void)
          multitap[1] = 1;
    }
 
-   var.key = "janus_resolution_mode";
+   var.key = "mimas_resolution_mode";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1021,7 +1021,7 @@ void check_variables(void)
          resolution_mode = RES_NATIVE;
    }
 
-   var.key = "janus_force_downsampling";
+   var.key = "mimas_force_downsampling";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1031,7 +1031,7 @@ void check_variables(void)
          force_downsampling = 1;
    }
 
-   var.key = "janus_meshmode";
+   var.key = "mimas_meshmode";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1041,7 +1041,7 @@ void check_variables(void)
          mesh_mode = IMPROVED_MESH;
    }
 
-   var.key = "janus_bandingmode";
+   var.key = "mimas_bandingmode";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1051,7 +1051,7 @@ void check_variables(void)
          banding_mode = IMPROVED_BANDING;
    }
 
-   var.key = "janus_upscale_filter";
+   var.key = "mimas_upscale_filter";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1061,14 +1061,14 @@ void check_variables(void)
       else upscale_filter = 0;
    }
 
-   var.key = "janus_video_filter_type";
+   var.key = "mimas_video_filter_type";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       video_filter_type = atoi(var.value);
    }
 
-   var.key = "janus_wireframe_mode";
+   var.key = "mimas_wireframe_mode";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1078,7 +1078,7 @@ void check_variables(void)
          wireframe_mode = 1;
    }
 
-   var.key = "janus_service_enabled";
+   var.key = "mimas_service_enabled";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1088,7 +1088,7 @@ void check_variables(void)
          service_enabled = false;
    }
 
-   var.key = "janus_stv_favorite_region";
+   var.key = "mimas_stv_favorite_region";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1103,7 +1103,7 @@ void check_variables(void)
    }
    set_variable_visibility();
 
-   var.key = "janus_language_id";
+   var.key = "mimas_language_id";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
@@ -1263,8 +1263,8 @@ static void * frame_savestate_get_buffer() {
    return frame_savestate.buffer;
 }
 
-// Empreinte de l'état complet, par section (janus-run --state-trace). Hors API libretro.
-RETRO_API int janus_state_fingerprint(char *out, size_t size)
+// Empreinte de l'état complet, par section (mimas-run --state-trace). Hors API libretro.
+RETRO_API int mimas_state_fingerprint(char *out, size_t size)
 {
    if (!rendering_started) return -1;
    return YabStateFingerprint(out, size);
@@ -1360,7 +1360,7 @@ void configure_saturn_addon_cart()
    if (use_beetle_saves == 1)
       snprintf(bup_path, sizeof(bup_path), "%s%c%s.bkr", g_save_dir, slash, game_basename);
    else
-      snprintf(bup_path, sizeof(bup_path), "%s%cjanus%csaturn%c%s.ram", g_save_dir, slash, slash, slash, game_basename);
+      snprintf(bup_path, sizeof(bup_path), "%s%cmimas%csaturn%c%s.ram", g_save_dir, slash, slash, slash, game_basename);
 
    if (use_beetle_saves == 1)
    {
@@ -1372,13 +1372,13 @@ void configure_saturn_addon_cart()
       /* Partagée : un fichier par taille de cartouche, commun à tous les jeux. */
       const char *cart_name = shared_addon_cart ? "shared" : game_basename;
       if (addon_cart_type == CART_BACKUPRAM4MBIT)
-         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%cjanus%csaturn%c%s-ext512K.ram", g_save_dir, slash, slash, slash, cart_name);
+         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%cmimas%csaturn%c%s-ext512K.ram", g_save_dir, slash, slash, slash, cart_name);
       if (addon_cart_type == CART_BACKUPRAM8MBIT)
-         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%cjanus%csaturn%c%s-ext1M.ram", g_save_dir, slash, slash, slash, cart_name);
+         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%cmimas%csaturn%c%s-ext1M.ram", g_save_dir, slash, slash, slash, cart_name);
       if (addon_cart_type == CART_BACKUPRAM16MBIT)
-         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%cjanus%csaturn%c%s-ext2M.ram", g_save_dir, slash, slash, slash, cart_name);
+         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%cmimas%csaturn%c%s-ext2M.ram", g_save_dir, slash, slash, slash, cart_name);
       if (addon_cart_type == CART_BACKUPRAM32MBIT)
-         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%cjanus%csaturn%c%s-ext4M.ram", g_save_dir, slash, slash, slash, cart_name);
+         snprintf(addon_cart_path, sizeof(addon_cart_path), "%s%cmimas%csaturn%c%s-ext4M.ram", g_save_dir, slash, slash, slash, cart_name);
    }
 }
 
@@ -1608,9 +1608,9 @@ void retro_init(void)
    }
 
    char save_dir[PATH_MAX];
-   snprintf(save_dir, sizeof(save_dir), "%s%cjanus%cstv%c", g_save_dir, slash, slash, slash);
+   snprintf(save_dir, sizeof(save_dir), "%s%cmimas%cstv%c", g_save_dir, slash, slash, slash);
    path_mkdir(save_dir);
-   snprintf(save_dir, sizeof(save_dir), "%s%cjanus%csaturn%c", g_save_dir, slash, slash, slash);
+   snprintf(save_dir, sizeof(save_dir), "%s%cmimas%csaturn%c", g_save_dir, slash, slash, slash);
    path_mkdir(save_dir);
 
    if (environ_cb(RETRO_ENVIRONMENT_GET_INPUT_BITMASKS, NULL))
@@ -1638,9 +1638,9 @@ bool retro_load_game_common()
    yinit.sh2coretype             = 8;
    /* Cœur SH-2 par défaut : le recompilateur dynamique (sh2dyn.c), même comportement que
       l'interpréteur ; là où il n'a pas d'émetteur, il se comporte comme lui.
-      JANUS_SH2=interp : l'interpréteur. */
-   yinit.sh2coretype = SH2CORE_JANUS_DYNAREC;
-   if (getenv("JANUS_SH2") && !strcmp(getenv("JANUS_SH2"), "interp")) yinit.sh2coretype = SH2CORE_JANUS_INTERPRETER;
+      MIMAS_SH2=interp : l'interpréteur. */
+   yinit.sh2coretype = SH2CORE_MIMAS_DYNAREC;
+   if (getenv("MIMAS_SH2") && !strcmp(getenv("MIMAS_SH2"), "interp")) yinit.sh2coretype = SH2CORE_MIMAS_INTERPRETER;
    yinit.sndcoretype             = SNDCORE_LIBRETRO;
    yinit.m68kcoretype            = M68KCORE_MOIRA;
    yinit.regionid                = REGION_AUTODETECT;
@@ -1661,14 +1661,14 @@ bool retro_load_game_common()
    }
    yinit.vsyncon                 = 0;
    yinit.clocksync               = 0;
-   /* Horloge de la Saturn : heure réelle, sauf JANUS_RTC (secondes depuis 1970) pour
+   /* Horloge de la Saturn : heure réelle, sauf MIMAS_RTC (secondes depuis 1970) pour
       les tests de non-régression, qui doivent démarrer à la même date. */
-   yinit.basetime                = getenv("JANUS_RTC") ? (u32)strtoul(getenv("JANUS_RTC"), NULL, 10) : 0;
+   yinit.basetime                = getenv("MIMAS_RTC") ? (u32)strtoul(getenv("MIMAS_RTC"), NULL, 10) : 0;
    yinit.usethreads              = 1;
    yinit.numthreads              = numthreads;
    yinit.usecache                = g_usecache;
    yinit.skip_load               = 0;
-   yinit.stretch                 = 2; //Always ask Janus core to return a integer scaling
+   yinit.stretch                 = 2; //Always ask Mimas core to return a integer scaling
    yinit.extend_backup           = 0;
    yinit.buppath                 = bup_path;
    yinit.meshmode                = (force_downsampling ? IMPROVED_MESH : mesh_mode); // we want improved mesh with downsampling, otherwise it'll cause gfx glitches
@@ -1691,7 +1691,7 @@ bool retro_load_game(const struct retro_game_info *info)
 
    check_variables();
 
-   snprintf(stv_bios_path, sizeof(stv_bios_path), "%s%cjanus%cstvbios.zip", g_system_dir, slash, slash);
+   snprintf(stv_bios_path, sizeof(stv_bios_path), "%s%cmimas%cstvbios.zip", g_system_dir, slash, slash);
    if (does_file_exist(stv_bios_path) != 1)
    {
       log_cb(RETRO_LOG_WARN, "%s NOT FOUND\n", stv_bios_path);
@@ -1702,7 +1702,7 @@ bool retro_load_game(const struct retro_game_info *info)
       }
    }
 
-   snprintf(bios_path, sizeof(bios_path), "%s%cjanus%csaturn_bios.bin", g_system_dir, slash, slash);
+   snprintf(bios_path, sizeof(bios_path), "%s%cmimas%csaturn_bios.bin", g_system_dir, slash, slash);
    if (does_file_exist(bios_path) != 1)
    {
       log_cb(RETRO_LOG_WARN, "%s NOT FOUND\n", bios_path);
@@ -1767,8 +1767,8 @@ bool retro_load_game(const struct retro_game_info *info)
          return false;
       }
 
-      snprintf(bup_path, sizeof(bup_path), "%s%cjanus%cstv%c%s.ram", g_save_dir, slash, slash, slash, game_basename);
-      snprintf(eeprom_dir, sizeof(eeprom_dir), "%s%cjanus%cstv%c", g_save_dir, slash, slash, slash);
+      snprintf(bup_path, sizeof(bup_path), "%s%cmimas%cstv%c%s.ram", g_save_dir, slash, slash, slash, game_basename);
+      snprintf(eeprom_dir, sizeof(eeprom_dir), "%s%cmimas%cstv%c", g_save_dir, slash, slash, slash);
 
       yinit.stvgamepath     = disk_paths[disk_index];
       yinit.stvgame         = stvgame;
@@ -1905,11 +1905,11 @@ void retro_reset(void)
 void retro_run(void)
 {
    bool updated  = false;
-   /* JANUS_ARRET_OPCODE=N : au-delà de N opcodes invalides, le cœur demande l'arrêt au frontal
-      (janus-run le pose à 64 : un jeu qui exécute des données ne remplit plus le disque de journaux) */
+   /* MIMAS_ARRET_OPCODE=N : au-delà de N opcodes invalides, le cœur demande l'arrêt au frontal
+      (mimas-run le pose à 64 : un jeu qui exécute des données ne remplit plus le disque de journaux) */
    {
       static long arret = -2;
-      if (arret == -2) { const char *e = getenv("JANUS_ARRET_OPCODE"); arret = e ? atol(e) : 0; }
+      if (arret == -2) { const char *e = getenv("MIMAS_ARRET_OPCODE"); arret = e ? atol(e) : 0; }
       if (arret > 0 && yab_opcodes_invalides >= (unsigned long)arret) {
          static int dit = 0;
          if (!dit && log_cb) log_cb(RETRO_LOG_ERROR, "arrêt demandé : %lu opcodes invalides\n", yab_opcodes_invalides);
@@ -1953,7 +1953,7 @@ void retro_run(void)
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_FILTERMODE, video_filter_type);
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_UPSCALMODE, upscale_filter);
       // changing video format on the fly is causing issues: the new value of
-      // janus_videoformattype is taken at the next reset (apply_video_format)
+      // mimas_videoformattype is taken at the next reset (apply_video_format)
       YabauseSetSkipframe(g_skipframe);
    }
    // It appears polling can happen outside of HandleEvents

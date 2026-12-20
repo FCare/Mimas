@@ -1,6 +1,6 @@
 # Banc du bus du son
 
-Vérifie l'arbitre de la mémoire du SCSP de Janus (`yabause/src/sys/scsp/src/scspbus.c`) : qui
+Vérifie l'arbitre de la mémoire du SCSP de Mimas (`yabause/src/sys/scsp/src/scspbus.c`) : qui
 prend chaque cycle de la mémoire du son (générateur, DSP, DMA, SCU, 68000), et quand le 68000
 reçoit DTACK, donc ses états d'attente.
 
@@ -23,8 +23,8 @@ SCU sont posés au hasard directement dans SCSP.sv (SCU_RPEND, SCU_WPEND : ce qu
 protocole du bus B). `bussim` relève chaque cycle de bus du 68000 (chute de AS, DTACK), chaque
 cycle de la mémoire et son propriétaire, et la fin de chaque accès de la SCU.
 
-`rejeu.c` refait la trace avec l'arbitre de Janus et compare tout ; `occupation.py` compare la
-place des cycles du générateur et du DSP à celle que Janus calcule (voix s : cycles 4 (s + 2) + 1
+`rejeu.c` refait la trace avec l'arbitre de Mimas et compare tout ; `occupation.py` compare la
+place des cycles du générateur et du DSP à celle que Mimas calcule (voix s : cycles 4 (s + 2) + 1
 et + 3 de l'échantillon ; pas impair k du DSP qui lit ou écrit : cycle k + 25).
 
 ## Ce que l'on a appris de SCSP.sv
@@ -38,7 +38,7 @@ et + 3 de l'échantillon ; pas impair k du DSP qui lit ou écrit : cycle k + 25)
   zéro du SCSP sont perdues (il efface ces mémoires).
 - SCSP.sv efface la lecture en attente du 68000 à la fin de tout cycle du port des registres
   servi au 68000, écriture comprise : la lecture repart un cycle plus tard.
-- MiSTer ne réserve pas de rafraîchissement ; Janus réserve les deux premiers cycles libres de
+- MiSTer ne réserve pas de rafraîchissement ; Mimas réserve les deux premiers cycles libres de
   chaque échantillon, comme le demande le manuel (PROVISOIRE : leur place n'est pas documentée).
   Le banc compare sans cette réserve.
 - Le générateur cesse de lire la mémoire quand l'enveloppe atteint 3C0H (MiSTer et Mednafen
@@ -50,6 +50,6 @@ et + 3 de l'échantillon ; pas impair k du DSP qui lit ou écrit : cycle k + 25)
 |---|---|
 | `mister/son.sv`, `mister/bussim.cpp`, `mister/construire.sh` | SCSP.sv et FX68K simulés ensemble |
 | `programme.py` | programmes du 68000 des scénarios ; occupation prévue |
-| `rejeu.c` | rejeu d'une trace par l'arbitre de Janus |
+| `rejeu.c` | rejeu d'une trace par l'arbitre de Mimas |
 | `occupation.py` | place des cycles du générateur et du DSP |
 | `lancer.sh` | tout le banc |

@@ -1,10 +1,10 @@
-/*  Rendu Vulkan de Janus : contexte et outils communs.
+/*  Rendu Vulkan de Mimas : contexte et outils communs.
 
     Le périphérique Vulkan appartient au frontal libretro ; le cœur le reçoit par
     retro_hw_render_interface_vulkan et charge ses fonctions avec volk.
 */
-#ifndef JANUS_VK_CORE_H
-#define JANUS_VK_CORE_H
+#ifndef MIMAS_VK_CORE_H
+#define MIMAS_VK_CORE_H
 
 #include <volk.h>
 #include <libretro_vulkan.h>
@@ -22,13 +22,13 @@ typedef struct {
   VkPhysicalDeviceMemoryProperties mem_props;
   VkCommandPool pool;
   VkPipelineCache pcache;  /* cache des pipelines, gardé d'une session à l'autre (kvk_set_cache_dir) */
-} JanusVk;
+} MimasVk;
 
-extern JanusVk g_vk;
+extern MimasVk g_vk;
 
 /* Dossier du cache des programmes (SPIR-V et cache de pipelines du pilote), à donner avant
-   kvk_init ; NULL ou vide : pas de cache sur disque. JANUS_VK_CACHE=0 le coupe aussi ;
-   JANUS_VK_CACHE_DIR=<dossier> le remplace (janus-run, dont le dossier de sauvegarde est temporaire). */
+   kvk_init ; NULL ou vide : pas de cache sur disque. MIMAS_VK_CACHE=0 le coupe aussi ;
+   MIMAS_VK_CACHE_DIR=<dossier> le remplace (mimas-run, dont le dossier de sauvegarde est temporaire). */
 void kvk_set_cache_dir(const char* dir);
 
 /* À appeler après chaque création de pipeline avec g_vk.pcache : le cache sera réécrit. */
@@ -57,7 +57,7 @@ void kvk_image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, V
                        VkAccessFlags src_access, VkAccessFlags dst_access,
                        VkPipelineStageFlags src_stage, VkPipelineStageFlags dst_stage);
 
-/* Mesure du temps passé par le GPU sur un tampon de commandes (JANUS_TIMING) : deux
+/* Mesure du temps passé par le GPU sur un tampon de commandes (MIMAS_TIMING) : deux
    horodatages, lus sans attendre quand le tampon est repris. kind : 0 image (plans NBG,
    composition, sortie), 1 lots du VDP1 et des RBG. */
 typedef struct {
@@ -68,7 +68,7 @@ void kvk_timer_begin(KvkGpuTimer* t, VkCommandBuffer cmd, int kind);
 void kvk_timer_end(KvkGpuTimer* t, VkCommandBuffer cmd);
 void kvk_timer_report(void);
 
-/* Horodatages entre les passes d'un tampon de commandes (JANUS_TIMING) : repère 0 au début,
+/* Horodatages entre les passes d'un tampon de commandes (MIMAS_TIMING) : repère 0 au début,
    repère i (1 à KVK_MARKS - 1) à la fin de la passe i ; un repère non écrit (passe absente de
    cette image) est ignoré. Lus sans attendre quand le tampon est repris. */
 #define KVK_MARKS 8

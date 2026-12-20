@@ -1,15 +1,15 @@
 #!/bin/bash
-# Construit le banc de test SH-2 contre une copie des sources de Janus.
+# Construit le banc de test SH-2 contre une copie des sources de Mimas.
 #
 #   tests/sh2/construire.sh [racine des sources] [dossier de sortie]
 #
-# racine des sources : un dépôt Janus (par défaut celui qui contient ce script). Donner une
+# racine des sources : un dépôt Mimas (par défaut celui qui contient ce script). Donner une
 #   autre copie de travail (par exemple .worktrees/sh2-vitesse) teste son interpréteur avec
 #   le même banc.
 # dossier de sortie : par défaut banc-sh2-build/<nom de la racine> à la racine de ce dépôt
 #   (ignoré par git).
 #
-# Produit : banc (interpréteur de Janus contre le modèle de référence), sst_sh4 (modèle de
+# Produit : banc (interpréteur de Mimas contre le modèle de référence), sst_sh4 (modèle de
 # référence contre SingleStepTests/sh4), verif_decodage (décodage contre le tableau des codes du manuel).
 set -euo pipefail
 
@@ -34,46 +34,46 @@ kflags=(-w "${defs[@]}" "${incs[@]}")
 # SH-2 : la mémoire du banc doit alors les compter aussi.
 if echo '#include "sh2core.h"
 int probe(SH2_struct *c) { return (int)c->memEffects; }' | "$CC" "${kflags[@]}" -x c -c -o /dev/null - 2>/dev/null; then
-  kflags+=(-DJANUS_HAS_MEMEFFECTS)
+  kflags+=(-DMIMAS_HAS_MEMEFFECTS)
   echo "sources avec compteur d'effets de bord mémoire (branche d'accélération)"
 fi
 
 # Les deux fichiers de l'interpréteur, tels quels. sh2_opcodes.c est long à compiler :
 # on ne le refait que s'il a changé.
-compile_janus() {
+compile_mimas() {
   local in="$1" out="$2"
   if [ ! -f "$out" ] || [ "$in" -nt "$out" ] || [ "$src/sys/sh2/include/sh2core.h" -nt "$out" ]; then
     echo "compilation de ${in#$racine/}"
-    "$CC" "${OPT[@]}" "${kflags[@]}" ${JANUS_CFLAGS:-} -c "$in" -o "$out"
+    "$CC" "${OPT[@]}" "${kflags[@]}" ${MIMAS_CFLAGS:-} -c "$in" -o "$out"
   fi
 }
-compile_janus "$src/core/sh2/sh2_janus/src/sh2_opcodes.c" "$sortie/sh2_opcodes.o"
-compile_janus "$src/core/sh2/sh2_janus/src/sh2int.c" "$sortie/sh2int.o"
+compile_mimas "$src/core/sh2/sh2_mimas/src/sh2_opcodes.c" "$sortie/sh2_opcodes.o"
+compile_mimas "$src/core/sh2/sh2_mimas/src/sh2int.c" "$sortie/sh2int.o"
 # Le recompilateur dynamique, s'il existe dans cette copie des sources (BANC_SH2=dynarec le choisit).
 objs_dyn=()
-if [ -f "$src/core/sh2/sh2_janus/src/sh2dyn.c" ]; then
-  kflags+=(-DJANUS_HAS_DYNAREC)
-  for f in "$src"/core/sh2/sh2_janus/src/sh2dyn*.h "$src/core/sh2/sh2_janus/include/sh2dyn.h"; do
+if [ -f "$src/core/sh2/sh2_mimas/src/sh2dyn.c" ]; then
+  kflags+=(-DMIMAS_HAS_DYNAREC)
+  for f in "$src"/core/sh2/sh2_mimas/src/sh2dyn*.h "$src/core/sh2/sh2_mimas/include/sh2dyn.h"; do
     [ "$f" -nt "$sortie/sh2dyn.o" ] && rm -f "$sortie/sh2dyn.o" "$sortie/sh2int.o"
   done
-  compile_janus "$src/core/sh2/sh2_janus/src/sh2int.c" "$sortie/sh2int.o"
-  compile_janus "$src/core/sh2/sh2_janus/src/sh2dyn.c" "$sortie/sh2dyn.o"
+  compile_mimas "$src/core/sh2/sh2_mimas/src/sh2int.c" "$sortie/sh2int.o"
+  compile_mimas "$src/core/sh2/sh2_mimas/src/sh2dyn.c" "$sortie/sh2dyn.o"
   objs_dyn=("$sortie/sh2dyn.o")
 fi
 
 # Primitives des sauvegardes d'état dont sh2int.c se sert (absentes des copies plus anciennes).
 objs_etat=()
 if [ -f "$src/sys/state/src/savestate_io.c" ]; then
-  compile_janus "$src/sys/state/src/savestate_io.c" "$sortie/savestate_io.o"
+  compile_mimas "$src/sys/state/src/savestate_io.c" "$sortie/savestate_io.o"
   objs_etat=("$sortie/savestate_io.o")
 fi
 
-"$CC" "${OPT[@]}" "${kflags[@]}" -I"$ici" -c "$ici/janus_glue.c" -o "$sortie/janus_glue.o"
+"$CC" "${OPT[@]}" "${kflags[@]}" -I"$ici" -c "$ici/mimas_glue.c" -o "$sortie/mimas_glue.o"
 # Le listing du manuel accède à SR par une structure de champs de bits posée dessus et
 # contient des instructions sans effet (fautes d'impression laissées telles quelles).
 "$CC" "${OPT[@]}" -Wall -Wextra -Wno-unused-value -fno-strict-aliasing -c "$ici/sh2ref.c" -o "$sortie/sh2ref.o"
 "$CC" "${OPT[@]}" -Wall -Wextra -c "$ici/banc.c" -o "$sortie/banc.o"
-"$CC" ${LDFLAGS:-} -o "$sortie/banc" "$sortie/banc.o" "$sortie/sh2ref.o" "$sortie/janus_glue.o" "$sortie/sh2int.o" "$sortie/sh2_opcodes.o" "${objs_dyn[@]}" "${objs_etat[@]}"
+"$CC" ${LDFLAGS:-} -o "$sortie/banc" "$sortie/banc.o" "$sortie/sh2ref.o" "$sortie/mimas_glue.o" "$sortie/sh2int.o" "$sortie/sh2_opcodes.o" "${objs_dyn[@]}" "${objs_etat[@]}"
 "$CC" ${LDFLAGS:-} "${OPT[@]}" -Wall -Wextra -o "$sortie/sst_sh4" "$ici/sst_sh4.c" "$sortie/sh2ref.o"
 "$CC" ${LDFLAGS:-} "${OPT[@]}" -Wall -Wextra -o "$sortie/verif_decodage" "$ici/verif_decodage.c" "$sortie/sh2ref.o"
 echo "construit dans $sortie"

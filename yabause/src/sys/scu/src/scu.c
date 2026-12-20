@@ -663,7 +663,7 @@ void ScuFrameStart(void) {
   scuNow = 0;
 }
 u32 ScuNow(void) { return scuNow; }
-// JANUS_ETRACE (yabause.c) : réévaluation des interruptions en attente, -1 sinon
+// MIMAS_ETRACE (yabause.c) : réévaluation des interruptions en attente, -1 sinon
 int ScuEvalPending(void) { return needEvaluate ? (int)scuEvalAt : -1; }
 
 //////////////////////////////////////////////////////////////////////////////

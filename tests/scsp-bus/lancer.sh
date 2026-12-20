@@ -1,5 +1,5 @@
 #!/bin/bash
-# Banc du bus du son : l'arbitre de la mémoire du SCSP de Janus (yabause/src/sys/scsp/src/scspbus.c)
+# Banc du bus du son : l'arbitre de la mémoire du SCSP de Mimas (yabause/src/sys/scsp/src/scspbus.c)
 # contre SCSP.sv et FX68K du cœur MiSTer simulés ensemble par Verilator (mister/bussim).
 #
 #   tests/scsp-bus/lancer.sh [racine des sources]
@@ -7,9 +7,9 @@
 # Pour chaque scénario (programme.py : voix qui lisent la mémoire, programme du DSP qui y lit ou
 # écrit, DMA dans les deux sens, accès du 68000 aux données et aux registres) avec des accès de
 # la SCU injectés au hasard (graine fixe), bussim relève chaque cycle de bus du 68000, chaque
-# cycle de la mémoire et chaque accès de la SCU ; rejeu les refait avec l'arbitre de Janus
+# cycle de la mémoire et chaque accès de la SCU ; rejeu les refait avec l'arbitre de Mimas
 # (sans le rafraîchissement du manuel, que MiSTer ne réserve pas) et occupation.py compare la
-# place des cycles du générateur et du DSP à celle que Janus calcule. Rend 0 si tout est
+# place des cycles du générateur et du DSP à celle que Mimas calcule. Rend 0 si tout est
 # identique. Une à deux minutes (Docker et copie locale du cœur MiSTer la première fois).
 set -uo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
@@ -52,8 +52,8 @@ for sc in "${SCENARIOS[@]}"; do
   [ "$(cat "code-$sc.txt")" = 0 ] || echec=1
   rm -f "res-$sc.txt" "code-$sc.txt"
 done
-# débits du 68000 (attendus du banc matériel) : MiSTer, et le 68000 et l'arbitre de Janus seuls
+# débits du 68000 (attendus du banc matériel) : MiSTer, et le 68000 et l'arbitre de Mimas seuls
 "$depot/tests/m68k/construire.sh" "$racine" "$sortie/moira-$(basename "$racine")" >/dev/null || exit 2
-python3 -I "$ici/debit.py" "$sortie/bussim" "$sortie/moira-$(basename "$racine")/debit_janus" "$racine/tests/materiel/rom/scsp_debit.h" --verifier || echec=1
+python3 -I "$ici/debit.py" "$sortie/bussim" "$sortie/moira-$(basename "$racine")/debit_mimas" "$racine/tests/materiel/rom/scsp_debit.h" --verifier || echec=1
 if [ $echec -eq 0 ]; then echo "Bus du son : tous les scénarios identiques à MiSTer."; else echo "BUS DU SON : ÉCARTS (traces dans $sortie/t-*.txt)"; fi
 exit $echec

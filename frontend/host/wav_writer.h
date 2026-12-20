@@ -9,7 +9,7 @@
 #include <cstdio>
 #include <string>
 
-namespace janus {
+namespace mimas {
 
 class WavWriter {
  public:
@@ -88,4 +88,4 @@ class WavWriter {
   uint64_t frames_ = 0, since_header_ = 0;
 };
 
-}  // namespace janus
+}  // namespace mimas

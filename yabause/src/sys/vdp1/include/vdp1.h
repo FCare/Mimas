@@ -234,7 +234,7 @@ void FASTCALL	Vdp1WriteLong(SH2_struct *context, u8*, u32, u32);
 
 
 void Vdp1HBlankIN(void);
-/* Changement de tampon du VDP1, appelé à la ligne 0 de Janus, déciligne VDP1_FRAME_CHANGE_STEP (yabause.c) */
+/* Changement de tampon du VDP1, appelé à la ligne 0 de Mimas, déciligne VDP1_FRAME_CHANGE_STEP (yabause.c) */
 #define VDP1_FRAME_CHANGE_STEP (15)
 void Vdp1FrameChange(void);
 void Vdp1StartVisibleLine(void);

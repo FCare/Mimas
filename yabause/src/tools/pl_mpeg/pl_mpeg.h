@@ -2751,7 +2751,7 @@ struct plm_video_t {
 	int has_reference_frame;
 	int assume_no_b_frames;
 
-	// Janus : nombre d'images décodées (ordre de décodage), pour la carte MPEG
+	// Mimas : nombre d'images décodées (ordre de décodage), pour la carte MPEG
 	int pictures_decoded_total;
 };
 
@@ -3041,7 +3041,7 @@ void plm_video_init_frame(plm_video_t *self, plm_frame_t *frame, uint8_t *base) 
 }
 
 void plm_video_decode_picture(plm_video_t *self) {
-	self->pictures_decoded_total++; // Janus
+	self->pictures_decoded_total++; // Mimas
 	plm_buffer_skip(self->buffer, 10); // skip temporalReference
 	self->picture_type = plm_buffer_read(self->buffer, 3);
 	plm_buffer_skip(self->buffer, 16); // skip vbv_delay

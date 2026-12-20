@@ -5,7 +5,7 @@
 
     Elle remplace l'ancienne composition (vdp2_compose_glsl.c, calculée en flottants : rapports
     k / 31, arrondis au plus proche, poids 2/3 - 1/3 du calcul étendu...) quand les plans sont
-    calculés par le GPU (vk_nbg.c). JANUS_VDP2_COMPOSE=ancienne revient à l'ancienne.
+    calculés par le GPU (vk_nbg.c). MIMAS_VDP2_COMPOSE=ancienne revient à l'ancienne.
 
     Entrées, par point :
       - les six cibles des plans (NBG0 à NBG3, RBG0, RBG1) au format de vk_nbg.c (finish) :

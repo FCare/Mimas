@@ -1,7 +1,7 @@
-# partie Janus 1 (format : frontend/host/partie.h)
-# départ d'un état sauvé en plein jeu (image 3600 de la partie nights) : vérifie le chemin JSS du rejeu
+# partie Mimas 1 (format : frontend/host/partie.h)
+# départ d'un état sauvé en plein jeu (image 3600 de la partie nights) : vérifie le chemin MSS du rejeu
 disque NiGHTS into Dreams. (USA, Brazil)
-depart depart.jss
+depart depart.mss
 port 0 pad
 port 1 pad
 images 1800

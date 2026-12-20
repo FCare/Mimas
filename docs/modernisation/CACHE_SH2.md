@@ -60,13 +60,13 @@ tirés du manuel) et par les jeux (Astal ne démarre qu'avec le cache).
    modèle des accès directs à la RAM haute.
 
 Questions ouvertes pour Francois : le coût d'un défaut (étape 5) ; faut-il que le cache
-devienne actif par défaut (`janus_usecache`) une fois réaligné.
+devienne actif par défaut (`mimas_usecache`) une fois réaligné.
 
 ## Fait (5 décembre 2026, branche `ordonnanceur`)
 
 **Étape 1, tests.** `tests/materiel/rom/cache.c` : 38 vérifications (purge, ordre de
 remplacement et LRU, copie gardée, tableau de données, écriture au travers, purge
-associative, OD, CE, TAS, deux voies). Le banc est lancé avec `janus_usecache=enabled`.
+associative, OD, CE, TAS, deux voies). Le banc est lancé avec `mimas_usecache=enabled`.
 L'ancien cache en ratait 20.
 
 **Étape 2, structure.** `sys/sh2/src/sh2core.c`, section « Cache » :
@@ -100,8 +100,8 @@ chronologie il le lit à 1 avant que le tracé demandé soit dans le tampon. C'e
 au fil du banc matériel, écart enregistré dans la référence.
 
 Sauvegardes d'état : données, étiquettes, bits V, LRU et lignes gardées sont dans la
-section `MSH2`/`SSH2` du format JSS (branche `savestate`, `docs/SAVESTATE.md`).
-Outil : `JANUS_CACHE_STALE=1` signale les lectures où la voie ne contient plus ce qu'il y
+section `MSH2`/`SSH2` du format MSS (branche `savestate`, `docs/SAVESTATE.md`).
+Outil : `MIMAS_CACHE_STALE=1` signale les lectures où la voie ne contient plus ce qu'il y
 a en mémoire.
 
 ## Temps d'accès d'après le cœur MiSTer (5 décembre 2026)
@@ -115,7 +115,7 @@ mesure. Tout est dans `outils/temps-sh7604` (`lancer.sh` ; les sources de MiSTer
 dans le dépôt, la copie locale est `~/workspace/saturnVulkan-refs/Saturn_MiSTer`). Le SH7604
 est câblé comme le maître dans `Saturn.sv` (MD = 001000, ROM et RAM basse sur CS0 en 16
 bits, RAM haute en SDRAM sur CS3 en 32 bits) avec les registres que le BIOS écrit (relevés
-dans Janus : BCR1 = 03F1, BCR2 = 00FC, WCR = 5555, MCR = 0078 pour le maître et 0070 pour
+dans Mimas : BCR1 = 03F1, BCR2 = 00FC, WCR = 5555, MCR = 0078 pour le maître et 0070 pour
 l'esclave, RTCSR = 0008, RTCOR = 36). Chaque essai répète 16 fois une instruction entre
 deux marques ; on lit la seconde passe (code déjà en cache).
 
@@ -142,27 +142,27 @@ Résultats, en cycles par instruction (une instruction sans accès mémoire = 1)
 Le rafraîchissement de la SDRAM (maître) ajoute 1 à 3 % : quelques cycles de temps en
 temps.
 
-Ce que cela dit de Janus :
+Ce que cela dit de Mimas :
 
-- Janus compte 1 cycle par instruction avec ou sans cache. D'après MiSTer, **cache éteint,
+- Mimas compte 1 cycle par instruction avec ou sans cache. D'après MiSTer, **cache éteint,
   le SH-2 est quatre à cinq fois plus lent**, parce que chaque instruction est lue sur le
   bus. Le BIOS allume le cache du maître dès le démarrage (CCR = 01), donc le cas normal est
-  « cache allumé », et c'est lui qui ressemble au compte actuel de Janus.
-- La « pénalité de changement de rangée » de Janus (2 cycles en RAM haute, 4 en RAM basse,
+  « cache allumé », et c'est lui qui ressemble au compte actuel de Mimas.
+- La « pénalité de changement de rangée » de Mimas (2 cycles en RAM haute, 4 en RAM basse,
   cache éteint seulement) n'a pas d'équivalent dans MiSTer. Ce qui existe : un cycle gagné
   quand deux lectures en SDRAM se suivent.
 - Un défaut de cache coûte environ 7 cycles de plus qu'un succès en RAM haute, 23 de plus
   au moins en RAM basse. Une lecture par la zone sans cache coûte autant qu'un défaut.
 - Le conflit entre lecture d'instruction et accès mémoire (un demi-cycle en moyenne par
-  lecture en cache) n'est pas compté par Janus ; le manuel de programmation le décrit.
+  lecture en cache) n'est pas compté par Mimas ; le manuel de programmation le décrit.
 
-Proposition pour reporter cela dans Janus, à valider par Francois : coût d'un défaut et
+Proposition pour reporter cela dans Mimas, à valider par Francois : coût d'un défaut et
 d'une lecture hors cache = 7 cycles de plus en RAM haute ; écriture = 3 cycles de bus qui ne
 retardent que l'accès suivant ; cache éteint = coût de lecture de chaque instruction. Le
 dernier point change beaucoup la vitesse des jeux qui éteignent le cache : à mesurer sur
 les jeux avant de l'activer.
 
-## Temps d'accès appliqués à Janus (5 décembre 2026)
+## Temps d'accès appliqués à Mimas (5 décembre 2026)
 
 Décision de Francois : appliquer les coûts cache allumé **et** éteint.
 
@@ -171,11 +171,11 @@ Mesures complétées (`outils/temps-sh7604`, marques datées au début de chaque
 2 de plus, lecture de mot 3,7 de plus ; cache éteint, lecture ROM 7 de plus, écriture RAM
 basse 6 de plus.
 
-Modèle (`sys/sh2/src/sh2core.c`, « Temps d'accès au bus » ; `memory.c` ; `sh2int_janus.h`) :
+Modèle (`sys/sh2/src/sh2core.c`, « Temps d'accès au bus » ; `memory.c` ; `sh2int_mimas.h`) :
 
 - coûts en quarts de cycle, reste gardé par processeur (`busQ`) ;
 - le choix « cache allumé / éteint » suit le **bit CE** de CCR posé par le programme
-  (`cacheCE`), pas l'option « cache émulé » de Janus (`cacheOn`). Sans l'option, un
+  (`cacheCE`), pas l'option « cache émulé » de Mimas (`cacheOn`). Sans l'option, un
   programme qui allume le cache est traité comme si chaque lecture était un succès ;
 - cache éteint : chaque instruction coûte sa lecture sur le bus (`SH2FetchCost` : BIOS et
   RAM basse 3,5 cycles, RAM haute 4,25), lectures et écritures à coût fixe ;
@@ -251,7 +251,7 @@ les jeux passent normalement par 0x2...).
   zone sans cache) écrit dans une ligne qu'il a en cache (`keepCached`, `notify`) ; il est
   oublié quand la ligne entre ou sort de son cache : remplacement, purge totale ou
   associative, écriture du tableau d'adresses, cache allumé ou éteint
-  (`SH2JanusCodeLineChanged`) ;
+  (`SH2MimasCodeLineChanged`) ;
 - les DMA (SCU, DMAC des SH-2) notifient sans écrivain (`SH2WriteNotify(NULL, ...)`) ; les
   anciens raccourcis « seulement si le cache est éteint » sont retirés ;
 - le remplissage d'une ligne de données n'invalide plus le code décodé (l'ancien
@@ -292,7 +292,7 @@ temps). Mass Destruction toujours sans son introduction (à reprendre, décision
 ## Cache toujours émulé, suite (5 décembre 2026)
 
 Demande de Francois : le cache est émulé sur toute la partition 0x0 et toujours actif
-(`enableCache` ne regarde plus l'option `janus_usecache`). Le dynarec lit ses instructions
+(`enableCache` ne regarde plus l'option `mimas_usecache`). Le dynarec lit ses instructions
 par le cache dans son code natif, avec la même règle que l'interpréteur (un accès par mot long
 ou par cible de saut) ; traces dynarec = interpréteur.
 
@@ -306,7 +306,7 @@ Deux jeux ont alors changé de comportement, aucun à cause du cache lui-même :
   d'entrelacement fin après chaque écriture en RAM par la zone sans cache ; détail dans
   `ORDONNANCEUR.md`.
 
-Outil : `JANUS_CACHE_STALE=1` signale aussi les instructions exécutées depuis une voie qui
+Outil : `MIMAS_CACHE_STALE=1` signale aussi les instructions exécutées depuis une voie qui
 ne suit plus la mémoire (aucune sur Mortal Kombat II : le cache n'y était pour rien).
 
 ### Code décodé gardé quand une ligne quitte le cache
@@ -316,7 +316,7 @@ images) passait 21 millions d'instructions par l'interpréteur pour les redécod
 dynarec perdait ses blocs d'autant. Or ce code a été lu dans la ligne, qui vaut la mémoire
 sauf si une écriture a été gardée hors du cache. Chaque voie porte donc un bit `cacheKept`
 (`sh2core.h`) : posé quand une écriture d'un autre processeur, d'un DMA ou du processeur
-lui-même par la zone sans cache touche une ligne présente (`SH2JanusWriteNotify`), ou quand
+lui-même par la zone sans cache touche une ligne présente (`SH2MimasWriteNotify`), ou quand
 le tableau de données est écrit ; posé pour toutes les lignes valides quand le cache est
 rallumé (cache éteint, les écritures ne les mettaient pas à jour). Au remplacement et à la
 purge (totale ou associative), le code décodé n'est oublié que pour une voie notée. Virtua
@@ -326,7 +326,7 @@ Deux artefacts de l'émulateur ont été retirés au passage, vérifiés par l'�
 de l'interpréteur avec et sans ce changement (Virtua Fighter 2, 1500 images) :
 
 - un changement de ligne effaçait aussi les crochets de la table (retour d'interruption,
-  bibliothèque de sauvegarde du BIOS) : ils sont maintenant gardés (`SH2JanusIsHook`) ;
+  bibliothèque de sauvegarde du BIOS) : ils sont maintenant gardés (`SH2MimasIsHook`) ;
 - le décodage d'une instruction (`SH2MappedMemoryFetchWord`) changeait l'état du bus du
   processeur (`isAccessingCPUBUS`), donc le blocage pendant un DMA du SCU, selon qu'une
   adresse était déjà décodée ou non : il n'y touche plus ; la lecture d'instruction est
@@ -349,7 +349,7 @@ Banc `outils/temps-sh7604/scu/lancer_scu.sh` : le SH7604 et le SCU de MiSTer sim
 (Verilator), câblés comme dans `Saturn.sv` (`banc_scu.sv`). Le module sort les bus A, B et C du
 SCU et ses entrées d'interruption : il sert aussi de modèle partagé pour l'étude des DMA et des
 interruptions du SCU. Registres d'attente du bus A posés comme par le BIOS (ASR0 = ASR1 =
-0x1FF01FF0, AREF = 0x1F, relevés dans Janus). Code en cache, RAM haute, seconde passe ; en
+0x1FF01FF0, AREF = 0x1F, relevés dans Mimas). Code en cache, RAM haute, seconde passe ; en
 cycles du SH-2 par accès, une fois retirée la référence (16 NOP) :
 
 | Zone | lecture longue | lecture de mot | écriture enchaînée | écriture isolée |
@@ -370,7 +370,7 @@ A ou B ; une écriture est prise dans un tampon de deux entrées du SCU et le pr
 (« écriture isolée ≈ 0 ») ; seule l'écriture suivante, ou une lecture, attend que le tampon se
 vide (« écriture enchaînée »).
 
-Appliqué dans Janus (`sh2core.c`, genres 4 à 10 de `sh2MemKind`) : lecture = coût du tableau,
+Appliqué dans Mimas (`sh2core.c`, genres 4 à 10 de `sh2MemKind`) : lecture = coût du tableau,
 après la fin des écritures en tampon ; écriture = occupation du tampon (`scuUntil`, par
 processeur), que l'accès suivant à une zone du SCU attend. Les attentes propres au VDP1 déjà
 présentes dans `vdp1.c` (changement de rangée de sa VRAM) restent : elles viennent de la cible.

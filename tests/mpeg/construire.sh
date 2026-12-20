@@ -26,7 +26,7 @@ programme="${PROGRAMME:-mpeg}"
 region="${REGION:-ntsc}"
 source="${SOURCE:-testsrc}"
 nom="$programme"; [ "$region" = pal ] && nom="$programme-pal"
-SH_ELF="${SH_ELF:-$HOME/workspace/janus-deps/sh-elf/install/bin/sh-elf-}"
+SH_ELF="${SH_ELF:-$HOME/workspace/mimas-deps/sh-elf/install/bin/sh-elf-}"
 BLOBS="${BLOBS:-$HOME/workspace/libyaul/libyaul/ip/blobs}"
 [ -x "${SH_ELF}gcc" ] || { echo "compilateur ${SH_ELF}gcc introuvable"; exit 2; }
 [ -f "$BLOBS/sys_sec.bin" ] || { echo "blocs de démarrage introuvables dans $BLOBS"; exit 2; }
@@ -58,8 +58,8 @@ else
   if [ "$region" = pal ]; then ips=25; else ips=29.97; fi
   if [ "$source" = film ]; then
     # FILM : vidéo hors du dépôt (par défaut Big Buck Bunny, Blender Foundation, CC BY 3.0, téléchargée par
-    # effets.sh dans ~/.cache/janus-videos), FILM_DEBUT : début de l'extrait en secondes ; recadrée en 4/3
-    film="${FILM:-$HOME/.cache/janus-videos/bbb/BigBuckBunny_640x360.m4v}"
+    # effets.sh dans ~/.cache/mimas-videos), FILM_DEBUT : début de l'extrait en secondes ; recadrée en 4/3
+    film="${FILM:-$HOME/.cache/mimas-videos/bbb/BigBuckBunny_640x360.m4v}"
     h=${taille#*x}
     entree=(-ss "${FILM_DEBUT:-95}" -t "$duree" -i "$film")
     filtre="scale=-2:$h,crop=352:$h,fps=$cadence"
@@ -117,13 +117,13 @@ CFLAGS="-m2 -mb -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wextra -Wno-mis
 "${SH_ELF}gcc" $CFLAGS -Wl,--gc-sections -T "$banc/rom/lien.ld" -o "$sortie/mpeg.elf" "$sortie/crt0.o" "$sortie/mpeg.o" "$sortie/banc.o" -lgcc
 "${SH_ELF}objcopy" -O binary "$sortie/mpeg.elf" "$sortie/cd/0MPEG.BIN"
 
-sed -e 's/JANUS-BM /JANUS-MP /' -e 's/BANC MATERIEL JANUS            /DEMONSTRATION CARTE MPEG JANUS /' "$banc/ip/ip.s" > "$sortie/ip.s"
+sed -e 's/MIMAS-BM /MIMAS-MP /' -e 's/BANC MATERIEL MIMAS            /DEMONSTRATION CARTE MPEG MIMAS /' "$banc/ip/ip.s" > "$sortie/ip.s"
 # PAL : zone E seule (comme tests/materiel/construire.sh)
 [ "$region" = pal ] && sed -i -e 's/"JTUE      "/"E         "/' -e '/sys_arej.bin\|sys_aret.bin\|sys_areu.bin/d' "$sortie/ip.s"
 "${SH_ELF}as" --big -I "$BLOBS" "$sortie/ip.s" -o "$sortie/ip.o"
 "${SH_ELF}ld" -EB -Ttext 0x06002000 -e 0x06002000 "$sortie/ip.o" -o "$sortie/ip.elf" 2>/dev/null
 "${SH_ELF}objcopy" -O binary -j .text "$sortie/ip.elf" "$sortie/IP.BIN"
-for f in ABS.TXT BIB.TXT CPY.TXT; do printf 'DEMONSTRATION CARTE MPEG JANUS\r\n' > "$sortie/cd/$f"; done
+for f in ABS.TXT BIB.TXT CPY.TXT; do printf 'DEMONSTRATION CARTE MPEG MIMAS\r\n' > "$sortie/cd/$f"; done
 # Video CD : INFO.VCD, ENTRIES.VCD et MPEGAV/AVSEQ01.DAT, comme vcd.py. Le module de la ROM de la
 # carte reconnaît le disque par INFO.VCD (FAD 300) et le lecteur ouvre le film par le système de
 # fichiers ; l'entrée AVSEQ01.DAT est pointée sur la piste 2 après mkisofs.
@@ -136,7 +136,7 @@ fad = 150 + 4096 + 150                           # début des données de la pis
 info = bytearray(2048)
 info[0:8] = b"VIDEO_CD"
 info[8:10] = (0x0200).to_bytes(2, "big")         # version 2.0 en BCD (le lecteur l'exige)
-info[10:26] = b"JANUS".ljust(16)
+info[10:26] = b"MIMAS".ljust(16)
 info[26:28] = (1).to_bytes(2, "big")
 info[28:30] = (1).to_bytes(2, "big")
 info[30:32] = (0x0100 if region == "pal" else 0).to_bytes(2, "big")
@@ -150,7 +150,7 @@ open(sortie + "/cd/VCD/ENTRIES.VCD", "wb").write(ent)
 open(sortie + "/cd/MPEGAV/AVSEQ01.DAT", "wb").write(b"\0" * 2048)
 PY
 xorriso -as mkisofs -quiet -sysid "SEGA SEGASATURN" -volid "MPEG_DEMO" -volset "MPEG_DEMO" \
-  -publisher "JANUS" -preparer "JANUS" -appid "MPEG_DEMO" \
+  -publisher "MIMAS" -preparer "MIMAS" -appid "MPEG_DEMO" \
   -abstract ABS.TXT -biblio BIB.TXT -copyright CPY.TXT \
   -G "$sortie/IP.BIN" -o "$sortie/$nom.iso" "$sortie/cd"
 [ "$(stat -c %s "$sortie/$nom.iso")" -le $((4096 * 2048)) ] || { echo "piste 1 trop grande"; exit 2; }

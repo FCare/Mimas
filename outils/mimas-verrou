@@ -1,45 +1,45 @@
 #!/bin/bash
-# janus-verrou [--tout] <commande...> : lance la commande dans un des N emplacements de campagne.
+# mimas-verrou [--tout] <commande...> : lance la commande dans un des N emplacements de campagne.
 # --tout : prend les N emplacements (mesure de vitesse, machine calme) ; tant qu'il attend,
 # les autres fils lui cèdent les emplacements qui se libèrent.
-# Source : outils/janus-verrou du dépôt ; copie utilisée par les scripts : ~/.local/bin
-# (installer avec « install -m 755 outils/janus-verrou ~/.local/bin/ », qui remplace le
+# Source : outils/mimas-verrou du dépôt ; copie utilisée par les scripts : ~/.local/bin
+# (installer avec « install -m 755 outils/mimas-verrou ~/.local/bin/ », qui remplace le
 # fichier au lieu de le réécrire en place).
-# Un janus prend ~2 cœurs et ~1,2 Go ; Francois a voulu 16 emplacements (6 décembre).
-# L'emplacement 0 est l'ancien ~/.cache/janus-campagne.lock : les scripts qui font encore
-# « flock ~/.cache/janus-campagne.lock » occupent donc l'emplacement 0 et le total reste borné.
+# Un mimas prend ~2 cœurs et ~1,2 Go ; Francois a voulu 16 emplacements (6 décembre).
+# L'emplacement 0 est l'ancien ~/.cache/mimas-campagne.lock : les scripts qui font encore
+# « flock ~/.cache/mimas-campagne.lock » occupent donc l'emplacement 0 et le total reste borné.
 #
 # Quota par projet (consigne de Francois, 8 décembre 2026) : un projet ne tient jamais plus de Q
-# emplacements à la fois, même s'il en reste de libres. Projet = JANUS_PROJET, sinon le dépôt git
+# emplacements à la fois, même s'il en reste de libres. Projet = MIMAS_PROJET, sinon le dépôt git
 # (nom du dossier qui contient le .git commun : tous les worktrees d'un dépôt sont le même projet)
 # du dossier courant, sinon du script appelant, sinon d'un fichier de la commande, sinon le nom du
-# dossier courant. Un fil qui lance janus depuis un dossier hors git exporte JANUS_PROJET. Quotas dans QUOTAS ci-dessous (versionnés),
-# JANUS_QUOTA pour essayer une autre valeur. Le total reste borné par N.
+# dossier courant. Un fil qui lance mimas depuis un dossier hors git exporte MIMAS_PROJET. Quotas dans QUOTAS ci-dessous (versionnés),
+# MIMAS_QUOTA pour essayer une autre valeur. Le total reste borné par N.
 #
 # Partage (règle de Francois) : quand plusieurs demandes attendent, chaque emplacement libéré va
 # au projet qui en tient le moins, puis, dans ce projet, au fil qui en tient le moins (à égalité,
 # à celui qui attend depuis le plus longtemps) : tourniquet. Un projet à son quota (ou un fil à son
-# plafond JANUS_MAX_FIL, facultatif) ne bloque pas les autres.
-# Un fil = JANUS_FIL, sinon le worktree git du dossier courant, sinon le dossier courant.
-# Rien n'est préempté : un janus en cours garde son emplacement jusqu'à la fin.
+# plafond MIMAS_MAX_FIL, facultatif) ne bloque pas les autres.
+# Un fil = MIMAS_FIL, sinon le worktree git du dossier courant, sinon le dossier courant.
+# Rien n'est préempté : un mimas en cours garde son emplacement jusqu'à la fin.
 # --tout ignore quotas et plafonds (mesure machine calme : il attend que tout soit libre).
 #
-# Chaque commande tourne dans un scope systemd plafonné en mémoire (un janus emballé a déjà
-# pris 58 Go et fait planter la machine) : au-delà de JANUS_MEM, seul ce janus est tué.
-# Réglages : JANUS_EMPLACEMENTS (défaut 16), JANUS_MEM (défaut 6G), JANUS_FIL, JANUS_PROJET,
-# JANUS_QUOTA, JANUS_MAX_FIL.
+# Chaque commande tourne dans un scope systemd plafonné en mémoire (un mimas emballé a déjà
+# pris 58 Go et fait planter la machine) : au-delà de MIMAS_MEM, seul ce mimas est tué.
+# Réglages : MIMAS_EMPLACEMENTS (défaut 16), MIMAS_MEM (défaut 6G), MIMAS_FIL, MIMAS_PROJET,
+# MIMAS_QUOTA, MIMAS_MAX_FIL.
 #
 # Ne pas réécrire ce fichier en place pendant qu'une instance attend (bash relit le script) :
 # écrire un fichier neuf puis mv.
 set -u
 TOUT=0; [ "${1:-}" = "--tout" ] && { TOUT=1; shift; }
-[ $# -ge 1 ] || { echo "usage : janus-verrou [--tout] <commande...>" >&2; exit 2; }
-N=${JANUS_EMPLACEMENTS:-16}
-MEM=${JANUS_MEM:-6G}
+[ $# -ge 1 ] || { echo "usage : mimas-verrou [--tout] <commande...>" >&2; exit 2; }
+N=${MIMAS_EMPLACEMENTS:-16}
+MEM=${MIMAS_MEM:-6G}
 D="$HOME/.cache"
-A="$D/janus-campagne.attente"
+A="$D/mimas-campagne.attente"
 mkdir -p "$A"
-FIL=${JANUS_FIL:-$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)}
+FIL=${MIMAS_FIL:-$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)}
 # Quotas par projet : « <projet> <emplacements> », le premier qui correspond (motif du shell).
 QUOTAS="
 kronos-claude 4
@@ -51,13 +51,13 @@ depot_de() {  # <dossier> -> nom du dépôt git (dossier qui contient le .git co
 projet() {
   local a
   # 1. dossier courant ; 2. script appelant (un script du dépôt lancé depuis un dossier hors git) ;
-  # 3. fichiers de la commande (janus-run d'un worktree) ; 4. nom du dossier courant.
+  # 3. fichiers de la commande (mimas-run d'un worktree) ; 4. nom du dossier courant.
   depot_de . && return
   while IFS= read -r -d '' a; do [ -f "$a" ] && depot_de "$(dirname "$a")" && return; done < /proc/$PPID/cmdline 2>/dev/null
   for a in "$@"; do [ -f "$a" ] && depot_de "$(dirname "$a")" && return; done
   basename "$(pwd -P)"
 }
-PROJET=${JANUS_PROJET:-$(projet "$@")}
+PROJET=${MIMAS_PROJET:-$(projet "$@")}
 quota() {  # <projet> -> quota
   local motif q
   while read -r motif q; do
@@ -67,9 +67,9 @@ quota() {  # <projet> -> quota
   done <<< "$QUOTAS"
   echo "$N"
 }
-QP=${JANUS_QUOTA:-$(quota "$PROJET")}
-MAXF=${JANUS_MAX_FIL:-}
-fichier() { [ "$1" -eq 0 ] && echo "$D/janus-campagne.lock" || echo "$D/janus-campagne.$1.lock"; }
+QP=${MIMAS_QUOTA:-$(quota "$PROJET")}
+MAXF=${MIMAS_MAX_FIL:-}
+fichier() { [ "$1" -eq 0 ] && echo "$D/mimas-campagne.lock" || echo "$D/mimas-campagne.$1.lock"; }
 
 # Compte des emplacements occupés par fil et par projet (d'après <lock>.qui : fil, puis projet).
 declare -A TENUS PTENUS
@@ -132,7 +132,7 @@ if [ $TOUT -eq 1 ]; then
   # (leurs descripteurs restent ouverts dans la commande).
   declare -A FD=(); PRIS=0
   while [ $PRIS -lt $N ]; do
-    exec 8>>"$D/janus-campagne.choix.lock"
+    exec 8>>"$D/mimas-campagne.choix.lock"
     flock 8
     if ! cede; then
       for i in $(seq 0 $((N-1))); do
@@ -143,14 +143,14 @@ if [ $TOUT -eq 1 ]; then
       done
     fi
     exec 8>&-
-    [ $PRIS -lt $N ] && { [ $attente -eq 0 ] && { echo "janus-verrou : j'attends que les $N emplacements se libèrent" >&2; attente=1; }; sleep 1; }
+    [ $PRIS -lt $N ] && { [ $attente -eq 0 ] && { echo "mimas-verrou : j'attends que les $N emplacements se libèrent" >&2; attente=1; }; sleep 1; }
   done
   rm -f "$A/$$"; trap - EXIT
   exec systemd-run --user --scope -q -p MemoryMax="$MEM" -p MemorySwapMax=0 -- "$@"
 fi
 
 while :; do
-  exec 8>>"$D/janus-campagne.choix.lock"
+  exec 8>>"$D/mimas-campagne.choix.lock"
   flock 8     # choix sérialisé, pour que les comptes restent justes
   if ! cede && admis "$FIL" "$PROJET" "$QP" "$MAXF"; then
     for i in $(seq 0 $((N-1))); do
@@ -160,7 +160,7 @@ while :; do
         printf '%s\n%s\n' "$FIL" "$PROJET" > "$f.qui"
         rm -f "$A/$$"; trap - EXIT
         exec 8>&-
-        [ $attente -eq 1 ] && echo "janus-verrou : emplacement $i obtenu" >&2
+        [ $attente -eq 1 ] && echo "mimas-verrou : emplacement $i obtenu" >&2
         # fd 9 reste ouvert dans la commande : l'emplacement est rendu quand elle se termine.
         exec systemd-run --user --scope -q -p MemoryMax="$MEM" -p MemorySwapMax=0 -- "$@"
       fi
@@ -168,6 +168,6 @@ while :; do
     done
   fi
   exec 8>&-
-  [ $attente -eq 0 ] && { echo "janus-verrou : pas d'emplacement pour l'instant (projet $PROJET : ${PTENUS[$PROJET]:-0} sur $QP), j'attends" >&2; attente=1; }
+  [ $attente -eq 0 ] && { echo "mimas-verrou : pas d'emplacement pour l'instant (projet $PROJET : ${PTENUS[$PROJET]:-0} sur $QP), j'attends" >&2; attente=1; }
   sleep 1
 done

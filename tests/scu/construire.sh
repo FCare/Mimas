@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construit le joueur de scripts de la SCU de Janus et le générateur de scripts.
+# Construit le joueur de scripts de la SCU de Mimas et le générateur de scripts.
 #   tests/scu/construire.sh [racine des sources] [dossier de sortie]
 set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
@@ -20,8 +20,8 @@ for f in "$src/sys/scu/src/scu.c" "$src/sys/scu/src/scudsp.c" "$src/sys/state/sr
   [ -f "$f" ] || continue
   o="$sortie/$(basename "$f" .c).o"; gcc -O2 -w "${defs[@]}" "${incs[@]}" -c "$f" -o "$o"; objs+=("$o")
 done
-gcc -O2 -w "${defs[@]}" "${incs[@]}" -I"$ici" -c "$ici/janus.c" -o "$sortie/janus.o"
-gcc -o "$sortie/janus" "$sortie/janus.o" "${objs[@]}"
+gcc -O2 -w "${defs[@]}" "${incs[@]}" -I"$ici" -c "$ici/mimas.c" -o "$sortie/mimas.o"
+gcc -o "$sortie/mimas" "$sortie/mimas.o" "${objs[@]}"
 echo "construit dans $sortie"
 
 # Second avis : le moteur de DMA de Mednafen (facultatif, si ses sources sont là).

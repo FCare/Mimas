@@ -1,4 +1,4 @@
-# partie Janus 1 (format : frontend/host/partie.h)
+# partie Mimas 1 (format : frontend/host/partie.h)
 # partie de départ par appuis programmés : tests/parties/programmer.py
 disque Daytona USA (USA)
 depart allumage

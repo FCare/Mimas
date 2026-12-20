@@ -1,4 +1,4 @@
-! Entrée du lecteur Video CD de Janus (chargé en 0x06040000 par le module, interruptions masquées).
+! Entrée du lecteur Video CD de Mimas (chargé en 0x06040000 par le module, interruptions masquées).
         .section .entree, "ax"
         .global _start
 _start:

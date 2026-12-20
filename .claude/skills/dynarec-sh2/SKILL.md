@@ -1,6 +1,6 @@
 ---
 name: dynarec-sh2
-description: Reprendre ou modifier le recompilateur dynamique SH-2 de Janus (x86-64 et ARM64) : où lire, comment il reste exact par rapport à l'interpréteur, comment le vérifier (banc, traces de jeux, ARM64 sous qemu) et le mesurer.
+description: Reprendre ou modifier le recompilateur dynamique SH-2 de Mimas (x86-64 et ARM64) : où lire, comment il reste exact par rapport à l'interpréteur, comment le vérifier (banc, traces de jeux, ARM64 sous qemu) et le mesurer.
 ---
 
 # Lire d'abord
@@ -9,12 +9,12 @@ description: Reprendre ou modifier le recompilateur dynamique SH-2 de Janus (x86
    règles d'exactitude, organisation du code, résultats, limites et suite.
    `docs/modernisation/ORDONNANCEUR.md` : quantum d'entrelacement (jusqu'au prochain
    événement, 128 cycles au plus), boucles d'attente, analyses d'Astal et de Mass
-   Destruction, outils de trace (`JANUS_WATCH`, `JANUS_DUMP_HWRAM`, `JANUS_STEP`).
+   Destruction, outils de trace (`MIMAS_WATCH`, `MIMAS_DUMP_HWRAM`, `MIMAS_STEP`).
 2. `docs/modernisation/SH2_INTERPRETEUR.md` : table du code décodé, crochets, tranches.
 3. `tests/sh2/LISEZMOI.md` : le banc (la référence est le manuel Hitachi SH7604, lui seul).
 
 Le dynarec est le cœur SH-2 par défaut depuis le 4 décembre 2026 (décision de Francois) ;
-`JANUS_SH2=interp` choisit l'interpréteur, qui reste la référence de comparaison.
+`MIMAS_SH2=interp` choisit l'interpréteur, qui reste la référence de comparaison.
 
 # Règle
 
@@ -41,19 +41,19 @@ tests/sh2/arm64.sh                                      # banc sur ARM64 sous qe
 - Jeux à passer : Virtua Fighter 2, Sega Rally Championship, Burning Rangers (les deux
   derniers chargent l'esclave), puis les huit jeux de `frontend/test/reference.sh` sur
   6000 images (boucle sur `sh2-dynarec.sh`).
-- Les scripts de jeux prennent un emplacement de campagne par janus-run (`janus-verrou`,
-  source `outils/janus-verrou`, 16 emplacements partagés entre les fils) ; tout lancement à
-  la main de `janus-run` doit en prendre un aussi (`janus-verrou janus-run ...`).
+- Les scripts de jeux prennent un emplacement de campagne par mimas-run (`mimas-verrou`,
+  source `outils/mimas-verrou`, 16 emplacements partagés entre les fils) ; tout lancement à
+  la main de `mimas-run` doit en prendre un aussi (`mimas-verrou mimas-run ...`).
 - Après un changement du traducteur, glisser exprès une erreur (un cycle, un opérande) et
   vérifier que le banc ou les traces la voient, puis la retirer.
-- `JANUS_SH2DYN_STATS=1` : compteurs à l'arrêt. Beaucoup de blocs « tués » ou de purges =
+- `MIMAS_SH2DYN_STATS=1` : compteurs à l'arrêt. Beaucoup de blocs « tués » ou de purges =
   code auto-modifié ou zone de code pleine, à regarder.
 - Compilation avec `-DSH2DYN_PROFILE` (x86-64) : temps passé en code natif et dans les
-  accès mémoire, `JANUS_SH2DYN_NUL=1` pour le coût de la boucle hors SH-2. L'instrument
+  accès mémoire, `MIMAS_SH2DYN_NUL=1` pour le coût de la boucle hors SH-2. L'instrument
   coûte plus cher que ce qu'il mesure : ne lire que les ordres de grandeur.
 
 - Beaucoup d'« instructions interprétées » avec le cache émulé : regarder si le code décodé
-  est oublié trop souvent (`SH2JanusCodeLineChanged`). Il ne doit l'être que pour une voie
+  est oublié trop souvent (`SH2MimasCodeLineChanged`). Il ne doit l'être que pour une voie
   qui peut différer de la mémoire (`cacheKept`, `CACHE_SH2.md`) ; vérifier toute
   optimisation de ce côté par l'égalité des traces de l'interpréteur avant et après.
 - Le raccourci des boucles d'attente (`SH2DynWait`) compare tout l'état qui change le temps
@@ -62,7 +62,7 @@ tests/sh2/arm64.sh                                      # banc sur ARM64 sous qe
 
 # Mesurer
 
-Temps « SH-2+SCU » de `JANUS_TIMING=1` (donné par `sh2-dynarec.sh`), machine calme
+Temps « SH-2+SCU » de `MIMAS_TIMING=1` (donné par `sh2-dynarec.sh`), machine calme
 (`uptime`), minimum de trois passes. `perf` est interdit sur cette machine et
 l'échantillonneur `frontend/test/profil` ne voit pas le code produit.
 

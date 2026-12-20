@@ -1,7 +1,7 @@
 /* Produit par tests/scsp-bus/debit.py : programmes du 68000 (chargés en 400H, compteur de tours
    en 1000H) et nombre moyen de cycles du 68000 par tour (x 1000) : SCSP.sv et FX68K du cœur MiSTer
    simulés (tests/scsp-bus/mister/bussim), plus les deux cycles de rafraîchissement par échantillon du
-   manuel (68000 et arbitre de Janus seuls, égaux à MiSTer sans eux). Ne pas modifier à la main. */
+   manuel (68000 et arbitre de Mimas seuls, égaux à MiSTer sans eux). Ne pas modifier à la main. */
 typedef struct { const char *nom; const unsigned short *prog; unsigned mots; unsigned cycles_x1000; } DebitSon;
 static const unsigned short debit_prog_0[] = {0x3E3C, 0x012C, 0x51CF, 0xFFFE, 0x207C, 0x0001, 0x0000, 0x227C, 0x0001, 0x0100, 0x247C, 0x0010, 0x0408, 0x287C, 0x0000, 0x1000, 0x4294, 0x3010, 0x3010, 0x3010, 0x3010, 0x3010, 0x3010, 0x3010, 0x3010, 0x5294, 0x60EC};
 static const unsigned short debit_prog_1[] = {0x3E3C, 0x012C, 0x51CF, 0xFFFE, 0x207C, 0x0001, 0x0000, 0x227C, 0x0001, 0x0100, 0x247C, 0x0010, 0x0408, 0x287C, 0x0000, 0x1000, 0x4294, 0x3280, 0x3280, 0x3280, 0x3280, 0x3280, 0x3280, 0x3280, 0x3280, 0x5294, 0x60EC};

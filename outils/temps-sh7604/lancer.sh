@@ -15,7 +15,7 @@
 set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 MISTER="${MISTER:-$HOME/workspace/saturnVulkan-refs/Saturn_MiSTer}"
-SH_ELF="${SH_ELF:-$HOME/workspace/janus-deps/sh-elf/install/bin/sh-elf-}"
+SH_ELF="${SH_ELF:-$HOME/workspace/mimas-deps/sh-elf/install/bin/sh-elf-}"
 M="$MISTER/rtl/SH"
 cd "$ici"
 rm -rf src obj && mkdir -p src obj
@@ -40,8 +40,8 @@ for r in 0 1; do
   "${SH_ELF}ld" -T lien.ld obj/prog$r.o -o obj/prog$r.elf
   "${SH_ELF}objcopy" -O binary obj/prog$r.elf obj/prog$r.bin
 done
-docker image inspect janus-verilator >/dev/null 2>&1 || printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends verilator g++ make && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t janus-verilator - >/dev/null
-docker run --rm -u "$(id -u):$(id -g)" -v "$ici:/w" -w /w janus-verilator bash -c '
+docker image inspect mimas-verilator >/dev/null 2>&1 || printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends verilator g++ make && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t mimas-verilator - >/dev/null
+docker run --rm -u "$(id -u):$(id -g)" -v "$ici:/w" -w /w mimas-verilator bash -c '
   verilator --cc --exe --build -j 8 -O2 --top-module banc -Wno-fatal -Wno-WIDTH -Wno-CASEINCOMPLETE -Wno-UNOPTFLAT -Wno-MULTIDRIVEN \
     -Wno-TIMESCALEMOD -Wno-PINMISSING -Wno-IMPLICIT -Wno-LATCH -Wno-COMBDLY -Wno-BLKANDNBLK -Wno-ALWCOMBORDER -Wno-SELRANGE \
     -Wno-ENUMVALUE -Wno-CASEX -Wno-INITIALDLY --Mdir obj -o banc \

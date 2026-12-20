@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Résume une trace JANUS_CD_LOG=1 (commandes du bloc CD avec PC/PR) pour l'étude de la carte MPEG.
+"""Résume une trace MIMAS_CD_LOG=1 (commandes du bloc CD avec PC/PR) pour l'étude de la carte MPEG.
 
 Usage : resume.py <trace.log> [--tout] [--sequence N] [--depuis <cmd>]
 

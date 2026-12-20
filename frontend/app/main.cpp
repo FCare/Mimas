@@ -1,7 +1,7 @@
-// Janus : interface autonome.
+// Mimas : interface autonome.
 //
 // Petit frontal libretro : une fenêtre SDL3 en Vulkan, Dear ImGui
-// pour les menus, le cœur janus_libretro.so pour l'émulation. Le son passe par un
+// pour les menus, le cœur mimas_libretro.so pour l'émulation. Le son passe par un
 // flux audio SDL, les manettes par l'API gamepad de SDL et le clavier.
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -28,23 +28,23 @@ namespace fs = std::filesystem;
 namespace {
 
 void trace(const char* what) {
-  if (std::getenv("JANUS_TRACE")) std::fprintf(stderr, "[interface] %s\n", what);
+  if (std::getenv("MIMAS_TRACE")) std::fprintf(stderr, "[interface] %s\n", what);
 }
 
 // Cherche le cœur : réglage, puis à côté de l'exécutable, puis dans l'arbre des sources.
-std::string find_core(const janus::Settings& s) {
+std::string find_core(const mimas::Settings& s) {
   if (!s.core_path.empty() && fs::exists(s.core_path)) return s.core_path;
   const fs::path exe_dir = SDL_GetBasePath() ? fs::path(SDL_GetBasePath()) : fs::current_path();
-  for (const fs::path& p : {exe_dir / "janus_libretro.so", exe_dir / "../yabause/src/libretro/janus_libretro.so"})
+  for (const fs::path& p : {exe_dir / "mimas_libretro.so", exe_dir / "../yabause/src/libretro/mimas_libretro.so"})
     if (fs::exists(p)) return fs::canonical(p).string();
   return {};
 }
 
 struct App {
-  janus::Settings settings;
-  janus::InputManager input{settings.input};
-  janus::VkDisplay* vk = nullptr;  // affichage Vulkan
-  janus::LibretroHost* host = nullptr;
+  mimas::Settings settings;
+  mimas::InputManager input{settings.input};
+  mimas::VkDisplay* vk = nullptr;  // affichage Vulkan
+  mimas::LibretroHost* host = nullptr;
   SDL_Window* window = nullptr;
   SDL_AudioStream* audio = nullptr;
   std::string game_path, status, system_dir;
@@ -58,7 +58,7 @@ struct App {
   unsigned frames_counted = 0, total_frames = 0;
   uint64_t fps_ticks = 0;
   double fps = 0.0;
-  // Sans synchro : réglage (janus.ini, menu Affichage) ou --no-vsync pour cette session.
+  // Sans synchro : réglage (mimas.ini, menu Affichage) ou --no-vsync pour cette session.
   bool no_vsync_cli = false;
   bool no_vsync() const { return settings.no_vsync || no_vsync_cli; }
   // Mesure : --fps-log (une ligne par seconde), --quit-after N (sortie après N images,
@@ -73,38 +73,38 @@ struct App {
   int dialog_kind = 0;  // 1 disque, 2 BIOS, 3 cœur, 4 ROM MPEG, 5 disque suivant (changement)
 
   // Enregistrement d'une partie (F9) pour la campagne de non-régression (tests/parties/LISEZMOI.md) :
-  // état de départ (JSS) au début, puis appuis des deux ports image par image.
+  // état de départ (MSS) au début, puis appuis des deux ports image par image.
   bool enregistre = false;
-  janus::Partie partie;
+  mimas::Partie partie;
   std::string partie_dossier;
   unsigned partie_image = 0;
-  janus::PortState dernier_etat[2];   // état des ports donné au cœur pour l'image en cours
-  janus::Partie::Appui partie_dernier[2];
+  mimas::PortState dernier_etat[2];   // état des ports donné au cœur pour l'image en cours
+  mimas::Partie::Appui partie_dernier[2];
 
   void debut_enregistrement() {
     if (!host || !host->game_loaded() || enregistre) return;
     char date[32];
     const std::time_t t = std::time(nullptr);
     std::strftime(date, sizeof date, "%Y%m%d-%H%M%S", std::localtime(&t));
-    partie_dossier = (fs::path(janus::Settings::config_dir()) / "parties" / (fs::path(game_path).stem().string() + "-" + date)).string();
+    partie_dossier = (fs::path(mimas::Settings::config_dir()) / "parties" / (fs::path(game_path).stem().string() + "-" + date)).string();
     std::error_code ec;
     fs::create_directories(partie_dossier, ec);
     const std::vector<uint8_t> data = host->save_state();
-    std::FILE* f = data.empty() ? nullptr : std::fopen((fs::path(partie_dossier) / "depart.jss").string().c_str(), "wb");
+    std::FILE* f = data.empty() ? nullptr : std::fopen((fs::path(partie_dossier) / "depart.mss").string().c_str(), "wb");
     const bool ok = f && std::fwrite(data.data(), 1, data.size(), f) == data.size();
     if (f) std::fclose(f);
     if (!ok) {
       show_notice("Enregistrement impossible : état de départ refusé ou non écrit (" + partie_dossier + ")");
       return;
     }
-    partie = janus::Partie();
+    partie = mimas::Partie();
     partie.disque = fs::absolute(game_path).string();   // un disque de test peut être n'importe où
-    partie.depart = "depart.jss";
+    partie.depart = "depart.mss";
     for (const auto& [k, v] : host->options()) partie.options.emplace_back(k, v);
     for (unsigned p = 0; p < 2; ++p) {
       const unsigned d = host->port_device(p);
       partie.port[p] = d == RETRO_DEVICE_ANALOG ? "3d" : d == RETRO_DEVICE_NONE ? "aucun" : "pad";
-      partie_dernier[p] = janus::Partie::Appui();
+      partie_dernier[p] = mimas::Partie::Appui();
       partie_dernier[p].boutons = 0xFFFF;   // force la première ligne
     }
     partie_image = 0;
@@ -127,11 +127,11 @@ struct App {
     if (!enregistre) return;
     ++partie_image;
     for (unsigned p = 0; p < 2; ++p) {
-      const janus::PortState& st = dernier_etat[p];
-      janus::Partie::Appui a;
+      const mimas::PortState& st = dernier_etat[p];
+      mimas::Partie::Appui a;
       a.image = partie_image, a.port = p, a.boutons = st.buttons;
       if (partie.port[p] == "3d") a.x = st.x, a.y = st.y, a.l = st.l, a.r = st.r;
-      const janus::Partie::Appui& d = partie_dernier[p];
+      const mimas::Partie::Appui& d = partie_dernier[p];
       if (a.boutons != d.boutons || a.x != d.x || a.y != d.y || a.l != d.l || a.r != d.r) {
         partie.appuis.push_back(a);
         partie_dernier[p] = a;
@@ -141,8 +141,8 @@ struct App {
 
   // Cartouche du port d'extension : options lues par le cœur au lancement d'un disque.
   std::vector<std::pair<std::string, std::string>> cartridge_options() const {
-    return {{"janus_addon_cartridge", settings.cartridge},
-            {"janus_addon_cartridge_shared", settings.shared_cartridge ? "enabled" : "disabled"}};
+    return {{"mimas_addon_cartridge", settings.cartridge},
+            {"mimas_addon_cartridge_shared", settings.shared_cartridge ? "enabled" : "disabled"}};
   }
 
   // Vrai quand le jeu en cours a été lancé avec une autre cartouche que celle des réglages.
@@ -172,13 +172,13 @@ struct App {
     if (audio) SDL_ClearAudioStream(audio);
   }
 
-  // Le cœur cherche son BIOS dans <système>/janus/saturn_bios.bin : on y place un
+  // Le cœur cherche son BIOS dans <système>/mimas/saturn_bios.bin : on y place un
   // lien vers le fichier choisi (rien n'est copié).
   bool prepare_system_dir() {
-    system_dir = janus::Settings::config_dir() + "/system";
+    system_dir = mimas::Settings::config_dir() + "/system";
     std::error_code ec;
-    fs::create_directories(fs::path(system_dir) / "janus", ec);
-    const fs::path link = fs::path(system_dir) / "janus" / "saturn_bios.bin";
+    fs::create_directories(fs::path(system_dir) / "mimas", ec);
+    const fs::path link = fs::path(system_dir) / "mimas" / "saturn_bios.bin";
     fs::remove(link, ec);
     // ROM de la carte MPEG : le cœur la cherche dans <système>/mpeg_card.bin (lien aussi)
     const fs::path rom = fs::path(system_dir) / "mpeg_card.bin";
@@ -199,15 +199,15 @@ struct App {
     }
     const std::string core = find_core(settings);
     if (core.empty()) {
-      status = "Cœur janus_libretro.so introuvable (Réglages).";
+      status = "Cœur mimas_libretro.so introuvable (Réglages).";
       show_settings = true;
       return;
     }
-    host = new janus::LibretroHost();
+    host = new mimas::LibretroHost();
     host->set_vulkan(vk->setup());
-    host->set_directories(system_dir, janus::Settings::config_dir());
+    host->set_directories(system_dir, mimas::Settings::config_dir());
     apply_video_options();
-    host->set_option("janus_mpeg_card", settings.mpeg_card == 2 ? "mk80310" : settings.mpeg_card == 1 ? "enabled" : "disabled");
+    host->set_option("mimas_mpeg_card", settings.mpeg_card == 2 ? "mk80310" : settings.mpeg_card == 1 ? "enabled" : "disabled");
     for (const auto& [k, v] : cartridge_options()) host->set_option(k, v);
     apply_peripherals();
     host->set_input_poll([this] { late_poll(); });
@@ -252,7 +252,7 @@ struct App {
     if (!fullscreen && (w > max_w || h > max_h)) SDL_SetWindowSize(window, std::min(w, max_w), std::min(h, max_h));
   }
 
-  // Volume de sortie : gain du flux SDL (après la copie JANUS_WAV, le son émulé n'est pas touché).
+  // Volume de sortie : gain du flux SDL (après la copie MIMAS_WAV, le son émulé n'est pas touché).
   void apply_volume() {
     if (audio) SDL_SetAudioStreamGain(audio, settings.mute ? 0.0f : settings.volume / 100.0f);
   }
@@ -269,12 +269,12 @@ struct App {
     notice_until = SDL_GetTicksNS() + 4000000000ull;
   }
 
-  // Sauvegardes d'état (format JSS, docs/SAVESTATE.md) : <dossier de config>/etats/<jeu>.<n>.jss,
-  // un fichier par emplacement (1 à 9). Le fichier se lit aussi avec janus-run --state-load et
-  // outils/jss.py.
+  // Sauvegardes d'état (format MSS, docs/SAVESTATE.md) : <dossier de config>/etats/<jeu>.<n>.mss,
+  // un fichier par emplacement (1 à 9). Le fichier se lit aussi avec mimas-run --state-load et
+  // outils/mss.py.
   std::string state_path(int slot) const {
-    return (fs::path(janus::Settings::config_dir()) / "etats" /
-            (fs::path(game_path).stem().string() + "." + std::to_string(slot) + ".jss")).string();
+    return (fs::path(mimas::Settings::config_dir()) / "etats" /
+            (fs::path(game_path).stem().string() + "." + std::to_string(slot) + ".mss")).string();
   }
 
   void save_state(int slot) {
@@ -316,7 +316,7 @@ struct App {
 
   // Titre de la fenêtre ; sans synchro, il porte les images par seconde réelles.
   void update_title() {
-    std::string t = "Janus";
+    std::string t = "Mimas";
     if (!game_path.empty()) t += " – " + fs::path(game_path).stem().string();
     if (no_vsync() && host && host->game_loaded()) {
       char buf[96];
@@ -386,9 +386,9 @@ struct App {
   void apply_peripherals() {
     if (!host) return;
     for (unsigned p = 0; p < 2; ++p) {
-      const janus::Peripheral k = settings.input.player[p].peripheral;
-      host->set_port_device(p, k == janus::Peripheral::None ? RETRO_DEVICE_NONE
-                               : k == janus::Peripheral::Pad3D ? RETRO_DEVICE_ANALOG : RETRO_DEVICE_JOYPAD);
+      const mimas::Peripheral k = settings.input.player[p].peripheral;
+      host->set_port_device(p, k == mimas::Peripheral::None ? RETRO_DEVICE_NONE
+                               : k == mimas::Peripheral::Pad3D ? RETRO_DEVICE_ANALOG : RETRO_DEVICE_JOYPAD);
     }
   }
 
@@ -398,7 +398,7 @@ struct App {
     const bool keyboard = !ImGui::GetIO().WantCaptureKeyboard;
     uint16_t any = 0;  // boutons des deux ports (mesure de latence)
     for (unsigned p = 0; p < 2; ++p) {
-      const janus::PortState st = input.state(p, keyboard);
+      const mimas::PortState st = input.state(p, keyboard);
       host->set_buttons(p, st.buttons);
       host->set_analog(p, st.x, st.y, st.l, st.r);
       dernier_etat[p] = st;
@@ -415,7 +415,7 @@ struct App {
   uint64_t last_poll_ns = 0;
   void late_poll() {
     // Pendant l'enregistrement d'une partie, l'état reste celui du début de l'image : le rejeu
-    // (janus-run --partie) le donne une fois par image, il faut donc que le jeu ait vu la même chose.
+    // (mimas-run --partie) le donne une fois par image, il faut donc que le jeu ait vu la même chose.
     if (!host || !SDL_IsMainThread() || enregistre) return;
     const uint64_t now = SDL_GetTicksNS();
     if (now - last_poll_ns < 500000) return;
@@ -438,14 +438,14 @@ struct App {
     while (accumulator >= frame && run < 3) {
       const uint16_t buttons = feed_input();
       noter_appuis();
-      if (janus::latence::actif()) janus::latence::debut_image(buttons);
+      if (mimas::latence::actif()) mimas::latence::debut_image(buttons);
       host->run_frame();
-      if (janus::latence::actif()) janus::latence::fin_image();
+      if (mimas::latence::actif()) mimas::latence::fin_image();
       accumulator -= frame;
       ++run;
       ++frames_counted;
       ++total_frames;
-      if (std::getenv("JANUS_TRACE") && total_frames % 300 == 0) std::fprintf(stderr, "[interface] %u images\n", total_frames);
+      if (std::getenv("MIMAS_TRACE") && total_frames % 300 == 0) std::fprintf(stderr, "[interface] %u images\n", total_frames);
       if (fps_from && total_frames == fps_from) fps_from_ticks = SDL_GetTicksNS();
       if (quit_after && total_frames >= quit_after) {
         const uint64_t t1 = SDL_GetTicksNS();
@@ -496,8 +496,8 @@ struct App {
   // Filtres d'image : options du cœur, appliquées au chargement et à chaque changement.
   void apply_video_options() {
     if (!host) return;
-    host->set_option("janus_upscale_filter", settings.upscale_filter);
-    host->set_option("janus_video_filter_type", settings.output_filter);
+    host->set_option("mimas_upscale_filter", settings.upscale_filter);
+    host->set_option("mimas_video_filter_type", settings.output_filter);
   }
 
   void filter_menu() {
@@ -655,7 +655,7 @@ struct App {
     ImGui::TextDisabled("Prise en compte à la prochaine réinitialisation (Ctrl+R) ou au prochain lancement.\n"
                         "Les jeux qui exigent une extension RAM ou une cartouche ROM la reçoivent d'office.");
     if (cartridge_changed() && ImGui::Button("Réinitialiser avec cette cartouche")) reset_game();
-    const std::string saves = (fs::path(janus::Settings::config_dir()) / "janus" / "saturn").string();
+    const std::string saves = (fs::path(mimas::Settings::config_dir()) / "mimas" / "saturn").string();
     ImGui::TextWrapped("Sauvegardes (mémoire interne et cartouches, écrites dès que le jeu sauvegarde) : %s", saves.c_str());
     if (ImGui::Button("Ouvrir le dossier des sauvegardes")) {
       std::error_code ec;
@@ -694,11 +694,11 @@ struct App {
         bool mute = settings.mute;
         if (ImGui::Checkbox("Couper le son (Ctrl+M)", &mute)) toggle_mute();
         ImGui::Separator();
-        ImGui::TextDisabled("Fichier de réglages : %s/janus.ini", janus::Settings::config_dir().c_str());
+        ImGui::TextDisabled("Fichier de réglages : %s/mimas.ini", mimas::Settings::config_dir().c_str());
       }
       ImGui::End();
     }
-    if (show_input) janus::draw_input_window(input, &show_input);
+    if (show_input) mimas::draw_input_window(input, &show_input);
     else if (input.capturing()) input.cancel_capture();
     if (input.take_dirty()) {
       settings.save();
@@ -706,7 +706,7 @@ struct App {
     }
     if (show_about) {
       ImGui::SetNextWindowSize(ImVec2(520, 0), ImGuiCond_Appearing);
-      if (ImGui::Begin("Janus", &show_about)) {
+      if (ImGui::Begin("Mimas", &show_about)) {
         if (host) ImGui::Text("Cœur : %s", host->core_name().c_str());
         ImGui::Separator();
         ImGui::TextUnformatted("Espace = pause ; F11 = plein écran ; Ctrl+O = ouvrir ; Ctrl+R = réinitialiser\n"
@@ -723,7 +723,7 @@ struct App {
       ImGui::SetNextWindowPos(ImVec2(vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f),
                               ImGuiCond_Always, ImVec2(0.5f, 0.5f));
       ImGui::Begin("##accueil", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove);
-      ImGui::TextUnformatted("Janus - émulateur Sega Saturn");
+      ImGui::TextUnformatted("Mimas - émulateur Sega Saturn");
       ImGui::Spacing();
       if (ImGui::Button("Ouvrir un disque...", ImVec2(260, 0))) open_dialog(1);
       const auto labels = settings.recent_labels(5);
@@ -827,12 +827,12 @@ int main(int argc, char** argv) {
     return 1;
   }
   trace("SDL initialisée");
-  janus::latence::demarrer();
-  if (janus::latence::actif()) {
-    janus::LibretroHost::hook_input_read = janus::latence::lecture_entree;
-    janus::LibretroHost::hook_video = janus::latence::image_rendue;
+  mimas::latence::demarrer();
+  if (mimas::latence::actif()) {
+    mimas::LibretroHost::hook_input_read = mimas::latence::lecture_entree;
+    mimas::LibretroHost::hook_video = mimas::latence::image_rendue;
   }
-  app.window = SDL_CreateWindow("Janus", app.settings.window_w, app.settings.window_h,
+  app.window = SDL_CreateWindow("Mimas", app.settings.window_w, app.settings.window_h,
                                 SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE |
                                     SDL_WINDOW_HIGH_PIXEL_DENSITY);
   if (!app.window) {
@@ -841,7 +841,7 @@ int main(int argc, char** argv) {
   }
   app.limit_window_to_display();
   trace("fenêtre créée");
-  janus::VkDisplay vk_display;
+  mimas::VkDisplay vk_display;
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
   {
@@ -858,7 +858,7 @@ int main(int argc, char** argv) {
   if (app.audio) SDL_ResumeAudioStreamDevice(app.audio);
   app.apply_volume();
   app.dialog_mutex = SDL_CreateMutex();
-  app.input.init(janus::Settings::config_dir());
+  app.input.init(mimas::Settings::config_dir());
 
   trace("son prêt");
   ImGuiIO& io = ImGui::GetIO();
@@ -878,10 +878,10 @@ int main(int argc, char** argv) {
   uint64_t next_present = SDL_GetTicksNS();
   while (!app.quit) {
     ++loops;
-  if (std::getenv("JANUS_TRACE") && loops % 120 == 0) std::fprintf(stderr, "[interface] boucle %u, images %u\n", loops, app.total_frames);
+  if (std::getenv("MIMAS_TRACE") && loops % 120 == 0) std::fprintf(stderr, "[interface] boucle %u, images %u\n", loops, app.total_frames);
     SDL_Event e;
     while (SDL_PollEvent(&e)) app.handle_event(e);
-    if (janus::latence::actif()) janus::latence::debut_boucle(0);
+    if (mimas::latence::actif()) mimas::latence::debut_boucle(0);
     app.poll_dialog();
 
     if (resize_at && app.total_frames >= resize_at && resize_w > 0 && resize_h > 0) {
@@ -932,7 +932,7 @@ int main(int argc, char** argv) {
   }
 
   app.stop_game();
-  janus::latence::arreter();
+  mimas::latence::arreter();
   app.settings.save();
   app.input.shutdown();
   ImGui_ImplSDL3_Shutdown();

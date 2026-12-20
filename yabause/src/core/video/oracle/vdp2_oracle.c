@@ -1,7 +1,7 @@
 /*  Rendu « oracle » du VDP2 : voir vdp2_oracle.h et docs/RENDU_ORACLE.md.
 
     Notations : les numéros de section sont ceux du manuel du VDP2 (ST-058-R2, version corrigée
-    « Janus Team Fixes ») ; « MiSTer » renvoie à rtl/Saturn/VDP2/VDP2.sv et VDP2_pkg.sv du cœur
+    « Mimas Team Fixes ») ; « MiSTer » renvoie à rtl/Saturn/VDP2/VDP2.sv et VDP2_pkg.sv du cœur
     Saturn de MiSTer (commit 964714a, copie locale ~/workspace/saturnVulkan-refs/Saturn_MiSTer),
     « Mednafen » à src/ss/vdp2_render.cpp.
 
@@ -306,7 +306,7 @@ static void champs_ecran(const Ln* ln, int n, Pt* p) {
    VRAM) : le plan est décalé de 8 points et le premier motif est perdu. Le manuel interdit ces
    réglages sans dire ce qui s'affiche ; MiSTer simulé décale ainsi (vérifié avec vdp2sim sur
    Akumajou Dracula X, écran du nom de la sauvegarde, et Sonic R, « PRESS START »), comme la
-   règle de Janus (Vdp2CheckCharAccessPenalty, reprise ici) ; Mednafen ne décale pas. Fenêtres
+   règle de Mimas (Vdp2CheckCharAccessPenalty, reprise ici) ; Mednafen ne décale pas. Fenêtres
    autorisées, nom en Tn : normale T(n+4) à T3 du cycle suivant ; haute résolution (4 accès)
    T0-T2 pour T0, T1-T3, T0/T2/T3, T0/T1/T3, motif pas avant le nom. NBG0 et NBG1 : pas de contrainte
    si un nom est lu en T0. */
@@ -925,7 +925,7 @@ void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
     bk.sd = ((R(0xE2) >> 5) & 1) && sd.sd;
     bk.couche = VDP2O_FOND;
     if (x == vdp2o_detail_x) {
-      /* diagnostic (JANUS_ORACLE_POINT) : pile du point, après tri */
+      /* diagnostic (MIMAS_ORACLE_POINT) : pile du point, après tri */
       static const char* nm[] = {"NBG0", "NBG1", "NBG2", "NBG3", "RBG0", "RBG1", "sprite", "fond", "éteint"};
       int o = snprintf(vdp2o_detail, sizeof(vdp2o_detail), "sprite mot %04X (tp %d pr %u cc %u sd %d wn %d) ; ccw %d ; pile :",
                        (e->vdp1 && x >= 0) ? e->vdp1[x] : 0, sd.tp, sd.pr, sd.cc, sd.sd, wn, ccw);
@@ -971,7 +971,7 @@ void vdp2o_ligne(Vdp2oContexte* c, const Vdp2oEntree* e, Vdp2oSortie* s) {
       const uint32_t cfth = bprev2 ? prev2 : cfth_raw;
       const int bok = sec.boken && crmd == 0;
       /* sprite en deuxième image : seul SPCCEN compte pour le calcul étendu, pas la condition de calcul
-         des sprites (relevé sur console, ticket 812 de Janus, scène « T812 » du banc ; MiSTer prend la
+         des sprites (relevé sur console, ticket 812 de Mimas, scène « T812 » du banc ; MiSTer prend la
          condition : l'observation du matériel l'emporte) */
       const int sec_cc = sec.couche == VDP2O_SPRITE ? (spccen && !ccw) : sec.cc;
       const int rtsec = (sec_cc && !(crmd && thd.pal) && excc) || bok;

@@ -3,8 +3,8 @@
 
 #include "input.h"
 
-namespace janus {
+namespace mimas {
 
 void draw_input_window(InputManager& input, bool* open);
 
-}  // namespace janus
+}  // namespace mimas

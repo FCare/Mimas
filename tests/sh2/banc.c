@@ -161,7 +161,7 @@ static const char *const mode_names[M_COUNT] = {
   "case de BRAF", "case de BSRF", "case de BT/S", "case de BF/S", "case de RTE"
 };
 
-/* Zones où Janus accepte du code : RAM haute, RAM basse, et leurs doubles sans cache. */
+/* Zones où Mimas accepte du code : RAM haute, RAM basse, et leurs doubles sans cache. */
 static const uint32_t code_bases[] = { 0x06000000, 0x00200000, 0x26000000, 0x20200000 };
 
 #define FILL_SLOT 0x7101   /* ADD #1,R1 : rend visible l'exécution de la case de retard */
@@ -257,7 +257,7 @@ typedef struct {
    lit ce registre attend un état. ref_load_dest : registre général chargé par une lecture
    (MOV.B/W/L de la mémoire, adresses PC et GBR comprises, et STS MACH/MACL,Rn), -1 sinon.
    ref_reads : l'instruction lit-elle Rd ? Seules les instructions que le banc place après le
-   code testé sont décodées (ADD #imm,Rn, NOP) ; le décodage complet est celui de Janus
+   code testé sont décodées (ADD #imm,Rn, NOP) ; le décodage complet est celui de Mimas
    (sh2LoadUse, sh2_opcodes.c), vérifié par les jeux et par MiSTer (outils/temps-sh7604/scu,
    prog_charge.S). */
 static int ref_load_dest(uint16_t op) {
@@ -318,8 +318,8 @@ static void run_ref(const Case *t, Result *res) {
   res->g = c.g;
   /* Pendant le sommeil le PC n'est pas observable : seule compte l'adresse de retour
      empilée au réveil (l'instruction qui suit SLEEP). Le listing du manuel laisse son PC
-     deux octets plus bas que la convention de Janus, qui reste sur le SLEEP et avance au
-     réveil ; on compare dans la convention de Janus. */
+     deux octets plus bas que la convention de Mimas, qui reste sur le SLEEP et avance au
+     réveil ; on compare dans la convention de Mimas. */
   if (res->event == SH2REF_EV_SLEEP) res->g.pc += 2;
   res->cyc_min = cmin; res->cyc_max = cmax;
 }
@@ -711,7 +711,7 @@ static long run_sequences(long count, uint64_t seed, int verbose) {
       dut_get(&dut_g);
       steps++;
       if (seq_fault) { bad = 2; break; }
-      /* La boucle finale (BRA sur place) est traitée à part par Janus : on s'arrête là. */
+      /* La boucle finale (BRA sur place) est traitée à part par Mimas : on s'arrête là. */
       if (c.g.pc == SEQ_CODE + 2u * (uint32_t)(seq_len - 2) && memcmp(&c.g, &dut_g, sizeof(dut_g)) == 0) { break; }
       if (memcmp(&c.g, &dut_g, sizeof(dut_g)) != 0) bad = 1;
     }

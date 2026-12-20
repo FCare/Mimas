@@ -98,7 +98,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 40; i++) horloge();
   ecrit(0x180000 + 0x0E, be16(O_REGS + 0x0E));     // RAMCTL d'abord : il fixe la façon d'écrire la CRAM
   // en mode 0, une écriture va dans les deux moitiés : on n'écrit que la moitié basse (la haute de l'état
-  // n'est pas forcément sa copie, Janus ne la recopiant pas)
+  // n'est pas forcément sa copie, Mimas ne la recopiant pas)
   for (int i = 0, n = ((be16(O_REGS + 0x0E) >> 12) & 3) ? 0x800 : 0x400; i < n; i++) ecrit(0x100000 + i * 2, be16(O_CRAM + i * 2));
   for (int r = 0; r < 0x120; r += 2)
     if (r != 0x04 && r != 0x08 && r != 0x0A && r != 0x20) ecrit(0x180000 + r, be16(O_REGS + r));

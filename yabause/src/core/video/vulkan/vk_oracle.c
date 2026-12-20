@@ -1,4 +1,4 @@
-/*  Comparaison du rendu Vulkan avec le rendu oracle (JANUS_ORACLE=<dossier>).
+/*  Comparaison du rendu Vulkan avec le rendu oracle (MIMAS_ORACLE=<dossier>).
 
     Le fil VDP2 du rendu Vulkan reçoit des SH-2 une file de commandes (vk_vdp2_snap.c) :
     écritures en VRAM et en CRAM, fin de chaque ligne affichée avec les registres de la ligne,
@@ -25,8 +25,8 @@
     et le décompte par écran) ; les premières images en écart sont capturées
     (<dossier>/ecart-NNNNNN.ppm : oracle | Vulkan | écarts en rouge).
 
-    Variables : JANUS_ORACLE=<dossier> (active), JANUS_ORACLE_CAPTURES=<n> (10 par défaut),
-    JANUS_ORACLE_DEPUIS=<image> (ne compare qu'à partir de cette image), JANUS_ORACLE_PAS=<n>
+    Variables : MIMAS_ORACLE=<dossier> (active), MIMAS_ORACLE_CAPTURES=<n> (10 par défaut),
+    MIMAS_ORACLE_DEPUIS=<image> (ne compare qu'à partir de cette image), MIMAS_ORACLE_PAS=<n>
     (ne compare qu'une image sur n : la file est toujours rejouée, seules les rangées et les
     relectures sont sautées). */
 #include <stdio.h>
@@ -147,7 +147,7 @@ int vk_oracle_veut(long numero) {
 void vk_oracle_bilan(void);
 int vk_oracle_actif(void) {
   if (O.etat < 0) {
-    const char* d = getenv("JANUS_ORACLE");
+    const char* d = getenv("MIMAS_ORACLE");
     O.etat = 0;
     if (d && *d) {
       snprintf(O.dossier, sizeof(O.dossier), "%s", d);
@@ -155,11 +155,11 @@ int vk_oracle_actif(void) {
       char f[1100];
       snprintf(f, sizeof(f), "%s/oracle.log", O.dossier);
       O.log = fopen(f, "w");
-      const char* c = getenv("JANUS_ORACLE_CAPTURES");
+      const char* c = getenv("MIMAS_ORACLE_CAPTURES");
       O.captures_max = c ? atoi(c) : 10;
-      c = getenv("JANUS_ORACLE_DEPUIS");
+      c = getenv("MIMAS_ORACLE_DEPUIS");
       O.depuis = c ? atol(c) : 0;
-      c = getenv("JANUS_ORACLE_PAS");
+      c = getenv("MIMAS_ORACLE_PAS");
       O.pas = c ? atol(c) : 1;
       if (O.pas < 1) O.pas = 1;
       O.img = (uint32_t*)calloc(VDP2O_LMAX * 512, 4);
@@ -359,9 +359,9 @@ static void rangee(int v, const uint16_t* r0, const u8* fb, unsigned fw, unsigne
     if (!e.vdp1) { e.vdp1 = vdp1_rangee(fb, fw, fh, huit, e.y, O.w); O.mode_a++; }
   }
   Vdp2oSortie s;
-  /* JANUS_ORACLE_POINT=x,y : pile du point (x, y) dans oracle.log, à chaque image rendue */
+  /* MIMAS_ORACLE_POINT=x,y : pile du point (x, y) dans oracle.log, à chaque image rendue */
   static int px = -2, py = -1;
-  if (px == -2) { const char* pt = getenv("JANUS_ORACLE_POINT"); px = -1; if (pt) sscanf(pt, "%d,%d", &px, &py); }
+  if (px == -2) { const char* pt = getenv("MIMAS_ORACLE_POINT"); px = -1; if (pt) sscanf(pt, "%d,%d", &px, &py); }
   vdp2o_detail_x = (px >= 0 && e.y == py) ? px : -1;
   vdp2o_ligne(&O.ctx, &e, &s);
   if (vdp2o_detail_x >= 0 && O.log) {
@@ -514,11 +514,11 @@ static void capture(long n, const u8* vk, unsigned vw) {
 void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
   if (O.etat != 1 || !attente_reprendre(numero)) return;
   {
-    /* JANUS_ORACLE_POINT : point des six cibles des plans du rendu Vulkan (format de la composition
+    /* MIMAS_ORACLE_POINT : point des six cibles des plans du rendu Vulkan (format de la composition
        exacte : couleur 24 bits ou indice de CRAM ; alpha = priorité << 5 | calcul << 4 | palette << 3 | présent) */
     extern uint32_t vk_oracle_couches[6];
     extern int vk_oracle_couches_ok;
-    if (vk_oracle_couches_ok && getenv("JANUS_ORACLE_POINT") && O.log) {
+    if (vk_oracle_couches_ok && getenv("MIMAS_ORACLE_POINT") && O.log) {
       static const char* nm[6] = {"NBG0", "NBG1", "NBG2", "NBG3", "RBG0", "RBG1"};
       fprintf(O.log, "point image %ld, cibles Vulkan :", numero);
       for (int i = 0; i < 6; ++i) {
@@ -582,7 +582,7 @@ void vk_oracle_comparer(const u8* vk, unsigned vw, unsigned vh, long numero) {
     /* registres de la rangée du premier écart, par adresse */
     char f[1100];
     snprintf(f, sizeof(f), "%s/ecart-%06ld.regs.txt", O.dossier, numero);
-    if (getenv("JANUS_ORACLE_MEMOIRE")) {
+    if (getenv("MIMAS_ORACLE_MEMOIRE")) {
       /* diagnostic : CRAM et VRAM de l'oracle à la fin du rejeu, et la CRAM vivante */
       extern u8* Vdp2ColorRam;
       snprintf(f, sizeof(f), "%s/ecart-%06ld.cram", O.dossier, numero);

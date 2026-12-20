@@ -32,9 +32,9 @@ ST-058-R2 v1.0) et `sh7604-docs`.
 
 ## Ce qui est fait
 
-### Mode exact de l'ordonnanceur (`JANUS_SCHED=exact`)
+### Mode exact de l'ordonnanceur (`MIMAS_SCHED=exact`)
 
-- **Référence** : `JANUS_STEP=1 JANUS_SIGNAL=0`, entrelacement à un cycle : à chaque tour, le
+- **Référence** : `MIMAS_STEP=1 MIMAS_SIGNAL=0`, entrelacement à un cycle : à chaque tour, le
   maître puis l'esclave exécutent l'instruction qui commence à cet instant, puis la SCU avance d'un
   cycle. Les instructions sont donc exécutées dans l'ordre de leur instant de départ (maître
   d'abord à égalité), la SCU avancée jusqu'à cet instant.
@@ -53,10 +53,10 @@ ST-058-R2 v1.0) et `sh7604-docs`.
   fenêtre peut alors passer par le recompilateur, qui ne tient pas `timersEnd` instruction par
   instruction. Le recompilateur s'arrête comme l'interpréteur sur `g_exact_break`
   (`SH2ExactBreak` lève son `exitFlag`) ; ses lectures directes de la RAM haute sont coupées
-  (`SH2DynMem.hwKey`), pour que chaque accès passe par le bus partagé. `JANUS_SCHED_INTERP=1`
+  (`SH2DynMem.hwKey`), pour que chaque accès passe par le bus partagé. `MIMAS_SCHED_INTERP=1`
   garde l'interpréteur.
 
-Divergences trouvées en validant (outil : `JANUS_ITRACE=<fichier> JANUS_ITRACE_FRAME=<image>`,
+Divergences trouvées en validant (outil : `MIMAS_ITRACE=<fichier> MIMAS_ITRACE_FRAME=<image>`,
 une ligne par instruction de l'interpréteur ; on compare la référence et le mode exact sur
 l'image où les traces par image divergent) :
 
@@ -122,7 +122,7 @@ réglages (`bbus.cpp`). Résultats :
 
 Le modèle (`Vdp2VramReadWait`, `vdp2.c` ; même calcul en Python dans `bbus/modele.py`) redonne
 les 1980 mesures. Mednafen n'ajoute qu'une pénalité moyenne au DMA : MiSTer est retenu.
-Repère de temps : l'interruption de début de retour de ligne de Janus (1164 cycles après le début
+Repère de temps : l'interruption de début de retour de ligne de Mimas (1164 cycles après le début
 de la ligne) tombe au point 323 de MiSTer.
 
 ### SCSP vu du bus B (mode exact)
@@ -152,14 +152,14 @@ qui ralentit). Pas d'attente ajoutée.
   (branchement vers un bloc « BRA début ; NOP »). Astal, 2400 images : 31,2 puis 82,6 millions de
   tours sautés, traces identiques avant et après, et identiques à l'interpréteur.
 - Cache émulé : une lecture de donnée qui trouve sa ligne est servie par `SH2CacheReadFast`
-  (sans l'aiguillage de `SH2MappedMemoryRead*`). `JANUS_SH2DYN_NOFAST=1` pour comparer.
+  (sans l'aiguillage de `SH2MappedMemoryRead*`). `MIMAS_SH2DYN_NOFAST=1` pour comparer.
 
 ## Tests
 
 - `tests/sh2/lancer.sh` : empreinte de référence inchangée, recompilateur identique à l'interpréteur
   (après chaque changement du SH-2).
 - `tests/scu/lancer.sh` : aucun écart.
-- `outils/temps-sh7604/bbus/verifie.c` : le code de Janus (`vdp2bus.inc`) redonne les 1980 mesures
+- `outils/temps-sh7604/bbus/verifie.c` : le code de Mimas (`vdp2bus.inc`) redonne les 1980 mesures
   du VDP2 de MiSTer.
 - Mode exact contre référence à un cycle (`frontend/test/sched-exact.sh`, traces des deux SH-2 et
   des RAM de travail à chaque image) : voir le tableau de vitesse.
@@ -176,7 +176,7 @@ qui ralentit). Pas d'attente ajoutée.
 
 ## Vitesse
 
-Temps « SH-2+SCU » (`JANUS_TIMING=1`), machine partagée avec d'autres fils (chiffres à ±10 %) :
+Temps « SH-2+SCU » (`MIMAS_TIMING=1`), machine partagée avec d'autres fils (chiffres à ±10 %) :
 
 | Jeu, images | référence à 1 cycle | mode exact | traces | quantum (défaut) |
 |---|---|---|---|---|
@@ -187,11 +187,11 @@ Temps « SH-2+SCU » (`JANUS_TIMING=1`), machine partagée avec d'autres fils (c
 
 Troisième cause, trouvée après la fusion (Sega Rally, image 1177 ; Burning Rangers, image 884) :
 une écriture d'un SH-2 vers la capture d'entrée du FRT de l'autre (0x21000000 / 0x21800000)
-allongeait de 10 cycles la tranche de celui qui écrit (réglage ancien de Janus, pour Scorcher). La
+allongeait de 10 cycles la tranche de celui qui écrit (réglage ancien de Mimas, pour Scorcher). La
 tranche du mode exact étant plus longue que celle de la référence, le maître exécutait une
 instruction de plus avant l'esclave et prenait le bus avant lui. Avec le bus partagé, plus
-d'allongement : l'ordre reste celui des instants de départ. Outils : `JANUS_ETRACE=image:de:à`
-(décisions du mode exact) et `JANUS_BTRACE` (prises du bus). Après correction, Sega Rally et
+d'allongement : l'ordre reste celui des instants de départ. Outils : `MIMAS_ETRACE=image:de:à`
+(décisions du mode exact) et `MIMAS_BTRACE` (prises du bus). Après correction, Sega Rally et
 Burning Rangers (1500 images) sont identiques à la référence (24,2 s contre 37,5 s, et 29,8 s
 contre 41,1 s).
 
@@ -200,7 +200,7 @@ Mode par défaut, huit jeux, 3000 images, somme des temps SH-2+SCU : 111,7 s ava
 SH-2+SCU 9,45 et 10,01 s sans, 7,41 et 5,76 s avec (25 à 40 % de moins ; machine bruitée),
 traces du recompilateur identiques à celles de l'interpréteur (Astal, 2400 images).
 
-### Longueur des fenêtres (`JANUS_SCHED_STATS=1`)
+### Longueur des fenêtres (`MIMAS_SCHED_STATS=1`)
 
 Sega Rally, 1200 images : le maître exécute 76 millions de fenêtres de 7,5 cycles en moyenne,
 l'esclave 73 millions de 3,7 cycles : quand les deux processeurs tournent, chaque fenêtre s'arrête
@@ -277,7 +277,7 @@ registres, lectures des registres internes) ; la première qui sortirait sur le 
 attend. Si le maître écrit la capture d'entrée de l'esclave ou si la SCU lui présente un niveau
 d'interruption pendant ce temps, l'esclave revient à l'état copié au début de l'avance et l'effet
 est différé jusqu'à l'instant où il est arrivé. Active par défaut en mode exact depuis le
-6 décembre 2026 (`JANUS_SCHED_AHEAD=0` l'éteint). Avant les deux derniers correctifs ci-dessous, Astal, Burning Rangers (1500 images) et VF2 (600) sont
+6 décembre 2026 (`MIMAS_SCHED_AHEAD=0` l'éteint). Avant les deux derniers correctifs ci-dessous, Astal, Burning Rangers (1500 images) et VF2 (600) sont
 identiques à la référence (Burning Rangers : 18,3 s de SH-2+SCU contre 43,0 s pour la référence,
 Astal 12,0 s contre 35,2 s) ; Sega Rally diverge encore à l'image 1141.
 Défauts trouvés et corrigés en la validant :
@@ -315,10 +315,10 @@ identiques à la référence à un cycle. SH-2+SCU (avance / exact sans avance /
 Les traces de la référence sont dans `tests/ordonnanceur/references` ; `frontend/test/sched-jeux.sh
 enr avance` compare sans relancer la référence ; `frontend/test/sched-ecart.sh` trouve la première
 instruction qui diverge (voir `tests/ordonnanceur/LISEZMOI.md`).
-Outils : `JANUS_AHEAD_TRACE=<image>` (retours arrière, effets appliqués) ; `JANUS_ITRACE` garde
+Outils : `MIMAS_AHEAD_TRACE=<image>` (retours arrière, effets appliqués) ; `MIMAS_ITRACE` garde
 les instructions d'une avance jusqu'à ce qu'elle soit acquise et les oublie si elle est défaite.
 
-Mesures (1500 images, `JANUS_SCHED_STATS=1`) : Burning Rangers, 5 millions d'avances de 89 cycles
+Mesures (1500 images, `MIMAS_SCHED_STATS=1`) : Burning Rangers, 5 millions d'avances de 89 cycles
 en moyenne, 206 retours arrière ; les fenêtres du maître passent de quelques cycles à 58 cycles ;
 SH-2+SCU 19,0 s contre 29,8 s sans avance ; traces identiques à la référence à un cycle.
 

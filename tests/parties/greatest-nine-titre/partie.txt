@@ -1,8 +1,8 @@
-# partie Janus 1 (format : frontend/host/partie.h)
+# partie Mimas 1 (format : frontend/host/partie.h)
 # Pro Yakyuu Greatest Nine '97 restait noir (image 883) : juste après avoir lancé INTBACK, le jeu lit SF
 # (20100063H) et compare l'octet entier à 1 avant d'envoyer SNDOFF ; s'il vaut 1 deux fois de suite, il
 # tombe dans `bt .` (060050E4H). Sur la console, les bits 7-1 de SF sont le dernier octet écrit sur le bus
-# du SMPC (MiSTer SMPC.sv, Mednafen smpc.cpp) : 11H, le jeu n'attend pas. Janus rendait 01H.
+# du SMPC (MiSTer SMPC.sv, Mednafen smpc.cpp) : 11H, le jeu n'attend pas. Mimas rendait 01H.
 # Part de l'allumage, Start toutes les 300 images à partir de l'image 1500 : écran titre, écran des licences.
 disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Pro Yakyuu Greatest Nine '97 - Make Miracle (Japan).zip
 depart allumage

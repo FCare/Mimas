@@ -1,6 +1,6 @@
 #!/bin/sh
 # Écrit l'en-tête C qui identifie le build : commit, arbre sale ou non, empreinte des
-# modifications. Appelé à CHAQUE compilation (cible CMake janus_git_info, règle du
+# modifications. Appelé à CHAQUE compilation (cible CMake mimas_git_info, règle du
 # Makefile libretro) ; le fichier n'est réécrit que si son contenu change, pour ne pas
 # recompiler pour rien.
 #   usage : outils/git-info.sh <fichier de sortie>
@@ -36,11 +36,11 @@ tmp="$out.tmp.$$"
 mkdir -p "$(dirname "$out")"
 cat > "$tmp" <<FIN
 /* Généré par outils/git-info.sh à chaque compilation : ne pas modifier. */
-#define JANUS_GIT_HASH "$hash"
-#define JANUS_GIT_HASH_BYTES { $octets }
-#define JANUS_GIT_DIRTY $sale
-#define JANUS_GIT_DIFF_HASH 0x${diff}ull
-#define JANUS_GIT_BRANCH "$branche"
-#define JANUS_GIT_DATE ${date:-0}u
+#define MIMAS_GIT_HASH "$hash"
+#define MIMAS_GIT_HASH_BYTES { $octets }
+#define MIMAS_GIT_DIRTY $sale
+#define MIMAS_GIT_DIFF_HASH 0x${diff}ull
+#define MIMAS_GIT_BRANCH "$branche"
+#define MIMAS_GIT_DATE ${date:-0}u
 FIN
 if cmp -s "$tmp" "$out"; then rm -f "$tmp"; else mv "$tmp" "$out"; fi

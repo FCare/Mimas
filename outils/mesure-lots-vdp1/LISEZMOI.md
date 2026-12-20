@@ -3,7 +3,7 @@
 Outils du fil no-vsync (6 décembre 2026) pour savoir où passe le temps GPU des lots VDP1 du
 rendu Vulkan : chaque répartition (dispatch) d'un lot est horodatée sur le GPU, puis
 `analyse_lots.py` agrège par sorte de travail. Les résultats (journaux, fichiers de mesure,
-exécutables) restent hors du dépôt, dans `~/.cache/janus-novsync/`.
+exécutables) restent hors du dépôt, dans `~/.cache/mimas-novsync/`.
 
 ## Fichiers
 
@@ -12,9 +12,9 @@ exécutables) restent hors du dépôt, dans `~/.cache/janus-novsync/`.
 | `instrumentation-ancien.patch` | Horodatage GPU (pool de requêtes Vulkan par lot) dans l'**ancien tracé** VDP1 (`vk_vdp1.c`, `vdp1_compute.c`). Base : `modernisation`. |
 | `instrumentation-exact.patch` | Même instrumentation pour le **tracé exact** (`vk_vdp1.c`, `vdp1_compute.c`, `vk_vdp1x.inc`) : passes compte, sommes, dépôt, résolution, plus les statistiques de recouvrement par lot (lignes `S`). Base : `vdp1-exact`. |
 | `analyse_lots.py` | Lit le fichier écrit par l'instrumentation et résume une plage d'images : temps GPU par image et par lot, répartition par sorte, coût des petites répartitions, pires lots. |
-| `mesure.sh` | Lance `janus-run` sur Sega Rally sous `janus-verrou` (une prise du verrou par lancement). |
-| `affichage.sh` | Lance l'interface `janus` en fenêtre sur l'écran de Francois (réglages isolés), sous `janus-verrou`. |
-| `janus.ini.exemple` | Réglages utilisés par `affichage.sh` (à copier dans `$XDG_CONFIG_HOME/janus/janus.ini`). |
+| `mesure.sh` | Lance `mimas-run` sur Sega Rally sous `mimas-verrou` (une prise du verrou par lancement). |
+| `affichage.sh` | Lance l'interface `mimas` en fenêtre sur l'écran de Francois (réglages isolés), sous `mimas-verrou`. |
+| `mimas.ini.exemple` | Réglages utilisés par `affichage.sh` (à copier dans `$XDG_CONFIG_HOME/mimas/mimas.ini`). |
 
 Les patches ne sont pas faits pour être fusionnés : ils s'appliquent sur un arbre de travail
 jetable, le temps d'une compilation de mesure.
@@ -32,29 +32,29 @@ jetable, le temps d'une compilation de mesure.
 
 ## Lancer une mesure
 
-1. Appliquer le patch sur un arbre jetable à la bonne base, compiler `janus-run` et
-   `janus_libretro.so`, les copier dans un dossier (ex. `~/.cache/janus-novsync/an-mod/`).
-2. Lancer avec `JANUS_AN_FILE` (fichier de sortie de l'instrumentation ; sans cette variable,
-   l'instrumentation ne fait rien) et `JANUS_TIMING=1` pour les temps par poste :
+1. Appliquer le patch sur un arbre jetable à la bonne base, compiler `mimas-run` et
+   `mimas_libretro.so`, les copier dans un dossier (ex. `~/.cache/mimas-novsync/an-mod/`).
+2. Lancer avec `MIMAS_AN_FILE` (fichier de sortie de l'instrumentation ; sans cette variable,
+   l'instrumentation ne fait rien) et `MIMAS_TIMING=1` pour les temps par poste :
 
    ```bash
-   QUIET= JANUS_TIMING=1 JANUS_AN_FILE=$HOME/.cache/janus-novsync/an-mod.txt \
-     outils/mesure-lots-vdp1/mesure.sh $HOME/.cache/janus-novsync/an-mod --frames 3650 \
-     > $HOME/.cache/janus-novsync/an-mod.log 2>&1
+   QUIET= MIMAS_TIMING=1 MIMAS_AN_FILE=$HOME/.cache/mimas-novsync/an-mod.txt \
+     outils/mesure-lots-vdp1/mesure.sh $HOME/.cache/mimas-novsync/an-mod --frames 3650 \
+     > $HOME/.cache/mimas-novsync/an-mod.log 2>&1
    ```
 
    (`QUIET=` vide retire `--quiet` pour garder les journaux `[temps]`.)
 3. Analyser les images 1100 à 3650 (course en cours, après les menus) :
 
    ```bash
-   python3 outils/mesure-lots-vdp1/analyse_lots.py $HOME/.cache/janus-novsync/an-mod.txt 1100 3650
+   python3 outils/mesure-lots-vdp1/analyse_lots.py $HOME/.cache/mimas-novsync/an-mod.txt 1100 3650
    ```
 
-Commande `janus-run` effectivement lancée par `mesure.sh` (sous `janus-verrou`, `ulimit -v 6000000`,
-`JANUS_RTC=915148800`) :
+Commande `mimas-run` effectivement lancée par `mesure.sh` (sous `mimas-verrou`, `ulimit -v 6000000`,
+`MIMAS_RTC=915148800`) :
 
 ```bash
-janus-verrou /usr/bin/time -f "rss_max=%MkB" <bin>/janus-run [--quiet] --core <bin>/janus_libretro.so \
+mimas-verrou /usr/bin/time -f "rss_max=%MkB" <bin>/mimas-run [--quiet] --core <bin>/mimas_libretro.so \
   --bios "/run/media/francois/Archives/Saturn/Sega Saturn BIOS v1.01 (multinorm).bin" \
   --disc "/run/media/francois/Archives/Saturn/Sega - Saturn - redump/Sega Rally Championship (USA).zip" \
   --frames 3650 [--fps-from 1100] [--readback]
@@ -63,7 +63,7 @@ janus-verrou /usr/bin/time -f "rss_max=%MkB" <bin>/janus-run [--quiet] --core <b
 Pour la cadence (sans instrumentation) : `mesure.sh <bin> --frames 3650 --fps-from 1100`, avec ou
 sans `--readback` (coût de la relecture de chaque image).
 
-## Format du fichier `JANUS_AN_FILE`
+## Format du fichier `MIMAS_AN_FILE`
 
 Une ligne par répartition : `seq image sorte type prog dx dy lignes ns` ; `seq T ns` clôt le lot
 `seq` (temps GPU total) ; `seq S …` (tracé exact) donne les statistiques de recouvrement du lot.
@@ -72,4 +72,4 @@ Les codes de `sorte` et de `type` sont dans les tables `KIND` et `TYPE` d'`analy
 ## Limites
 
 Chemins en dur : disque `/run/media/francois/Archives/Saturn`, et `affichage.sh` prend ses réglages
-dans `~/.cache/janus-novsync/xdg` (où il réécrit la ligne `core=`).
+dans `~/.cache/mimas-novsync/xdg` (où il réécrit la ligne `core=`).

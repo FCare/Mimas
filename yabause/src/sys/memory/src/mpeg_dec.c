@@ -1,6 +1,6 @@
 /*  Décodeurs de la carte MPEG : voir mpeg_dec.h.
 
-    This file is part of Janus (GPL v2 or later, see cs2.c).
+    This file is part of Mimas (GPL v2 or later, see cs2.c).
 */
 
 #include <stdlib.h>
@@ -36,7 +36,7 @@ static int evt_seq, evt_fin;
 /* Erreurs de décodage vues dans le flux (VDERR de la carte, bit 15 de l'état du HD814102). Le critère
    exact du décodeur n'est pas connu (relevés sur console du 19 décembre : VDERR aussi avec un vrai flux
    de Video CD, coupé au bout de 62 s) ; on compte les fautes de syntaxe qu'un décodeur matériel ne
-   peut pas décoder. PROVISOIRE (docs/modernisation/MPEG_LOGICIELS.md, « À corriger dans Janus ») :
+   peut pas décoder. PROVISOIRE (docs/modernisation/MPEG_LOGICIELS.md, « À corriger dans Mimas ») :
    - image sans en-tête de séquence depuis la remise à zéro ;
    - type d'image 0 ou au-delà de 4 ; image P sans image I avant, image B sans deux références ;
    - en-tête de séquence hors de 768 × 576, de taille nulle ou de cadence 0 ou au-delà de 8 ;

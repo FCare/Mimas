@@ -1,4 +1,4 @@
-// Hôte libretro commun aux frontaux de Janus (test sans fenêtre, interface autonome).
+// Hôte libretro commun aux frontaux de Mimas (test sans fenêtre, interface autonome).
 //
 // Charge un cœur libretro et lui fournit ses services (dossiers, journal, contexte
 // Vulkan, manettes, son). L'instance Vulkan appartient au frontal (set_vulkan) ;
@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace janus {
+namespace mimas {
 
 class LibretroHost {
  public:
@@ -85,7 +85,7 @@ class LibretroHost {
 
   // Sauvegarde d'état (retro_serialize / retro_unserialize). `save_state` rend un tampon
   // vide si le cœur refuse. `state_fingerprint` : empreinte de l'état complet par section,
-  // sans écrire de fichier (symbole janus_state_fingerprint du cœur ; vide s'il est absent).
+  // sans écrire de fichier (symbole mimas_state_fingerprint du cœur ; vide s'il est absent).
   std::vector<uint8_t> save_state();
   bool load_state(const std::vector<uint8_t>& data);
   std::string state_fingerprint();
@@ -106,7 +106,7 @@ class LibretroHost {
   // Sondage des manettes demandé par le cœur (début de retro_run, INTBACK du SMPC, lecture
   // directe des ports) : le frontal peut y relire ses manettes et rappeler set_buttons, pour que
   // le jeu voie l'état du moment et non celui du début de l'image. Sans rappel, l'état reste
-  // celui donné avant retro_run (janus-run).
+  // celui donné avant retro_run (mimas-run).
   void set_input_poll(std::function<void()> poll) { input_poll_ = std::move(poll); }
   // Options du cœur (clé -> valeur), lues par le cœur au chargement et sur changement.
   void set_option(const std::string& key, const std::string& value);
@@ -114,7 +114,7 @@ class LibretroHost {
   const std::map<std::string, std::string>& options() const { return options_; }
   unsigned port_device(unsigned port) const { return port < 12 ? port_device_[port] : ~0u; }
   bool quiet = false;
-  // Mesure de latence (interface autonome, JANUS_LATENCE) : appelés pendant retro_run quand le
+  // Mesure de latence (interface autonome, MIMAS_LATENCE) : appelés pendant retro_run quand le
   // cœur lit l'état d'un port et quand il rend son image. Nuls d'ordinaire.
   static inline void (*hook_input_read)(uint16_t buttons) = nullptr;  // boutons des deux ports
   static inline void (*hook_video)() = nullptr;
@@ -160,7 +160,7 @@ class LibretroHost {
   unsigned port_device_[12] = {RETRO_DEVICE_JOYPAD, RETRO_DEVICE_JOYPAD, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u, ~0u};
   AudioSink audio_;
   std::function<void()> input_poll_;
-  WavWriter wav_;   // JANUS_WAV=fichier.wav : copie de toute la sortie son
+  WavWriter wav_;   // MIMAS_WAV=fichier.wav : copie de toute la sortie son
   std::map<std::string, std::string> options_;
   retro_disk_control_ext_callback disk_{};
 
@@ -202,4 +202,4 @@ class LibretroHost {
   Api* api_;
 };
 
-}  // namespace janus
+}  // namespace mimas

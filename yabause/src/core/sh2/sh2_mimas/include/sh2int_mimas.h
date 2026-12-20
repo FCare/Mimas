@@ -1,15 +1,15 @@
-#ifndef SH2INT_JANUS_H
-#define SH2INT_JANUS_H
+#ifndef SH2INT_MIMAS_H
+#define SH2INT_MIMAS_H
 
-#define SH2CORE_JANUS_INTERPRETER 8
-#define SH2CORE_JANUS_DEBUG_INTERPRETER 9
+#define SH2CORE_MIMAS_INTERPRETER 8
+#define SH2CORE_MIMAS_DEBUG_INTERPRETER 9
 
 typedef void (FASTCALL *opcode_func)(SH2_struct *);
 typedef u16 (FASTCALL *fetchfunc)(SH2_struct *context, u32);
 
-extern SH2Interface_struct SH2JanusInterpreter;
+extern SH2Interface_struct SH2MimasInterpreter;
 /* Fin de la tranche par ExecSave quand un DMA du SCU démarre en cours de tranche (sh2int.c). */
-void SH2JanusInterpreterExecSaveRest(SH2_struct *context);
+void SH2MimasInterpreterExecSaveRest(SH2_struct *context);
 
 extern fetchfunc krfetchlist[0x1000];
 extern opcode_func opcodeTable[0x10000];

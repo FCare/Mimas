@@ -1,5 +1,5 @@
 #!/bin/bash
-# Construit le banc du DSP du SCSP contre une copie des sources de Janus.
+# Construit le banc du DSP du SCSP contre une copie des sources de Mimas.
 #   tests/scsp-dsp/construire.sh [racine des sources] [dossier de sortie]
 # MEDNAFEN : src/ss de la copie locale de Mednafen (son DSP du SCSP est extrait à la construction).
 set -euo pipefail
@@ -19,7 +19,7 @@ incs+=("-I$src" "-I$src/ctrl/threads" "-I$src/core/video" "-I$src/libretro/libre
 gcc -O2 -w ${SCSPDSP_DEFS:-} "${defs[@]}" "${incs[@]}" -c "$src/sys/scsp/src/scspdsp.c" -o "$sortie/scspdsp.o"
 # Les copies d'avant la correction arrêtaient le programme au dernier pas non nul (dans scsp.c).
 tronque=()
-grep -q "scsp_dsp.last_step = i + 1" "$src/sys/scsp/src/scsp.c" && tronque=(-DJANUS_DSP_TRONQUE)
+grep -q "scsp_dsp.last_step = i + 1" "$src/sys/scsp/src/scsp.c" && tronque=(-DMIMAS_DSP_TRONQUE)
 gcc -O2 -w ${SCSPDSP_DEFS:-} "${defs[@]}" "${incs[@]}" "${tronque[@]}" -I"$ici" -c "$ici/banc.c" -o "$sortie/banc.o"
 python3 "$ici/adapte.py" "$MEDNAFEN" "$sortie"
 g++ -O2 -w -fpermissive -I"$ici" -I"$sortie" -c "$ici/mednafen_colle.cpp" -o "$sortie/mednafen.o"

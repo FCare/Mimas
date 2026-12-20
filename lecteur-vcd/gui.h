@@ -1,4 +1,4 @@
-// Interface graphique du lecteur de Janus : dessin dans une image de 512 x 256 points en 256 couleurs
+// Interface graphique du lecteur de Mimas : dessin dans une image de 512 x 256 points en 256 couleurs
 // (NBG0 du VDP2), préparée en mémoire de travail puis recopiée par zones. Couleur 0 transparente
 // (la vidéo de la carte ou la photo se voit dessous) ; les couleurs des panneaux ont le bit 15 de la
 // CRAM à 1, ce qui les rend translucides (calcul de couleur du VDP2 selon le bit de poids fort).

@@ -1,31 +1,31 @@
 /*  Copyright 2026 Francois Caron
 
-    This file is part of Janus.
+    This file is part of Mimas.
 
-    Janus is free software; you can redistribute it and/or modify
+    Mimas is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
     the Free Software Foundation; either version 2 of the License, or
     (at your option) any later version.
 
-    Janus is distributed in the hope that it will be useful,
+    Mimas is distributed in the hope that it will be useful,
     but WITHOUT ANY WARRANTY; without even the implied warranty of
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
     GNU General Public License for more details.
 
     You should have received a copy of the GNU General Public License
-    along with Janus; if not, write to the Free Software
+    along with Mimas; if not, write to the Free Software
     Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301  USA
 */
 #ifndef SH2DYN_H
 #define SH2DYN_H
 
-/* SH-2 dynamic recompiler built on top of the Janus interpreter (see
+/* SH-2 dynamic recompiler built on top of the Mimas interpreter (see
    docs/modernisation/SH2_DYNAREC.md). */
 
 #include "sh2core.h"
-#include "sh2int_janus.h"
+#include "sh2int_mimas.h"
 
-#define SH2CORE_JANUS_DYNAREC 10
+#define SH2CORE_MIMAS_DYNAREC 10
 
 /* 1 when the host has a code generator (x86-64, ARM64). */
 #if (defined(__x86_64__) || defined(__aarch64__)) && !defined(_WIN32) && !defined(SH2DYN_DISABLE)
@@ -34,7 +34,7 @@
 #define SH2DYN_AVAILABLE 0
 #endif
 
-extern SH2Interface_struct SH2JanusDynarec;
+extern SH2Interface_struct SH2MimasDynarec;
 
 /* One page of the decoded code table = 64 entries (128 bytes of SH-2 code). */
 #define SH2DYN_PAGE_SHIFT 6
@@ -49,12 +49,12 @@ void decode(SH2_struct *context);
 void SH2undecoded(SH2_struct *sh);
 void SH2InfiniteLoop(SH2_struct *sh);
 void SH2HandleInterrupts(SH2_struct *context);
-int SH2JanusIsHook(opcode_func f);
-void SH2JanusCacheSet(int cpu, int zone, u32 idx, opcode_func f);
-int SH2JanusInterpreterInit(void);
-void SH2JanusInterpreterDeInit(void);
+int SH2MimasIsHook(opcode_func f);
+void SH2MimasCacheSet(int cpu, int zone, u32 idx, opcode_func f);
+int SH2MimasInterpreterInit(void);
+void SH2MimasInterpreterDeInit(void);
 /* From sh2_opcodes.c. */
-void SH2JanusDelaySlotExecNoFetch(SH2_struct *sh, u32 addr, u32 op);
+void SH2MimasDelaySlotExecNoFetch(SH2_struct *sh, u32 addr, u32 op);
 
 /* From sh2dyn.c. Called by sh2int.c when an entry covered by a compiled block changes. */
 void SH2DynCacheWrite(int cpu, int zone, u32 idx, opcode_func old, opcode_func nw);
@@ -73,7 +73,7 @@ extern int (*SH2DynPeekHook)(u32 addr, u16 *op);
    once and decode ahead (test bench only: skips the first fetch of each instruction). */
 extern int SH2DynThreshold;
 extern int SH2DynForce;
-/* Counters (JANUS_SH2DYN_STATS=1 prints them at exit). */
+/* Counters (MIMAS_SH2DYN_STATS=1 prints them at exit). */
 typedef struct {
   u64 compiled, killed, flushes, enters, interpreted, lookups, links, mismatchEvents, waitTurns;
 } SH2DynStats;

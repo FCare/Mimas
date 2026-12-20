@@ -1,7 +1,7 @@
 #!/bin/bash
 # Banc à deux SH-2 (banc_2sh.sv) : partage du bus entre maître, esclave et SCU. Dérivé de
 # lancer_scu.sh ; mesure les temps d'accès du SH-2 aux zones du SCU (registres, bus A, bus B) sur le SH7604 et
-# le SCU du cœur MiSTer, en simulation (Verilator dans l'image Docker janus-verilator).
+# le SCU du cœur MiSTer, en simulation (Verilator dans l'image Docker mimas-verilator).
 #
 #   outils/temps-sh7604/scu/lancer_scu.sh
 #   PROG=prog_dma.S RESUME=resume_dma.py outils/temps-sh7604/scu/lancer_scu.sh   (durées des DMA du SCU)
@@ -13,7 +13,7 @@
 set -euo pipefail
 ici="$(cd "$(dirname "$0")" && pwd)"
 MISTER="${MISTER:-$HOME/workspace/saturnVulkan-refs/Saturn_MiSTer}"
-SH_ELF="${SH_ELF:-$HOME/workspace/janus-deps/sh-elf/install/bin/sh-elf-}"
+SH_ELF="${SH_ELF:-$HOME/workspace/mimas-deps/sh-elf/install/bin/sh-elf-}"
 M="$MISTER/rtl/SH"; S="$MISTER/rtl/Saturn/SCU"
 cd "$ici"
 rm -rf src obj2 && mkdir -p src obj obj2
@@ -41,8 +41,8 @@ PROG="${PROG:-prog_2sh.S}"; RESUME="${RESUME:-resume_2sh.py}"
 "${SH_ELF}gcc" -m2 -mb -nostdlib -c "$PROG" -o obj2/prog.o
 "${SH_ELF}ld" -T ../lien.ld obj2/prog.o -o obj2/prog.elf
 "${SH_ELF}objcopy" -O binary obj2/prog.elf obj2/prog.bin
-docker image inspect janus-verilator >/dev/null 2>&1 || printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends verilator g++ make && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t janus-verilator - >/dev/null
-docker run --rm -u "$(id -u):$(id -g)" -v "$ici/..:/w" -w /w/scu janus-verilator bash -c '
+docker image inspect mimas-verilator >/dev/null 2>&1 || printf 'FROM debian:trixie-slim\nRUN apt-get update && apt-get install -y --no-install-recommends verilator g++ make && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t mimas-verilator - >/dev/null
+docker run --rm -u "$(id -u):$(id -g)" -v "$ici/..:/w" -w /w/scu mimas-verilator bash -c '
   verilator --cc --exe --build -j 8 -O2 -DSIM --top-module banc_2sh -Wno-fatal -Wno-lint -Wno-style -Wno-WIDTH -Wno-CASEINCOMPLETE \
     -Wno-UNOPTFLAT -Wno-MULTIDRIVEN -Wno-TIMESCALEMOD -Wno-PINMISSING -Wno-IMPLICIT -Wno-LATCH -Wno-COMBDLY -Wno-BLKANDNBLK \
     -Wno-ALWCOMBORDER -Wno-SELRANGE -Wno-ENUMVALUE -Wno-CASEX -Wno-INITIALDLY --Mdir obj2 -o banc_2sh \

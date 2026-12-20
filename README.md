@@ -26,7 +26,7 @@ You can set the CMake flag `YAB_USE_QT5` to build a Standalone version which req
 
 ### LibRetro - RetroArch Version
 
-For this you need to se the CMake flag `JANUS_LIBRETRO_CORE`. This will build a version of the core consuming LibRetro and there fore can be used with LibRetro compatible front-ends like RetroArch (which is what i test against)
+For this you need to se the CMake flag `MIMAS_LIBRETRO_CORE`. This will build a version of the core consuming LibRetro and there fore can be used with LibRetro compatible front-ends like RetroArch (which is what i test against)
 
 #### Old make build script (obsolete)
 
@@ -37,7 +37,7 @@ For retroarch core:
 - mkdir build_retro; cd build_retro;
 - make -j4 -C ../yabause/src/libretro/ generate-files
 - make -j4 -C ../yabause/src/libretro/
-- then execute retroarch -L ../yabause/src/libretro/janus_libretro.so path_to_your_iso
+- then execute retroarch -L ../yabause/src/libretro/mimas_libretro.so path_to_your_iso
 
 # Pre-Build Versions
 
@@ -64,11 +64,11 @@ Has currently various problems running and is not usable.
 
 # Outdated Reference Documentation
 
-- [Description](/yabause/blob/janus-cmake_ci/yabause/README.DC)
-- [Dreamcast](/yabause/blob/janus-cmake_ci/yabause/README.DC)
-- [Linux](/yabause/blob/janus-cmake_ci/yabause/README.QT)
-- [QT](/yabause/blob/janus-cmake_ci/yabause/README.QT)
-- [Windows](/yabause/blob/janus-cmake_ci/yabause/README.WIN)
+- [Description](/yabause/blob/mimas-cmake_ci/yabause/README.DC)
+- [Dreamcast](/yabause/blob/mimas-cmake_ci/yabause/README.DC)
+- [Linux](/yabause/blob/mimas-cmake_ci/yabause/README.QT)
+- [QT](/yabause/blob/mimas-cmake_ci/yabause/README.QT)
+- [Windows](/yabause/blob/mimas-cmake_ci/yabause/README.WIN)
 
 # Contributing
 

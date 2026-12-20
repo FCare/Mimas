@@ -17,7 +17,7 @@
 
 #include "libretro_host.h"
 
-namespace janus {
+namespace mimas {
 
 namespace {
 std::mutex g_queue_mutex;
@@ -169,13 +169,13 @@ void LibretroHost::destroy_readback() const {
 // Relecture de l'image présentée. Coût mesuré sur l'intro de Sega Rally (RTX 2060, 352x224) :
 // avant, ~20 ms par image, dont 17 ms à lire une mémoire HOST_COHERENT non mise en cache
 // (combinée en écriture : chaque lecture du processeur traverse le bus) et 1 ms d'attente du
-// GPU ; d'où les 32 im/s de janus-run dès qu'il relit chaque image. On prend donc une mémoire
+// GPU ; d'où les 32 im/s de mimas-run dès qu'il relit chaque image. On prend donc une mémoire
 // HOST_CACHED (invalidée après la copie si elle n'est pas cohérente), gardée d'une fois sur
 // l'autre avec son tampon de commandes, et on attend la barrière de la copie au lieu de
 // vider toute la file.
 std::vector<uint8_t> LibretroHost::read_rgb_vulkan() const {
-  // Mesure (JANUS_TIMING) : préparation, attente du GPU, copie vers la mémoire de l'hôte.
-  static const bool timing = std::getenv("JANUS_TIMING") != nullptr;
+  // Mesure (MIMAS_TIMING) : préparation, attente du GPU, copie vers la mémoire de l'hôte.
+  static const bool timing = std::getenv("MIMAS_TIMING") != nullptr;
   static double t_prep = 0, t_wait = 0, t_copy = 0;
   static unsigned reads = 0;
   const auto r0 = std::chrono::steady_clock::now();
@@ -325,4 +325,4 @@ void LibretroHost::vk_set_signal_semaphore(void* handle, VkSemaphore semaphore) 
   static_cast<LibretroHost*>(handle)->vk_signal_semaphore_ = semaphore;
 }
 
-}  // namespace janus
+}  // namespace mimas

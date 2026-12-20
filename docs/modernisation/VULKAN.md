@@ -2,7 +2,7 @@
 
 ## OpenGL retiré (5 décembre 2026)
 
-Le rendu OpenGL n'existe plus : cœur, hôte libretro, `janus-run` et interface autonome ne
+Le rendu OpenGL n'existe plus : cœur, hôte libretro, `mimas-run` et interface autonome ne
 connaissent que Vulkan. Tout le rendu est dans `yabause/src/core/video/vulkan` :
 
 | Fichiers | Rôle |
@@ -19,28 +19,28 @@ autres sont compilés une fois. `ygl.h` garde quelques types `GLuint`, `GLint`..
 `typedef`) pour les structures héritées. Supprimés : `commongl.c`, `yglcs.c`,
 `ogl_shader.c` et `common_glshader.c` (sauf leur texte GLSL et leurs fonctions de pur calcul),
 `upscale_shader.c`, `vidogl.c`, `renderer.c`, glsm et glsym de libretro-common, le contexte
-OpenGL de `libretro.c`, EGL dans `janus-run`, le chemin OpenGL de l'interface (`--gl`,
-`renderer=` dans `janus.ini`), `Makefile.common` et `jni/` (le Makefile appelle CMake).
+OpenGL de `libretro.c`, EGL dans `mimas-run`, le chemin OpenGL de l'interface (`--gl`,
+`renderer=` dans `mimas.ini`), `Makefile.common` et `jni/` (le Makefile appelle CMake).
 Vérifié : huit jeux de référence identiques sur 6000 images avant et après, banc matériel
 identique à sa référence.
 
 ## Bonnes pratiques Vulkan (7 décembre 2026, branche `vulkan-pratiques`)
 
-Analyse : rapport « Pipeline Vulkan de Janus : pistes d'efficacité » (Claude Doc). Sur Sega Rally le
+Analyse : rapport « Pipeline Vulkan de Mimas : pistes d'efficacité » (Claude Doc). Sur Sega Rally le
 rendu pèse moins de 1 % de la boucle principale ; ces changements visent les à-coups, le GPU
 mobile et la sobriété, sans changer un point de l'image.
 
 **Cache des programmes** (`vk_core.c`) : le SPIR-V de glslang est rangé sous l'empreinte du texte
 GLSL (texte gardé dans le fichier et comparé à la relecture), et le `VkPipelineCache` du pilote est
 relu à l'initialisation (s'il vient du même GPU et du même pilote) et réécrit à la fin. Dossier :
-`<sauvegardes>/janus/vulkan` ; `JANUS_VK_CACHE_DIR=<dossier>` le remplace (janus-run, dont le
-dossier de sauvegarde est temporaire), `JANUS_VK_CACHE=0` le coupe. Écritures par fichier
-temporaire puis renommage (plusieurs janus-run peuvent partager le dossier). Les pipelines de la
+`<sauvegardes>/mimas/vulkan` ; `MIMAS_VK_CACHE_DIR=<dossier>` le remplace (mimas-run, dont le
+dossier de sauvegarde est temporaire), `MIMAS_VK_CACHE=0` le coupe. Écritures par fichier
+temporaire puis renommage (plusieurs mimas-run peuvent partager le dossier). Les pipelines de la
 composition exacte et des plans NBG/RBG sont créés dans `YglInit` au lieu de la première image.
 Sega Rally : 15 programmes, 0,164 s de glslang au premier lancement, 0,001 s ensuite ; images
 identiques (1500 images, cinq captures) sans cache, cache froid et cache chaud.
 
-**Horodatages par passe** (`kvk_marks_begin`, `kvk_mark`, `vk_core.c`) : avec `JANUS_TIMING=1`,
+**Horodatages par passe** (`kvk_marks_begin`, `kvk_mark`, `vk_core.c`) : avec `MIMAS_TIMING=1`,
 temps GPU de chaque passe de la commande de l'image (données par ligne, plans NBG et RBG,
 composition, sortie). Sega Rally, 1500 images, machine chargée : 0,012 ms, 0,174 ms, 0,183 ms et
 0,000 ms en moyenne. Les pics de la commande de l'image (9 à 22 ms) sont mesurés par le GPU : ce ne
@@ -106,30 +106,30 @@ des cellules par le processeur n'existe plus.
 
 L'ancien calcul des RBG (préparation par le processeur puis compute), l'atlas des motifs et
 les quadrilatères sont retirés depuis le 6 décembre 2026 (dernière version qui les contient :
-f73a85b40, `JANUS_VDP2_RBG=cpu`).
+f73a85b40, `MIMAS_VDP2_RBG=cpu`).
 
-Variables : `JANUS_VDP2_COMPOSE=image`,
-`JANUS_VDP1_FLUSH=0`, `JANUS_NBG_FULL=1` (toute la VRAM renvoyée à chaque image, pour
-chercher un défaut de suivi), `JANUS_NBG_TRACE=N` (registres des plans à la N-ième image
-rendue), `JANUS_TIMING=1` (temps GPU par tampon de commandes).
+Variables : `MIMAS_VDP2_COMPOSE=image`,
+`MIMAS_VDP1_FLUSH=0`, `MIMAS_NBG_FULL=1` (toute la VRAM renvoyée à chaque image, pour
+chercher un défaut de suivi), `MIMAS_NBG_TRACE=N` (registres des plans à la N-ième image
+rendue), `MIMAS_TIMING=1` (temps GPU par tampon de commandes).
 
 Vérifier un changement du programme NBG : banc matériel complet (branche `banc-materiel`),
-puis `frontend/test/jeux.sh` avec et sans `JANUS_VDP2_NBG=cpu`.
+puis `frontend/test/jeux.sh` avec et sans `MIMAS_VDP2_NBG=cpu`.
 
 Ce qui suit est l'historique du portage (les chemins `opengl/...` n'existent plus).
 
 ## Mode sans synchro et relecture de l'image (6 décembre 2026)
 
 **Mode sans synchro** de l'interface autonome (mesure des images par seconde réelles avec
-affichage) : `janus --no-vsync <disque>` pour une session, ou menu Affichage > « Sans synchro
-(vitesse maximale) », enregistré dans `janus.ini` (`no_vsync=1`). L'émulation n'est plus
+affichage) : `mimas --no-vsync <disque>` pour une session, ou menu Affichage > « Sans synchro
+(vitesse maximale) », enregistré dans `mimas.ini` (`no_vsync=1`). L'émulation n'est plus
 cadencée (une image émulée par image affichée, pas d'attente dans la boucle) et la chaîne
 d'images prend MAILBOX, sinon IMMEDIATE, repli FIFO ; elle est recréée à l'image suivante si
 le mode retenu change (`VkDisplay::set_no_vsync`). Les images par seconde réelles s'affichent
 dans le titre de la fenêtre et la barre de menus. Avec synchro, rien ne change : la boucle cadence
 à 59,94/50 et la présentation ne bloque pas sur la synchronisation verticale (MAILBOX d'abord,
 choix d'avant). Le son est joué trop vite et tronqué en mode sans synchro (au-delà de 0,15 s en
-attente, il est jeté). Mesure scriptée : `janus --no-vsync --quit-after N --fps-from M [--fps-log]`.
+attente, il est jeté). Mesure scriptée : `mimas --no-vsync --quit-after N --fps-from M [--fps-log]`.
 Sur la machine de Francois (RTX 2060 SUPER, Wayland), seul IMMEDIATE est proposé.
 
 **File Vulkan partagée** : l'affichage de l'interface soumettait et présentait sur la file du
@@ -138,8 +138,8 @@ cœur sans tenir son verrou, alors que le fil VDP1 du cœur y soumet ses lots en
 `LibretroHost::vulkan_queue_mutex()` pour la soumission, la présentation, la recréation de la
 chaîne d'images et les `vkDeviceWaitIdle`.
 
-**Relecture (`read_rgb`, janus-run)** : relire chaque image faisait tomber l'intro de Sega
-Rally de ~138 à 22-37 im/s. Découpage (`JANUS_TIMING=1`) : préparation 0,8 ms, attente du GPU
+**Relecture (`read_rgb`, mimas-run)** : relire chaque image faisait tomber l'intro de Sega
+Rally de ~138 à 22-37 im/s. Découpage (`MIMAS_TIMING=1`) : préparation 0,8 ms, attente du GPU
 1,1 ms, **lecture de la mémoire mappée 17 ms**. La mémoire était `HOST_VISIBLE | HOST_COHERENT`
 sans `HOST_CACHED` : combinée en écriture, chaque lecture du processeur traverse le bus. Ce
 n'était donc ni du travail GPU en retard ni une synchronisation bloquante. Corrigé dans
@@ -147,14 +147,14 @@ n'était donc ni du travail GPU en retard ni une synchronisation bloquante. Corr
 mémoire mappée, tampon de commandes et barrière gardés d'une relecture à l'autre, attente de la
 barrière de la copie au lieu de `vkQueueWaitIdle`. Mesuré dos à dos sur l'intro (images 1100 à
 3650, machine chargée par d'autres campagnes, charge 10 à 20) : relecture 21,5 ms → 0,46 ms ;
-janus-run avec relecture 32,6 → 109 im/s ; sans relecture 156 (avant) et 148 (après), même
+mimas-run avec relecture 32,6 → 109 im/s ; sans relecture 156 (avant) et 148 (après), même
 empreinte d'image. L'écart restant avec relecture (109 contre ~150) vient de l'attente du GPU à
 chaque image, qui supprime le recouvrement CPU/GPU ; une relecture différée (barrière attendue
 une image plus tard) le rattraperait mais demande que l'appelant accepte l'image N-1.
 Interface en mode sans synchro, avec affichage : 116 im/s (IMMEDIATE, charge 16 à 26). Même choix de mémoire pour la capture de
 fenêtre de l'interface (`--capture`).
 
-Synchronisations du cœur par image, relevées (`JANUS_VK_TRACE=1`, `JANUS_TIMING=1`) sur
+Synchronisations du cœur par image, relevées (`MIMAS_VK_TRACE=1`, `MIMAS_TIMING=1`) sur
 l'intro de Sega Rally : une soumission d'image par l'hôte, ~0,5 lot VDP1 par image soumis par
 le fil VDP1 dès la fin de sa liste, attente de la barrière de l'image N-3 seulement
 (`wait_sync_index`, 0,05 s en tout sur 3650 images), aucune attente dans la boucle sur les lots
@@ -164,7 +164,7 @@ hors de la boucle (création, changement de taille, sauvegarde d'état). Temps G
 Vulkan) : c'est le prochain poste GPU à regarder, sans effet sur la cadence tant qu'il reste
 sous le temps d'une image.
 
-Outils : `janus-run --fps-from N` (images par seconde de l'image N à la fin, fenêtres d'une
+Outils : `mimas-run --fps-from N` (images par seconde de l'image N à la fin, fenêtres d'une
 seconde) et `--readback` (relecture de chaque image, avec son temps moyen).
 
 ## Recensement du rendu OpenGL actuel (4 décembre 2026)
@@ -201,7 +201,7 @@ Portage fidèle, sans repenser l'architecture (ce sera le rôle du rendu par lig
      tampons, images, pipelines compute et graphiques, barrières), compilation GLSL vers SPIR-V
      à l'exécution (glslang) pour garder les shaders et leurs variantes.
    - Frontaux : l'hôte libretro sait fournir un contexte Vulkan ; l'interface autonome passe en
-     Vulkan (SDL3 + ImGui Vulkan) ; `janus-run` crée un périphérique Vulkan sans fenêtre et
+     Vulkan (SDL3 + ImGui Vulkan) ; `mimas-run` crée un périphérique Vulkan sans fenêtre et
      relit l'image.
    - Premier jalon : le cœur présente une image de test par Vulkan.
 2. **VDP2** : textures des plans tracées par le processeur, composition finale (`ogl_shader.c`).

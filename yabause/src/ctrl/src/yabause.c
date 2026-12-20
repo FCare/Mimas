@@ -99,11 +99,11 @@ yabsys_struct yabsys;
 //todo this ought to be in scspdsp.c
 ScspDsp scsp_dsp = { 0 };
 
-/* Mesure (JANUS_TIMING=1) : temps réel passé par la boucle principale dans chaque
+/* Mesure (MIMAS_TIMING=1) : temps réel passé par la boucle principale dans chaque
    famille d'appels, écrit à l'arrêt. */
 #include <time.h>
 static unsigned long long tm_ns[5];  /* 0 événements VDP, 1 SH-2+SCU, 2 son, 3 SMPC+CD, 4 fin d'image */
-/* JANUS_TIMING=2 : en plus, temps processeur du fil principal par famille (un appel
+/* MIMAS_TIMING=2 : en plus, temps processeur du fil principal par famille (un appel
    système par mesure : la boucle en est ralentie, ne comparer que les proportions). */
 static unsigned long long tm_cpu_ns[5];
 static unsigned long long tm_loop_ns, tm_loop_cpu_ns;  /* boucle entière : temps réel, temps processeur du fil */
@@ -236,9 +236,9 @@ extern int g_sh2_signal;
 #define HBLANKIN_IT_STEP  (10)
 #define HBLANKIN_STEP     (11)
 /* Début d'une ligne du VDP2 (le compteur V avance) : au retour horizontal, après HBLANK-IN, au début
-   de la déciligne VLINE_STEP de la ligne de Janus du même numéro. Une ligne de Janus L montre la
+   de la déciligne VLINE_STEP de la ligne de Mimas du même numéro. Une ligne de Mimas L montre la
    rangée L - 1 (décilignes 1 à 9, copie des registres à HBLANK-IN, Vdp2Lines[L]) ; la ligne L du VDP2
-   va donc de la déciligne VLINE_STEP de la ligne L de Janus à la même déciligne de la ligne L + 1.
+   va donc de la déciligne VLINE_STEP de la ligne L de Mimas à la même déciligne de la ligne L + 1.
    Le VDP2 de MiSTer (VDP2.sv : VCT avance au point BREAK_DOT, 15AH en 320 points, 22 points après
    HBLANK) et Mednafen (vdp2.cpp, IncVCounter dans la phase HSYNC) placent le changement de ligne au
    même endroit ; le manuel (VDP2, chapitre 2) ne le date pas. VBLANK-IN et VBLANK-OUT tombent sur ce
@@ -344,12 +344,12 @@ void StopTracing(std::unique_ptr<perfetto::TracingSession> tracing_session) {
   // Note: To save memory with longer traces, you can tell Perfetto to write
   // directly into a file by passing a file descriptor into Setup() above.
   std::ofstream output;
-  output.open("janus.pftrace", std::ios::out | std::ios::binary);
+  output.open("mimas.pftrace", std::ios::out | std::ios::binary);
   output.write(&trace_data[0], std::streamsize(trace_data.size()));
   output.close();
   PERFETTO_LOG(
-      "Trace written in janus.pftrace file. To read this trace in "
-      "text form, run `./tools/traceconv text janus.pftrace`");
+      "Trace written in mimas.pftrace file. To read this trace in "
+      "text form, run `./tools/traceconv text mimas.pftrace`");
 }
 #endif
 
@@ -807,7 +807,7 @@ void dropFrameDisplay() {
 void SyncCPUtoSCSP();
 
 
-/* JANUS_SH2_TRACE=<fichier> : une ligne par image avec un condensé de l'état des deux SH-2
+/* MIMAS_SH2_TRACE=<fichier> : une ligne par image avec un condensé de l'état des deux SH-2
    (registres, cycles) et de la RAM de travail. Deux exécutions qui se comportent de la même
    façon donnent le même fichier : c'est le critère pour comparer l'interpréteur et le
    recompilateur dynamique. */
@@ -820,10 +820,10 @@ static u64 sh2_trace_mix(u64 h, const void *data, size_t len) {
   for (; i < len; i++) h = (h ^ p[i]) * 0x100000001B3ull;
   return h;
 }
-/* JANUS_DUMP_HWRAM=<fichier> : la RAM haute (1 Mo, octets dans l'ordre de la Saturn) et les
-   registres des deux SH-2 à la fin de l'image JANUS_DUMP_FRAME (1000 par défaut), pour désassembler l'endroit où un jeu reste bloqué. */
+/* MIMAS_DUMP_HWRAM=<fichier> : la RAM haute (1 Mo, octets dans l'ordre de la Saturn) et les
+   registres des deux SH-2 à la fin de l'image MIMAS_DUMP_FRAME (1000 par défaut), pour désassembler l'endroit où un jeu reste bloqué. */
 static void sh2_dump_hwram(void) {
-  FILE *f = fopen(getenv("JANUS_DUMP_HWRAM"), "wb");
+  FILE *f = fopen(getenv("MIMAS_DUMP_HWRAM"), "wb");
   u32 a; int c, i;
   if (!f) return;
   for (a = 0; a < 0x100000; a++) fputc(T2ReadByte(HighWram, a), f);
@@ -839,11 +839,11 @@ static void sh2_dump_hwram(void) {
 static void sh2_trace_frame(void) {
   static unsigned long frame;
   static long dump_at = -2, dump_n = 0;
-  if (dump_at == -2) dump_at = getenv("JANUS_DUMP_HWRAM") ? (getenv("JANUS_DUMP_FRAME") ? atol(getenv("JANUS_DUMP_FRAME")) : 1000) : -1;
+  if (dump_at == -2) dump_at = getenv("MIMAS_DUMP_HWRAM") ? (getenv("MIMAS_DUMP_FRAME") ? atol(getenv("MIMAS_DUMP_FRAME")) : 1000) : -1;
   if (dump_n++ == dump_at) sh2_dump_hwram();
   u64 hreg = 0xCBF29CE484222325ull, hram;
   if (sh2_trace_on < 0) {
-    const char *f = getenv("JANUS_SH2_TRACE");
+    const char *f = getenv("MIMAS_SH2_TRACE");
     sh2_trace_on = (f != NULL) && ((sh2_trace_file = fopen(f, "w")) != NULL);
   }
   if (!sh2_trace_on) return;
@@ -859,7 +859,7 @@ static void sh2_trace_frame(void) {
   fflush(sh2_trace_file);
 }
 
-/* JANUS_SCHED_STATS=1 : mesure de ce que font les tranches de MIN_STEP_RUN cycles, écrite
+/* MIMAS_SCHED_STATS=1 : mesure de ce que font les tranches de MIN_STEP_RUN cycles, écrite
    sur la sortie d'erreur à l'arrêt (instrumentation de l'étape 5, voir
    docs/modernisation/ORDONNANCEUR.md). Une tranche « au même état » rend le SH-2 avec
    exactement les registres qu'il avait en entrant, PC compris : il attend. */
@@ -906,13 +906,13 @@ static void sched_slice(SH2_struct *sh, int req) {
    l'événement courant de la ligne au suivant. C'est ici, et seulement ici, que se décide
    l'entrelacement (aujourd'hui : maître, esclave, SCU par quantum de MIN_STEP_RUN cycles). */
 /* Réglages et état de l'entrelacement, au niveau du fichier pour la sauvegarde d'état. */
-static int step_run = 0;      /* quantum (JANUS_STEP), 0 : pas encore lu */
-static int signal_on = -1;    /* fenêtre de dialogue (JANUS_SIGNAL), -1 : pas encore lu */
+static int step_run = 0;      /* quantum (MIMAS_STEP), 0 : pas encore lu */
+static int signal_on = -1;    /* fenêtre de dialogue (MIMAS_SIGNAL), -1 : pas encore lu */
 static int signal_left = 0;   /* cycles restants de la fenêtre de dialogue en cours : ÉTAT de la machine */
 
 static void sched_settings(void) {
-  if (step_run == 0) { const char *e = getenv("JANUS_STEP"); step_run = e ? atoi(e) : SPAN_STEP_RUN; if (step_run < 1) step_run = SPAN_STEP_RUN; }
-  if (signal_on < 0) { const char *e = getenv("JANUS_SIGNAL"); signal_on = !(e && *e == '0'); }
+  if (step_run == 0) { const char *e = getenv("MIMAS_STEP"); step_run = e ? atoi(e) : SPAN_STEP_RUN; if (step_run < 1) step_run = SPAN_STEP_RUN; }
+  if (signal_on < 0) { const char *e = getenv("MIMAS_SIGNAL"); signal_on = !(e && *e == '0'); }
 }
 
 /* Réglages d'entrelacement écrits dans l'en-tête des sauvegardes d'état. */
@@ -945,8 +945,8 @@ void YabauseStateSync(StateIO *io) {
   if (io->version >= 2) { ST32(io, g_bus_free_q); ST64(io, *SH2BusFrameBase()); }   // bus partagé des SH-2, phase du SCSP (sh2core.c)
 }
 
-/* Étape D, mode exact (JANUS_SCHED=exact, docs/BUS_CYCLE_ETAPE_D.md) : même entrelacement que la
-   référence à un cycle (JANUS_STEP=1), où chaque tour d'un cycle fait avancer le maître, puis
+/* Étape D, mode exact (MIMAS_SCHED=exact, docs/BUS_CYCLE_ETAPE_D.md) : même entrelacement que la
+   référence à un cycle (MIMAS_STEP=1), où chaque tour d'un cycle fait avancer le maître, puis
    l'esclave, puis la SCU d'un cycle. Un SH-2 dont l'instruction suivante commence à l'instant t
    l'exécute au tour t + 1, le maître avant l'esclave : la référence exécute donc les instructions
    dans l'ordre de leur instant de départ, maître d'abord à égalité, et la SCU a avancé jusqu'à t
@@ -966,7 +966,7 @@ static INLINE u32 sh2Now(const SH2_struct *sh) { return sh->cycles + (u32)sh->fr
    - DMAC du SH-2 en marche, chien de garde en marche : une unité par appel ;
    - interruption devenue présente, registre interne écrit, registre de la SCU qui fera réévaluer
      les interruptions : g_exact_break arrête l'appel après l'unité en cours (sh2int.c). */
-/* JANUS_SCHED_STATS=1 en mode exact : par SH-2, nombre d'appels à SH2Exec et cycles exécutés ;
+/* MIMAS_SCHED_STATS=1 en mode exact : par SH-2, nombre d'appels à SH2Exec et cycles exécutés ;
    g_bus_claims (sh2core.c) : accès qui sortent sur le bus partagé. Le rapport donne la longueur
    moyenne d'une fenêtre et celle d'une suite d'instructions sans accès partagé (docs/BUS_CYCLE_ETAPE_D.md). */
 static unsigned long long exact_stats[2][2];
@@ -995,8 +995,8 @@ static void exact_report(void) {
    de l'avance (aheadSnap) et l'effet est différé jusqu'à ce qu'il rejoigne l'instant où il est
    arrivé (ce que ferait la référence : ses instructions qui commencent avant ne le voient pas).
    Active par défaut en mode exact (identique à la référence à un cycle sur les huit jeux de
-   tests/ordonnanceur) ; JANUS_SCHED_AHEAD=0 pour l'éteindre. */
-void SH2ItraceAhead(int keep);   // sh2int.c (JANUS_ITRACE)
+   tests/ordonnanceur) ; MIMAS_SCHED_AHEAD=0 pour l'éteindre. */
+void SH2ItraceAhead(int keep);   // sh2int.c (MIMAS_ITRACE)
 static int ahead_on = -1;
 static SH2_struct *exact_running;            // SH-2 dont une fenêtre est en cours
 static SH2_struct aheadSnap;                 // esclave au début de son avance
@@ -1014,8 +1014,8 @@ static int aheadHook(SH2_struct *t, int what, u32 lim, u8 irl, u8 vec) {
   /* l'esclave n'a rien exécuté qui commence après l'effet : il le verra à sa prochaine instruction,
      comme dans la référence ; pas de retour arrière (le maître a pu agir sur le bus jusqu'ici) */
   if ((s32)(sh2Now(t) - lim) <= 0) return 0;
-  { static int at = -1; static u32 af;   // JANUS_AHEAD_TRACE=image : retours arrière de l'avance (étude)
-    if (at < 0) { const char *e = getenv("JANUS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
+  { static int at = -1; static u32 af;   // MIMAS_AHEAD_TRACE=image : retours arrière de l'avance (étude)
+    if (at < 0) { const char *e = getenv("MIMAS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
     if (at && yabsys.frame_count == af)
       fprintf(stderr, "[avance] retour : %s lim %u, esclave %u -> %u, maître %u, scu %u, irl %u\n", what ? "irl" : "capture", lim, sh2Now(t), aheadSnap.cycles + (u32)aheadSnap.frameOff, sh2Now(MSH2), ScuNow(), irl); }
   *t = aheadSnap;          // retour arrière : l'esclave reprend au début de son avance
@@ -1032,13 +1032,13 @@ static void aheadApply(void) {
   if (pendCap && (s32)(sh2Now(SSH2) - capLim) >= 0) {
     pendCap = 0; SH2InputCapture(SSH2);
     { static int at = -1; static u32 af;
-      if (at < 0) { const char *e = getenv("JANUS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
+      if (at < 0) { const char *e = getenv("MIMAS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
       if (at && yabsys.frame_count == af) fprintf(stderr, "[avance] capture appliquée à %u (prio %u, SR.I %u, TIER %02x)\n", sh2Now(SSH2), SSH2->intPriority, SSH2->regs.SR.part.I, SSH2->onchip.TIER); }
   }
   if (pendIrl && (s32)(sh2Now(SSH2) - irlLim) >= 0) {
     pendIrl = 0; SH2IntcSetIrlNow(SSH2, irlLevel, irlVec);
     { static int at = -1; static u32 af;
-      if (at < 0) { const char *e = getenv("JANUS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
+      if (at < 0) { const char *e = getenv("MIMAS_AHEAD_TRACE"); at = e != NULL; af = e ? (u32)atoi(e) : 0; }
       if (at && yabsys.frame_count == af) fprintf(stderr, "[avance] irl %u appliqué à %u (prio %u, SR.I %u)\n", irlLevel, sh2Now(SSH2), SSH2->intPriority, SSH2->regs.SR.part.I); }
   }
 }
@@ -1072,7 +1072,7 @@ static void exactWindow(SH2_struct *sh, u32 limit) {
     exact_running = sh;
     { const u32 c0 = sh2Now(sh);
       { static int et = -1; static u32 ef, e0, e1;
-        if (et < 0) { const char *e = getenv("JANUS_ETRACE"); et = e && sscanf(e, "%u:%u:%u", &ef, &e0, &e1) == 3; }
+        if (et < 0) { const char *e = getenv("MIMAS_ETRACE"); et = e && sscanf(e, "%u:%u:%u", &ef, &e0, &e1) == 3; }
         if (et && yabsys.frame_count == ef && c0 >= e0 && c0 <= e1)
           fprintf(stderr, "[exact]     SH2Exec(%s, %u) à %u, cycles %u, frameOff %d, PC %08x, bloqué %d, ExecSave %d\n", sh->isslave ? "esclave" : "maître", n, c0, sh->cycles, sh->frameOff, sh->regs.PC, sh->isBlocked, (sh->blockingMask & A_BUS_ACCESS) != 0); }
       SH2Exec(sh, n);
@@ -1092,9 +1092,9 @@ static void scuAdvanceTo(u32 t) {
 }
 static void sh2RunSpanExact(int nb_cycles) {
   const u32 end = ScuNow() + (u32)nb_cycles;
-  /* avance privée : par défaut, JANUS_SCHED_AHEAD=0 pour l'éteindre */
-  if (ahead_on < 0) { const char *e = getenv("JANUS_SCHED_AHEAD"); ahead_on = !(e && *e == '0'); if (ahead_on) SH2AheadHook = aheadHook; }
-  { extern u8 g_ahead_nodata; static int nd = -1; if (nd < 0) { nd = getenv("JANUS_AHEAD_NODATA") != NULL; g_ahead_nodata = (u8)nd; } }
+  /* avance privée : par défaut, MIMAS_SCHED_AHEAD=0 pour l'éteindre */
+  if (ahead_on < 0) { const char *e = getenv("MIMAS_SCHED_AHEAD"); ahead_on = !(e && *e == '0'); if (ahead_on) SH2AheadHook = aheadHook; }
+  { extern u8 g_ahead_nodata; static int nd = -1; if (nd < 0) { nd = getenv("MIMAS_AHEAD_NODATA") != NULL; g_ahead_nodata = (u8)nd; } }
   for (;;) {
     SH2_struct *sh = MSH2, *other = yabsys.IsSSH2Running ? SSH2 : NULL;
     u32 t, limit = end, h, sbound;
@@ -1131,8 +1131,8 @@ static void sh2RunSpanExact(int nb_cycles) {
       if (ev < 0x7FFFFFFFu && (s32)(t + ev - limit) < 0) limit = t + (ev ? ev : 1);
       if (ev < 0x7FFFFFFFu && (s32)(t + ev - sbound) < 0) sbound = t + (ev ? ev : 1);
     }
-    { static int et = -1; static u32 ef, e0, e1;   // JANUS_ETRACE=image:de:à : décisions du mode exact (étude)
-      if (et < 0) { const char *e = getenv("JANUS_ETRACE"); et = e && sscanf(e, "%u:%u:%u", &ef, &e0, &e1) == 3; }
+    { static int et = -1; static u32 ef, e0, e1;   // MIMAS_ETRACE=image:de:à : décisions du mode exact (étude)
+      if (et < 0) { const char *e = getenv("MIMAS_ETRACE"); et = e && sscanf(e, "%u:%u:%u", &ef, &e0, &e1) == 3; }
       if (et && yabsys.frame_count == ef && t >= e0 && t <= e1)
         fprintf(stderr, "[exact] %s t=%u autre=%d limite=%u scu=%u évt-scu=%u son=%d dsp=%d%d%d/%02x éval=%d ist=%08x\n", sh->isslave ? "esclave" : "maître", t, other ? (int)sh2Now(other) : -1, limit, ScuNow(), h,
                 g_scsp_exact ? (int)ScspExactNextEvent(t) : -1, ScuDsp->fEX, ScuDsp->fES, ScuDsp->fT0, ScuDsp->PC, ScuEvalPending(), ScuRegs->IST); }
@@ -1146,7 +1146,7 @@ static void sh2RunSpanExact(int nb_cycles) {
                && !(sh->wdt.isenable && !(sh->onchip.WTCSR & 0x80) && !(sh->onchip.RSTCSR & 0x80) && (sh->onchip.WTCSR & 0x20));
     if (ahead_ok) { aheadWindow(sh, sbound); if (sh->doNotInterrupt) { chainP = 1; chainT = g_ahead_chain; } }
     { static int et2 = -1; static u32 ef2, e02, e12;
-      if (et2 < 0) { const char *e = getenv("JANUS_ETRACE"); et2 = e && sscanf(e, "%u:%u:%u", &ef2, &e02, &e12) == 3; }
+      if (et2 < 0) { const char *e = getenv("MIMAS_ETRACE"); et2 = e && sscanf(e, "%u:%u:%u", &ef2, &e02, &e12) == 3; }
       if (et2 && yabsys.frame_count == ef2 && t >= e02 && t <= e12)
         fprintf(stderr, "[exact]   -> %s fin %u\n", sh->isslave ? "esclave" : "maître", sh2Now(sh)); }
   }
@@ -1164,26 +1164,26 @@ static void sh2RunSpanExact(int nb_cycles) {
 
 static void sh2RunSpan(int nb_cycles) {
     if (sched_mode < 0) {
-      const char *e = getenv("JANUS_SCHED"); sched_mode = (e && !strcmp(e, "exact")) ? 1 : 0; g_exact_mode = (u8)(sched_mode == 1);
+      const char *e = getenv("MIMAS_SCHED"); sched_mode = (e && !strcmp(e, "exact")) ? 1 : 0; g_exact_mode = (u8)(sched_mode == 1);
       sched_settings();
       /* accès des deux SH-2 dans l'ordre du temps (mode exact, référence à un cycle) : bus partagé
          (SH2BusClaim, sh2core.c) */
       g_bus_arb = (u8)(sched_mode == 1 || step_run == 1);
       if (g_bus_arb) SH2DynMemRefresh();   // le recompilateur ne lit plus la RAM haute en direct (memory.c)
-      if (sched_mode == 1 && getenv("JANUS_SCHED_STATS")) atexit(exact_report);
+      if (sched_mode == 1 && getenv("MIMAS_SCHED_STATS")) atexit(exact_report);
     }
     if (sched_mode == 1) { sh2RunSpanExact(nb_cycles); return; }
     /* Quantum d'entrelacement : par défaut, l'intervalle jusqu'au prochain événement de la
        ligne, 128 cycles au plus (décision de Francois, 4 décembre 2026 : le découpage fixe à 32 cycles
-       coûtait 15 à 27 % du temps des SH-2 sans rien garantir). JANUS_STEP=n : quantum fixe
+       coûtait 15 à 27 % du temps des SH-2 sans rien garantir). MIMAS_STEP=n : quantum fixe
        de n cycles (32 = l'ancien comportement), pour comparer. */
-    if (step_run == 0) { const char *e = getenv("JANUS_STEP"); step_run = e ? atoi(e) : SPAN_STEP_RUN; if (step_run < 1) step_run = SPAN_STEP_RUN; }
+    if (step_run == 0) { const char *e = getenv("MIMAS_STEP"); step_run = e ? atoi(e) : SPAN_STEP_RUN; if (step_run < 1) step_run = SPAN_STEP_RUN; }
     /* Fenêtre de dialogue : après une écriture d'un SH-2 en RAM de travail par la zone sans
        cache (g_sh2_signal, memory.c), l'autre SH-2 peut attendre cette valeur ; pendant
        SIGNAL_WINDOW cycles le quantum descend à SIGNAL_STEP pour que la réponse arrive à peu
        près quand elle arriverait sur la machine (les deux processeurs y tournent ensemble).
-       Hors de ces fenêtres, le quantum reste celui d'au-dessus. JANUS_SIGNAL=0 : sans. */
-    if (signal_on < 0) { const char *e = getenv("JANUS_SIGNAL"); signal_on = !(e && *e == '0'); }
+       Hors de ces fenêtres, le quantum reste celui d'au-dessus. MIMAS_SIGNAL=0 : sans. */
+    if (signal_on < 0) { const char *e = getenv("MIMAS_SIGNAL"); signal_on = !(e && *e == '0'); }
     while (nb_cycles > 0) {
       int step = step_run;
       if (signal_on && yabsys.IsSSH2Running) {
@@ -1258,8 +1258,8 @@ int YabauseEmulate(void) {
 //   SH2OnFrame(MSH2);
 //   SH2OnFrame(SSH2);
 
-   if (sched_on < 0) { sched_on = getenv("JANUS_SCHED_STATS") != NULL; if (sched_on) atexit(sched_report);
-     { extern u32 g_watch_addr; if (getenv("JANUS_WATCH")) g_watch_addr = (u32)strtoul(getenv("JANUS_WATCH"), NULL, 16) & 0x1FFFFFFC; } }
+   if (sched_on < 0) { sched_on = getenv("MIMAS_SCHED_STATS") != NULL; if (sched_on) atexit(sched_report);
+     { extern u32 g_watch_addr; if (getenv("MIMAS_WATCH")) g_watch_addr = (u32)strtoul(getenv("MIMAS_WATCH"), NULL, 16) & 0x1FFFFFFC; } }
    sched_frames++;
    TRACE_EMULATOR("YabauseEmulate");
    yabsys.LineCount = 0;
@@ -1278,7 +1278,7 @@ int YabauseEmulate(void) {
    }
    SyncCPUtoSCSP();
 
-   if (tm_on < 0) { const char *e = getenv("JANUS_TIMING"); tm_on = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
+   if (tm_on < 0) { const char *e = getenv("MIMAS_TIMING"); tm_on = e ? (atoi(e) > 1 ? 2 : 1) : 0; }
    unsigned long long tm_t = tm_on ? tm_now() : 0;
    unsigned long long tm_c = tm_on ? tm_cpu_now() : 0;
    const unsigned long long tm_t0 = tm_t, tm_c0 = tm_c;
@@ -1312,7 +1312,7 @@ int YabauseEmulate(void) {
       Vdp2HBlankIN();
     }
     /* VBLANK-IN : début de la ligne VBL du VDP2 (224, 240 ou 256), c'est-à-dire déciligne VLINE_STEP de
-       la ligne de Janus VBlankLineCount - 1, juste après la copie des registres de la dernière rangée
+       la ligne de Mimas VBlankLineCount - 1, juste après la copie des registres de la dernière rangée
        (VDP2.sv : VBLANK et VINT montent au passage de VCT à VBL_START ; Mednafen : Out_VB à la ligne
        0E0H, F0H ou 100H). Avant : une ligne plus tard. */
     if ((yabsys.DecilineCount == VBLANKIN_IT_STEP) && (yabsys.LineCount == yabsys.VBlankLineCount - 1))
