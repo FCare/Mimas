@@ -7,7 +7,7 @@ description: Reprendre la modernisation de Mimas (Vulkan, cycles, rendu par lign
 
 1. `CLAUDE.md` (règles), `docs/modernisation/PLAN.md` (objectifs et étapes),
    `docs/modernisation/ETAT.md` (où on en est).
-2. `git status`, `git log --oneline -10` sur la branche `modernisation`.
+2. `git status`, `git log --oneline -10` sur la branche `master`.
 3. Compiler le cœur libretro (commandes dans `CLAUDE.md`) et lancer le test de non-régression
    s'il existe déjà (voir `ETAT.md`).
 4. Continuer l'étape « En cours » de `ETAT.md`.

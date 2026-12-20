@@ -4,7 +4,7 @@ Dernière mise à jour : 17 décembre 2026.
 
 ## Fait
 
-- Clone propre de FCare/Mimas (`extui-align`), branche `modernisation`, remotes `github`
+- Clone propre de FCare/Kronos (`extui-align`), branche `modernisation`, remotes `github`
   (lecture seule) et `caronboulme`.
 - La branche ne compilait pas : `vidcs.c` ramené avant le commit 1d32cadb1, qui utilise des
   champs jamais déclarés (`Vdp1.userclipMode`, `vdp2draw_struct.bitmap_base`,

@@ -1,6 +1,6 @@
 # Issues GitHub ouvertes : vérification automatique
 
-But : savoir, pour chaque issue ouverte de FCare/Mimas, si le problème existe encore dans la
+But : savoir, pour chaque issue ouverte de FCare/Kronos, si le problème existe encore dans la
 modernisation. Lecture seule sur GitHub : on ne commente, ne ferme et ne pousse rien.
 
 ## Fichiers

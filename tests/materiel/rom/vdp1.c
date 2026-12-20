@@ -881,7 +881,7 @@ static void limites(void) {
   trace_verifie("DECOUPE UTIL UN POINT EXT");
 }
 
-// Cas tirés des tickets de FCare/Mimas (le numéro est dans le nom de la vérification).
+// Cas tirés des tickets de FCare/Kronos (le numéro est dans le nom de la vérification).
 // Attend que l'image suivante soit en cours d'affichage et que le changement de tampon soit
 // fait. Le manuel (4.2) place ce changement entre le premier H-blank IN qui suit le V-blank OUT
 // et le H-blank IN suivant : on laisse donc passer quatre lignes après la fin du retour de trame

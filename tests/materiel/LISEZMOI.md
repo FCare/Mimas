@@ -87,7 +87,7 @@ Trois sortes de vérification :
   07 h 21) : le cœur MiSTer d'abord, puis Mednafen, puis la doc ; si MiSTer et Mednafen sont
   d'accord, ils l'emportent sur la doc. Ce que dit
   chaque source est noté dans `MISTER.md`.
-- Les tickets de FCare/Mimas sont une source de cas, pas de vérité : une règle tirée d'un
+- Les tickets de FCare/Kronos sont une source de cas, pas de vérité : une règle tirée d'un
   ticket est vérifiée dans le manuel, et la vérification porte le numéro du ticket.
 - Ne vérifier que ce que le manuel fixe sans ambiguïté. Quand il ne décrit pas un détail
   (échantillonnage d'une texture agrandie, tracé d'une oblique quelconque), choisir une figure
@@ -104,7 +104,7 @@ Trois sortes de vérification :
 | `COUVERTURE.md` | plan de couverture : ce qui est testé, ce qui reste, par quelle méthode |
 | `ECARTS.md` | écarts de Mimas relevés par le banc |
 | `MISTER.md` | ce que le code du cœur MiSTer dit sur chaque point en écart |
-| `TICKETS.md` | suivi des tickets de FCare/Mimas : couverts, à écrire, hors de portée |
+| `TICKETS.md` | suivi des tickets de FCare/Kronos : couverts, à écrire, hors de portée |
 | `rom/banc.h`, `rom/banc.c` | socle : affichage de texte, bloc de résultats, enchaînement des tranches |
 | `rom/vdp1.c` | tranche VDP1 : tampon de tracé relu, valeurs limites |
 | `rom/plans.c` | scènes à modèle : plans NBG à contenu aléatoire, tous formats |

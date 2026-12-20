@@ -1,6 +1,6 @@
 # Issues GitHub ouvertes : état dans la modernisation (8 décembre 2026)
 
-273 issues ouvertes sur FCare/Mimas (relevé du 8 décembre 2026, lecture seule). Classement complet :
+273 issues ouvertes sur FCare/Kronos (relevé du 8 décembre 2026, lecture seule). Classement complet :
 `catalogue.tsv`. Vérification sans fenêtre : `verifier.py` (Mimas et Mednafen patché, mêmes appuis,
 planches jugées à l'œil). Campagne complète sur `2ac81cdc0` ; Aquazone, X-Men vs. Street Fighter,
 Die Hard Trilogy et les trois jeux qui ne démarrent plus ont été rejoués sur `55708254b` (tête de

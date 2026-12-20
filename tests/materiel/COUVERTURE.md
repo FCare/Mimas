@@ -183,7 +183,7 @@ dans trois routines en assembleur alignées sur l'entrée 0 ; tout le reste se f
 | Mode deux voies | 8.5.4 | fait |
 | Bit ID et instructions en cache, indépendance des deux processeurs, coût d'un défaut | 8.2, 8.4.1, 8.5.3 | bit ID fait (4) ; deux caches indépendants faits avec l'esclave (`rom/esclave.c`, 3) ; coût d'un défaut sans attendu (il dépend de la mémoire de la Saturn, que le manuel du SH7604 ne donne pas) |
 
-## Tickets de FCare/Mimas
+## Tickets de FCare/Kronos
 
 `TICKETS.md` classe les 338 tickets à pièces jointes. Les 29 de la classe B donnent la suite
 immédiate ; les classes C et D disent quelles capacités manquent au banc : une tranche

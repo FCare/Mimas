@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Relève les issues ouvertes de FCare/Mimas (lecture seule, gh) et les compare à catalogue.tsv.
+"""Relève les issues ouvertes de FCare/Kronos (lecture seule, gh) et les compare à catalogue.tsv.
 
   tests/issues/lister.py
 
@@ -16,7 +16,7 @@ CACHE = Path.home() / ".cache/mimas-issues"
 
 def main():
     CACHE.mkdir(parents=True, exist_ok=True)
-    brut = subprocess.run(["gh", "issue", "list", "-R", "FCare/Mimas", "--state", "open", "--limit", "2000",
+    brut = subprocess.run(["gh", "issue", "list", "-R", "FCare/Kronos", "--state", "open", "--limit", "2000",
                            "--json", "number,title,body,labels,createdAt,comments"],
                           check=True, capture_output=True, text=True).stdout
     (CACHE / "issues.json").write_text(brut)

@@ -17,7 +17,7 @@ en anglais et on suit son style.
 
 ## Règles
 
-- **Git** : branche de travail `modernisation`. Remotes : `github` (FCare/Mimas) en lecture
+- **Git** : branche de travail `master`. Remotes : `github` (FCare/Kronos) en lecture
   seule, push désactivé exprès ; `caronboulme` (Forgejo de Francois). **Ne jamais pousser vers
   GitHub.** Pousser vers `caronboulme` seulement quand Francois le demande.
 - **BIOS et jeux** : `/run/media/francois/Archives/Saturn`, lecture seule, jamais dans le dépôt.
@@ -34,17 +34,17 @@ en anglais et on suit son style.
 - **Documents** : à chaque étape, mettre à jour `ETAT.md`, et `PLAN.md` si une décision change.
 - **Vérification et fusion** (`docs/modernisation/VERIFICATION.md`) : un fil vérifie sa branche
   **une seule fois** (campagne, banc matériel, bancs de ce qu'il a touché), sans rebaser pour
-  revérifier. Pour un « avant », `MIMAS_BIN=$(tests/parties/binaires.py modernisation)` : déjà
+  revérifier. Pour un « avant », `MIMAS_BIN=$(tests/parties/binaires.py master)` : déjà
   vérifié par la file, repris du cache. Avec l'accord de Francois, il fusionne par
   `outils/fusionner.sh <branche>` (en arrière-plan), jamais par `git merge` à la main : fusion
-  tout de suite, puis une vérification commune de la tête de `modernisation` qui couvre toutes les
+  tout de suite, puis une vérification commune de la tête de `master` qui couvre toutes les
   fusions arrivées pendant l'attente ; en cas d'écart, la fusion fautive est désignée. Ne pas relancer
-  soi-même la campagne sur `modernisation` (`outils/fusionner.sh --verifier`). Les résultats sont
+  soi-même la campagne sur `master` (`outils/fusionner.sh --verifier`). Les résultats sont
   gardés par empreinte des binaires : rien n'est rejoué deux fois pour les mêmes sources.
 - **Worktrees** : un fil qui travaille dans un worktree (`.worktrees/<nom>`) le nettoie quand il
-  a fini : dès que sa branche est fusionnée dans `modernisation` et que `outils/fusionner.sh` a
+  a fini : dès que sa branche est fusionnée dans `master` et que `outils/fusionner.sh` a
   rendu « vérifié » (ou abandonnée avec l'accord de Francois), `outils/nettoyer-worktree.sh .worktrees/<nom>` supprime le worktree, ses dossiers de
-  compilation et sa branche. Le script refuse si un commit manque à `modernisation` ou s'il reste
+  compilation et sa branche. Le script refuse si un commit manque à `master` ou s'il reste
   des modifications : les régler d'abord. Un fil qui attend une décision garde son worktree mais
   vide ses compilations (`--build`). Même règle pour les copies dans `~/.cache/mimas-*` créées
   par le fil, et pour son dossier temporaire de session (`/tmp/claude-1000/<projet>/<session>/`,
@@ -70,7 +70,7 @@ build/frontend/test-manettes                           # manettes de l'interface
 frontend/test/reference.sh /tmp/reference 6000         # non-régression : huit jeux, planche et empreintes
 tests/campagne.sh [--accepter] [partie...]            # non-régression par parties rejouées (tests/parties/LISEZMOI.md) : 1 min 30, rapport HTML, code 1 si régression ; F9 dans l'interface pour enregistrer une partie ; parties déjà jouées par les mêmes binaires reprises du cache
 tests/parties/binaires.py <commit>                    # dossier des binaires canoniques d'un commit (MIMAS_BIN=... pour un « avant »)
-outils/fusionner.sh <branche> | --etat | --verifier    # file de fusion : fusionne, puis vérification commune de modernisation (docs/modernisation/VERIFICATION.md)
+outils/fusionner.sh <branche> | --etat | --verifier    # file de fusion : fusionne, puis vérification commune de master (docs/modernisation/VERIFICATION.md)
 tests/issues/verifier.py [numéro...]                 # issues GitHub ouvertes : jeu lancé sans fenêtre dans Mimas et Mednafen, planches et verdicts (tests/issues/LISEZMOI.md, RAPPORT.md)
 MIMAS_WAV=son.wav build/frontend/mimas <disque>     # enregistre la sortie son dans un WAV (aussi avec mimas-run)
 frontend/test/son-wav.sh <sortie hors dépôt> [images] [jeu...]   # WAV du SCSP exact (défaut) et de l'ancien mode horizons sur six jeux, comparaison.txt

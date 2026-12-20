@@ -10,7 +10,7 @@ gardés par empreinte (sha256) de ces binaires : tests/parties/campagne.py et te
 
     tests/parties/binaires.py <commit ou branche>   dossier des binaires de ce commit (construits au besoin,
                                                     dans ~/.cache/mimas-campagne/reference-src) ; ex. l'« avant »
-                                                    d'une comparaison : MIMAS_BIN=$(tests/parties/binaires.py modernisation)
+                                                    d'une comparaison : MIMAS_BIN=$(tests/parties/binaires.py master)
     tests/parties/binaires.py --adopter <racine>    après compilation de <racine>/build : dossier canonique
                                                     (créé à partir de build s'il manque) ; rien si les sources
                                                     ont des modifications non commitées

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""File de fusion commune : fusionner une branche dans modernisation, puis une seule vérification
-(campagne de parties rejouées + banc matériel NTSC et PAL) sur la tête de modernisation, partagée par
+"""File de fusion commune : fusionner une branche dans master, puis une seule vérification
+(campagne de parties rejouées + banc matériel NTSC et PAL) sur la tête de master, partagée par
 toutes les fusions arrivées entre-temps. Voir docs/modernisation/VERIFICATION.md.
 
-    outils/fusionner.sh <branche>     fusionne <branche> dans modernisation (dépôt principal), puis attend
+    outils/fusionner.sh <branche>     fusionne <branche> dans master (dépôt principal), puis attend
                                       la vérification commune qui couvre cette fusion et en donne le verdict
-    outils/fusionner.sh --verifier    vérifie la tête de modernisation sans rien fusionner (fusion faite à la main)
+    outils/fusionner.sh --verifier    vérifie la tête de master sans rien fusionner (fusion faite à la main)
     outils/fusionner.sh --etat        dernier commit vérifié, fusions pas encore vérifiées, derniers verdicts
 
 Une seule vérification à la fois (verrou ~/.cache/mimas-fusion/verification.lock). Un fil qui fusionne
@@ -26,11 +26,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-CIBLE = "modernisation"
+CIBLE = "master"
 ETAT = Path.home() / ".cache" / "mimas-fusion"
 SRC = ETAT / "src"              # worktree détaché où l'on compile et vérifie les têtes
 VERDICTS = ETAT / "verdicts"     # <commit>.json
-VERIFIE = ETAT / "verifie"       # dernier commit de modernisation vérifié sans écart
+VERIFIE = ETAT / "verifie"       # dernier commit de master vérifié sans écart
 JOURNAL = ETAT / "journal.txt"
 GARDER_CAMPAGNES = 10
 

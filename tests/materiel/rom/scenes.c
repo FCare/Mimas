@@ -785,7 +785,7 @@ static void calcul_sprites(void) {
   v2w(0xEC, 0);
 }
 
-// ================== cas tirés des tickets de FCare/Mimas =================================
+// ================== cas tirés des tickets de FCare/Kronos =================================
 // Réglages de fenêtres relevés dans les sauvegardes d'état jointes aux tickets (rom/tickets.h,
 // produit par outils/tickets_yss.py) : positions, tables par ligne et réglage de chaque écran
 // tels que les jeux les posent, rejoués sur les plans unis. Seule la résolution normale est

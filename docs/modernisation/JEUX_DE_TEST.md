@@ -4,7 +4,7 @@ Liste établie le 4 décembre 2026 à la demande de Francois : les huit jeux de 
 (`reference.sh`) changent rarement le VDP2 pendant l'affichage et ne suffisent pas à juger
 le rendu par bandes. Ces 36 jeux viennent de l'historique de Mimas : commits de correction
 du rendu VDP2 (`git log` sur `sys/vdp2`, `core/video`, et les anciens `vidogl.c`, `ygl*`)
-et issues de FCare/Mimas (recherches « par ligne », « line scroll », « color ram », « VRAM »,
+et issues de FCare/Kronos (recherches « par ligne », « line scroll », « color ram », « VRAM »,
 « registres », « moitié de l'écran », « dégradé »…). Tous sont dans
 `/run/media/francois/Archives/Saturn/Sega - Saturn - redump` (lecture seule).
 

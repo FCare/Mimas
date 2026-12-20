@@ -117,7 +117,7 @@ lui a donné raison, et les attendus ont été corrigés :
 C'est la raison d'être de la mention « provisoire » et de la confirmation sur matériel : un
 écart peut venir de l'attendu.
 
-## Cas tirés des tickets de FCare/Mimas
+## Cas tirés des tickets de FCare/Kronos
 
 Les 1306 tickets GitHub ont été lus ; 338 portent des pièces jointes (493 archives), dont 432
 sauvegardes d'état lisibles venant de 303 tickets. Deux usages :

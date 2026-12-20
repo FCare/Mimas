@@ -1,4 +1,4 @@
-# Suivi des tickets de FCare/Mimas
+# Suivi des tickets de FCare/Kronos
 
 État au 4 décembre 2026. Les 338 tickets qui portent une pièce jointe (sur 1306) ont été lus un par un.
 Le classement ci-dessous est fait à la lecture, par ce que le ticket décrit ; un ticket peut mériter

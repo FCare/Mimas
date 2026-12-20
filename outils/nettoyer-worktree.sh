@@ -2,16 +2,16 @@
 # Nettoyage d'un worktree à la fin d'un fil de travail.
 #
 #   outils/nettoyer-worktree.sh --liste             état de tous les worktrees (taille, fusion, modifications)
-#   outils/nettoyer-worktree.sh <worktree>          supprime le worktree et sa branche, si tout est dans modernisation
+#   outils/nettoyer-worktree.sh <worktree>          supprime le worktree et sa branche, si tout est dans master
 #   outils/nettoyer-worktree.sh --build <worktree>  ne supprime que ses dossiers de compilation (*build*)
 #
 # Refuse de supprimer un worktree :
-#   - dont un commit n'a pas d'équivalent dans modernisation (git cherry) ;
+#   - dont un commit n'a pas d'équivalent dans master (git cherry) ;
 #   - qui a des modifications de fichiers suivis non commitées ;
 #   - où tourne encore un processus.
 # Les fichiers non suivis (captures, __pycache__...) sont supprimés avec le worktree.
 set -u
-cible=modernisation
+cible=master
 depot=$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir) || exit 2
 depot=$(dirname "$depot")
 

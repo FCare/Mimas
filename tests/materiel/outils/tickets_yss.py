@@ -6,7 +6,7 @@ que le banc matériel sait rejouer : fenêtres (positions, tables par ligne, ré
   tickets_yss.py <dossier des archives> [--c fichier.h]
 
 Les archives s'appellent <ticket>_<n>.zip (pièces jointes téléchargées des tickets GitHub de
-FCare/Mimas). Elles ne sont pas dans le dépôt. --c écrit la table C incluse par
+FCare/Kronos). Elles ne sont pas dans le dépôt. --c écrit la table C incluse par
 rom/scenes.c (rom/tickets.h) : c'est elle qui est dans le dépôt.
 
 Format .yss : blocs « nom (4 octets), version, taille », le bloc VDP2 commence par la
@@ -113,7 +113,7 @@ def main():
     if "--c" in args:
         with open(args[args.index("--c") + 1], "w") as f:
             f.write("// Réglages de fenêtres du VDP2 relevés dans les sauvegardes d'état jointes aux tickets de\n"
-                    "// FCare/Mimas. Fichier produit par outils/tickets_yss.py : ne pas modifier à la main.\n"
+                    "// FCare/Kronos. Fichier produit par outils/tickets_yss.py : ne pas modifier à la main.\n"
                     "struct ticket_table { u16 lignes[224][2]; };\n")
             tables = []
             for c, r in retenus:
