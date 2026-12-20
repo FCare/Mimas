@@ -98,7 +98,11 @@ void YabThreadWake(unsigned int id)
    if (!thread_handle[id])
       return;  // Thread isn't running
 
+#ifdef _WIN32
+   /* pas de signaux sous Windows (winpthreads) ; personne n'appelle plus cette fonction */
+#else
    pthread_kill(thread_handle[id], SIGUSR1);
+#endif
 }
 
 
