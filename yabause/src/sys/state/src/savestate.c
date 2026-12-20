@@ -326,6 +326,13 @@ int YabStateLoad(const void *buffer, size_t size) {
       err = MSS_ERR_CRC;
   }
 
+  /* Une section peut encore se révéler incohérente pendant l'application (cartouche d'un autre
+     type que celle branchée, par exemple) : la machine serait alors à moitié chargée. On garde
+     l'état courant pour le remettre en cas d'échec ; RetroArch continue après un chargement raté. */
+  void *avant = NULL;
+  size_t avant_taille = 0;
+  if (!err && YabStateSave(&avant, &avant_taille) != 0) avant = NULL;
+
   /* Seconde passe : appliquer, dans l'ordre de la table des unités. */
   for (k = 0; k < NB_UNITS && !err; k++) {
     StateIO io = {0};
@@ -343,10 +350,14 @@ int YabStateLoad(const void *buffer, size_t size) {
     units[k].sync(&io);
     if (io.error || io.pos != io.size) {
       YuiMsg("Sauvegarde d'état : section « %s » incohérente (%zu octets lus sur %zu)\n", units[k].tag, io.pos, io.size);
-      err = MSS_ERR_SECTION;   /* la machine est dans un état partiel : à redémarrer */
+      err = MSS_ERR_SECTION;   /* état partiel : l'état d'avant est remis plus bas */
     }
   }
   for (i = 0; i < 64; i++) free(raw[i]);
   if (err) YuiMsg("Sauvegarde d'état : échec du chargement (%s)\n", MssErrorText(err));
+  if (err && avant != NULL) {
+    if (YabStateLoad(avant, avant_taille) == 0) YuiMsg("Sauvegarde d'état : état d'avant le chargement remis\n");
+  }
+  free(avant);
   return err;
 }
