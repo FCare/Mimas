@@ -236,6 +236,10 @@ def verdict_couvrant(depot, m):
     meilleurs = []
     for f in VERDICTS.glob("*.json") if VERDICTS.exists() else []:
         v = json.loads(f.read_text())
+        # une vérification qui n'a pas pu se faire (compilation impossible) ne couvre rien :
+        # la relancer doit recompiler, pas répéter l'erreur
+        if v.get("statut") == "erreur":
+            continue
         if git("merge-base", "--is-ancestor", m, v["tete"], cwd=depot, ok=True):
             meilleurs.append((f.stat().st_mtime, v))
     return max(meilleurs, key=lambda x: x[0])[1] if meilleurs else None
