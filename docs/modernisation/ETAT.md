@@ -1061,6 +1061,22 @@ scènes du banc `CY BM 32K ACCES EN A/B`, MiSTer montre la sortie de la mémoire
 présentée (écart connu, comme `P N0 16MC 2M0 2X2 PL0`). Partie `tests/parties/aquazone-chargement`
 (enregistrée par Francois avec F9).
 
+## Mimas dans RetroArch (branche `retroarch`, 20 décembre 2026)
+
+Vérifié dans le RetroArch 1.22.2 d'Ubuntu (`tests/retroarch/lancer.sh`, 9 vérifications) ; guide
+de l'utilisateur `docs/RETROARCH.md`. Corrigé :
+- `vk_backend.c` : la `retro_vulkan_image` passée à `set_image` était sur la pile ; RetroArch
+  garde le pointeur pour redessiner la dernière image (capture d'écran, images répétées) et
+  plantait à la capture. Variable statique.
+- `savestate.c` : une section incohérente découverte pendant l'application (cartouche d'un autre
+  type) laissait la machine à moitié chargée ; RetroArch continue après un refus et le jeu
+  partait en opcodes invalides. L'état courant est gardé avant d'appliquer et remis en cas d'échec.
+- `mimas_language_id` : la valeur par défaut (EU) n'était pas une des valeurs proposées (English).
+- Ajouts : `yabause/src/libretro/mimas_libretro.info` (fiche du cœur), et le paquet `.deb` pose le
+  cœur et la fiche pour le RetroArch d'Ubuntu (`/usr/lib/<multiarch>/libretro`, `/usr/share/libretro/info`).
+Pas essayés : rembobinage, run-ahead, netplay, succès (RetroAchievements), manettes physiques
+(seul le clavier de Xvfb), Android.
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

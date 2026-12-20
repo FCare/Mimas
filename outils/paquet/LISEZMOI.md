@@ -13,6 +13,9 @@ sudo apt install ~/.cache/mimas-paquet/mimas_*.deb
   liens dans `/usr/bin`, entrée de menu `mimas.desktop`, icône `mimas.svg` (dessin propre au projet).
   L'interface trouve le cœur à côté de son exécutable réel. Aucun BIOS ni jeu : le BIOS se choisit
   dans les Réglages, les réglages vont dans `~/.config/mimas`.
+- **RetroArch** : le cœur est aussi posé pour le RetroArch d'Ubuntu (lien
+  `/usr/lib/<multiarch>/libretro/mimas_libretro.so` et fiche `/usr/share/libretro/info/mimas_libretro.info`) :
+  il apparaît dans « Charger un cœur » sans autre réglage (`docs/RETROARCH.md`). `Suggests: retroarch`.
 - **Version** : `git describe` sur la dernière étiquette `*_official_release`, par exemple
   `2.7.0+git748.ef2190746` ; suffixe `+sale<empreinte>` si `yabause/`, `frontend/` ou `CMakeLists.txt`
   ont des modifications non commitées. Le nombre de commits fait croître la version d'un paquet à l'autre.

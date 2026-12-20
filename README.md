@@ -28,6 +28,8 @@ You can set the CMake flag `YAB_USE_QT5` to build a Standalone version which req
 
 For this you need to se the CMake flag `MIMAS_LIBRETRO_CORE`. This will build a version of the core consuming LibRetro and there fore can be used with LibRetro compatible front-ends like RetroArch (which is what i test against)
 
+Installation and settings in RetroArch (in French): [docs/RETROARCH.md](docs/RETROARCH.md).
+
 #### Old make build script (obsolete)
 
 The old build script is still there for reference. It contains custom build code for various platforms and is the base reference for newer entries in the CMake code. It is still though considered obsolete.
