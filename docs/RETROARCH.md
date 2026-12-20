@@ -51,6 +51,30 @@ En ligne de commande, sans rien installer :
 retroarch -L build/yabause/src/libretro/mimas_libretro.so "<jeu>.cue"
 ```
 
+### Windows 10 et 11 (64 bits)
+
+Le cœur se compile depuis Linux en `mimas_libretro.dll` :
+
+```bash
+outils/windows/construire.sh          # MinGW-w64 dans Docker ; résultat ~/.cache/mimas-windows/mimas_libretro.dll
+```
+
+La DLL ne dépend que de Windows (KERNEL32, msvcrt) : rien d'autre à installer. Dans le dossier de
+RetroArch (par défaut `C:\RetroArch-Win64`, ou celui indiqué dans Réglages → Dossiers) :
+
+- `mimas_libretro.dll` dans `cores\` ;
+- `mimas_libretro.info` dans `info\` ;
+- le BIOS dans `system\` (mêmes noms qu'au chapitre 2) ;
+- les sauvegardes des jeux arrivent dans `saves\mimas\saturn\`.
+
+Il faut le pilote vidéo Vulkan, comme sous Linux, et un pilote de carte graphique récent (les
+pilotes NVIDIA, AMD et Intel de Windows 10 et 11 fournissent Vulkan).
+
+Limite actuelle : sous Windows, le recompilateur dynamique des SH-2 est coupé (il suit la
+convention d'appel de Linux), les SH-2 passent par l'interpréteur : plus lent que sous Linux sur
+la même machine. État au 20 décembre 2026 : DLL compilée, pas encore essayée dans un RetroArch
+pour Windows.
+
 ### Vulkan obligatoire
 
 Mimas ne rend qu'en Vulkan (OpenGL a été retiré le 5 décembre 2026). Il faut une carte et un
