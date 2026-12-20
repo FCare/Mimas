@@ -1747,7 +1747,10 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
   kvk_timer_end(&frame_timer[fr - R.frame], cmd);
   vkEndCommandBuffer(cmd);
 
-  struct retro_vulkan_image img;
+  /* Le frontal garde le pointeur jusqu'au set_image suivant (API libretro) : RetroArch
+     redessine la dernière image avec lui (images répétées, capture d'écran, menu).
+     Une variable de pile le laissait pendant : plantage à la capture d'écran. */
+  static struct retro_vulkan_image img;
   img.image_view = shown->view;
   img.image_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   img.create_info = shown->view_info;
