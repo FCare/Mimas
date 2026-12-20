@@ -18,6 +18,8 @@
 # Disposition :
 #   /usr/lib/mimas/{mimas,mimas-run,mimas_libretro.so}   (l'interface trouve le cœur à côté d'elle)
 #   /usr/bin/mimas, /usr/bin/mimas-run                     (liens symboliques)
+#   /usr/lib/<multiarch>/libretro/mimas_libretro.so (lien), /usr/share/libretro/info/mimas_libretro.info
+#                                                          (le cœur apparaît dans le RetroArch d'Ubuntu)
 #   /usr/share/applications/mimas.desktop, /usr/share/icons/hicolor/scalable/apps/mimas.svg
 #   /usr/share/doc/mimas/copyright
 set -euo pipefail
@@ -88,6 +90,12 @@ install -d "$pk/DEBIAN" "$pk/usr/lib/mimas" "$pk/usr/bin" "$pk/usr/share/applica
 install -m 755 "$app" "$run" "$pk/usr/lib/mimas/"
 install -m 644 "$so" "$pk/usr/lib/mimas/"
 strip --strip-unneeded "$pk/usr/lib/mimas/mimas" "$pk/usr/lib/mimas/mimas-run" "$pk/usr/lib/mimas/mimas_libretro.so"
+# Cœur pour le RetroArch d'Ubuntu (paquet retroarch) : il cherche les cœurs dans
+# /usr/lib/<multiarch>/libretro et leurs fiches dans /usr/share/libretro/info (docs/RETROARCH.md).
+multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo x86_64-linux-gnu)
+install -d "$pk/usr/lib/$multiarch/libretro" "$pk/usr/share/libretro/info"
+ln -s ../../mimas/mimas_libretro.so "$pk/usr/lib/$multiarch/libretro/mimas_libretro.so"
+install -m 644 "$racine/yabause/src/libretro/mimas_libretro.info" "$pk/usr/share/libretro/info/"
 ln -s ../lib/mimas/mimas "$pk/usr/bin/mimas"
 ln -s ../lib/mimas/mimas-run "$pk/usr/bin/mimas-run"
 install -m 644 "$ici/mimas.desktop" "$pk/usr/share/applications/mimas.desktop"
@@ -130,6 +138,7 @@ Depends: $deps
 Recommends: libwayland-client0, libwayland-cursor0, libwayland-egl1, libxkbcommon0, libdecor-0-0,
  libx11-6, libxext6, libxcursor1, libxi6, libxrandr2, libxfixes3, libxss1,
  libpipewire-0.3-0t64 | libpipewire-0.3-0 | libpulse0 | libasound2t64 | libasound2, libudev1, libdbus-1-3
+Suggests: retroarch
 Section: games
 Priority: optional
 Homepage: https://github.com/FCare/Kronos
@@ -137,6 +146,7 @@ Description: émulateur Sega Saturn et ST-V (Vulkan)
  Mimas émule la Sega Saturn et le ST-V. Ce paquet contient l'interface
  autonome (SDL3 et Dear ImGui), le cœur libretro mimas_libretro.so et
  l'outil sans fenêtre mimas-run. Le rendu passe par Vulkan.
+ Le cœur est aussi installé pour le RetroArch d'Ubuntu (pilote vidéo vulkan).
  .
  Aucun BIOS ni jeu n'est fourni : choisir le BIOS dans les Réglages.
 FIN
