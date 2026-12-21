@@ -1195,9 +1195,17 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
       yabsys.vdp1cycles = 0;
 
       // Next, determine where to go next
+      /* L'adresse de commande est un registre de 18 bits (en mots) qui reboucle au bout des 512 Ko de
+         la VRAM (VDP1.sv de MiSTer : CMD_ADDR [18:1], NEXT_ADDR = CMD_ADDR + 10H ; Mednafen :
+         CurCommandAddr & 3FFFFH). Avant, Mimas laissait l'adresse dépasser 7FFFFH : une liste qui courait
+         jusqu'au bout de la VRAM (Ogre Battle, premier tableau) lisait ensuite ses commandes et ses liens
+         hors de la mémoire du VDP1, au hasard du tas (état du VDP1 différent d'un lancement à l'autre).
+         À FAIRE : MiSTer et Mednafen ignorent aussi les deux bits faibles de CMDLINK (table toujours sur
+         32 octets) ; Mimas les garde. Les retirer change Akumajou Dracula X dès l'image 2160 : à
+         montrer à Francois avant de le faire (ETAT.md, « Adresse de commande du VDP1 »). */
       switch ((command & 0x3000) >> 12) {
       case 0: // NEXT, jump to following table
-         regs->addr += 0x20;
+         regs->addr = (regs->addr + 0x20) & 0x7FFFF;
          break;
       case 1: // ASSIGN, jump to CMDLINK
         {
@@ -1218,7 +1226,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
          break;
       case 2: // CALL, call a subroutine
          if (returnAddr == 0xFFFFFFFF)
-            returnAddr = regs->addr + 0x20;
+            returnAddr = (regs->addr + 0x20) & 0x7FFFF;
 
          regs->addr = T1ReadWord(ram, regs->addr + 2) * 8;
          break;
@@ -1228,7 +1236,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
             returnAddr = 0xFFFFFFFF;
          }
          else
-            regs->addr += 0x20;
+            regs->addr = (regs->addr + 0x20) & 0x7FFFF;
          break;
       }
 
