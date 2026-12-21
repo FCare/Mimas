@@ -17,6 +17,11 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$racine:$racine" -v "$co
         -DCMAKE_TOOLCHAIN_FILE='$racine/outils/windows/mingw64.cmake' >/out/cmake.log 2>&1 || { tail -20 /out/cmake.log; exit 1; }
   cmake --build /out/build
   # la DLL ne doit dépendre que de Windows (KERNEL32, msvcrt) : MinGW lié en statique
-  x86_64-w64-mingw32-objdump -p /out/build/mimas_libretro.dll | grep 'DLL Name'"
-cp "$sortie/build/mimas_libretro.dll" "$sortie/"
-echo "== $sortie/mimas_libretro.dll"
+  x86_64-w64-mingw32-objdump -p /out/build/mimas_libretro.dll | grep 'DLL Name'
+  # mimas-run.exe : pour essayer la DLL sans RetroArch (sous Wine ou sur un PC Windows)
+  cmake -S '$racine/frontend' -B /out/build-run -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_TOOLCHAIN_FILE='$racine/outils/windows/mingw64.cmake' >/out/cmake-run.log 2>&1 || { tail -20 /out/cmake-run.log; exit 1; }
+  cmake --build /out/build-run --target mimas-run
+  x86_64-w64-mingw32-objdump -p /out/build-run/mimas-run.exe | grep 'DLL Name'"
+cp "$sortie/build/mimas_libretro.dll" "$sortie/build-run/mimas-run.exe" "$sortie/"
+echo "== $sortie/mimas_libretro.dll $sortie/mimas-run.exe"
