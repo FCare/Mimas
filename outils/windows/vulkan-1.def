@@ -1,0 +1,39 @@
+; Exportations de vulkan-1.dll dont mimas-run a besoin (bibliothèque d'importation MinGW,
+; frontend/CMakeLists.txt). Ajouter ici toute fonction Vulkan appelée directement par frontend/.
+LIBRARY vulkan-1.dll
+EXPORTS
+  vkAllocateCommandBuffers
+  vkAllocateMemory
+  vkBeginCommandBuffer
+  vkBindBufferMemory
+  vkCmdCopyImageToBuffer
+  vkCmdPipelineBarrier
+  vkCreateBuffer
+  vkCreateCommandPool
+  vkCreateDevice
+  vkCreateFence
+  vkCreateInstance
+  vkDestroyBuffer
+  vkDestroyCommandPool
+  vkDestroyDevice
+  vkDestroyFence
+  vkDeviceWaitIdle
+  vkEndCommandBuffer
+  vkEnumeratePhysicalDevices
+  vkFreeCommandBuffers
+  vkFreeMemory
+  vkGetBufferMemoryRequirements
+  vkGetDeviceProcAddr
+  vkGetDeviceQueue
+  vkGetInstanceProcAddr
+  vkGetPhysicalDeviceFeatures
+  vkGetPhysicalDeviceMemoryProperties
+  vkGetPhysicalDeviceProperties
+  vkGetPhysicalDeviceQueueFamilyProperties
+  vkInvalidateMappedMemoryRanges
+  vkMapMemory
+  vkQueueSubmit
+  vkResetCommandBuffer
+  vkResetFences
+  vkUnmapMemory
+  vkWaitForFences

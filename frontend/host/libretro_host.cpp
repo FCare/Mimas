@@ -3,8 +3,24 @@
 #include <cstdlib>
 #include "libretro_host.h"
 
-
+#ifdef _WIN32
+// Windows (mimas-run pour essayer mimas_libretro.dll, outils/windows/construire.sh)
+#include <windows.h>
+#define RTLD_NOW 0
+#define RTLD_LOCAL 0
+static void* dlopen(const char* p, int) { return reinterpret_cast<void*>(LoadLibraryA(p)); }
+static void* dlsym(void* h, const char* n) {
+  return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(h), n));
+}
+static int dlclose(void* h) { return FreeLibrary(static_cast<HMODULE>(h)) ? 0 : 1; }
+static const char* dlerror() {
+  static char m[64];
+  snprintf(m, sizeof(m), "LoadLibrary : erreur %lu", GetLastError());
+  return m;
+}
+#else
 #include <dlfcn.h>
+#endif
 
 #include <cstdarg>
 #include <cstring>

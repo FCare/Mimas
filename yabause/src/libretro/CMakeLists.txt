@@ -25,8 +25,13 @@ set_target_properties(moira PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_STANDARD
 target_compile_definitions(moira PRIVATE MOIRA_PRECISE_TIMING=true MOIRA_EMULATE_ADDRESS_ERROR=true
   MOIRA_VIRTUAL_API=false MOIRA_ENABLE_DASM=false)
 target_include_directories(moira PRIVATE ${MOIRA} ${SRC}/core/m68k)
-target_compile_options(moira PRIVATE -O3 -w -flto=auto)
-target_link_options(moira INTERFACE -flto=auto)
+if(WIN32)
+  # MinGW : pas de LTO (objets LTO dans une archive statique mal lus par l'éditeur de liens)
+  target_compile_options(moira PRIVATE -O3 -w)
+else()
+  target_compile_options(moira PRIVATE -O3 -w -flto=auto)
+  target_link_options(moira INTERFACE -flto=auto)
+endif()
 
 set(SOURCES
   ${SRC}/core/osd/src/osdcore.c
@@ -123,6 +128,14 @@ set(VOLK_PULL_IN_VULKAN ON CACHE BOOL "" FORCE)
 FetchContent_Declare(volk GIT_REPOSITORY https://github.com/zeux/volk.git GIT_TAG vulkan-sdk-1.4.304.0 GIT_SHALLOW TRUE)
 FetchContent_Declare(glslang GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git GIT_TAG vulkan-sdk-1.4.304.0 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(volk glslang)
+# Windows (MinGW, outils/windows/construire.sh) : pas d'en-têtes Vulkan du système, on prend ceux
+# de la même version du SDK.
+if(WIN32)
+  FetchContent_Declare(vulkan_headers GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+    GIT_TAG vulkan-sdk-1.4.304.0 GIT_SHALLOW TRUE)
+  FetchContent_Populate(vulkan_headers)
+  target_include_directories(volk PUBLIC ${vulkan_headers_SOURCE_DIR}/include)
+endif()
 foreach(t glslang glslang-default-resource-limits SPIRV MachineIndependent GenericCodeGen OSDependent volk)
   if(TARGET ${t})
     set_target_properties(${t} PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -181,6 +194,14 @@ target_compile_options(mimas_libretro PRIVATE -ffast-math -funroll-loops
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i.86")
   target_compile_options(mimas_libretro PRIVATE -msse -mfpmath=sse)
 endif()
-target_link_options(mimas_libretro PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/link.T)
 find_package(Threads REQUIRED)
-target_link_libraries(mimas_libretro PRIVATE Threads::Threads m atomic)
+if(WIN32)
+  # mimas_libretro.dll : seules les fonctions RETRO_API (dllexport) sont exportées ; bibliothèques
+  # de MinGW liées en statique pour que la DLL ne dépende que de Windows.
+  target_compile_definitions(mimas_libretro PRIVATE FLAC__NO_UTF8_IO HAVE_FSEEKO)
+  target_link_options(mimas_libretro PRIVATE -Wl,--no-undefined -static -static-libgcc -static-libstdc++)
+  target_link_libraries(mimas_libretro PRIVATE -Wl,-Bstatic stdc++ winpthread -Wl,-Bdynamic)
+else()
+  target_link_options(mimas_libretro PRIVATE -Wl,--no-undefined -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/link.T)
+  target_link_libraries(mimas_libretro PRIVATE Threads::Threads m atomic)
+endif()

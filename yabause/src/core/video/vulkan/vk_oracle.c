@@ -33,6 +33,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 #include "core.h"
 #include "vdp1.h"
@@ -151,7 +154,11 @@ int vk_oracle_actif(void) {
     O.etat = 0;
     if (d && *d) {
       snprintf(O.dossier, sizeof(O.dossier), "%s", d);
+#ifdef _WIN32
+      mkdir(O.dossier);
+#else
       mkdir(O.dossier, 0777);
+#endif
       char f[1100];
       snprintf(f, sizeof(f), "%s/oracle.log", O.dossier);
       O.log = fopen(f, "w");

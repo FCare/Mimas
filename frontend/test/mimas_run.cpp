@@ -7,7 +7,17 @@
 // Le BIOS est donné par chemin : le dossier système passé au cœur est un
 // dossier temporaire qui contient un lien vers lui (rien n'est copié).
 #include <cstring>
+#ifdef _WIN32
+#include <process.h>
+#include <stdlib.h>
+#define getpid _getpid
+static int setenv(const char* n, const char* v, int remplacer) {
+  if (!remplacer && getenv(n)) return 0;
+  return _putenv_s(n, v);
+}
+#else
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -309,10 +319,19 @@ int main(int argc, char** argv) {
   fs::create_directories(tmp / "mimas");
   // Les cœurs d'avant le renommage (kronos_libretro.so, encore utilisés par d'autres projets via le
   // lien kronos-run) cherchent <système>/kronos : même dossier.
-  fs::create_directory_symlink("mimas", tmp / "kronos");
-  fs::create_symlink(fs::absolute(bios), tmp / "mimas" / "saturn_bios.bin");
+  // Windows : liens refusés sans droits d'administrateur, on recopie (le dossier est temporaire)
+  auto lier = [](const fs::path& cible, const fs::path& lien) {
+    std::error_code e;
+    fs::create_symlink(cible, lien, e);
+    if (e) fs::copy_file(cible, lien, fs::copy_options::overwrite_existing);
+  };
+  {
+    std::error_code e;
+    fs::create_directory_symlink("mimas", tmp / "kronos", e);   // sans lien : cœurs récents seulement
+  }
+  lier(fs::absolute(bios), tmp / "mimas" / "saturn_bios.bin");
   // ST-V : le cœur cherche stvbios.zip dans <système>/mimas (libretro.c) ; --disc est alors le zip du jeu.
-  if (!stv_bios.empty()) fs::create_symlink(fs::absolute(stv_bios), tmp / "mimas" / "stvbios.zip");
+  if (!stv_bios.empty()) lier(fs::absolute(stv_bios), tmp / "mimas" / "stvbios.zip");
   // le cœur range ses sauvegardes dans <dossier de sauvegarde>/mimas/saturn (libretro.c)
   if (!sauvegardes.empty() && fs::is_directory(sauvegardes)) {
     std::error_code e;

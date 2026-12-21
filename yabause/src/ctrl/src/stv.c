@@ -2875,51 +2875,6 @@ int loadGame(const char *romset){
   return -1;
 }
 
-#ifndef WIN32
-#else
-int STVGetRomList(const char* path, int force){
-//List number of files in directory
-  FILE *fp;
-  int i, nbGames = 0;
-  char savefile[MAX_LENGTH_FILEPATH];
-  char pathfile[MAX_LENGTH_FILEPATH];
-  memset(availableGames, 0x0, sizeof(GameLink)*NB_STV_GAMES);
-  snprintf(savefile, MAX_LENGTH_FILEPATH, "%s/gamelistv2.save", path);
-  snprintf(pathfile, MAX_LENGTH_FILEPATH, "%s/*.zip", path);
-  if (force == 0) {
-    nbGames = loadGames(savefile);
-    if (nbGames != 0) return nbGames;
-  }
-  HANDLE hFind;
-  WIN32_FIND_DATAA FindFileData;
-  //Force a detection of the bios first
-  unsigned int len = strlen(path) + strlen("/") + strlen("stvbios.zip") + 1;
-  unsigned char *file = malloc(len);
-  snprintf(file, len, "%s/stvbios.zip", path);
-  updateGameList(file, &nbGames);
-  free(file);
-  if((hFind = FindFirstFileA(pathfile, &FindFileData)) != INVALID_HANDLE_VALUE){
-    do{
-      unsigned int len = strlen(path)+strlen("/")+strlen(FindFileData.cFileName)+1;
-      unsigned char *file = malloc(len);
-      snprintf(file, len, "%s/%s",path, FindFileData.cFileName);
-      LOGSTV(file);
-      updateGameList(file, &nbGames);
-      free(file);
-    }while(FindNextFileA(hFind, &FindFileData));
-    FindClose(hFind);
-    fp = fopen(savefile, "w");
-    if (biosLink.entry != NULL) {
-        fprintf(fp, "%s$%s\n", biosLink.entry->name, biosLink.path);
-    }
-    for (i=0; i<nbGames; i++) {
-      fprintf(fp, "%s$%s\n", availableGames[i].entry->name, availableGames[i].path);
-    }
-    fclose(fp);
-  }
-  return nbGames;
-}
-#endif
 
 int STVGetSingle(const char *pathfile, const char *biospath, char **romset){
   int nbGames = 0;
