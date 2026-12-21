@@ -1087,6 +1087,21 @@ tampon d'image (`vdp1_prog_transfert.h`) et l'effet de bord des commandes de dé
 écritures du processeur dans le tampon, `vdp1_clip_cmd`). Images identiques au point près
 (référence, campagne partielle, banc matériel NTSC et PAL).
 
+## Adresse de commande du VDP1 (branche `vdp1-adresse`, 22 décembre 2026)
+
+Ogre Battle (partie `ogre-battle-premier-tableau`) ne se rejouait pas toujours pareil : environ un
+lancement sur quatre, l'état du VDP1 différait à l'image 3420 (EDSR, LOPR, COPR, compte des
+commandes), puis tout revenait identique. Cause : la liste de commandes du jeu court jusqu'au bout des
+512 Ko de la VRAM ; l'adresse de commande de Mimas dépassait alors 7FFFFH et les commandes de découpe et
+les liens suivants étaient lus hors de la mémoire du VDP1, dans ce que le tas contenait. Correctif
+(`sys/vdp1/src/vdp1.c`, Vdp1DrawCommands) : l'adresse reboucle sur 512 Ko, comme le VDP1 de MiSTer
+(VDP1.sv, CMD_ADDR) et Mednafen (CurCommandAddr). Attendus d'Ogre Battle réacceptés (image 3420,
+état du VDP1 seulement).
+- À FAIRE : MiSTer et Mednafen ignorent aussi les deux bits faibles de CMDLINK (une table commence
+  toujours sur 32 octets) ; Mimas les garde, et le tracé exact (`v1x_exec`, adresse & 7FFE0H) ne lit
+  donc pas la même table que le reste de Vdp1DrawCommands quand un lien a ces bits. Les retirer
+  change Akumajou Dracula X dès l'image 2160 (partie `akumajou-demarrage`) : à montrer à Francois.
+
 ## Mimas pour Windows (branche `windows`, 20 décembre 2026)
 
 - `outils/windows/construire.sh` : `mimas_libretro.dll` compilée par MinGW-w64 dans Docker,
