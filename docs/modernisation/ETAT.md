@@ -1084,7 +1084,9 @@ Pas essayés : rembobinage, run-ahead, netplay, succès (RetroAchievements), man
 - PROVISOIRE : le dynarec SH-2 suit l'ABI System V, il est coupé sous `_WIN32`
   (interpréteur seul). À FAIRE : convention d'appel Win64 dans le dynarec.
 - PROVISOIRE : `thr-linux.c` ne réveille pas un fil par SIGUSR1 sous Windows (sans effet).
-- À FAIRE : DLL pas encore essayée dans un RetroArch pour Windows (ni Wine ni vrai PC).
+- Vérifié sous Wine avec `mimas-run.exe` (même script) : images, son et état identiques au cœur
+  Linux (Sega Rally, NiGHTS depuis un état, Rayman). À FAIRE : RetroArch pour Windows sur un vrai PC
+  (sous Wine, son pilote Vulkan exige `VK_EXT_full_screen_exclusive`, absent de Wine).
 
 ## En cours
 

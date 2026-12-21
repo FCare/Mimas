@@ -72,8 +72,21 @@ pilotes NVIDIA, AMD et Intel de Windows 10 et 11 fournissent Vulkan).
 
 Limite actuelle : sous Windows, le recompilateur dynamique des SH-2 est coupé (il suit la
 convention d'appel de Linux), les SH-2 passent par l'interpréteur : plus lent que sous Linux sur
-la même machine. État au 20 décembre 2026 : DLL compilée, pas encore essayée dans un RetroArch
-pour Windows.
+la même machine.
+
+Ce qui est vérifié (21 décembre 2026) : la DLL tourne sous Wine avec `mimas-run.exe` (construit
+par le même script) et donne les mêmes images, le même son et le même état de la machine que le
+cœur Linux, image par image (Sega Rally, NiGHTS depuis une sauvegarde d'état, Rayman). RetroArch
+pour Windows, lui, ne s'essaie pas sous Wine : son pilote Vulkan exige l'extension
+`VK_EXT_full_screen_exclusive`, propre aux pilotes Windows, que Wine ne fournit pas (RetroArch
+s'arrête avant de charger le jeu). Sur un vrai Windows 10 ou 11 la question ne se pose pas, mais
+l'essai dans RetroArch reste à faire sur un PC.
+
+Pour essayer la DLL sans RetroArch, sous Windows ou sous Wine :
+
+```
+mimas-run.exe --core mimas_libretro.dll --bios saturn_bios.bin --disc jeu.cue --frames 1800 --screenshot capture --screenshot-every 600
+```
 
 ### Vulkan obligatoire
 
