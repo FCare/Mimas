@@ -1077,6 +1077,17 @@ de l'utilisateur `docs/RETROARCH.md`. Corrigé :
 Pas essayés : rembobinage, run-ahead, netplay, succès (RetroAchievements), manettes physiques
 (seul le clavier de Xvfb), Android.
 
+## Mimas pour Windows (branche `windows`, 20 décembre 2026)
+
+- `outils/windows/construire.sh` : `mimas_libretro.dll` compilée par MinGW-w64 dans Docker,
+  liée en statique (seuls KERNEL32 et msvcrt importés). En-têtes Vulkan récupérés par CMake.
+- PROVISOIRE : le dynarec SH-2 suit l'ABI System V, il est coupé sous `_WIN32`
+  (interpréteur seul). À FAIRE : convention d'appel Win64 dans le dynarec.
+- PROVISOIRE : `thr-linux.c` ne réveille pas un fil par SIGUSR1 sous Windows (sans effet).
+- Vérifié sous Wine avec `mimas-run.exe` (même script) : images, son et état identiques au cœur
+  Linux (Sega Rally, NiGHTS depuis un état, Rayman). À FAIRE : RetroArch pour Windows sur un vrai PC
+  (sous Wine, son pilote Vulkan exige `VK_EXT_full_screen_exclusive`, absent de Wine).
+
 ## En cours
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).

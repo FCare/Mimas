@@ -8,7 +8,25 @@ set(LIBRETRO_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/../yabause/src/libretro/libretr
 
 option(MIMAS_BUILD_APP "Construire l'interface autonome (télécharge SDL3 et Dear ImGui)" ON)
 
-find_package(Vulkan REQUIRED)
+if(WIN32)
+  # MinGW (outils/windows/construire.sh) : mimas-run seul, pour essayer mimas_libretro.dll.
+  # En-têtes Vulkan téléchargés, bibliothèque d'importation de vulkan-1.dll faite par dlltool.
+  set(MIMAS_BUILD_APP OFF)
+  include(FetchContent)
+  FetchContent_Declare(vulkan_headers GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git
+                       GIT_TAG vulkan-sdk-1.4.304.0 GIT_SHALLOW TRUE)
+  FetchContent_Populate(vulkan_headers)
+  set(VULKAN_IMPLIB ${CMAKE_CURRENT_BINARY_DIR}/libvulkan-1.a)
+  add_custom_command(OUTPUT ${VULKAN_IMPLIB}
+    COMMAND ${CMAKE_DLLTOOL} -d ${CMAKE_CURRENT_SOURCE_DIR}/../outils/windows/vulkan-1.def -l ${VULKAN_IMPLIB}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../outils/windows/vulkan-1.def)
+  add_custom_target(vulkan_implib DEPENDS ${VULKAN_IMPLIB})
+  add_library(Vulkan::Vulkan INTERFACE IMPORTED)
+  target_include_directories(Vulkan::Vulkan INTERFACE ${vulkan_headers_SOURCE_DIR}/include)
+  target_link_libraries(Vulkan::Vulkan INTERFACE ${VULKAN_IMPLIB})
+else()
+  find_package(Vulkan REQUIRED)
+endif()
 add_library(libretro_host STATIC host/libretro_host.cpp host/vulkan_host.cpp host/partie.cpp)
 target_include_directories(libretro_host PUBLIC ${LIBRETRO_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(libretro_host PUBLIC ${CMAKE_DL_LIBS} Vulkan::Vulkan)
@@ -20,9 +38,14 @@ add_executable(mimas-run test/mimas_run.cpp ${MIMAS_STATE}/src/savestate_info.c)
 target_include_directories(mimas-run PRIVATE ${MIMAS_STATE}/include)
 target_link_libraries(mimas-run PRIVATE libretro_host Vulkan::Vulkan)
 target_compile_options(mimas-run PRIVATE -Wall -Wextra)
+if(WIN32)
+  add_dependencies(libretro_host vulkan_implib)
+  target_link_options(mimas-run PRIVATE -static -static-libgcc -static-libstdc++)
+else()
 # kronos-run : ancien nom, gardé pour les scripts des autres projets (lien vers mimas-run)
 add_custom_command(TARGET mimas-run POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E create_symlink mimas-run ${CMAKE_CURRENT_BINARY_DIR}/kronos-run)
+endif()
 
 if(MIMAS_BUILD_APP)
   include(FetchContent)
