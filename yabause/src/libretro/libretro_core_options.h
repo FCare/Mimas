@@ -139,30 +139,6 @@ struct retro_core_option_definition option_defs_us[] = {
       "disabled"
    },
    {
-      "mimas_resolution_mode",
-      "Resolution",
-      "Modify rendering resolution. Requires a restart.",
-      {
-         { "original", NULL },
-         { "2X", NULL },
-         { "4X", NULL },
-         { "8X", NULL },
-         { NULL, NULL},
-      },
-      "original"
-   },
-   {
-      "mimas_force_downsampling",
-      "Output to original resolution",
-      "Useful when using resolution higher than your screen's: the frontend is told the original size.",
-      {
-         { "disabled", NULL },
-         { "enabled", NULL },
-         { NULL, NULL},
-      },
-      "disabled"
-   },
-   {
       "mimas_video_filter_type",
       "Output Filter",
       "Smoothing (bilinear, bicubic), deinterlace filter (adaptative, bob) or scanlines.",

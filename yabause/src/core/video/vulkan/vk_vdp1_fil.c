@@ -5,8 +5,8 @@
     de tracé (sys/vdp1/src/vdp1.c). Il n'envoie au fil VDP1 que le travail de tracé, dans
     l'ordre, par une file sans verrou :
       - les écritures dans la VRAM du VDP1 (le fil VDP1 tient sa propre copie) ;
-      - chaque commande à tracer (vdp1_add / vdp1_add_upscale) avec les registres VDP1
-        (découpage, TVMR) et SPCTL du VDP2 du moment ;
+      - les commandes et les lignes du marcheur du tracé exact (vk_vdp1x.inc) ;
+      - les commandes de découpage, avec les registres VDP1 et SPCTL du VDP2 du moment ;
       - début et fin de tracé (startVdp1Render / endVdp1Render).
     Tout ce qui lit ou change le framebuffer VDP1 ou le lot de commandes GPU depuis le fil
     principal (lecture/écriture du framebuffer par le CPU, effacement, échange des tampons,
@@ -34,22 +34,18 @@ int vk1_ram_start = 0x0, vk1_ram_end = 0x80000;  /* zone à envoyer au GPU */
 int vk1_ram_dirty = 1;
 
 /* Fonctions de tracé (seconde compilation de vdp1_compute.c, renommées vk_*) */
-extern int vdp1_add(vdp1cmd_struct* cmd, int clipcmd);
-extern int vdp1_add_upscale(vdp1cmd_struct* cmd, int clipcmd);
+extern void vdp1_clip_cmd(void);
 extern void startVdp1Render(void);
 extern void endVdp1Render(void);
-extern void startVdp1RenderUpscale(void);
-extern void endVdp1RenderUpscale(void);
 
-enum { V1_RAM = 0, V1_ADD = 1, V1_ADD_UP = 2, V1_START = 3, V1_END = 4, V1_START_UP = 5, V1_END_UP = 6,
-       V1_XCMD = 7, V1_XLIGNE = 8 };
+enum { V1_RAM = 0, V1_CLIP = 1, V1_START = 3, V1_END = 4, V1_XCMD = 7, V1_XLIGNE = 8 };
 typedef struct {
   int type, clip;
   u32 addr, val;
   int size;
   u16 spctl;
   union {
-    struct { vdp1cmd_struct cmd; Vdp1 regs; } a;   /* ancien tracé, début et fin de liste */
+    struct { Vdp1 regs; } a;                      /* découpage, début et fin de liste */
     V1xCmd xc;                                    /* tracé exact : commande du marcheur */
     V1xLigne xl;                                  /* tracé exact : ligne du marcheur */
   } x;
@@ -72,7 +68,6 @@ static YabSem* go = NULL;
 static YabSem* idle_sem = NULL;
 static volatile int sync_wanted = 0;
 static int sleeping = 0;  /* le fil VDP1 attend un réveil */
-static int dernier_depart_agrandi = 0;  /* tracé agrandi (2X, 4X) : ancien tracé */
 
 /* Fin de la liste de commandes du VDP1 : le lot part tout de suite vers le GPU, qui trace
    pendant que les SH-2 continuent, au lieu d'attendre la composition en fin d'image (la
@@ -106,12 +101,9 @@ static void apply(const V1Msg* m) {
   memcpy(&vk1_regs_cur, &m->x.a.regs, sizeof(Vdp1));
   vk1_vdp2_cur.SPCTL = m->spctl;
   switch (m->type) {
-    case V1_ADD: { vdp1cmd_struct c = m->x.a.cmd; vdp1_add(&c, m->clip); break; }
-    case V1_ADD_UP: { vdp1cmd_struct c = m->x.a.cmd; vdp1_add_upscale(&c, m->clip); break; }
+    case V1_CLIP: vdp1_clip_cmd(); break;
     case V1_START: startVdp1Render(); break;
     case V1_END: vk1x_flush_lot(); endVdp1Render(); early_flush(); break;
-    case V1_START_UP: startVdp1RenderUpscale(); break;
-    case V1_END_UP: endVdp1RenderUpscale(); early_flush(); break;
   }
 }
 
@@ -203,33 +195,31 @@ static void commit(void) {
   v1_wake();
 }
 
-static void post(int type, vdp1cmd_struct* cmd, int clip) {
+static void post(int type) {
   ensure();
-  /* sans fil, ou depuis le tracé lui-même (drawQuad relance startVdp1Render) : tout de suite */
+  /* sans fil, ou depuis le tracé lui-même : tout de suite */
   if (!started || in_worker) {
     V1Msg m;
     m.type = type;
-    m.clip = clip;
-    if (cmd) m.x.a.cmd = *cmd;
+    m.clip = 0;
     if (in_worker) { m.x.a.regs = vk1_regs_cur; m.spctl = vk1_vdp2_cur.SPCTL; }
     else { memcpy(&m.x.a.regs, Vdp1Regs, sizeof(Vdp1)); m.spctl = Vdp2Regs->SPCTL; }
     apply(&m);
-    if (cmd) *cmd = m.x.a.cmd;
     return;
   }
   V1Msg* m = reserve();
   m->type = type;
-  m->clip = clip;
-  if (cmd) m->x.a.cmd = *cmd;
+  m->clip = 0;
   memcpy(&m->x.a.regs, Vdp1Regs, sizeof(Vdp1));
   m->spctl = Vdp2Regs->SPCTL;
   commit();
 }
 
-void vk_vdp1_post_add(vdp1cmd_struct* cmd, int clip) { post(V1_ADD, cmd, clip); }
-void vk_vdp1_post_add_upscale(vdp1cmd_struct* cmd, int clip) { post(V1_ADD_UP, cmd, clip); }
-void vk_vdp1_post_start(int upscale) { dernier_depart_agrandi = upscale; post(upscale ? V1_START_UP : V1_START, NULL, 0); }
-void vk_vdp1_post_end(int upscale) { post(upscale ? V1_END_UP : V1_END, NULL, 0); }
+/* commande de découpage : registres du moment, et écritures du processeur en attente dans le
+   tampon d'image posées à ce point de la liste (vdp1_clip_cmd) */
+void vk_vdp1_post_clip(vdp1cmd_struct* cmd) { (void)cmd; post(V1_CLIP); }
+void vk_vdp1_post_start(void) { post(V1_START); }
+void vk_vdp1_post_end(void) { post(V1_END); }
 
 /* Écriture SH-2/DMA dans la VRAM du VDP1 (crochet de sys/vdp1/src/vdp1.c). */
 static void ram_hook(int size, u32 addr, u32 val, int en_cours) {
@@ -285,7 +275,7 @@ void vk_vdp1_resync_ram(void) {
 }
 
 /* Tracé exact : enregistrements du marcheur (fil des SH-2, sys/vdp1/src/vdp1.c), dans l'ordre
-   des écritures en VRAM. MIMAS_VDP1=ancien : ancien tracé (par commande, en flottants). */
+   des écritures en VRAM. */
 static void post_x(int type, const V1xCmd* c, const V1xLigne* l) {
   ensure();
   if (!started || in_worker) {
@@ -302,11 +292,7 @@ static void post_x(int type, const V1xCmd* c, const V1xLigne* l) {
 }
 static void hook_cmd(const V1xCmd* c) { post_x(V1_XCMD, c, NULL); }
 static void hook_ligne(const V1xLigne* l) { post_x(V1_XLIGNE, NULL, l); }
-static int exact_actif(void) {
-  static int on = -1;
-  if (on < 0) { const char* e = getenv("MIMAS_VDP1"); on = !(e && !strcmp(e, "ancien")); }
-  return on && !dernier_depart_agrandi;
-}
+static int exact_actif(void) { return 1; }   /* seul tracé depuis le 21 décembre 2026 */
 extern void (*g_v1x_cmd_hook)(const V1xCmd*);
 extern void (*g_v1x_ligne_hook)(const V1xLigne*);
 extern int (*g_v1x_actif)(void);

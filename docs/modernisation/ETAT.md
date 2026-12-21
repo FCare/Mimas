@@ -734,7 +734,8 @@ Demande : SCSP au cycle, synchronisé avec l'ordonnanceur ; DSP du SCSP validé 
 ## Tracé exact du VDP1 (branche `vdp1-exact`, 6 décembre 2026)
 
 Demande de Francois : un tracé du VDP1 identique au VDP1 de MiSTer au point près, écritures
-multiples comprises, sur GPU ; ancien tracé gardé (`MIMAS_VDP1=ancien`). Proposition et état :
+multiples comprises, sur GPU ; l'ancien tracé (`MIMAS_VDP1=ancien`) a été gardé jusqu'au 21 décembre
+2026, puis retiré avec le rendu agrandi 2X/4X. Proposition et état :
 `docs/modernisation/VDP1_EXACT.md` (section 9) ; banc : `tests/vdp1` (LISEZMOI.md).
 
 - Port C de l'automate de MiSTer (`sys/vdp1/src/vdp1_exact.c`) : 10 000 états aléatoires sur
@@ -1076,6 +1077,15 @@ de l'utilisateur `docs/RETROARCH.md`. Corrigé :
   cœur et la fiche pour le RetroArch d'Ubuntu (`/usr/lib/<multiarch>/libretro`, `/usr/share/libretro/info`).
 Pas essayés : rembobinage, run-ahead, netplay, succès (RetroAchievements), manettes physiques
 (seul le clavier de Xvfb), Android.
+
+Ancien tracé du VDP1 retiré (branche `sans-ancien-trace`, 21 décembre 2026), à la demande de
+Francois : tracé des commandes par shaders compute hérité de Kronos (`VIDCSVdp1*Draw`,
+programmes `DRAW_*`, maillage et aplats « améliorés », fil de fer), `MIMAS_VDP1=ancien` et le rendu
+agrandi 2X/4X/8X qui l'utilisait, avec les options `mimas_resolution_mode` et
+`mimas_force_downsampling`. Restent de `vdp1_compute.c` l'écriture, la relecture et l'effacement du
+tampon d'image (`vdp1_prog_transfert.h`) et l'effet de bord des commandes de découpage (synchro des
+écritures du processeur dans le tampon, `vdp1_clip_cmd`). Images identiques au point près
+(référence, campagne partielle, banc matériel NTSC et PAL).
 
 ## Mimas pour Windows (branche `windows`, 20 décembre 2026)
 

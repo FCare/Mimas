@@ -61,13 +61,8 @@ typedef struct
    int video_upscale_type;
    int polygon_generation_mode;
    int stretch;
-   int meshmode;
-   int bandingmode;
-   int resolution_mode;
    int extend_backup;
-   int usecache;
    int skipframe; //This should be used for real frame skip mechanism
-   int wireframe_mode;
    int stv_favorite_region;
    int auto_cart;
 } yabauseinit_struct;
@@ -125,10 +120,8 @@ typedef struct
    int emulatebios;
    int usequickload;
    u32 frame_count;
-   int usecache;
    int vsyncon;
    int skipframe;
-   int wireframe_mode;
    int stvInputType;
    int vdp1cycles;
    int mpeg_carte;   /* carte MPEG (Video CD) : 0 absente, 1 NTSC (version 1), 2 MK-80310 PAL (version 2) */

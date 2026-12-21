@@ -18,9 +18,8 @@ extern int vk1_ram_start, vk1_ram_end, vk1_ram_dirty;
 #define vdp1Ram_update_start vk1_ram_start
 #define vdp1Ram_update_end vk1_ram_end
 /* fil principal (vidcs.c, vk_backend.c, vk_rbg.c, renderer.c) */
-void vk_vdp1_post_add(vdp1cmd_struct* cmd, int clip);
-void vk_vdp1_post_add_upscale(vdp1cmd_struct* cmd, int clip);
-void vk_vdp1_post_start(int upscale);
-void vk_vdp1_post_end(int upscale);
+void vk_vdp1_post_clip(vdp1cmd_struct* cmd);
+void vk_vdp1_post_start(void);
+void vk_vdp1_post_end(void);
 void vk_vdp1_sync(void);
 #endif

@@ -115,9 +115,8 @@ void YabauseTimingReport(void) {
   extern unsigned long long g_tm_vdp1_ns, g_tm_vdp2_ns, g_tm_compose_ns;
   extern unsigned long long g_tm_prep_wait_ns, g_tm_prep_run_ns;
   if (tm_on > 0) YuiMsg("[temps] fil VDP2 : relevés %.2f s, attente du fil %.2f s\n", g_tm_prep_run_ns / 1e9, g_tm_prep_wait_ns / 1e9);
-  extern unsigned long long g_tm_render_ns[4], g_tm_vdp1_add_ns, g_vdp1_add_count, g_tm_vdp1_sync_ns, g_vdp1_syncs, g_vdp1_syncs_waited;
+  extern unsigned long long g_tm_render_ns[4], g_tm_vdp1_sync_ns, g_vdp1_syncs, g_vdp1_syncs_waited;
   if (tm_on > 0) YuiMsg("[temps] fil VDP1 : attentes %.2f s (%llu synchronisations dont %llu avec attente)\n", g_tm_vdp1_sync_ns / 1e9, g_vdp1_syncs, g_vdp1_syncs_waited);
-  if (tm_on > 0) YuiMsg("[temps] VDP1 : vdp1_add %.2f s (%llu commandes)\n", g_tm_vdp1_add_ns / 1e9, g_vdp1_add_count);
   if (tm_on > 0) YuiMsg("[temps] composition : tracé VDP1 en attente %.2f s, attente de l'image GPU %.2f s, données par ligne %.2f s, plans + composition %.2f s\n",
                         g_tm_render_ns[0] / 1e9, g_tm_render_ns[1] / 1e9, g_tm_render_ns[2] / 1e9, g_tm_render_ns[3] / 1e9);
   extern unsigned long long g_tm_prep_cpu_ns;
@@ -363,9 +362,7 @@ TRACE_EMULATOR("YabauseInit");
 
 #endif
    // Need to set this first, so init routines see it
-   yabsys.usecache = init->usecache;
    yabsys.vsyncon = init->vsyncon;
-   yabsys.wireframe_mode = init->wireframe_mode;
    yabsys.skipframe = init->skipframe;
    yabsys.isRotated = 0;
    nextFrameTime = 0;
@@ -443,11 +440,7 @@ TRACE_EMULATOR("YabauseInit");
    // Settings
    VideoSetSetting(VDP_SETTING_FILTERMODE,init->video_filter_type);
    VideoSetSetting(VDP_SETTING_UPSCALMODE,init->video_upscale_type);
-   VideoSetSetting(VDP_SETTING_RESOLUTION_MODE, init->resolution_mode);
    VideoSetSetting(VDP_SETTING_ASPECT_RATIO, init->stretch);
-   VideoSetSetting(VDP_SETTING_WIREFRAME, init->wireframe_mode);
-   VideoSetSetting(VDP_SETTING_MESH_MODE, init->meshmode);
-   VideoSetSetting(VDP_SETTING_BANDING_MODE, init->bandingmode);
 
    // Initialize input core
    if (PerInit(init->percoretype) != 0)

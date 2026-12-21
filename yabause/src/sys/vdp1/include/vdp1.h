@@ -146,12 +146,6 @@ typedef struct
    // VDP1 specific
    int (*Vdp1Reset)(void);
    void (*Vdp1Draw)();
-   void(*Vdp1NormalSpriteDraw)(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-   void(*Vdp1ScaledSpriteDraw)(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-   void(*Vdp1DistortedSpriteDraw)(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-   void(*Vdp1PolygonDraw)(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-   void(*Vdp1PolylineDraw)(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-   void(*Vdp1LineDraw)(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
    void(*Vdp1UserClipping)(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
    void(*Vdp1SystemClipping)(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
    void(*Vdp1LocalCoordinate)(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
@@ -171,7 +165,6 @@ typedef struct
    void (*FinsihDraw)(void);
    void (*Vdp1FBDraw)(void);
    pixel_t* (*getVdp2ScreenExtract)(u32 screen, int * w, int * h);
-   void (*SetupVdp1Scale)(int scale);
    void (*startVdp1Render)(void);
    void (*endVdp1Render)(void);
 } VideoInterface_struct;

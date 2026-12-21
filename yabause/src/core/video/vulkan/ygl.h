@@ -135,28 +135,6 @@ typedef enum
 
 typedef enum
 {
-    ORIGINAL_MESH = 0,
-    IMPROVED_MESH
-} MESHMODE;
-
-typedef enum
-{
-    ORIGINAL_BANDING = 0,
-    IMPROVED_BANDING
-} BANDINGMODE;
-
-typedef enum
-{
-    RES_ORIGINAL = 0x1, //For compatibility - Saturn output
-    RES_SD = 0x2, //For compatibility - Saturn output
-    RES_1X = 0x4,
-    RES_2X = 0x8,
-    RES_4X = 0x20,
-    RES_NATIVE = 0x40
-} RESOLUTION_MODE;
-
-typedef enum
-{
 	ORIGINAL_RATIO = 0,
 	STRETCH_RATIO = 1,
   INTEGER_RATIO_FULL = 2,
@@ -166,13 +144,8 @@ typedef enum
 
 typedef enum {
     VDP_SETTING_FILTERMODE = 0,
-    VDP_SETTING_RESOLUTION_MODE,
     VDP_SETTING_UPSCALMODE,
-    VDP_SETTING_ASPECT_RATIO,
-    VDP_SETTING_MESH_MODE,
-    VDP_SETTING_BANDING_MODE,
-    VDP_SETTING_COMPUTE_SHADER,
-    VDP_SETTING_WIREFRAME
+    VDP_SETTING_ASPECT_RATIO
 } enSettings;
 
 
@@ -328,11 +301,7 @@ typedef struct {
 
    AAMODE aamode;
    UPMODE upmode;
-   MESHMODE meshmode;
-   BANDINGMODE bandingmode;
-   int wireframe_mode;
    RATIOMODE stretch;
-   RESOLUTION_MODE resolution_mode;
    GLsync sync;
    GLuint default_fbo;
    int vpd1_running;
