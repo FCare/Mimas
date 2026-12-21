@@ -77,19 +77,6 @@ struct retro_core_option_definition option_defs_us[] = {
       },
       "0"
    },
-#ifdef USE_CACHE
-   {
-      "mimas_usecache",
-      "SH-2 cache support (experimental)",
-      "Support for SH-2's cache. Required for some games. Can kill performance",
-      {
-         { "disabled", NULL },
-         { "enabled", NULL },
-         { NULL, NULL},
-      },
-      "disabled"
-   },
-#endif
    {
       "mimas_use_beetle_saves",
       "Share saves with beetle",
@@ -167,29 +154,7 @@ struct retro_core_option_definition option_defs_us[] = {
    {
       "mimas_force_downsampling",
       "Output to original resolution",
-      "Useful when using resolution higher than your screen's, will also replace meshed transparency by real transparency to avoid moiré effect",
-      {
-         { "disabled", NULL },
-         { "enabled", NULL },
-         { NULL, NULL},
-      },
-      "disabled"
-   },
-   {
-      "mimas_meshmode",
-      "Improved mesh",
-      "Replace meshed transparency by real transparency.",
-      {
-         { "disabled", NULL },
-         { "enabled", NULL },
-         { NULL, NULL},
-      },
-      "disabled"
-   },
-   {
-      "mimas_bandingmode",
-      "Improved banding",
-      "Apply gouraud shading instead of flat shading, Vulkan renderer.",
+      "Useful when using resolution higher than your screen's: the frontend is told the original size.",
       {
          { "disabled", NULL },
          { "enabled", NULL },
@@ -215,7 +180,7 @@ struct retro_core_option_definition option_defs_us[] = {
    {
       "mimas_upscale_filter",
       "Upscale Filter",
-      "Enlarge the picture with hq4x or xBRZ (Vulkan renderer). The core then outputs a 4x or 6x picture.",
+      "Enlarge the picture with hq4x or xBRZ. The core then outputs a 4x or 6x picture.",
       {
          { "none", "None" },
          { "hq4x", "hq4x" },
@@ -224,17 +189,6 @@ struct retro_core_option_definition option_defs_us[] = {
          { NULL, NULL},
       },
       "none"
-   },
-   {
-      "mimas_wireframe_mode",
-      "Wireframe mode",
-      "Wireframe mode, Vulkan renderer.",
-      {
-         { "disabled", NULL },
-         { "enabled", NULL },
-         { NULL, NULL},
-      },
-      "disabled"
    },
    {
       "mimas_service_enabled",
