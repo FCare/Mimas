@@ -1050,7 +1050,6 @@ int YglInit(int width, int height, unsigned int depth) {
   _Ygl->vdp1height = 256;
   _Ygl->widthRatio = 1.0f;
   _Ygl->heightRatio = 1.0f;
-  _Ygl->resolution_mode = RES_ORIGINAL;
   _Ygl->vdp1IsNotEmpty[0] = -1;
   _Ygl->vdp1IsNotEmpty[1] = -1;
   _Ygl->mutex = YabThreadCreateMutex();
@@ -1138,44 +1137,23 @@ void YglSetBackColor(float r, float g, float b) {
   _Ygl->last_back_color[3] = (float)(0xF8 | NONE) / 255.0f;
 }
 
-/* Même calcul que commongl.c : échelle interne selon resolution_mode (RES_2X,
-   RES_4X, RES_NATIVE d'après la taille de la fenêtre), tampons VDP1 agrandis
-   d'autant et recréés à la prochaine image (VIDCSGenFrameBuffer). */
+/* Taille de la sortie et des tampons VDP1 (recréés à la prochaine image, VIDCSGenFrameBuffer).
+   Résolution d'origine seulement : le rendu agrandi (2X, 4X) est parti avec l'ancien tracé du
+   VDP1 le 21 décembre 2026. */
 void YglChangeResolution(int w, int h) {
   YglLoadIdentity(&_Ygl->rbgModelView);
   if (_Ygl->interlace == DOUBLE_INTERLACE) h *= 2;
-  int scale = 1;
-  int scaleLimit = 1;
+  const int scale = 1;
   int uh = h;
   int uw = w;
-  int maxRes = GlHeight;
-  if ((GlHeight * uw) > (GlWidth * uh)) maxRes = GlWidth * uh / uw;
-  scaleLimit = (int)(floor(maxRes / (float)uh)) & ~0x1;
-  if (_Ygl->interlace == NORMAL_INTERLACE) scaleLimit >>= 1;
-  if (scaleLimit == 0) scaleLimit = 1;
-  switch (_Ygl->resolution_mode) {
-    case RES_2X: scale = 2; break;
-    case RES_4X: scale = 4; break;
-    case RES_NATIVE: scale = scaleLimit; break;
-    case RES_ORIGINAL:
-    case RES_SD:
-    case RES_1X:
-    default: scale = 1;
-  }
-  if (scale == 0) scale = 1;
-  /* double entrelacement du VDP1 : tampon de double hauteur au seul tracé agrandi (vidcs.c,
-     Vdp1SetTextureRatio) */
-  _Ygl->vdp1hdensity = (_Ygl->vdp1die && scale > 1) ? 2 : 1;
+  _Ygl->vdp1hdensity = 1;
   _Ygl->rwidth = w;
   _Ygl->rheight = h;
   _Ygl->height = uh * scale;
   _Ygl->width = uw * scale;
   _Ygl->vdp1width = 512 * scale * _Ygl->vdp1wdensity;
   _Ygl->vdp1height = 256 * scale * _Ygl->vdp1hdensity;
-  if ((float)scale != _Ygl->vdp1ratio) {
-    _Ygl->vdp1ratio = (float)scale;
-    if (VIDCore && VIDCore->SetupVdp1Scale) VIDCore->SetupVdp1Scale(scale);
-  }
+  _Ygl->vdp1ratio = (float)scale;
   g_rebuild = 1;
   _Ygl->widthRatio = (float)_Ygl->width / (float)_Ygl->rwidth;
   _Ygl->heightRatio = (float)_Ygl->height / (float)_Ygl->rheight;

@@ -1,10 +1,10 @@
 /*  VDP1 en Vulkan : les parties propres au rendu de vdp1_compute.c.
 
     Même découpage qu'en OpenGL : les programmes compute sont les mêmes sources
-    GLSL (vdp1_prog_compute*.h ; seuls les uniformes deviennent des constantes
-    poussées, voir vdp1_shader_uniforms.h), avec les mêmes liaisons :
-      0 tampon d'image (image de stockage), 1 maillage, 2 liste de lignes,
-      3 mémoire VDP1, 6 commande (voie agrandie) ; relecture : 1 tampon.
+    GLSL (vdp1_prog_transfert.h ; seuls les uniformes deviennent des constantes
+    poussées, voir vdp1_shader_uniforms.h). Depuis le retrait de l'ancien tracé
+    (21 décembre 2026), seuls restent l'écriture, la relecture et l'effacement du
+    tampon d'image ; le tracé des commandes est dans vk_vdp1x.inc.
 
     Ordonnancement : chaque appel d'OpenGL (glDispatchCompute, glBufferSubData)
     devient une commande enregistrée dans le lot courant ; les données
@@ -31,38 +31,7 @@ extern int vdp1_current_program(void);
 extern int vdp1_tex_ratio(void);
 extern void vdp1_reset_current_program(void);
 
-/* Même disposition que cmd_poly (vdp1_compute.c) et cmdparameter_struct (GLSL). */
-typedef struct {
-  u32 CMDPMOD;
-  u32 CMDSRCA;
-  u32 CMDSIZE;
-  s32 CMDXA;
-  s32 CMDYA;
-  s32 CMDXB;
-  s32 CMDYB;
-  u32 CMDCOLR;
-  float G[6];
-  u32 misc;
-  u32 idx;
-} cmd_poly;
-typedef char kvk_cmd_poly_size_check[(sizeof(cmd_poly) == 64) ? 1 : -1];
-
 /* Constantes poussées : mêmes dispositions que vdp1_shader_uniforms.h (std430). */
-typedef struct {
-  s32 usrClip[4];
-  s32 sysClip[2];
-  s32 bound[2];
-  u32 is8bit, antialiased;
-  s32 nbLines, nbLineDraw;
-  s32 dieLine;  /* double entrelacement : parité des lignes tracées (DIL), -1 sans DIE */
-} Vk1LinePush;
-typedef struct {
-  s32 usrClip[4];
-  s32 sysClip[2];
-  s32 tl[2];
-  float upscale[2];
-  u32 is8bit;
-} Vk1DrawPush;
 typedef struct {
   float upscale[2];
   s32 rangee;   /* points par rangée du tampon matériel : 1024 en 8 bits haute résolution, 512 sinon */
@@ -73,8 +42,7 @@ typedef struct {
 } Vk1ClearPush;
 
 #define VK1_BATCHES 6
-#define VK1_SLOT (4u << 20)                                /* anneau : 8 Mo par lot */
-#define VK1_LINES_RANGE (NB_LINE_MAX_PER_DRAW * sizeof(cmd_poly))
+#define VK1_SLOT (4u << 20)                                /* anneau : 4 Mo par lot */
 #define VK1_LOCAL 8                                        /* local_size de vdp1_compute.c */
 
 typedef struct {
@@ -93,7 +61,7 @@ typedef struct {
   void* timer;        /* mesure du temps GPU (MIMAS_TIMING) */
 } Vk1Batch;
 
-enum { L_DRAW = 0, L_CLEAR, L_WRITE, L_READ, L_COUNT };
+enum { L_CLEAR = 0, L_WRITE, L_READ, L_COUNT };
 
 static struct {
   int ready;
@@ -110,9 +78,7 @@ static struct {
   VkPipeline pipe[NB_PRG];
   char failed[NB_PRG];  /* compilation ratée : ne pas réessayer à chaque tracé */
   /* état fixé par startVdp1Render, comme les liaisons OpenGL */
-  int prog, frame, upscale_path;
-  Vk1LinePush line;
-  Vk1DrawPush draw;
+  int prog, frame;
   u32 read_buf[2][0x40000];   /* tampon de 256 Ko : un point par entrée (mots en 16 bits, octets en 8 bits) */
 } V;
 
@@ -234,9 +200,7 @@ static int layout_of(int progId) {
   switch (progId) {
     case WRITE: return L_WRITE;
     case READ: return L_READ;
-    case CLEAR:
-    case CLEAR_MESH: return L_CLEAR;
-    default: return L_DRAW;
+    default: return L_CLEAR;
   }
 }
 
@@ -353,7 +317,7 @@ static int vk1_init_once(void) {
   if (V.align < 16) V.align = 16;
   if (!vk1_buffer(&V.ram, 0x80000, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                   VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) ||
-      !vk1_buffer(&V.ring, (VkDeviceSize)VK1_BATCHES * VK1_SLOT + VK1_LINES_RANGE,
+      !vk1_buffer(&V.ring, (VkDeviceSize)VK1_BATCHES * VK1_SLOT,
                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) ||
       !vk1_buffer(&V.readback, 0x40000 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -371,16 +335,10 @@ static int vk1_init_once(void) {
     vkCreateFence(g_vk.device, &fci, NULL, &V.batch[i].fence);
   }
   const VkShaderStageFlags cs = VK_SHADER_STAGE_COMPUTE_BIT;
-  VkDescriptorSetLayoutBinding draw[5] = {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, cs, NULL},
-                                          {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, cs, NULL},
-                                          {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 1, cs, NULL},
-                                          {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, cs, NULL},
-                                          {6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 1, cs, NULL}};
   VkDescriptorSetLayoutBinding two_img[2] = {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, cs, NULL},
                                              {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, cs, NULL}};
   VkDescriptorSetLayoutBinding read[2] = {{0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, cs, NULL},
                                           {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, cs, NULL}};
-  make_layout(L_DRAW, draw, 5);
   make_layout(L_CLEAR, two_img, 2);
   make_layout(L_WRITE, two_img, 2);
   make_layout(L_READ, read, 2);
@@ -401,9 +359,6 @@ static int vk1_init_once(void) {
       vkAllocateDescriptorSets(g_vk.device, &dai, &V.set[l][f]);
     }
   for (int f = 0; f < 2; ++f) {
-    write_buffer(V.set[L_DRAW][f], 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, V.ring.buffer, VK1_LINES_RANGE);
-    write_buffer(V.set[L_DRAW][f], 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, V.ram.buffer, 0x80000);
-    write_buffer(V.set[L_DRAW][f], 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, V.ring.buffer, sizeof(vdp1cmd_struct));
     write_buffer(V.set[L_READ][f], 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, V.readback.buffer, 0x40000 * 4);
   }
   V.prog = -1;
@@ -426,9 +381,9 @@ static unsigned vk1_acces_h(int h) { const float r = _Ygl->vdp1ratio > 0.0f ? _Y
    qu'un changement de mode ne recrée rien (les points au-delà de x = 511 en 8 bits étaient perdus
    quand le tracé tombait avant le changement de forme, appliqué à la fin d'image). */
 void vk1_taille_alloc(int w, int h, int* aw, int* ah) {
-  const float r = _Ygl->vdp1ratio > 0.0f ? _Ygl->vdp1ratio : 1.0f;
   *aw = w; *ah = h;
-  if (r <= 1.0f) { if (*aw < 1024) *aw = 1024; if (*ah < 512) *ah = 512; }
+  if (*aw < 1024) *aw = 1024;
+  if (*ah < 512) *ah = 512;
 }
 static s32 vk1_rangee(void) { return (Vdp1Regs->TVMR & 3) == 1 ? 1024 : 512; }
 
@@ -447,8 +402,6 @@ int vdp1_backend_init(int w, int h) {
         !kvk_image_create(&V.mesh[i], (uint32_t)w, (uint32_t)h, VK_FORMAT_R8G8B8A8_UNORM, usage) ||
         !kvk_image_create(&V.access[i], vk1_acces_l(w), vk1_acces_h(h), VK_FORMAT_R8G8B8A8_UNORM, usage))
       return -1;
-    write_image(V.set[L_DRAW][i], 0, V.fb[i].view);
-    write_image(V.set[L_DRAW][i], 1, V.mesh[i].view);
     write_image(V.set[L_CLEAR][i], 0, V.fb[i].view);
     write_image(V.set[L_CLEAR][i], 1, V.mesh[i].view);
     write_image(V.set[L_WRITE][i], 0, V.fb[i].view);
@@ -505,92 +458,14 @@ static void bind_and_push(VkCommandBuffer cmd, int progId, int lay, VkDescriptor
   vkCmdPushConstants(cmd, V.layout[lay], VK_SHADER_STAGE_COMPUTE_BIT, 0, push_size, push);
 }
 
-void vdp1_dispatch_lines(cmd_poly* cmd_pol, int nbTotalLines, int nbLines, int antialiased, point Bound, int dx, int dy) {
-  if (!V.ready || V.prog < 0 || !V.pipe[V.prog]) return;
-  Vk1LinePush pc = V.line;
-  pc.antialiased = (u32)antialiased;
-  pc.bound[0] = Bound.x;
-  pc.bound[1] = Bound.y;
-  if (pc.dieLine >= 0) {
-    /* double entrelacement : lignes du tampon dont la ligne de tracé 2y + DIL est dans la
-       boîte [Bound.y, Bound.y + dy - 1] */
-    const int d = pc.dieLine;
-    const int fy0 = (Bound.y - d + 1) >> 1;
-    const int fy1 = (Bound.y + dy - 1 - d) >> 1;
-    if (fy1 < fy0) return;
-    pc.bound[1] = fy0;
-    dy = fy1 - fy0 + 1;
-  }
-  pc.nbLines = nbTotalLines;
-  for (int i = 0; i < nbLines; i += NB_LINE_MAX_PER_DRAW) {
-    int n = MIN(NB_LINE_MAX_PER_DRAW, (nbLines - i));
-    void* p;
-    VkDeviceSize off = ring_alloc((VkDeviceSize)n * sizeof(cmd_poly), &p);
-    memcpy(p, &cmd_pol[i], (size_t)n * sizeof(cmd_poly));
-    pc.nbLineDraw = n;
-    Vk1Batch* b = begin();
-    uint32_t dyn[2] = {(uint32_t)off, (uint32_t)off};
-    barrier(b->cmd);
-    bind_and_push(b->cmd, V.prog, L_DRAW, V.set[L_DRAW][V.frame], 2, dyn, &pc, sizeof(pc));
-    vkCmdDispatch(b->cmd, (uint32_t)((dx + 7) / 8), (uint32_t)((dy + 7) / 8), 1);
-  }
-}
-
-void vdp1_dispatch_cmd(vdp1cmd_struct* cmd, point tl, int wx, int wy) {
-  if (!V.ready || V.prog < 0 || !V.pipe[V.prog]) return;
-  Vk1DrawPush pc = V.draw;
-  pc.tl[0] = tl.x;
-  pc.tl[1] = tl.y;
-  vdp1_upload_ram();
-  void* p;
-  VkDeviceSize off = ring_alloc(sizeof(vdp1cmd_struct), &p);
-  memcpy(p, cmd, sizeof(vdp1cmd_struct));
-  Vk1Batch* b = begin();
-  uint32_t dyn[2] = {(uint32_t)off, (uint32_t)off};
-  barrier(b->cmd);
-  bind_and_push(b->cmd, V.prog, L_DRAW, V.set[L_DRAW][V.frame], 2, dyn, &pc, sizeof(pc));
-  vkCmdDispatch(b->cmd, (uint32_t)wx, (uint32_t)wy, 1);
-}
-
 /* startVdp1Render : fige le programme, le tampon d'image et les uniformes. */
 void startVdp1Render(void) {
   V.prog = vdp1_current_program();
   if (V.prog == -1) return;
   V.frame = _Ygl->drawframe & 1;
-  memset(&V.line, 0, sizeof(V.line));
-  V.line.is8bit = (Vdp1Regs->TVMR & 0x1);
-  V.line.sysClip[0] = Vdp1Regs->systemclipX2;
-  V.line.sysClip[1] = Vdp1Regs->systemclipY2;
-  V.line.usrClip[0] = Vdp1Regs->userclipX1;
-  V.line.usrClip[1] = Vdp1Regs->userclipY1;
-  V.line.usrClip[2] = Vdp1Regs->userclipX2;
-  V.line.usrClip[3] = Vdp1Regs->userclipY2;
-  /* DIE et DIL pris au départ du tracé (vdp1.c). Le tracé agrandi (2X, 4X) garde l'ancien
-     tracé de toutes les lignes dans un tampon de double hauteur (vidcs.c, Vdp1SetTextureRatio). */
-  V.line.dieLine = (Vdp1Regs->drawFBCR & 0x8) ? ((Vdp1Regs->drawFBCR >> 2) & 1) : -1;
 }
 
 void endVdp1Render(void) {
-  V.prog = -1;
-  vdp1_reset_current_program();
-}
-
-void startVdp1RenderUpscale(void) {
-  V.prog = vdp1_current_program();
-  if (V.prog == -1) return;
-  V.frame = _Ygl->drawframe & 1;
-  memset(&V.draw, 0, sizeof(V.draw));
-  V.draw.is8bit = (Vdp1Regs->TVMR & 0x1);
-  V.draw.upscale[0] = V.draw.upscale[1] = (float)vdp1_tex_ratio();
-  V.draw.sysClip[0] = Vdp1Regs->systemclipX2;
-  V.draw.sysClip[1] = Vdp1Regs->systemclipY2;
-  V.draw.usrClip[0] = Vdp1Regs->userclipX1;
-  V.draw.usrClip[1] = Vdp1Regs->userclipY1;
-  V.draw.usrClip[2] = Vdp1Regs->userclipX2;
-  V.draw.usrClip[3] = Vdp1Regs->userclipY2;
-}
-
-void endVdp1RenderUpscale(void) {
   V.prog = -1;
   vdp1_reset_current_program();
 }
@@ -647,10 +522,9 @@ void vk1_upload_access(int frame, const u32* data) {
   if (!V.ready) return;
   void* p;
   /* tableau du processeur : index = adresse du point ; rangées de 512 ou 1024 points (vk1_rangee),
-     posées en 2D dans la texture d'accès (non agrandi) ; agrandi : 512 x 256 tel quel */
-  const int agrandi = _Ygl->vdp1ratio > 1.0f;
-  const unsigned aw = agrandi ? V.access[frame & 1].width : (unsigned)vk1_rangee();
-  const unsigned ah = agrandi ? V.access[frame & 1].height : 0x40000u / aw;
+     posées en 2D dans la texture d'accès */
+  const unsigned aw = (unsigned)vk1_rangee();
+  const unsigned ah = 0x40000u / aw;
   VkDeviceSize off = ring_alloc((VkDeviceSize)aw * ah * 4, &p);
   memcpy(p, data, (size_t)aw * ah * 4);
   Vk1Batch* b = begin();

@@ -1018,398 +1018,6 @@ static int getPolygonCycles(vdp1cmd_struct *cmd) {
   return (int)((float)MAX(rw, 1) * (float)MAX(rh, 1));
 }
 
-static int Vdp1NormalSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs){
-  int ret = 1;
-  if (emptyCmd(cmd)) {
-    // damaged data
-    yabsys.vdp1cycles += 70;
-    return -1;
-  }
-
-  if ((cmd->CMDSIZE & 0x8000)) {
-    yabsys.vdp1cycles += 70;
-    return -1; // BAD Command
-  }
-  if (((cmd->CMDPMOD >> 3) & 0x7) > 5) {
-    // damaged data
-    yabsys.vdp1cycles += 70;
-    return -1;
-  }
-  cmd->w = ((cmd->CMDSIZE >> 8) & 0x3F) * 8;
-  cmd->h = cmd->CMDSIZE & 0xFF;
-  if ((cmd->w == 0) || (cmd->h == 0)) {
-    yabsys.vdp1cycles += 70;
-    ret = 0;
-  }
-
-  cmd->flip = (cmd->CMDCTRL & 0x30) >> 4;
-
-  if ( CONVERTCMD(&cmd->CMDXA) ||
-       CONVERTCMD(&cmd->CMDYA)) {
-         // damaged data
-         yabsys.vdp1cycles += 70;
-         return -1;
-       }
-
-  cmd->CMDXA += regs->localX;
-  cmd->CMDYA += regs->localY;
-
-  cmd->CMDXB = cmd->CMDXA + MAX(1,cmd->w)-1;
-  cmd->CMDYB = cmd->CMDYA;
-  cmd->CMDXC = cmd->CMDXA + MAX(1,cmd->w)-1;
-  cmd->CMDYC = cmd->CMDYA + MAX(1,cmd->h)-1;
-  cmd->CMDXD = cmd->CMDXA;
-  cmd->CMDYD = cmd->CMDYA + MAX(1,cmd->h)-1;
-
-  yabsys.vdp1cycles+= getNormalCycles(cmd);
-
-  memset(cmd->G, 0, sizeof(float)*12);
-  if ((cmd->CMDPMOD & 4))
-  {
-    for (int i = 0; i < 4; i++){
-      u16 color2 = Vdp1RamReadWord(NULL, ram, (Vdp1RamReadWord(NULL, ram, regs->addr + 0x1C) << 3) + (i << 1));
-      cmd->G[(i * 3) + 0] = (float)((color2 & 0x001F)) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 1] = (float)((color2 & 0x03E0) >> 5) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 2] = (float)((color2 & 0x7C00) >> 10) / (float)(0x1F) - 0.5f;
-    }
-  }
-
-  VIDCore->Vdp1NormalSpriteDraw(cmd, ram, regs);
-  return ret;
-}
-
-static int Vdp1ScaledSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
-  s16 rw = 0, rh = 0;
-  s16 x, y;
-  int ret = 1;
-
-  if (emptyCmd(cmd)) {
-    // damaged data
-    yabsys.vdp1cycles += 70;
-    return -1;
-  }
-
-  cmd->w = ((cmd->CMDSIZE >> 8) & 0x3F) * 8;
-  cmd->h = cmd->CMDSIZE & 0xFF;
-  if ((cmd->w == 0) || (cmd->h == 0)) {
-    yabsys.vdp1cycles += 70;
-    ret = 0;
-  }
-
-  cmd->flip = (cmd->CMDCTRL & 0x30) >> 4;
-
-  switch ((cmd->CMDCTRL & 0xF00) >> 8)
-  {
-    case 0x0:
-      if ( CONVERTCMD(&cmd->CMDXA) ||
-           CONVERTCMD(&cmd->CMDYA) ||
-           CONVERTCMD(&cmd->CMDXC) ||
-           CONVERTCMD(&cmd->CMDYC)) {
-             // damaged data
-             yabsys.vdp1cycles += 70;
-             return -1;
-           }
-       break;
-    default:
-      if ( CONVERTCMD(&cmd->CMDXA) ||
-           CONVERTCMD(&cmd->CMDYA) ||
-           CONVERTCMD(&cmd->CMDXB) ||
-           CONVERTCMD(&cmd->CMDYB)) {
-             // damaged data
-             yabsys.vdp1cycles += 70;
-             return -1;
-           }
-       break;
-  }
-
-
-  x = cmd->CMDXA;
-  y = cmd->CMDYA;
-  // Setup Zoom Point
-  switch ((cmd->CMDCTRL & 0x300) >> 8) {
-    //left/right/center/none => Compute X
-    case 0: //none
-        cmd->CMDXB = cmd->CMDXC;
-        cmd->CMDXD = cmd->CMDXA;
-    break;
-    case 1: //Left
-    rw = cmd->CMDXB;
-        if (rw < 0) return 0;
-        cmd->CMDXB = cmd->CMDXA + rw;
-        cmd->CMDXC = cmd->CMDXA + rw;
-        cmd->CMDXD = cmd->CMDXA;
-    break;
-    case 2: //center
-    rw = cmd->CMDXB;
-        if (rw < 0) return 0;
-        cmd->CMDXA = x - rw/2;
-        cmd->CMDXB = x + (rw+1)/2;
-        cmd->CMDXD = x - rw/2;
-        cmd->CMDXC = x + (rw+1)/2;
-    break;
-    case 3: //right
-    rw = cmd->CMDXB;
-        if (rw < 0) return 0;
-        cmd->CMDXA = x - rw;
-        cmd->CMDXB = x;
-        cmd->CMDXC = x;
-        cmd->CMDXD = x - rw;
-    break;
-    default:
-        break;
-    }
-  switch ((cmd->CMDCTRL & 0xC00) >> 10) {
-    //left/right/center/none => Compute X
-    case 0: //none
-        cmd->CMDYB = cmd->CMDYA;
-        cmd->CMDYD = cmd->CMDYC;
-    break;
-    case 1: //Top
-    rh = cmd->CMDYB;
-        if (rh < 0) return 0;
-        cmd->CMDYB = cmd->CMDYA;
-        cmd->CMDYC = cmd->CMDYA + rh;
-        cmd->CMDYD = cmd->CMDYA + rh;
-    break;
-    case 2: //center
-    rh = cmd->CMDYB;
-        if (rh < 0) return 0;
-        cmd->CMDYA = y - rh/2;
-        cmd->CMDYB = y - rh/2;
-        cmd->CMDYC = y + (rh+1)/2;
-        cmd->CMDYD = y + (rh+1)/2;
-    break;
-    case 3: //bottom
-    rh = cmd->CMDYB;
-        if (rh < 0) return 0;
-        cmd->CMDYA = y - rh;
-        cmd->CMDYB = y - rh;
-        cmd->CMDYC = y;
-        cmd->CMDYD = y;
-    break;
-    default:
-    break;
-  }
-
-  cmd->CMDXA += regs->localX;
-  cmd->CMDYA += regs->localY;
-  cmd->CMDXB += regs->localX;
-  cmd->CMDYB += regs->localY;
-  cmd->CMDXC += regs->localX;
-  cmd->CMDYC += regs->localY;
-  cmd->CMDXD += regs->localX;
-  cmd->CMDYD += regs->localY;
-
-
-  //mission 1 of burning rangers is loading a lot the vdp1.
-  yabsys.vdp1cycles+= getScaledCycles(cmd);
-
-  //gouraud
-  memset(cmd->G, 0, sizeof(float)*12);
-  if ((cmd->CMDPMOD & 4))
-  {
-    for (int i = 0; i < 4; i++){
-      u16 color2 = Vdp1RamReadWord(NULL, Vdp1Ram, (Vdp1RamReadWord(NULL, Vdp1Ram, regs->addr + 0x1C) << 3) + (i << 1));
-      cmd->G[(i * 3) + 0] = (float)((color2 & 0x001F)) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 1] = (float)((color2 & 0x03E0) >> 5) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 2] = (float)((color2 & 0x7C00) >> 10) / (float)(0x1F) - 0.5f;
-    }
-  }
-
-  VIDCore->Vdp1ScaledSpriteDraw(cmd, ram, regs);
-  return ret;
-}
-
-static int Vdp1DistortedSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
-  int ret = 1;
-
-  if (emptyCmd(cmd)) {
-    // damaged data
-    yabsys.vdp1cycles += 70;
-    return 0;
-  }
-
-  cmd->w = ((cmd->CMDSIZE >> 8) & 0x3F) * 8;
-  cmd->h = cmd->CMDSIZE & 0xFF;
-  if ((cmd->w == 0) || (cmd->h == 0)) {
-    yabsys.vdp1cycles += 70;
-    ret = 0;
-  }
-
-  cmd->flip = (cmd->CMDCTRL & 0x30) >> 4;
-
-  if ( CONVERTCMD(&cmd->CMDXA) ||
-       CONVERTCMD(&cmd->CMDYA) ||
-       CONVERTCMD(&cmd->CMDXB) ||
-       CONVERTCMD(&cmd->CMDYB) ||
-       CONVERTCMD(&cmd->CMDXC) ||
-       CONVERTCMD(&cmd->CMDYC) ||
-       CONVERTCMD(&cmd->CMDXD) ||
-       CONVERTCMD(&cmd->CMDYD)) {
-         // damaged data
-         yabsys.vdp1cycles += 70;
-         return 0;
-       }
-
-  cmd->CMDXA += regs->localX;
-  cmd->CMDYA += regs->localY;
-  cmd->CMDXB += regs->localX;
-  cmd->CMDYB += regs->localY;
-  cmd->CMDXC += regs->localX;
-  cmd->CMDYC += regs->localY;
-  cmd->CMDXD += regs->localX;
-  cmd->CMDYD += regs->localY;
-
-  //mission 1 of burning rangers is loading a lot the vdp1.
-  yabsys.vdp1cycles+= getDistortedCycles(cmd);
-
-  memset(cmd->G, 0, sizeof(float)*12);
-  if ((cmd->CMDPMOD & 4))
-  {
-    for (int i = 0; i < 4; i++){
-      u16 color2 = Vdp1RamReadWord(NULL, Vdp1Ram, (Vdp1RamReadWord(NULL, Vdp1Ram, regs->addr + 0x1C) << 3) + (i << 1));
-      cmd->G[(i * 3) + 0] = (float)((color2 & 0x001F)) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 1] = (float)((color2 & 0x03E0) >> 5) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 2] = (float)((color2 & 0x7C00) >> 10) / (float)(0x1F) - 0.5f;
-    }
-  }
-
-  VIDCore->Vdp1DistortedSpriteDraw(cmd, ram, regs);
-  return ret;
-}
-
-static int Vdp1PolygonDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
-
-  if ( CONVERTCMD(&cmd->CMDXA) ||
-       CONVERTCMD(&cmd->CMDYA) ||
-       CONVERTCMD(&cmd->CMDXB) ||
-       CONVERTCMD(&cmd->CMDYB) ||
-       CONVERTCMD(&cmd->CMDXC) ||
-       CONVERTCMD(&cmd->CMDYC) ||
-       CONVERTCMD(&cmd->CMDXD) ||
-       CONVERTCMD(&cmd->CMDYD)) {
-         // damaged data
-         yabsys.vdp1cycles += 70;
-         return 0;
-       }
-
-  cmd->CMDXA += regs->localX;
-  cmd->CMDYA += regs->localY;
-  cmd->CMDXB += regs->localX;
-  cmd->CMDYB += regs->localY;
-  cmd->CMDXC += regs->localX;
-  cmd->CMDYC += regs->localY;
-  cmd->CMDXD += regs->localX;
-  cmd->CMDYD += regs->localY;
-
-  yabsys.vdp1cycles += getPolygonCycles(cmd);
-  //gouraud
-  memset(cmd->G, 0, sizeof(float)*12);
-  if ((cmd->CMDPMOD & 4))
-  {
-    for (int i = 0; i < 4; i++){
-      u16 color2 = Vdp1RamReadWord(NULL, Vdp1Ram, (Vdp1RamReadWord(NULL, Vdp1Ram, regs->addr + 0x1C) << 3) + (i << 1));
-      cmd->G[(i * 3) + 0] = (float)((color2 & 0x001F)) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 1] = (float)((color2 & 0x03E0) >> 5) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 2] = (float)((color2 & 0x7C00) >> 10) / (float)(0x1F) - 0.5f;
-    }
-  }
-  cmd->w = 1;
-  cmd->h = 1;
-  cmd->flip = 0;
-
-  VIDCore->Vdp1PolygonDraw(cmd, ram, regs);
-  return 1;
-}
-
-static int Vdp1PolylineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
-
-
-  cmd->w = 1;
-  cmd->h = 1;
-  cmd->flip = 0;
-
-  if ( CONVERTCMD(&cmd->CMDXA) ||
-       CONVERTCMD(&cmd->CMDYA) ||
-       CONVERTCMD(&cmd->CMDXB) ||
-       CONVERTCMD(&cmd->CMDYB) ||
-       CONVERTCMD(&cmd->CMDXC) ||
-       CONVERTCMD(&cmd->CMDYC) ||
-       CONVERTCMD(&cmd->CMDXD) ||
-       CONVERTCMD(&cmd->CMDYD)) {
-         // damaged data
-         yabsys.vdp1cycles += 70;
-         return 0;
-       }
-
-
-  cmd->CMDXA += regs->localX;
-  cmd->CMDYA += regs->localY;
-  cmd->CMDXB += regs->localX;
-  cmd->CMDYB += regs->localY;
-  cmd->CMDXC += regs->localX;
-  cmd->CMDYC += regs->localY;
-  cmd->CMDXD += regs->localX;
-  cmd->CMDYD += regs->localY;
-
-  //gouraud
-  memset(cmd->G, 0, sizeof(float)*12);
-  if ((cmd->CMDPMOD & 4))
-  {
-    for (int i = 0; i < 4; i++){
-      u16 color2 = Vdp1RamReadWord(NULL, Vdp1Ram, (Vdp1RamReadWord(NULL, Vdp1Ram, regs->addr + 0x1C) << 3) + (i << 1));
-      cmd->G[(i * 3) + 0] = (float)((color2 & 0x001F)) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 1] = (float)((color2 & 0x03E0) >> 5) / (float)(0x1F) - 0.5f;
-      cmd->G[(i * 3) + 2] = (float)((color2 & 0x7C00) >> 10) / (float)(0x1F) - 0.5f;
-    }
-  }
-  VIDCore->Vdp1PolylineDraw(cmd, ram, regs);
-
-  return 1;
-}
-
-static int Vdp1LineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs) {
-
-
-  if ( CONVERTCMD(&cmd->CMDXA) ||
-       CONVERTCMD(&cmd->CMDYA) ||
-       CONVERTCMD(&cmd->CMDXB) ||
-       CONVERTCMD(&cmd->CMDYB)) {
-         // damaged data
-         yabsys.vdp1cycles += 70;
-         return 0;
-       }
-
-
-  cmd->CMDXA += regs->localX;
-  cmd->CMDYA += regs->localY;
-  cmd->CMDXB += regs->localX;
-  cmd->CMDYB += regs->localY;
-  cmd->CMDXC = cmd->CMDXB;
-  cmd->CMDYC = cmd->CMDYB;
-  cmd->CMDXD = cmd->CMDXA;
-  cmd->CMDYD = cmd->CMDYA;
-
-  //gouraud
-  memset(cmd->G, 0, sizeof(float)*12);
-  if ((cmd->CMDPMOD & 4))
-  {
-  for (int i = 0; i < 4; i++){
-    u16 color2 = Vdp1RamReadWord(NULL, Vdp1Ram, (Vdp1RamReadWord(NULL, Vdp1Ram, regs->addr + 0x1C) << 3) + (i << 1));
-    cmd->G[(i * 3) + 0] = (float)((color2 & 0x001F)) / (float)(0x1F) - 0.5f;
-    cmd->G[(i * 3) + 1] = (float)((color2 & 0x03E0) >> 5) / (float)(0x1F) - 0.5f;
-    cmd->G[(i * 3) + 2] = (float)((color2 & 0x7C00) >> 10) / (float)(0x1F) - 0.5f;
-  }
-  }
-  cmd->w = 1;
-  cmd->h = 1;
-  cmd->flip = 0;
-
-  VIDCore->Vdp1LineDraw(cmd, ram, regs);
-
-  return 1;
-}
-
 static int rasterValue = 1708;
 
 void Vdp1SetRaster(int is352) {
@@ -1441,21 +1049,10 @@ void debugCmdList() {
 }
 #endif
 
-static int sameCmd(vdp1cmd_struct* a, vdp1cmd_struct* b) {
-  if (a == NULL) return 0;
-  if (b == NULL) return 0;
-  if (emptyCmd(a)) return 0;
-  int cmp = memcmp(a, b, 15*sizeof(int));
-  if (cmp == 0) {
-    return 1;
-  }
-  return 0;
-}
-
 /* Tracé exact (docs/modernisation/VDP1_EXACT.md) : le marcheur suit l'automate de tracé du
    VDP1 de MiSTer (vdp1_exact.c) et rend chaque ligne au rendu, qui la trace sur le GPU. Les
    crochets sont posés par le rendu (vk_vdp1_fil.c) ; g_v1x_actif dit si le tracé exact sert pour
-   la liste qui commence (pas en tracé agrandi, ni avec MIMAS_VDP1=ancien). */
+   la liste qui commence (toujours avec le rendu Vulkan : l'ancien tracé a été retiré). */
 void (*g_v1x_cmd_hook)(const V1xCmd*) = NULL;
 void (*g_v1x_ligne_hook)(const V1xLigne*) = NULL;
 int (*g_v1x_actif)(void) = NULL;
@@ -1532,7 +1129,6 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
 
    Vdp1External.checkEDSR = 0;
 
-   vdp1cmd_struct oldCmd = {0};
 
    yabsys.vdp1cycles = 0;
    /* La liste est suivie jusqu'à la commande de fin, sans plafond sur le nombre de commandes : le manuel
@@ -1552,19 +1148,20 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
       }
       // First, process the command
       if (!(command & 0x4000)) { // if (!skip)
-         int ret;
          /* la commande ne devient la commande en cours (COPR) que lorsque le VDP1 peut la commencer, la
             précédente finie (temps du VDP1) ; avant, COPR passait à la suivante dès que la précédente était
             exécutée d'un coup, en avance sur son temps de tracé (banc matériel, durées du VDP1 : avancée de
             COPR contre le VDP1 de MiSTer ; correctif trouvé par le fil du banc matériel) */
          regs->COPR = (regs->addr & 0x7FFFF) >> 3;
-         oldCmd = cmd;
          Vdp1ReadCommand(&cmd, regs->addr, ram);
-         if (v1x_on && (command & 0x000F) <= 0xB) {
+         if ((command & 0x000F) <= 0xB) {
            /* tracé exact : toutes les commandes passent par l'automate (découpes comprises,
-              qui gardent aussi les registres de Mimas à jour) */
-           yabsys.vdp1cycles += v1x_exec(ram, regs);
-           v1x_derniere_tracee = v1x_cmd_envoyee;
+              qui gardent aussi les registres de Mimas à jour). L'ancien tracé (par commande, en
+              flottants, seul capable du rendu agrandi) a été retiré le 21 décembre 2026. */
+           if (v1x_on) {
+             yabsys.vdp1cycles += v1x_exec(ram, regs);
+             v1x_derniere_tracee = v1x_cmd_envoyee;
+           }
            switch (command & 0x000F) {
              case 8: VIDCore->Vdp1UserClipping(&cmd, ram, regs); break;
              case 9: VIDCore->Vdp1SystemClipping(&cmd, ram, regs); break;
@@ -1572,78 +1169,8 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
              case 11: break;
              default: nbCmdToProcess++; break;
            }
-         } else
-         switch (command & 0x000F) {
-           case 0: // normal sprite draw
-           if (!sameCmd(&cmd, &oldCmd)) {
-             ret = Vdp1NormalSpriteDraw(&cmd, ram, regs);
-             if (ret == 1) nbCmdToProcess++;
-             else {
-               FRAMELOG_CMD("Reset vdp1_clock %d %d\n", yabsys.LineCount, __LINE__);
-               vdp1_clock = 0; //Incorrect command, wait next line to continue
-             }
-           }
-           break;
-           case 1: // scaled sprite draw
-           if (!sameCmd(&cmd, &oldCmd)) {
-             ret = Vdp1ScaledSpriteDraw(&cmd, ram, regs);
-             if (ret == 1) nbCmdToProcess++;
-             else {
-               FRAMELOG_CMD("Reset vdp1_clock %d %d\n", yabsys.LineCount, __LINE__);
-               vdp1_clock = 0; //Incorrect command, wait next line to continue
-             }
-           }
-           break;
-           case 2: // distorted sprite draw
-           case 3: /* this one should be invalid, but some games
-           (Hardcore 4x4 for instance) use it instead of 2 */
-           if (!sameCmd(&cmd, &oldCmd)) {
-             ret = Vdp1DistortedSpriteDraw(&cmd, ram, regs);
-             if (ret == 1) nbCmdToProcess++;
-             else {
-               FRAMELOG_CMD("Reset vdp1_clock %d %d\n", yabsys.LineCount, __LINE__);
-               vdp1_clock = 0; //Incorrect command, wait next line to continue
-             }
-           }
-           break;
-           case 4: // polygon draw
-           // if (!sameCmd(&cmd, &oldCmd)) {
-             nbCmdToProcess += Vdp1PolygonDraw(&cmd, ram, regs);
-             // }
-             break;
-             case 5: // polyline draw
-             case 7: // undocumented mirror
-             if (!sameCmd(&cmd, &oldCmd)) {
-               nbCmdToProcess += Vdp1PolylineDraw(&cmd, ram, regs);
-             }
-             break;
-             case 6: // line draw
-             if (!sameCmd(&cmd, &oldCmd)) {
-               nbCmdToProcess += Vdp1LineDraw(&cmd, ram, regs);
-             }
-             break;
-             case 8: // user clipping coordinates
-             yabsys.vdp1cycles += 16;
-             if (!sameCmd(&cmd, &oldCmd)) {
-               VIDCore->Vdp1UserClipping(&cmd, ram, regs);
-             }
-             break;
-             case 11: // undocumented command
-              //Do nothing as we are skipping it.
-             break;
-             case 9: // system clipping coordinates
-             yabsys.vdp1cycles += 16;
-             if (!sameCmd(&cmd, &oldCmd)) {
-               VIDCore->Vdp1SystemClipping(&cmd, ram, regs);
-             }
-             break;
-             case 10: // local coordinate
-             yabsys.vdp1cycles += 16;
-             if (!sameCmd(&cmd, &oldCmd)) {
-               VIDCore->Vdp1LocalCoordinate(&cmd, ram, regs);
-             }
-             break;
-             default: // Abort
+         } else {
+             // Abort
              FRAMELOG("vdp1\t: Bad command: %x\n", command);
              Vdp1External.status &= ~VDP1_STATUS_MASK;
              Vdp1External.status |= VDP1_STATUS_IDLE;
@@ -1652,7 +1179,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
              FRAMELOG("Clear EDSR\n");
              regs->EDSR = 0;
              return;
-           }
+         }
       } else {
         regs->COPR = (regs->addr & 0x7FFFF) >> 3;
         /* commande sautée (JP bit 2) : lue mais pas exécutée, 50 cycles du VDP1 chez MiSTer simulé, comme

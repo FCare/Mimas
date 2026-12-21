@@ -9,10 +9,10 @@ connaissent que Vulkan. Tout le rendu est dans `yabause/src/core/video/vulkan` :
 |---|---|
 | `vk_nbg.c` | plans NBG0 à NBG3, RBG0 et RBG1 calculés par le GPU avec l'état de chaque ligne |
 | `vidcs.c`, `vidshared.c`, `ygl_state.c` | relevés par ligne (fond, couleur de ligne, fenêtres), aiguillage du VDP1, état `_Ygl` |
-| `vdp1_compute.c` | découpage des commandes du VDP1, choix des programmes compute du VDP1 |
+| `vdp1_compute.c` | programmes d'écriture, de relecture et d'effacement du tampon VDP1 ; effet des commandes de découpage (le tracé est dans `vk_vdp1x.inc`, l'ancien tracé est retiré depuis le 21 décembre 2026) |
 | `vk_core.c`, `vk_backend.c`, `vk_vdp1.c` | socle Vulkan : images, transferts, composition, sortie, compute du VDP1 |
 | `vk_vdp2_snap.c`, `vk_vdp1_fil.c` | fils VDP2 et VDP1 et leurs messageries ; `vk_snap_names.h`, `vk_live_*.h` : la préparation lit la copie de l'état VDP2 du fil, le reste l'état vivant |
-| `vdp2_compose_glsl.c`, `output_glsl.c`, `vdp1_prog_compute*.h`, `*_shader.h` | texte GLSL (compilé en SPIR-V par glslang à l'exécution) |
+| `vdp2_compose_glsl.c`, `output_glsl.c`, `vdp1_prog_transfert.h`, `vdp1x_glsl.h`, `*_shader.h` | texte GLSL (compilé en SPIR-V par glslang à l'exécution) |
 
 Il n'y a plus de seconde compilation ni de renommage `vk_*` des symboles : `vidcs.c` et les
 autres sont compilés une fois. `ygl.h` garde quelques types `GLuint`, `GLint`... (simples

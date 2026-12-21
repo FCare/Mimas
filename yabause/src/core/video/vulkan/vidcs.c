@@ -88,22 +88,8 @@ int VIDCSVdp1Reset(void);
 extern vdp2rotationparameter_struct  Vdp1ParaA;
 
 void VIDCSVdp1Draw();
-void VIDCSVdp1NormalSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1ScaledSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1DistortedSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1PolygonDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1PolylineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1LineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
 void VIDCSVdp1UserClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
 void VIDCSVdp1SystemClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1NormalSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1ScaledSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1DistortedSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1PolygonDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1PolylineDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1LineDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1UserClippingUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
-void VIDCSVdp1SystemClippingUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
 void VIDCSVdp1DrawFB(void);
 void VIDCSReadColorOffset(void);
 void VIDCSVdp1LocalCoordinate(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs);
@@ -111,8 +97,6 @@ extern void VIDCSRender(Vdp2 *varVdp2Regs);
 extern void VIDCSRenderVDP1(void);
 extern void VIDCSFinsihDraw(void);
 
-extern void startVdp1RenderUpscale();
-extern void endVdp1RenderUpscale();
 extern void startVdp1Render();
 extern void endVdp1Render();
 
@@ -124,12 +108,8 @@ extern void VIDCSSync();
 extern void VIDCSVdp2DispOff(void);
 extern int VIDCSGenFrameBuffer();
 
-static void VIDCSSetupVdp1Scale(int scale);
-
 static void VIDCSStartVdp1Render(void);
-static void VIDCSStartVdp1RenderUpscale(void);
 static void VIDCSEndVdp1Render(void);
-static void VIDCSEndVdp1RenderUpscale(void);
 
 
 VideoInterface_struct VIDCS = {
@@ -142,12 +122,6 @@ VIDCSGetScale,
 VIDCSIsFullscreen,
 VIDCSVdp1Reset,
 VIDCSVdp1Draw,
-VIDCSVdp1NormalSpriteDraw,
-VIDCSVdp1ScaledSpriteDraw,
-VIDCSVdp1DistortedSpriteDraw,
-VIDCSVdp1PolygonDraw,
-VIDCSVdp1PolylineDraw,
-VIDCSVdp1LineDraw,
 VIDCSVdp1UserClipping,
 VIDCSVdp1SystemClipping,
 VIDCSVdp1LocalCoordinate,
@@ -166,7 +140,6 @@ VIDCSGenFrameBuffer,
 VIDCSFinsihDraw,
 VIDCSVdp1DrawFB,
 VIDCSGetVdp2ScreenExtract,
-VIDCSSetupVdp1Scale,
 VIDCSStartVdp1Render,
 VIDCSEndVdp1Render
 };
@@ -176,45 +149,13 @@ VIDCSEndVdp1Render
 
 
 
-static void VIDCSSetupVdp1Scale(int scale) {
-  vk_vdp1_sync();
-  if (scale == 1) {
-    VIDCS.Vdp1NormalSpriteDraw = VIDCSVdp1NormalSpriteDraw;
-    VIDCS.Vdp1ScaledSpriteDraw = VIDCSVdp1ScaledSpriteDraw;
-    VIDCS.Vdp1DistortedSpriteDraw = VIDCSVdp1DistortedSpriteDraw;
-    VIDCS.Vdp1PolygonDraw = VIDCSVdp1PolygonDraw;
-    VIDCS.Vdp1PolylineDraw = VIDCSVdp1PolylineDraw;
-    VIDCS.Vdp1LineDraw = VIDCSVdp1LineDraw;
-    VIDCS.Vdp1UserClipping = VIDCSVdp1UserClipping;
-    VIDCS.Vdp1SystemClipping = VIDCSVdp1SystemClipping;
-    VIDCS.endVdp1Render = VIDCSEndVdp1Render;
-    VIDCS.startVdp1Render = VIDCSStartVdp1Render;
-  } else {
-    VIDCS.Vdp1NormalSpriteDraw = VIDCSVdp1NormalSpriteDrawUpscale;
-    VIDCS.Vdp1ScaledSpriteDraw = VIDCSVdp1ScaledSpriteDrawUpscale;
-    VIDCS.Vdp1DistortedSpriteDraw = VIDCSVdp1DistortedSpriteDrawUpscale;
-    VIDCS.Vdp1PolygonDraw = VIDCSVdp1PolygonDrawUpscale;
-    VIDCS.Vdp1PolylineDraw = VIDCSVdp1PolylineDrawUpscale;
-    VIDCS.Vdp1LineDraw = VIDCSVdp1LineDrawUpscale;
-    VIDCS.Vdp1UserClipping = VIDCSVdp1UserClippingUpscale;
-    VIDCS.Vdp1SystemClipping = VIDCSVdp1SystemClippingUpscale;
-    VIDCS.endVdp1Render = VIDCSEndVdp1RenderUpscale;
-    VIDCS.startVdp1Render = VIDCSStartVdp1RenderUpscale;
-  }
-}
-
 /* Rendu Vulkan : le tracé VDP1 part dans son fil (vulkan/vk_vdp1_fil.c). */
-extern void vk_vdp1_post_add(vdp1cmd_struct* cmd, int clip);
-extern void vk_vdp1_post_add_upscale(vdp1cmd_struct* cmd, int clip);
-extern void vk_vdp1_post_start(int upscale);
-extern void vk_vdp1_post_end(int upscale);
+extern void vk_vdp1_post_clip(vdp1cmd_struct* cmd);
+extern void vk_vdp1_post_start(void);
+extern void vk_vdp1_post_end(void);
 extern void vk_vdp1_sync(void);
-#define VK1_ADD(c, k) vk_vdp1_post_add((c), (k))
-#define VK1_ADD_UP(c, k) vk_vdp1_post_add_upscale((c), (k))
-static void VIDCSStartVdp1Render(void) { vk_vdp1_post_start(0); }
-static void VIDCSStartVdp1RenderUpscale(void) { vk_vdp1_post_start(1); }
-static void VIDCSEndVdp1Render(void) { vk_vdp1_post_end(0); }
-static void VIDCSEndVdp1RenderUpscale(void) { vk_vdp1_post_end(1); }
+static void VIDCSStartVdp1Render(void) { vk_vdp1_post_start(); }
+static void VIDCSEndVdp1Render(void) { vk_vdp1_post_end(); }
 
 
 
@@ -237,7 +178,6 @@ int VIDCSInit(void)
 
   memset(_Ygl->last_back_color, 0x0, 4*sizeof(float));
   _Ygl->vdp1ratio = 1.0;
-  if (VIDCore->SetupVdp1Scale) VIDCore->SetupVdp1Scale((int)_Ygl->vdp1ratio);
 
   _Ygl->vdp1wdensity = 1.0;
   _Ygl->vdp1hdensity = 1.0;
@@ -291,47 +231,6 @@ void waitVdp2DrawScreensEnd(int sync) {
 }
 
 #include "vk_live_end.h"
-void addCSCommands(vdp1cmd_struct* cmd, int type)
-{
-  //Test game: Sega rally : The aileron at the start
-  int ADx = (cmd->CMDXD - cmd->CMDXA);
-  int ADy = (cmd->CMDYD - cmd->CMDYA);
-  int BCx = (cmd->CMDXC - cmd->CMDXB);
-  int BCy = (cmd->CMDYC - cmd->CMDYB);
-
-  int nbStepAD = sqrt(ADx*ADx + ADy*ADy);
-  int nbStepBC = sqrt(BCx*BCx + BCy*BCy);
-
-  int nbStep = MAX(nbStepAD, nbStepBC);
-
-  cmd->type = type;
-
-  cmd->nbStep = nbStep;
-  if(cmd->nbStep  != 0) {
-    // Ici faut voir encore les Ax doivent faire un de plus.
-    cmd->uAstepx = (float)ADx/(float)nbStep;
-    cmd->uAstepy = (float)ADy/(float)nbStep;
-    cmd->uBstepx = (float)BCx/(float)nbStep;
-    cmd->uBstepy = (float)BCy/(float)nbStep;
-  } else {
-    cmd->uAstepx = 0.0;
-    cmd->uAstepy = 0.0;
-    cmd->uBstepx = 0.0;
-    cmd->uBstepy = 0.0;
-  }
-#ifdef DEBUG_VDP1_CMD
-  YuiMsg("Add Distorted\n");
-  YuiMsg("\t[%d,%d]\n", cmd->CMDXA, cmd->CMDYA);
-  YuiMsg("\t[%d,%d]\n", cmd->CMDXB, cmd->CMDYB);
-  YuiMsg("\t[%d,%d]\n", cmd->CMDXC, cmd->CMDYC);
-  YuiMsg("\t[%d,%d]\n", cmd->CMDXD, cmd->CMDYD);
-  YuiMsg("\n\n");
-  YuiMsg("=> %d (%d %d %d %d => %d %d) %f %f %f %f\n", cmd->nbStep, ADx, ADy, BCx, BCy, nbStepAD, nbStepBC, cmd->uAstepx, cmd->uAstepy, cmd->uBstepx, cmd->uBstepy);
-  YuiMsg("==============\n");
-#endif
-  VK1_ADD_UP(cmd,0);
-}
-
 //////////////////////////////////////////////////////////////////////////////
 #include "vk_live_begin.h"
 void VIDCSVdp1Draw()
@@ -346,84 +245,6 @@ void VIDCSVdp1Draw()
 }
 
 
-//////////////////////////////////////////////////////////////////////////////
-void VIDCSVdp1NormalSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  LOG_CMD("%d\n", __LINE__);
-
-  if (((cmd->CMDPMOD >> 3) & 0x7u) == 5) {
-    // hard/vdp2/hon/p09_20.htm#no9_21
-    u32 *cclist = (u32 *)&(Vdp2Lines[0].CCRSA);
-    cclist[0] &= 0x1Fu;
-  }
-  cmd->type = QUAD;
-
-  VK1_ADD(cmd,0);
-
-  LOG_CMD("%d\n", __LINE__);
-}
-
-void VIDCSVdp1ScaledSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-
-  if (((cmd->CMDPMOD >> 3) & 0x7u) == 5) {
-    // hard/vdp2/hon/p09_20.htm#no9_21
-    u32 *cclist = (u32 *)&(Vdp2Lines[0].CCRSA);
-    cclist[0] &= 0x1Fu;
-  }
-
-  cmd->type = QUAD;
-  VK1_ADD(cmd,0);
-
-  LOG_CMD("%d\n", __LINE__);
-}
-
-void VIDCSVdp1DistortedSpriteDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  LOG_CMD("%d\n", __LINE__);
-
-  if (((cmd->CMDPMOD >> 3) & 0x7u) == 5) {
-    // hard/vdp2/hon/p09_20.htm#no9_21
-    u32 *cclist = (u32 *)&(Vdp2Lines[0].CCRSA);
-    cclist[0] &= 0x1Fu;
-  }
-
-  cmd->type = DISTORTED;
-  VK1_ADD(cmd,0);
-
-  return;
-}
-
-void VIDCSVdp1PolygonDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  // cmd->type = POLYGON;
-  cmd->type = POLYGON;
-  VK1_ADD(cmd,0);
-  return;
-}
-
-void VIDCSVdp1PolylineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  LOG_CMD("%d\n", __LINE__);
-
-  cmd->type = POLYLINE;
-
-  VK1_ADD(cmd,0);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-void VIDCSVdp1LineDraw(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  LOG_CMD("%d\n", __LINE__);
-
-  cmd->type = LINE;
-
-  VK1_ADD(cmd,0);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
 void VIDCSVdp1UserClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 {
   if (  (cmd->CMDXC > regs->systemclipX2)
@@ -433,12 +254,11 @@ void VIDCSVdp1UserClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
     regs->localY = 0;
   }
 
-  cmd->type = USER_CLIPPING;
   regs->userclipX1 = cmd->CMDXA;
   regs->userclipY1 = cmd->CMDYA;
   regs->userclipX2 = cmd->CMDXC;
   regs->userclipY2 = cmd->CMDYC;
-  VK1_ADD(cmd,1);
+  vk_vdp1_post_clip(cmd);
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -446,147 +266,12 @@ void VIDCSVdp1UserClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 void VIDCSVdp1SystemClipping(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
 {
   if (((cmd->CMDXC) == regs->systemclipX2) && (regs->systemclipY2 == (cmd->CMDYC))) return;
-  cmd->type = SYSTEM_CLIPPING;
   regs->systemclipX2 = cmd->CMDXC;
   regs->systemclipY2 = cmd->CMDYC;
-  VK1_ADD(cmd,1);
+  vk_vdp1_post_clip(cmd);
 }
 
 //////////////////////////////////////////////////////////////////////////////
-
-void VIDCSVdp1NormalSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  LOG_CMD("%d\n", __LINE__);
-
-  cmd->CMDXB = cmd->CMDXA + MAX(1,cmd->w);
-  cmd->CMDYB = cmd->CMDYA;
-  cmd->CMDXC = cmd->CMDXA + MAX(1,cmd->w);
-  cmd->CMDYC = cmd->CMDYA + MAX(1,cmd->h);
-  cmd->CMDXD = cmd->CMDXA;
-  cmd->CMDYD = cmd->CMDYA + MAX(1,cmd->h);
-
-  if (((cmd->CMDPMOD >> 3) & 0x7u) == 5) {
-    // hard/vdp2/hon/p09_20.htm#no9_21
-    u32 *cclist = (u32 *)&(Vdp2Lines[0].CCRSA);
-    cclist[0] &= 0x1Fu;
-  }
-  cmd->type = QUAD;
-
-  VK1_ADD_UP(cmd,0);
-
-  LOG_CMD("%d\n", __LINE__);
-}
-
-void VIDCSVdp1ScaledSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-
-  // Setup Zoom Point
-  switch ((cmd->CMDCTRL & 0xF00) >> 8)
-  {
-    case 0x0: // Only two coordinates
-      if ((s16)cmd->CMDXC > (s16)cmd->CMDXA){ cmd->CMDXB += 1; cmd->CMDXC += 1;} else { cmd->CMDXA += 1; cmd->CMDXD += 1;}
-      if ((s16)cmd->CMDYC > (s16)cmd->CMDYA){ cmd->CMDYC += 1; cmd->CMDYD += 1;} else { cmd->CMDYA += 1; cmd->CMDYD += 1;}
-      break;
-    case 0x5: // Upper-left
-    case 0x6: // Upper-Center
-    case 0x7: // Upper-Right
-    case 0x9: // Center-left
-    case 0xA: // Center-center
-    case 0xB: // Center-right
-    case 0xD: // Lower-left
-    case 0xE: // Lower-center
-    case 0xF: // Lower-right
-      cmd->CMDXB += 1;
-      cmd->CMDXC += 1;
-      cmd->CMDYC += 1;
-      cmd->CMDYD += 1;
-      break;
-    default: break;
-  }
-  if (((cmd->CMDPMOD >> 3) & 0x7u) == 5) {
-    // hard/vdp2/hon/p09_20.htm#no9_21
-    u32 *cclist = (u32 *)&(Vdp2Lines[0].CCRSA);
-    cclist[0] &= 0x1Fu;
-  }
-
-  cmd->type = QUAD;
-  VK1_ADD_UP(cmd,0);
-
-  LOG_CMD("%d\n", __LINE__);
-}
-
-void VIDCSVdp1DistortedSpriteDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  LOG_CMD("%d\n", __LINE__);
-
-  if (((cmd->CMDPMOD >> 3) & 0x7u) == 5) {
-    // hard/vdp2/hon/p09_20.htm#no9_21
-    u32 *cclist = (u32 *)&(Vdp2Lines[0].CCRSA);
-    cclist[0] &= 0x1Fu;
-  }
-
-  addCSCommands(cmd, DISTORTED);
-
-  return;
-}
-
-void VIDCSVdp1PolygonDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  // cmd->type = POLYGON;
-
-  addCSCommands(cmd,POLYGON);
-  return;
-}
-
-void VIDCSVdp1PolylineDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  LOG_CMD("%d\n", __LINE__);
-
-  cmd->type = POLYLINE;
-
-  VK1_ADD_UP(cmd,0);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-void VIDCSVdp1LineDrawUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  LOG_CMD("%d\n", __LINE__);
-
-  cmd->type = LINE;
-
-  VK1_ADD_UP(cmd,0);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-void VIDCSVdp1UserClippingUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  if (  (cmd->CMDXC > regs->systemclipX2)
-    && (cmd->CMDYC > regs->systemclipY2)
-  ) {
-    regs->localX = 0;
-    regs->localY = 0;
-  }
-
-  cmd->type = USER_CLIPPING;
-  regs->userclipX1 = cmd->CMDXA;
-  regs->userclipY1 = cmd->CMDYA;
-  regs->userclipX2 = cmd->CMDXC;
-  regs->userclipY2 = cmd->CMDYC;
-  VK1_ADD_UP(cmd,1);
-}
-
-//////////////////////////////////////////////////////////////////////////////
-
-void VIDCSVdp1SystemClippingUpscale(vdp1cmd_struct *cmd, u8 * ram, Vdp1 * regs)
-{
-  if (((cmd->CMDXC) == regs->systemclipX2) && (regs->systemclipY2 == (cmd->CMDYC))) return;
-  cmd->type = SYSTEM_CLIPPING;
-  regs->systemclipX2 = cmd->CMDXC;
-  regs->systemclipY2 = cmd->CMDYC;
-  VK1_ADD_UP(cmd,1);
-}
 
 void VIDCSVdp1DrawFB(void) {
   vk_vdp1_sync();
@@ -1036,18 +721,6 @@ void VIDCSVdp2DispOff()
 {
 }
 
-void updateMeshMode(MESHMODE value) {
-  if (_Ygl->meshmode != value){
-    _Ygl->meshmode = value;
-    vdp1_update_mesh();
-  }
-}
-void updateBandingMode(BANDINGMODE value) {
-  if (_Ygl->bandingmode != value){
-    _Ygl->bandingmode = value;
-    vdp1_update_banding();
-  }
-}
 void VIDCSSetSettingValueMode(int type, int value) {
 
   switch (type) {
@@ -1057,23 +730,8 @@ void VIDCSSetSettingValueMode(int type, int value) {
   case VDP_SETTING_UPSCALMODE:
     _Ygl->upmode = (UPMODE)value;
     break;
-  case VDP_SETTING_RESOLUTION_MODE:
-    if (_Ygl->resolution_mode != (RESOLUTION_MODE)value) {
-       _Ygl->resolution_mode = (RESOLUTION_MODE)value;
-       YglChangeResolution(_Ygl->rwidth, _Ygl->rheight);
-    }
-    break;
   case VDP_SETTING_ASPECT_RATIO:
     _Ygl->stretch = (RATIOMODE)value;
-  break;
-  case VDP_SETTING_WIREFRAME:
-    _Ygl->wireframe_mode = value;
-  break;
-  case VDP_SETTING_MESH_MODE:
-    updateMeshMode((MESHMODE)value);
-  break;
-  case VDP_SETTING_BANDING_MODE:
-    updateBandingMode((BANDINGMODE)value);
   break;
   default:
   return;
@@ -1112,10 +770,8 @@ static void Vdp1SetTextureRatio(int vdp2widthratio, int vdp2heightratio)
   // Double entrelacement (FBCR DIE) : au tracé exact (échelle 1), le tampon garde sa
   // disposition matérielle de 512 x 256 (ligne de tracé y rangée à la ligne y/2, seules les
   // lignes de la parité de DIL tracées, vk_vdp1.c) et la rangée R de l'image en double densité
-  // montre la ligne R/2 du tampon affiché, comme sans DIE (MiSTer, Mednafen). Le tracé agrandi
-  // (2X, 4X) garde l'ancien procédé : toutes les lignes, tampon de double hauteur.
+  // montre la ligne R/2 du tampon affiché, comme sans DIE (MiSTer, Mednafen).
   _Ygl->vdp1die = (Vdp1Regs->FBCR & 0x8) ? 1 : 0;
-  if (_Ygl->vdp1die && _Ygl->vdp1ratio > 1.0f) vdp1h = 2;
   _Ygl->vdp1wdensity = vdp1w;
   _Ygl->vdp1hdensity = vdp1h;
 

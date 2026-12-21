@@ -54,8 +54,8 @@ static char game_basename[128];
 static int game_width  = 320;
 static int game_height = 224;
 
-static int window_width;
-static int window_height;
+static int window_width = 1280;   // taille maximale annoncée au frontal
+static int window_height = 720;
 
 static bool hle_bios_force = false;
 static int addon_cart_type = CART_NONE;
@@ -71,9 +71,6 @@ static int applied_videoformattype = -1; /* valeur de l'option en vigueur */
 static int announced_pal = -1;           /* norme de la dernière cadence donnée au frontal */
 static void apply_video_format(int redetect);
 static void sync_video_format(void);
-static int resolution_mode = RES_ORIGINAL;
-static int initial_resolution_mode = 0;
-static int force_downsampling = 0;
 static int numthreads = 4;
 static int use_beetle_saves = 0;
 /* Cartouche de sauvegarde partagée entre tous les jeux (comme une vraie cartouche) plutôt qu'un
@@ -991,30 +988,6 @@ void check_variables(void)
          multitap[1] = 1;
    }
 
-   var.key = "mimas_resolution_mode";
-   var.value = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (strcmp(var.value, "original") == 0)
-         resolution_mode = RES_ORIGINAL;
-      else if (strcmp(var.value, "2X") == 0)
-         resolution_mode = RES_2X;
-      else if (strcmp(var.value, "4X") == 0)
-         resolution_mode = RES_4X;
-      else if (strcmp(var.value, "8X") == 0)
-         resolution_mode = RES_NATIVE;
-   }
-
-   var.key = "mimas_force_downsampling";
-   var.value = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (strcmp(var.value, "disabled") == 0)
-         force_downsampling = 0;
-      else if (strcmp(var.value, "enabled") == 0)
-         force_downsampling = 1;
-   }
-
    var.key = "mimas_upscale_filter";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -1126,36 +1099,10 @@ void retro_get_system_av_info(struct retro_system_av_info *info)
 {
    memset(info, 0, sizeof(*info));
 
-   if(initial_resolution_mode == 0)
-   {
-      // Get the initial resolution mode at start
-      // It will be the resolution_mode limit until the core is restarted
-      initial_resolution_mode = resolution_mode;
-      switch(resolution_mode)
-      {
-         case RES_ORIGINAL:
-         case RES_SD:
-         case RES_1X:
-            window_width = 1280;
-            window_height = 720;
-            break;
-         case RES_2X:
-            window_width = 1920;
-            window_height = 1080;
-            break;
-         case RES_4X:
-            window_width = 3840;
-            window_height = 2160;
-            break;
-         case RES_NATIVE:
-            window_width = 7680;
-            window_height = 4320;
-            break;
-      }
-   }
-
-   int base_width = (force_downsampling && rendering_started ? _Ygl->rwidth : game_width);
-   int base_height = (force_downsampling && rendering_started ? _Ygl->rheight : game_height);
+   /* rendu à la résolution d'origine seulement (tracé exact du VDP1 ; l'ancien tracé agrandi
+      et ses options ont été retirés le 21 décembre 2026) */
+   int base_width = game_width;
+   int base_height = game_height;
 
    info->timing.fps            = (retro_get_region() == RETRO_REGION_NTSC ? 60.0f : 50.0f);
    announced_pal               = (retro_get_region() == RETRO_REGION_PAL);
@@ -1624,14 +1571,8 @@ bool retro_load_game_common()
    yinit.stretch                 = 2; //Always ask Mimas core to return a integer scaling
    yinit.extend_backup           = 0;
    yinit.buppath                 = bup_path;
-   // trame, aplats et fil de fer : options retirées le 21 décembre 2026 (sans effet visible,
-   // mesuré sur trois jeux) ; l'ancien tracé du VDP1 (2X, 4X) garde le comportement d'origine
-   yinit.meshmode                = ORIGINAL_MESH;
-   yinit.bandingmode             = ORIGINAL_BANDING;
-   yinit.wireframe_mode          = 0;
    yinit.skipframe               = g_skipframe;
    yinit.stv_favorite_region     = stv_favorite_region;
-   yinit.resolution_mode         = resolution_mode;
    yinit.video_filter_type       = video_filter_type;
    yinit.video_upscale_type      = upscale_filter;
    yinit.auto_cart               = 1;
@@ -1883,23 +1824,12 @@ void retro_run(void)
 
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &updated) && updated) {
       // Store previous value for some settings
-      int prev_resolution_mode = resolution_mode;
-      int prev_force_downsampling = force_downsampling;
       int prev_multitap[2] = {multitap[0],multitap[1]};
       bool prev_service_enabled = service_enabled;
 
       // Check new settings
       check_variables();
 
-      // If resolution_mode > initial_resolution_mode, we'll need a restart to reallocate the max size for buffer
-      if (resolution_mode > initial_resolution_mode)
-      {
-         log_cb(RETRO_LOG_INFO, "Restart the core for the new resolution\n");
-         resolution_mode = initial_resolution_mode;
-      }
-      resolution_need_update = (prev_resolution_mode != resolution_mode || prev_force_downsampling != force_downsampling);
-      if (prev_resolution_mode != resolution_mode && VIDCore)
-      VIDCore->SetSettingValue(VDP_SETTING_RESOLUTION_MODE, resolution_mode);
       if(PERCore && (prev_multitap[0] != multitap[0] || prev_multitap[1] != multitap[1] || prev_service_enabled != service_enabled))
       PERCore->Init();
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_FILTERMODE, video_filter_type);

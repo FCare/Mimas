@@ -178,8 +178,6 @@ Menu rapide → Options. « Redémarrage » : l'option ne prend effet qu'au proc
 | Addon Cartridge (`mimas_addon_cartridge`) | none, 1M/4M/16M_extended_ram, 512K/1M/2M/4M_backup_ram | 512K_backup_ram | cartouche de sauvegarde par défaut ; `4M_extended_ram` (ou 1M) pour les jeux qui demandent l'extension de mémoire (X-Men vs Street Fighter, Marvel Super Heroes vs Street Fighter, King of Fighters '96 et '97, Metal Slug…). Changer de cartouche rend les états d'avant inutilisables. Redémarrage. |
 | Shared backup cartridge (`mimas_addon_cartridge_shared`) | disabled, enabled | disabled | une seule cartouche pour tous les jeux, comme une vraie. Redémarrage. |
 | 6Player Adaptor on Port 1 / 2 (`mimas_multitap_port1`, `mimas_multitap_port2`) | disabled, enabled | disabled | pour les jeux à plus de deux joueurs (Saturn Bomberman). |
-| Resolution (`mimas_resolution_mode`) | original, 2X, 4X, 8X | original | rendu interne agrandi des polygones du VDP1 ; 2X ou 4X selon la carte. Attention : en 2X et au-delà, le VDP1 repasse par l'ancien tracé, moins fidèle que le tracé exact du mode original (et le jeu peut se dérouler un peu autrement). Redémarrage (on ne peut que redescendre en cours de partie). |
-| Output to original resolution (`mimas_force_downsampling`) | disabled, enabled | disabled | avec une résolution agrandie : annonce à RetroArch la taille d'origine du jeu (utile si l'image agrandie dépasse l'écran). |
 | Output Filter (`mimas_video_filter_type`) | None, Bilinear, Bicubic, Adaptative, Bob, Scanlines | None | Adaptative et Bob ne servent qu'en entrelacé ; pour un rendu net, laisser None et régler le lissage dans RetroArch (filtre bilinéaire, shaders). |
 | Upscale Filter (`mimas_upscale_filter`) | none, hq4x, 4xbrz, 6xbrz | none | agrandisseurs de jeux 2D ; l'image sortie est 4 ou 6 fois plus grande. |
 | ST-V Service/Test Buttons (`mimas_service_enabled`) | disabled, enabled | disabled | pour entrer dans les réglages d'une borne ST-V. |
@@ -189,7 +187,11 @@ Menu rapide → Options. « Redémarrage » : l'option ne prend effet qu'au proc
 Options retirées le 21 décembre 2026, sans effet visible mesuré sur Sega Rally, NiGHTS et
 Virtua Fighter 2 : « Improved mesh », « Improved banding », « Wireframe mode » (héritées de
 l'ancien rendu OpenGL) et « SH-2 cache support » (le cache est toujours émulé). Un fichier
-`Mimas.opt` qui les contient encore est accepté : RetroArch les ignore.
+`Mimas.opt` qui les contient encore est accepté : RetroArch les ignore. Le même jour sont
+parties « Resolution » (rendu agrandi 2X, 4X, 8X) et « Output to original resolution » : le
+rendu agrandi repassait par l'ancien tracé du VDP1, moins fidèle que le tracé exact, et celui-ci
+a été retiré. Pour une image plus grande, prendre « Upscale Filter » (hq4x, xBRZ) ou les
+filtres et shaders de RetroArch.
 
 ## 8. Réglages de RetroArch conseillés
 

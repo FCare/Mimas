@@ -174,12 +174,12 @@ commandes 15:LOAD_STATE
 retroarch $d7 1500 "$R/$YUNO.zip"; code=$?; attendre
 [ $code = 0 ] && grep -q "état d'avant le chargement remis" $d7/journal.txt && ! grep -q "invalid opcode" $d7/journal.txt; verdict "état refusé sans casser la partie (code $code)" $?
 
-# 8. Options du cœur (fichier Mimas.opt de RetroArch) : résolution 2X, NTSC forcé.
+# 8. Options du cœur (fichier Mimas.opt de RetroArch) : agrandisseur hq4x, NTSC forcé.
 d=$(prepare 8-options)
 mkdir -p "$d/xdg/retroarch/config/Mimas"
-printf 'mimas_resolution_mode = "2X"\nmimas_videoformattype = "NTSC"\n' > "$d/xdg/retroarch/config/Mimas/Mimas.opt"
+printf 'mimas_upscale_filter = "hq4x"\nmimas_videoformattype = "NTSC"\n' > "$d/xdg/retroarch/config/Mimas/Mimas.opt"
 retroarch $d 600 "$RAYMAN"
-grep -q "SET_GEOMETRY: 640x448" $d/journal.txt && ! grep -q "FPS: 50" $d/journal.txt; verdict "options : résolution 2X et NTSC" $?
+grep -q "SET_GEOMETRY: 1280x896" $d/journal.txt && ! grep -q "FPS: 50" $d/journal.txt; verdict "options : hq4x et NTSC" $?
 
 # 9. Disques : .m3u de deux disques, plateau ouvert, disque suivant, plateau fermé.
 d=$(prepare 9-disques)

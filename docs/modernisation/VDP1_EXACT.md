@@ -494,7 +494,8 @@ garder l'ancien tracé en repli.
 | Durée de chaque commande | `v1x_couts` dans `vdp1_exact.c`, calée par `tests/vdp1/temps.py` | écart médian par commande de 1 à 6 % contre MiSTer simulé (90e centile 8 à 22 %) |
 | Sauvegardes d'état | section VDP1 version 5 (`g_v1x_etat`) | `frontend/test/savestate.sh` : Sega Rally (image 3200, en course) et Virtua Fighter 2 identiques après chargement |
 
-`MIMAS_VDP1=ancien` rend l'ancien tracé ; le tracé agrandi (2X, 4X) le garde aussi.
+L'ancien tracé (`MIMAS_VDP1=ancien`, et le tracé agrandi 2X, 4X qui le gardait) a été retiré le
+21 décembre 2026, à la demande de Francois : le tracé exact est le seul tracé du VDP1.
 
 ### Écarts à la proposition
 
@@ -542,7 +543,7 @@ Banc matériel après ces choix : 1331 conformes sur 1384.
 
 ### Mesures
 
-Script : `frontend/test/vdp1-mesure.sh <sortie> [images] [jeux]` (deux lancements par jeu sous `mimas-verrou`, tableau en sortie).
+Script (retiré avec l'ancien tracé le 21 décembre 2026) : `frontend/test/vdp1-mesure.sh`, à reprendre dans l'historique git.
 
 Temps GPU des lots VDP1 et RBG (le travail RBG est le même des deux côtés), 4000 images, RTX 2060
 SUPER, ancien tracé → tracé exact, après la résolution linéaire (coupe à la dernière écriture qui
