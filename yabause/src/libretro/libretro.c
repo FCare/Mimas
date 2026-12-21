@@ -59,8 +59,6 @@ static int window_height;
 
 static bool hle_bios_force = false;
 static int addon_cart_type = CART_NONE;
-static int mesh_mode = ORIGINAL_MESH;
-static int banding_mode = ORIGINAL_BANDING;
 static int video_filter_type = 0;
 static int upscale_filter = 0;  /* UP_NONE, UP_HQ4X, UP_4XBRZ, UP_6XBRZ */
 
@@ -73,7 +71,6 @@ static int applied_videoformattype = -1; /* valeur de l'option en vigueur */
 static int announced_pal = -1;           /* norme de la dernière cadence donnée au frontal */
 static void apply_video_format(int redetect);
 static void sync_video_format(void);
-static int g_usecache = 0;
 static int resolution_mode = RES_ORIGINAL;
 static int initial_resolution_mode = 0;
 static int force_downsampling = 0;
@@ -84,7 +81,6 @@ static int use_beetle_saves = 0;
 static int shared_addon_cart = 0;
 /* Images depuis le dernier contrôle des sauvegardes (écriture automatique, YabAutoSaveBackups). */
 static unsigned autosave_frames = 0;
-static int wireframe_mode = 0;
 static int stv_favorite_region = STV_REGION_EU;
 static int language_id = LANGUAGE_ENGLISH;
 static bool service_enabled = false;
@@ -963,18 +959,6 @@ void check_variables(void)
          g_skipframe = 5;
    }
 
-#ifdef USE_CACHE
-   var.key = "mimas_usecache";
-   var.value = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (strcmp(var.value, "disabled") == 0)
-         g_usecache = 0;
-      else if (strcmp(var.value, "enabled") == 0)
-         g_usecache = 1;
-   }
-#endif
-
    var.key = "mimas_force_hle_bios";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -1031,26 +1015,6 @@ void check_variables(void)
          force_downsampling = 1;
    }
 
-   var.key = "mimas_meshmode";
-   var.value = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (strcmp(var.value, "disabled") == 0)
-         mesh_mode = ORIGINAL_MESH;
-      else if (strcmp(var.value, "enabled") == 0)
-         mesh_mode = IMPROVED_MESH;
-   }
-
-   var.key = "mimas_bandingmode";
-   var.value = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (strcmp(var.value, "disabled") == 0)
-         banding_mode = ORIGINAL_BANDING;
-      else if (strcmp(var.value, "enabled") == 0)
-         banding_mode = IMPROVED_BANDING;
-   }
-
    var.key = "mimas_upscale_filter";
    var.value = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
@@ -1066,16 +1030,6 @@ void check_variables(void)
    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
    {
       video_filter_type = atoi(var.value);
-   }
-
-   var.key = "mimas_wireframe_mode";
-   var.value = NULL;
-   if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
-   {
-      if (strcmp(var.value, "disabled") == 0)
-         wireframe_mode = 0;
-      else if (strcmp(var.value, "enabled") == 0)
-         wireframe_mode = 1;
    }
 
    var.key = "mimas_service_enabled";
@@ -1666,14 +1620,15 @@ bool retro_load_game_common()
    yinit.basetime                = getenv("MIMAS_RTC") ? (u32)strtoul(getenv("MIMAS_RTC"), NULL, 10) : 0;
    yinit.usethreads              = 1;
    yinit.numthreads              = numthreads;
-   yinit.usecache                = g_usecache;
    yinit.skip_load               = 0;
    yinit.stretch                 = 2; //Always ask Mimas core to return a integer scaling
    yinit.extend_backup           = 0;
    yinit.buppath                 = bup_path;
-   yinit.meshmode                = (force_downsampling ? IMPROVED_MESH : mesh_mode); // we want improved mesh with downsampling, otherwise it'll cause gfx glitches
-   yinit.bandingmode             = banding_mode;
-   yinit.wireframe_mode          = wireframe_mode;
+   // trame, aplats et fil de fer : options retirées le 21 décembre 2026 (sans effet visible,
+   // mesuré sur trois jeux) ; l'ancien tracé du VDP1 (2X, 4X) garde le comportement d'origine
+   yinit.meshmode                = ORIGINAL_MESH;
+   yinit.bandingmode             = ORIGINAL_BANDING;
+   yinit.wireframe_mode          = 0;
    yinit.skipframe               = g_skipframe;
    yinit.stv_favorite_region     = stv_favorite_region;
    yinit.resolution_mode         = resolution_mode;
@@ -1947,9 +1902,6 @@ void retro_run(void)
       VIDCore->SetSettingValue(VDP_SETTING_RESOLUTION_MODE, resolution_mode);
       if(PERCore && (prev_multitap[0] != multitap[0] || prev_multitap[1] != multitap[1] || prev_service_enabled != service_enabled))
       PERCore->Init();
-      if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_MESH_MODE, (force_downsampling ? IMPROVED_MESH : mesh_mode)); // we want improved mesh with downsampling, otherwise it'll cause gfx glitches
-      if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_BANDING_MODE, banding_mode);
-      if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_WIREFRAME, wireframe_mode);
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_FILTERMODE, video_filter_type);
       if (VIDCore) VIDCore->SetSettingValue(VDP_SETTING_UPSCALMODE, upscale_filter);
       // changing video format on the fly is causing issues: the new value of
