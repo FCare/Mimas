@@ -94,6 +94,7 @@ outils/code-mort/analyse.sh <sortie hors dépôt>          # code mort : -Wunuse
 outils/paquet/deb.sh [--sortie <dossier>]              # paquet .deb Ubuntu (interface, cœur, mimas-run, menu, icône ; sans BIOS ni jeux), version tirée de git ; dans ~/.cache/mimas-paquet ; outils/paquet/conteneur.sh : idem dans Docker pour Ubuntu 22.04 et 24.04 (outils/paquet/LISEZMOI.md)
 
 outils/windows/construire.sh                          # cœur pour Windows 10/11 (mimas_libretro.dll et mimas-run.exe, MinGW-w64 dans Docker, interpréteur SH-2 seul) dans ~/.cache/mimas-windows ; voir docs/RETROARCH.md
+outils/android/construire.sh                          # cœur pour Android arm64 (mimas_libretro_android.so, NDK r27c, RetroArch pour Android) dans ~/.cache/mimas-android ; voir docs/RETROARCH.md
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
 make -C yabause/src/libretro

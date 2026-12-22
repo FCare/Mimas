@@ -1102,6 +1102,14 @@ les liens suivants étaient lus hors de la mémoire du VDP1, dans ce que le tas 
   donc pas la même table que le reste de Vdp1DrawCommands quand un lien a ces bits. Les retirer
   change Akumajou Dracula X dès l'image 2160 (partie `akumajou-demarrage`) : à montrer à Francois.
 
+## Mimas pour Android (branche `android`, 22 décembre 2026)
+
+- `outils/android/construire.sh` : cœur arm64-v8a (Android 8 et plus) compilé par le NDK r27c depuis
+  le CMake du cœur, sans changement du code ; ne dépend que de libc, libm et libdl.
+- PROVISOIRE : pas encore lancé sur un téléphone ; envoyé à Francois pour un premier essai dans
+  RetroArch pour Android. Dynarec ARM64 essayé sous qemu seulement. À FAIRE : interface autonome
+  Android (SDL3, Gradle) si le cœur tient la vitesse.
+
 ## Mimas pour Windows (branche `windows`, 20 décembre 2026)
 
 - `outils/windows/construire.sh` : `mimas_libretro.dll` compilée par MinGW-w64 dans Docker,
