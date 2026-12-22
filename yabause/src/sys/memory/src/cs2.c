@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include "savestate.h"
+#include "vfs_fopen.h"
 #include "cs2.h"
 #include "debug.h"
 #include "error.h"
@@ -3569,7 +3570,7 @@ void Cs2GetMPEGRom(void) {
   Cs2Area->outconmpegrom = Cs2Area->filter + 0;
   Cs2Area->outconmpegromnum = 0;
 
-  if (Cs2Area->mpegpath && (mpgfp = fopen(Cs2Area->mpegpath, "rb")) != NULL)
+  if (Cs2Area->mpegpath && (mpgfp = mimas_fopen(Cs2Area->mpegpath, "rb")) != NULL)
   {
      u32 readoffset = ((Cs2Area->reg.CR1 & 0xFF) << 8) | Cs2Area->reg.CR2;
      u16 readsize = Cs2Area->reg.CR4;

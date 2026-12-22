@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cs2.h"
+#include "vfs_fopen.h"
 #include "memory.h"
 #include "mpeg_carte.h"
 #include "mpeg_dec.h"
@@ -1671,7 +1672,7 @@ void MpegCarteInit(int presente, const char *chemin_rom) {
    free(rom);
    rom = NULL;
    if (chemin_rom && *chemin_rom) {
-      FILE *f = fopen(chemin_rom, "rb");
+      FILE *f = mimas_fopen(chemin_rom, "rb");
       if (f) {
          rom = (u8 *)calloc(0x80000, 1);
          if (fread(rom, 1, 0x80000, f) == 0) { free(rom); rom = NULL; }

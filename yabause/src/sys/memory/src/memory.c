@@ -1282,6 +1282,8 @@ int T123SaveAtomic(void *mem, u32 size, int type, const char *filename)
 {
    char tmp[4096];
    if (filename == NULL || filename[0] == 0) return 0;
+   /* Fichier du frontal (saf://…, Android) : rename ne le connaît pas, écriture directe. */
+   if (strstr(filename, "://")) return T123Save(mem, size, type, filename);
    if (snprintf(tmp, sizeof(tmp), "%s.tmp", filename) >= (int)sizeof(tmp)) return -1;
    if (T123Save(mem, size, type, tmp) != 0) { remove(tmp); return -1; }
    if (rename(tmp, filename) != 0) { remove(tmp); return -1; }

@@ -28,6 +28,10 @@ extern "C" {
 #include <stdlib.h>
 #include "core.h"
 #include "sh2core.h"
+#include <stdio.h>
+
+/* fopen, puis les fichiers du frontal (libretro/vfs_fopen.c) */
+FILE *mimas_fopen(const char *chemin, const char *mode);
 
   /* Type 1 Memory, faster for byte (8 bits) accesses */
 
@@ -201,7 +205,7 @@ extern "C" {
     if (!filename)
       return -1;
 
-    if ((fp = fopen(filename, "rb")) == NULL) {
+    if ((fp = mimas_fopen(filename, "rb")) == NULL) {
       return -1;
     }
 
@@ -224,7 +228,7 @@ extern "C" {
     if (!filename)
       return -1;
 
-    if ((fp = fopen(filename, "rb")) == NULL) {
+    if ((fp = mimas_fopen(filename, "rb")) == NULL) {
       return -1;
     }
 
@@ -336,7 +340,7 @@ extern "C" {
     }
     }
 
-    if ((fp = fopen(filename, "wb+")) == NULL)
+    if ((fp = mimas_fopen(filename, "wb+")) == NULL)
     {
       free(buffer);
       return -1;

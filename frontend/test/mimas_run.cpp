@@ -329,7 +329,8 @@ int main(int argc, char** argv) {
     std::error_code e;
     fs::create_directory_symlink("mimas", tmp / "kronos", e);   // sans lien : cœurs récents seulement
   }
-  lier(fs::absolute(bios), tmp / "mimas" / "saturn_bios.bin");
+  // --bios aucun : rien dans le dossier système (le cœur cherche aussi à côté du jeu)
+  if (bios != "aucun") lier(fs::absolute(bios), tmp / "mimas" / "saturn_bios.bin");
   // ST-V : le cœur cherche stvbios.zip dans <système>/mimas (libretro.c) ; --disc est alors le zip du jeu.
   if (!stv_bios.empty()) lier(fs::absolute(stv_bios), tmp / "mimas" / "stvbios.zip");
   // le cœur range ses sauvegardes dans <dossier de sauvegarde>/mimas/saturn (libretro.c)
@@ -364,14 +365,16 @@ int main(int argc, char** argv) {
       }
       if (fen_wav_actif) fen_wav.write(s, n);
     });
-    host.set_directories(tmp.string(), save_dir.empty() ? tmp.string() : save_dir);
+    // MIMAS_SAF_SYSTEME : dossier système saf:// (MIMAS_SAF_ESSAI, libretro_host.cpp)
+    const char* systeme_saf = std::getenv("MIMAS_SAF_SYSTEME");
+    host.set_directories(systeme_saf ? systeme_saf : tmp.string(), save_dir.empty() ? tmp.string() : save_dir);
     for (unsigned p = 0; p < 12; ++p)
       if (manette[p] != ~0u) host.set_port_device(p, manette[p]);
     for (const auto& [k, v] : options) host.set_option(k, v);
     host.set_vulkan(vk);
     // arrêt après 64 opcodes invalides, sauf réglage contraire (MIMAS_ARRET_OPCODE=0 : jamais)
     setenv("MIMAS_ARRET_OPCODE", "64", 0);
-    if (!host.load_core(core, &error) || !host.load_game(fs::absolute(disc).string(), &error)) {
+    if (!host.load_core(core, &error) || !host.load_game(disc.rfind("saf://", 0) == 0 ? disc : fs::absolute(disc).string(), &error)) {
       std::fprintf(stderr, "erreur : %s\n", error.c_str());
       return 1;
     }

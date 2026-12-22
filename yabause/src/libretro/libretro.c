@@ -35,6 +35,7 @@
 #include "sh2int_mimas.h"
 #include "sh2dyn.h"
 #include "libretro_core_options.h"
+#include "vfs_fopen.h"
 
 yabauseinit_struct yinit;
 
@@ -137,7 +138,10 @@ void retro_set_environment(retro_environment_t cb)
    path_vfs_info.required_interface_version = PATH_REQUIRED_VFS_VERSION;
    path_vfs_info.iface                      = NULL;
    if (environ_cb(RETRO_ENVIRONMENT_GET_VFS_INTERFACE, &path_vfs_info))
+   {
       path_vfs_init(&path_vfs_info);
+      mimas_vfs_interface(path_vfs_info.iface);   /* chemins saf:// d'Android (vfs_fopen.h) */
+   }
 
    libretro_set_core_options(environ_cb);
 
@@ -833,13 +837,73 @@ static bool try_init_vulkan(void)
    return true;
 }
 
+static int does_file_exist(const char *filename);
+
+/* Refus d'un jeu : la raison à l'écran, pas seulement dans le journal (RetroArch ne dit que
+   « échec de chargement du contenu », et un téléphone n'a pas de console). */
+static void load_error(const char *fmt, ...)
+{
+   static char text[PATH_MAX + 128];
+   struct retro_message_ext ext;
+   unsigned version = 0;
+   va_list ap;
+   va_start(ap, fmt);
+   vsnprintf(text, sizeof(text), fmt, ap);
+   va_end(ap);
+   if (log_cb) log_cb(RETRO_LOG_ERROR, "%s\n", text);
+   if (environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &version) && version >= 1)
+   {
+      memset(&ext, 0, sizeof(ext));
+      ext.msg      = text;
+      ext.duration = 15000;
+      ext.priority = 3;
+      ext.level    = RETRO_LOG_ERROR;
+      ext.target   = RETRO_MESSAGE_TARGET_OSD;
+      ext.type     = RETRO_MESSAGE_TYPE_NOTIFICATION;
+      ext.progress = -1;
+      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &ext);
+   }
+   else
+   {
+      struct retro_message msg = { text, 900 };
+      environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
+   }
+}
+
+static bool can_read(const char *path)
+{
+   FILE *f = mimas_fopen(path, "rb");
+   char c;
+   bool ok = f && fread(&c, 1, 1, f) == 1;
+   if (f) fclose(f);
+   return ok;
+}
+
+/* BIOS de la Saturn : dossier système, puis dossier du jeu (sur Android sans accès aux fichiers, le dossier
+   système est caché à l'utilisateur ; celui du jeu, choisi avec le sélecteur d'Android, est à lui). */
+static void find_saturn_bios(void)
+{
+   static const char *names[] = { "saturn_bios.bin", "sega_101.bin", "mpr-17933.bin" };
+   unsigned d, n;
+   snprintf(bios_path, sizeof(bios_path), "%s%cmimas%csaturn_bios.bin", g_system_dir, slash, slash);
+   if (does_file_exist(bios_path) == 1) return;
+   log_cb(RETRO_LOG_WARN, "%s NOT FOUND\n", bios_path);
+   for (d = 0; d < 2; d++)
+      for (n = 0; n < sizeof(names) / sizeof(names[0]); n++)
+      {
+         snprintf(bios_path, sizeof(bios_path), "%s%c%s", d == 0 ? g_system_dir : g_roms_dir, slash, names[n]);
+         if (does_file_exist(bios_path) == 1) return;
+         log_cb(RETRO_LOG_WARN, "%s NOT FOUND\n", bios_path);
+      }
+}
+
 static bool init_hw_context()
 {
    /* Le rendu ne se fait qu'en Vulkan : le frontal doit fournir un contexte Vulkan
       (pilote vidéo Vulkan de RetroArch, interface autonome, mimas-run). */
    if (try_init_vulkan())
       return true;
-   log_cb(RETRO_LOG_ERROR, "Mimas demande un contexte Vulkan : choisir le pilote vidéo Vulkan du frontal\n");
+   load_error("Mimas: Vulkan is required. Set the video driver to vulkan and restart.");
    return false;
 }
 
@@ -1436,7 +1500,7 @@ static void init_disk_control_interface(void)
 static bool read_m3u(const char *file)
 {
    char line[PATH_MAX];
-   FILE *f = fopen(file, "r");
+   FILE *f = mimas_fopen(file, "r");
 
    disk_total = 0;
 
@@ -1584,6 +1648,17 @@ bool retro_load_game(const struct retro_game_info *info)
    if (!info)
       return false;
 
+   /* « jeu.zip#jeu.cue » : zip ouvert dans l'explorateur de RetroArch. Le cœur lit le zip lui-même. */
+   char content_path[PATH_MAX];
+   snprintf(content_path, sizeof(content_path), "%s", info->path ? info->path : "");
+   char *in_zip = strstr(content_path, ".zip#");
+   if (in_zip) in_zip[4] = '\0';
+   if (!can_read(content_path))
+   {
+      load_error("Mimas: game file not readable: %s", content_path);
+      return false;
+   }
+
    check_variables();
 
    snprintf(stv_bios_path, sizeof(stv_bios_path), "%s%cmimas%cstvbios.zip", g_system_dir, slash, slash);
@@ -1597,42 +1672,23 @@ bool retro_load_game(const struct retro_game_info *info)
       }
    }
 
-   snprintf(bios_path, sizeof(bios_path), "%s%cmimas%csaturn_bios.bin", g_system_dir, slash, slash);
-   if (does_file_exist(bios_path) != 1)
-   {
-      log_cb(RETRO_LOG_WARN, "%s NOT FOUND\n", bios_path);
-      snprintf(bios_path, sizeof(bios_path), "%s%csaturn_bios.bin", g_system_dir, slash);
-      if (does_file_exist(bios_path) != 1)
-      {
-         log_cb(RETRO_LOG_WARN, "%s NOT FOUND\n", bios_path);
-         snprintf(bios_path, sizeof(bios_path), "%s%csega_101.bin", g_system_dir, slash);
-         if (does_file_exist(bios_path) != 1)
-         {
-            log_cb(RETRO_LOG_WARN, "%s NOT FOUND\n", bios_path);
-            snprintf(bios_path, sizeof(bios_path), "%s%cmpr-17933.bin", g_system_dir, slash);
-            if (does_file_exist(bios_path) != 1)
-            {
-               log_cb(RETRO_LOG_WARN, "%s NOT FOUND\n", bios_path);
-            }
-         }
-      }
-   }
+   extract_basename(game_basename, content_path, sizeof(game_basename));
+   extract_directory(g_roms_dir, content_path, sizeof(g_roms_dir));
 
-   extract_basename(game_basename, info->path, sizeof(game_basename));
-   extract_directory(g_roms_dir, info->path, sizeof(g_roms_dir));
+   find_saturn_bios();
 
    // Check if the path lead to a ST-V game
    // Store the game "id", if no game id found then this is most likely not a ST-V game
    char *stvgame = NULL;
-   if (strcmp(path_get_extension(info->path), "zip") == 0)
-      STVGetSingle(info->path, stv_bios_path, &stvgame);
+   if (strcmp(path_get_extension(content_path), "zip") == 0)
+      STVGetSingle(content_path, stv_bios_path, &stvgame);
 
    if (stvgame != NULL)
       stv_mode = true;
 
-   if (strcmp(path_get_extension(info->path), "m3u") == 0)
+   if (strcmp(path_get_extension(content_path), "m3u") == 0)
    {
-      if (!read_m3u(info->path))
+      if (!read_m3u(content_path))
          return false;
       else
       {
@@ -1649,7 +1705,7 @@ bool retro_load_game(const struct retro_game_info *info)
    }
    else
    {
-      snprintf(disk_paths[disk_total], sizeof(disk_paths[disk_total]), "%s", info->path);
+      snprintf(disk_paths[disk_total], sizeof(disk_paths[disk_total]), "%s", content_path);
       fill_pathname(disk_labels[disk_total], path_basename(disk_paths[disk_total]), "", sizeof(disk_labels[disk_total]));
       disk_total++;
    }
@@ -1658,7 +1714,7 @@ bool retro_load_game(const struct retro_game_info *info)
    {
       if (does_file_exist(stv_bios_path) != 1)
       {
-         log_cb(RETRO_LOG_ERROR, "This is a ST-V game but we are missing the bios, ABORTING\n");
+         load_error("Mimas: ST-V BIOS not found. Put stvbios.zip in %s", g_system_dir);
          return false;
       }
 
@@ -1679,7 +1735,12 @@ bool retro_load_game(const struct retro_game_info *info)
       // No "autoselect HLE when bios is missing" ever again !
       if (does_file_exist(bios_path) != 1)
       {
-         log_cb(RETRO_LOG_ERROR, "This is a Saturn game but we are missing the bios, ABORTING\n");
+         load_error("Mimas: BIOS not found. Put saturn_bios.bin next to the game or in %s", g_system_dir);
+         return false;
+      }
+      if (!can_read(bios_path))
+      {
+         load_error("Mimas: BIOS not readable: %s", bios_path);
          return false;
       }
       if (hle_bios_force)
