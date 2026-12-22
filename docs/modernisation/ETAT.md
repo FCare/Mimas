@@ -1110,6 +1110,14 @@ d'entrées de Yabause (`movie.c`, enregistrement des appuis ; rien ne permettait
 parties rejouées font ce travail) et `debug.c` (jamais compilé). Le compte des images par seconde
 qui sert au rythme (`FPSDisplay`, `syncVideoMode`) reste.
 
+## Mimas pour Android (branche `android`, 22 décembre 2026)
+
+- `outils/android/construire.sh` : cœur arm64-v8a (Android 8 et plus) compilé par le NDK r27c depuis
+  le CMake du cœur, sans changement du code ; ne dépend que de libc, libm et libdl.
+- PROVISOIRE : pas encore lancé sur un téléphone ; envoyé à Francois pour un premier essai dans
+  RetroArch pour Android. Dynarec ARM64 essayé sous qemu seulement. À FAIRE : interface autonome
+  Android (SDL3, Gradle) si le cœur tient la vitesse.
+
 ## Mimas pour Windows (branche `windows`, 20 décembre 2026)
 
 - `outils/windows/construire.sh` : `mimas_libretro.dll` compilée par MinGW-w64 dans Docker,

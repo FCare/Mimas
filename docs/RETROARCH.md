@@ -88,6 +88,25 @@ Pour essayer la DLL sans RetroArch, sous Windows ou sous Wine :
 mimas-run.exe --core mimas_libretro.dll --bios saturn_bios.bin --disc jeu.cue --frames 1800 --screenshot capture --screenshot-every 600
 ```
 
+### Android (arm64, Android 8 et plus)
+
+Le cœur se compile depuis Linux avec le NDK, sans changement du code :
+
+```bash
+outils/android/construire.sh          # NDK r27c ; résultat ~/.cache/mimas-android/mimas_libretro_android.so (et .zip)
+```
+
+Le `.so` ne dépend que du système (libc, libm, libdl ; libc++ liée en statique, Vulkan chargé par
+volk). Le recompilateur dynamique des SH-2 a un émetteur ARM64. Dans RetroArch pour Android :
+
+1. Réglages → Pilotes → Vidéo = `vulkan`, puis redémarrer RetroArch ;
+2. Menu principal → Charger un cœur → Installer ou restaurer un cœur → `mimas_libretro_android.so` ;
+3. le BIOS dans le dossier `system` de RetroArch (mêmes noms qu'au chapitre 2).
+
+PROVISOIRE (22 décembre 2026) : compilé seulement, pas encore lancé sur un téléphone (premier essai
+par Francois) ; le dynarec ARM64 n'a tourné que sous qemu, la vitesse et le coût du tracé exact du
+VDP1 sur un GPU mobile sont inconnus.
+
 ### Vulkan obligatoire
 
 Mimas ne rend qu'en Vulkan (OpenGL a été retiré le 5 décembre 2026). Il faut une carte et un
