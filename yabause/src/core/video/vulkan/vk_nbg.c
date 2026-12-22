@@ -1584,7 +1584,14 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
     mb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
     mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
-    for (int k = 1; k < rec.nband; ++k) NBG_COPY_BAND(&rec.band[k]);
+    VkMemoryBarrier cb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    cb.srcAccessMask = cb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    for (int k = 1; k < rec.nband; ++k) {
+      if (!rec.band[k].count) continue;
+      /* un même bloc peut changer dans plusieurs bandes : sans barrière, l'ordre des copies est libre */
+      if (k > 1) vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &cb, 0, NULL, 0, NULL);
+      NBG_COPY_BAND(&rec.band[k]);
+    }
     mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);

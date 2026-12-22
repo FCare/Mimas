@@ -140,6 +140,7 @@ static struct {
   /* composition */
   KvkImage out;
   int out_fresh;
+  int layers_fresh;  /* plans créés, pas encore dans leur disposition de lecture */
   /* sortie filtrée (désentrelacement), même taille que la composition */
   KvkImage final;
   VkFramebuffer final_fb;
@@ -595,9 +596,10 @@ static int ensure_targets(unsigned lw, unsigned lh, unsigned ow, unsigned oh) {
     /* comme OpenGL : plans NBG à la taille de l'image Saturn, RBG à la taille de rendu */
     const int rbg = (i == RBG0 || i == RBG1);
     if (!kvk_image_create(&R.layer[i], rbg ? ow : lw, rbg ? oh : lh, VK_FORMAT_R8G8B8A8_UNORM,
-                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT))
+                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
       return 0;
   }
+  R.layers_fresh = 1;
   if (R.out_fb) vkDestroyFramebuffer(g_vk.device, R.out_fb, NULL);
   R.out_fb = VK_NULL_HANDLE;
   kvk_image_destroy(&R.out);
@@ -1500,6 +1502,21 @@ void VIDCSRender(Vdp2* varVdp2Regs) {
                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
   }
 
+  if (R.layers_fresh) {
+    /* plans neufs : la composition lie aussi ceux qui ne sont pas encore tracés, il leur faut un
+       contenu et une disposition définis (faute relevée par les couches de validation) */
+    VkClearColorValue vide = {{0.0f, 0.0f, 0.0f, 0.0f}};
+    VkImageSubresourceRange range = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    for (int i = 0; i < SPRITE; ++i) {
+      kvk_image_barrier(cmd, R.layer[i].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+                        VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+      vkCmdClearColorImage(cmd, R.layer[i].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &vide, 1, &range);
+      kvk_image_barrier(cmd, R.layer[i].image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    }
+    R.layers_fresh = 0;
+  }
   if (R.out_fresh && disp_restore(cmd)) {
     R.out_fresh = 0;
   } else if (R.out_fresh) {

@@ -64,7 +64,8 @@ bool LibretroHost::create_vulkan_device(std::string* error) {
       }
     if (!found) return fail("aucune file graphique et calcul");
     VkPhysicalDeviceFeatures features{};
-    vkGetPhysicalDeviceFeatures(vk_setup_.gpu, &features);
+    // Comme RetroArch (aucune capacité facultative activée) : MIMAS_VK_SANS_CAPACITES=1, avec les couches de validation.
+    if (!getenv("MIMAS_VK_SANS_CAPACITES")) vkGetPhysicalDeviceFeatures(vk_setup_.gpu, &features);
     const float prio = 1.0f;
     VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
     qci.queueFamilyIndex = vk_family_;

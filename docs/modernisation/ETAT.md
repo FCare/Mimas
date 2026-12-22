@@ -2099,6 +2099,13 @@ Attendus remplacés : 3D Baseball et Yuno (état interne seul, image et son iden
 
 « Échec de chargement du contenu » sur le Pixel 10 de Francois : BIOS invisible (reproduit dans un émulateur
 Android) et chemins `saf://` illisibles par le cœur. Fichiers ouverts par RetroArch (`vfs_fopen.c`), BIOS
-cherché aussi à côté du jeu, raison d'un refus à l'écran. `tests/retroarch/saf.sh`. **À FAIRE** : confirmer sur
-le téléphone. Batman Forever : points blancs dans la vidéo d'introduction (images 2800 à 3100), aussi sous
+cherché aussi à côté du jeu, raison d'un refus à l'écran. `tests/retroarch/saf.sh`.
+
+Ensuite, plantage au chargement du jeu sur ce téléphone (GPU PowerVR DXT-48-1536), pas reproduit : le même
+cœur arm64 démarre Batman dans l'émulateur, et ses limites Vulkan publiées suffisent. Les couches de
+validation de Khronos ont montré deux fautes, corrigées : plans jamais tracés liés à la composition sans
+disposition définie (`vk_backend.c`), copies successives des mêmes blocs de VRAM sans barrière (`vk_nbg.c`).
+Rien ne dit qu'elles causent le plantage. Le cœur garde maintenant un rapport de plantage
+(`journal_plantage.c`, docs/RETROARCH.md). `MIMAS_VK_SANS_CAPACITES=1` donne à mimas-run un périphérique sans
+capacité facultative, comme RetroArch. **À FAIRE** : lire le rapport du téléphone. Batman Forever : points blancs dans la vidéo d'introduction (images 2800 à 3100), aussi sous
 Linux, cause à chercher.

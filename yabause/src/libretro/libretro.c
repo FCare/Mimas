@@ -36,6 +36,7 @@
 #include "sh2dyn.h"
 #include "libretro_core_options.h"
 #include "vfs_fopen.h"
+#include "journal_plantage.h"
 
 yabauseinit_struct yinit;
 
@@ -774,6 +775,9 @@ static void init_cheevos(void)
 static void vk_context_reset(void)
 {
    const struct retro_hw_render_interface_vulkan *iface = NULL;
+   extern void (*kvk_etape)(const char *fmt, ...);
+   kvk_etape = journal_etape;
+   journal_etape("Vulkan context");
    /* cache des programmes Vulkan (SPIR-V et cache du pilote) : <sauvegardes>/mimas/vulkan */
    if (g_save_dir[0])
    {
@@ -789,7 +793,9 @@ static void vk_context_reset(void)
    if (first_ctx_reset == 1)
    {
       first_ctx_reset = 0;
+      journal_etape("machine init");
       YabauseInit(&yinit);
+      journal_etape("machine ready");
       init_cheevos();
       apply_video_format(0);
    }
@@ -1659,6 +1665,20 @@ bool retro_load_game(const struct retro_game_info *info)
       return false;
    }
 
+   /* lancement précédent planté (Android) : la raison d'abord ; le chargement suivant réessaie */
+   {
+      char raison[600], copie[PATH_MAX + 32], dossier[PATH_MAX];
+      extract_directory(dossier, content_path, sizeof(dossier));
+      snprintf(copie, sizeof(copie), "%s%cmimas-journal.txt", dossier, slash);
+      if (journal_precedent(raison, sizeof(raison), copie))
+      {
+         load_error("Mimas crashed last time: %s. Report: mimas-journal.txt next to the game. Load again to retry.", raison);
+         return false;
+      }
+   }
+   journal_ouvrir();
+   journal_etape("Mimas %s, load %s", "v" VERSION GIT_VERSION, path_basename(content_path));
+
    check_variables();
 
    snprintf(stv_bios_path, sizeof(stv_bios_path), "%s%cmimas%cstvbios.zip", g_system_dir, slash, slash);
@@ -1771,6 +1791,7 @@ bool retro_load_game_special(unsigned game_type, const struct retro_game_info *i
 void retro_unload_game(void)
 {
    YabauseDeInit();
+   journal_fermer();
 }
 
 unsigned retro_get_region(void)
@@ -1837,6 +1858,7 @@ size_t retro_get_memory_size(unsigned id)
 
 void retro_deinit(void)
 {
+   journal_fermer();   /* jeu refusé : retro_unload_game n'est pas appelé */
    libretro_supports_bitmasks = false;
 }
 
@@ -1905,6 +1927,7 @@ void retro_run(void)
    if (rendering_started) {
      audio_size -= soundlen;
      YabauseExec();
+     journal_image();
      /* Sauvegardes écrites sur disque peu après chaque modification (une vérification par seconde
         environ), pas seulement à l'arrêt : un plantage ou un arrêt brutal ne les perd plus. */
      if (++autosave_frames >= 60)

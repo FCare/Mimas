@@ -114,9 +114,15 @@ chemins `saf://…` que seul RetroArch sait ouvrir, et ne voit pas un BIOS copi�
 s'affiche au-dessus d'« échec de chargement du contenu » (« Mimas: BIOS not found… »).
 Test sans téléphone : `tests/retroarch/saf.sh`.
 
+Rapport de plantage (`yabause/src/libretro/journal_plantage.c`) : le cœur note chaque étape du démarrage dans
+`mimas_journal.txt`, à côté de lui. S'il plante ou se fige avant la 300e image, le chargement suivant montre
+la raison à l'écran (« Mimas crashed last time: SIGSEGV in … »), copie le journal à côté du jeu sous le nom
+`mimas-journal.txt` et s'arrête là ; le chargement d'après réessaie. Sous Linux : `MIMAS_JOURNAL=<fichier>`.
+
 Essayé le 22 décembre 2026 dans un émulateur Android 15 (x86_64, RetroArch 1.22.2 sans accès aux
 fichiers, GPU NVIDIA) : Batman Forever démarre. PROVISOIRE : pas encore confirmé sur un téléphone
-(Pixel 10 de Francois, GPU PowerVR) ; le dynarec ARM64 n'a tourné que sous qemu, la vitesse et le coût
+(Pixel 10 de Francois, GPU PowerVR : plantage au chargement, cause inconnue) ; le cœur arm64 a démarré Batman
+par la traduction ARM de l'émulateur, jamais sur un vrai processeur ARM ; la vitesse et le coût
 du tracé exact du VDP1 sur un GPU mobile sont inconnus.
 
 ### Vulkan obligatoire
