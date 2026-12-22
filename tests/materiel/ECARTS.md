@@ -570,7 +570,9 @@ Conformes : SETSMEM et sa relecture, RESENAB/RESDISA (bit RESD), OREG31 de SETSM
 
 Référence : le SMPC du cœur MiSTer piloté comme un jeu (`modele/smpc_mister/jeu.sh`). Sans optimisation,
 interruption des manettes environ 6 lignes après la suite ou l'INTBACK (Mimas : 1500 cycles du SMPC,
-conforme à une ligne près ; une collecte lancée juste avant V-BLANK-IN va à son terme). Avec
+conforme à une ligne près ; une collecte lancée juste avant V-BLANK-IN va à son terme). Demandée pendant
+le retour vertical : ligne 4 chez MiSTer, ligne 4 aussi dans Mimas depuis le 22 décembre 2026 (`INTBACK SANS
+OPT VBL LIGNE`, 1FFH avant : manettes rendues aussitôt V-BLANK-OUT, Batman Forever). Avec
 optimisation du temps de collecte (IREG1 bit 1 = 0), MiSTer finit la collecte 18 lignes avant V-BLANK-IN
 à partir de la deuxième, Mimas aussi (`INTBACK OPT ENSUITE TARD`, `INTBACK OPT VBL TARD`). Écart restant :
 Mimas rend les données au moment même où la collecte commence. SF reste à 1 chez MiSTer quelques
