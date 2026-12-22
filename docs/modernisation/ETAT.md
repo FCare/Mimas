@@ -1097,10 +1097,10 @@ les liens suivants étaient lus hors de la mémoire du VDP1, dans ce que le tas 
 (`sys/vdp1/src/vdp1.c`, Vdp1DrawCommands) : l'adresse reboucle sur 512 Ko, comme le VDP1 de MiSTer
 (VDP1.sv, CMD_ADDR) et Mednafen (CurCommandAddr). Attendus d'Ogre Battle réacceptés (image 3420,
 état du VDP1 seulement).
-- À FAIRE : MiSTer et Mednafen ignorent aussi les deux bits faibles de CMDLINK (une table commence
-  toujours sur 32 octets) ; Mimas les garde, et le tracé exact (`v1x_exec`, adresse & 7FFE0H) ne lit
-  donc pas la même table que le reste de Vdp1DrawCommands quand un lien a ces bits. Les retirer
-  change Akumajou Dracula X dès l'image 2160 (partie `akumajou-demarrage`) : à montrer à Francois.
+- CMDLINK perd ses deux bits faibles, comme MiSTer et Mednafen (décision de Francois, 22 décembre
+  2026 : « fais comme MiSTer et Mednafen »). Akumajou Dracula X (lien 0001H en A0H, images 2137 à
+  2172) repartait de 08H au lieu de 00H ; seule différence d'image vue : un point parasite en (0,0),
+  une image sur deux de 2325 à 2999, qui disparaît. Attendus d'Akumajou réacceptés.
 
 ## Mimas pour Windows (branche `windows`, 20 décembre 2026)
 
