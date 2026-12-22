@@ -2094,3 +2094,11 @@ manettes seules. Le jeu va jusqu'au premier combat (partie `batman-forever-manet
 
 Attendus remplacés : 3D Baseball et Yuno (état interne seul, image et son identiques), Alone in the Dark
 (image et son : manettes reçues à la ligne 5 au lieu de 262, personnage du menu à un autre angle).
+
+## RetroArch pour Android sans accès aux fichiers (branche `android-saf`, 22 décembre 2026)
+
+« Échec de chargement du contenu » sur le Pixel 10 de Francois : BIOS invisible (reproduit dans un émulateur
+Android) et chemins `saf://` illisibles par le cœur. Fichiers ouverts par RetroArch (`vfs_fopen.c`), BIOS
+cherché aussi à côté du jeu, raison d'un refus à l'écran. `tests/retroarch/saf.sh`. **À FAIRE** : confirmer sur
+le téléphone. Batman Forever : points blancs dans la vidéo d'introduction (images 2800 à 3100), aussi sous
+Linux, cause à chercher.
