@@ -23,7 +23,6 @@
 
 #include "memory.h"
 /* This include is not *needed*, it's here to avoid breaking ports */
-#include "osdcore.h"
 
 #ifdef __cplusplus
 extern "C" {

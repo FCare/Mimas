@@ -788,7 +788,6 @@ static void vk_context_reset(void)
       YabauseInit(&yinit);
       init_cheevos();
       apply_video_format(0);
-      OSDChangeCore(OSDCORE_DUMMY);
    }
    else
    {

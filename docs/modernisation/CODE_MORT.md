@@ -75,7 +75,7 @@ Chiffres « après » mesurés sur la branche rebasée sur modernisation 52abb18
   (`be_ori`, `be_xori`, `be_dyn_inc`) et les décalages `DYN_*` du dynarec.
 - `m68k_in.c` (entrée de m68kmake), `generate_func.sh` (produit `sh2_functions.inc`), Musashi entier
   (bibliothèque reprise, `m68kdasm.c` compris).
-- `debug.c` et les macros `LOG`/`CDLOG`... (option `DEBUG`), les interrupteurs de traces `LOG_*`,
+- Les macros `LOG`/`CDLOG`... (option `DEBUG`), les interrupteurs de traces `LOG_*`,
   les aides d'affichage de débogage (`showCPUState`, `trace_prog`, `printCommand`).
 - `ScuSendExternalInterrupt01..15` (famille d'interruptions externes, 00 et 12 servent).
 - Périphériques non branchés à libretro (pistolet, manches, souris).
@@ -96,7 +96,9 @@ Chiffres « après » mesurés sur la branche rebasée sur modernisation 52abb18
   (accord de Francois) ; cdbase.h, lui, sert.
 - `SH2DumpHistory` (option `DMPHISTORY`) appelle `SH2Disasm`, dont la source n'était déjà plus
   compilée avant ce nettoyage : l'option ne se lie pas, ni avant ni après.
-- `debug.c` n'est pas dans CMakeLists.txt : définir `DEBUG` casse l'édition de liens (déjà avant).
+- `debug.c` n'était pas dans CMakeLists.txt (définir `DEBUG` cassait l'édition de liens) : retiré le
+  22 décembre 2026 avec l'affichage à l'écran de Kronos (`core/osd`, jamais affiché en libretro) et les
+  films d'entrées de Yabause (`movie.c`, impossibles à lancer depuis libretro).
 
 ## Non-régression des lots 1 à 9 (7 décembre 2026)
 

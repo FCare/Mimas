@@ -77,7 +77,6 @@ static int oldNeedVdp1draw = 0;
 static int Vdp1Draw(void);
 static void FASTCALL Vdp1ReadCommand(vdp1cmd_struct *cmd, u32 addr, u8* ram);
 
-extern void addVdp1Framecount ();
 
 static void checkFBSync();
 
@@ -1200,9 +1199,10 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
          CurCommandAddr & 3FFFFH). Avant, Mimas laissait l'adresse dépasser 7FFFFH : une liste qui courait
          jusqu'au bout de la VRAM (Ogre Battle, premier tableau) lisait ensuite ses commandes et ses liens
          hors de la mémoire du VDP1, au hasard du tas (état du VDP1 différent d'un lancement à l'autre).
-         À FAIRE : MiSTer et Mednafen ignorent aussi les deux bits faibles de CMDLINK (table toujours sur
-         32 octets) ; Mimas les garde. Les retirer change Akumajou Dracula X dès l'image 2160 : à
-         montrer à Francois avant de le faire (ETAT.md, « Adresse de commande du VDP1 »). */
+         CMDLINK ne garde que ses bits 15 à 2 : une table commence toujours sur 32 octets (VDP1.sv :
+         {CMDLINK[15:2],2'b00,2'b00} ; Mednafen : (CMDLINK << 2) & ~FH). Avant, Mimas sautait à une
+         adresse non alignée (Akumajou Dracula X, lien 0001H en A0H : la liste repartait de 08H au lieu
+         de 00H) et le tracé exact, qui lit la table alignée, ne voyait pas la même commande. */
       switch ((command & 0x3000) >> 12) {
       case 0: // NEXT, jump to following table
          regs->addr = (regs->addr + 0x20) & 0x7FFFF;
@@ -1210,7 +1210,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
       case 1: // ASSIGN, jump to CMDLINK
         {
           u32 oldAddr = regs->addr;
-          regs->addr = T1ReadWord(ram, regs->addr + 2) * 8;
+          regs->addr = (T1ReadWord(ram, regs->addr + 2) & 0xFFFC) * 8;
           if (((regs->addr == oldAddr) && (command & 0x4000)) || (regs->addr == 0))   {
             //The next adress is the same as the old adress and the command is skipped => Exit
             //The next adress is the start of the command list. It means the list has an infinte loop => Exit (used by Burning Rangers)
@@ -1228,7 +1228,7 @@ void Vdp1DrawCommands(u8 * ram, Vdp1 * regs)
          if (returnAddr == 0xFFFFFFFF)
             returnAddr = (regs->addr + 0x20) & 0x7FFFF;
 
-         regs->addr = T1ReadWord(ram, regs->addr + 2) * 8;
+         regs->addr = (T1ReadWord(ram, regs->addr + 2) & 0xFFFC) * 8;
          break;
       case 3: // RETURN, return from subroutine
          if (returnAddr != 0xFFFFFFFF) {
@@ -1575,7 +1575,6 @@ void Vdp1FrameChange(void)
     // Frame Change
     if (swap_frame_buffer == 1)
     {
-      addVdp1Framecount();
       FRAMELOG("####Swap Line %d (v=%d,m=%d)\n", yabsys.LineCount , yabsys.VBlankLineCount, yabsys.MaxLineCount);
       lastHash = -1;
       Vdp1SwitchFrame();

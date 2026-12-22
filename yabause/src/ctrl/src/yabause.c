@@ -46,8 +46,6 @@
 #include "vdp2.h"
 #include "yui.h"
 #include "bios.h"
-#include "movie.h"
-#include "osdcore.h"
 #include "stv.h"
 #include "db.h"
 #include "mpeg_carte.h"
@@ -177,9 +175,6 @@ void YuiTimedSwapBuffers(){
 #endif
 
 static int fpsframecount = 0;
-static int vdp1fpsframecount = 0;
-static int fps = 0;
-static int vdp1fps = 0;
 
 static void syncVideoMode(void) {
   int64_t sleep = 0;
@@ -496,11 +491,6 @@ TRACE_EMULATOR("YabauseInit");
    if (init->vsyncon == 0)
       EnableAutoFrameSkip();
 
-#ifdef YAB_PORT_OSD
-   OSDChangeCore(init->osdcoretype);
-#else
-   OSDChangeCore(OSDCORE_DEFAULT);
-#endif
    if (yabsys.isSTV == 0) {
 	   if (init->biospath != NULL && strlen(init->biospath))
 	   {
@@ -772,23 +762,9 @@ static void FPSDisplay(void)
   if (now >= fpsticks + yabsys.tickfreq)
   {
     u64 delta = now - (fpsticks + yabsys.tickfreq);
-    fps = fpsframecount;
-    vdp1fps = vdp1fpsframecount;
     fpsframecount = 0;
-    vdp1fpsframecount = 0;
     fpsticks = YabauseGetTicks() - delta;
   }
-  if (isAutoFrameSkip() == 0) {
-    OSDPushMessage(OSDMSG_FPS, 1, "VDP2 %02d/%02d FPS", fps, yabsys.IsPal ? 50 : 60);
-    OSDPushMessage(OSDMSG_VDP1_FPS, 1, "VDP1 %02d FPS", vdp1fps);
-  } else {
-    OSDPushMessage(OSDMSG_FPS, 1, "VDP2 %02d FPS", fps);
-    OSDPushMessage(OSDMSG_VDP1_FPS, 1, "VDP1 %02d FPS", vdp1fps);
-  }
-}
-
-void addVdp1Framecount (){
-  vdp1fpsframecount++;
 }
 
 void dropFrameDisplay() {
@@ -1231,8 +1207,6 @@ int YabauseEmulate(void) {
    {
      frames = 60;
    }
-
-   DoMovie();
 
    SH2TimersFrameEnd(MSH2);
    SH2TimersFrameEnd(SSH2);
