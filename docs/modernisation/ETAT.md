@@ -2084,3 +2084,13 @@ de Cs2ReadFilteredSector) alors que le micrologiciel et Mednafen le lisent, le j
   réécrite. Démo et mesure : WAIT reconnu au bit 7 du statut (le WAIT porte l'état du lecteur).
 - Guide du développeur : `docs/modernisation/CARTE_MPEG_GUIDE.md` (ce qu'un programme doit faire pour que
   la carte marche sur console, et ce que Mimas en reproduit).
+
+## Batman Forever : « NO PAD IN PORT 1 » (branche `batman`, 22 décembre 2026)
+
+Le jeu écrit la suite de son INTBACK pendant le retour vertical. Mimas rendait les manettes aussitôt
+V-BLANK-OUT (ligne 262) ; la collecte dure maintenant environ 1500 cycles du SMPC, interruption à la ligne 5
+(SMPC de MiSTer simulé, `jeu.sh <sortie> 235 0x0A` : ligne 4, ports vides). Même règle pour un INTBACK des
+manettes seules. Le jeu va jusqu'au premier combat (partie `batman-forever-manette`).
+
+Attendus remplacés : 3D Baseball et Yuno (état interne seul, image et son identiques), Alone in the Dark
+(image et son : manettes reçues à la ligne 5 au lieu de 262, personnage du menu à un autre angle).

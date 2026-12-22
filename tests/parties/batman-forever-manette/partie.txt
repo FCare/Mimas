@@ -1,0 +1,49 @@
+# partie Mimas 1 (format : frontend/host/partie.h)
+# Batman Forever restait sur « NO PAD IN PORT 1 » (INTBACK : manettes rendues aussitôt V-BLANK-OUT au
+# lieu de 4 à 6 lignes plus tard, 22 décembre 2026). Allumage, écran titre, choix du joueur, premier combat.
+disque /run/media/francois/Archives/Saturn/Sega - Saturn - redump/Batman Forever - The Arcade Game (USA).zip
+depart allumage
+rtc 915148800
+port 0 pad
+port 1 pad
+images 6600
+cle 60
+capture 1200 1800 3000 3600 5400 6000 6600
+appuis
+1 0 -
+2400 0 start
+2405 0 -
+2640 0 start
+2645 0 -
+2880 0 start
+2885 0 -
+3120 0 start
+3125 0 -
+3360 0 start
+3365 0 -
+3600 0 start
+3605 0 -
+3840 0 start
+3845 0 -
+4080 0 start
+4085 0 -
+4320 0 start
+4325 0 -
+4560 0 a
+4565 0 -
+4800 0 start
+4805 0 -
+5040 0 a
+5045 0 -
+5280 0 start
+5285 0 -
+5520 0 a
+5525 0 -
+5760 0 start
+5765 0 -
+6000 0 a
+6005 0 -
+6240 0 start
+6245 0 -
+6480 0 a
+6485 0 -

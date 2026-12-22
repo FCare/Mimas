@@ -689,6 +689,15 @@ static void processCommand(void) {
   }
 }
 
+
+// Durée d'exécution d'une commande, en cycles du SMPC (4 MHz), mesurée sur le SMPC du cœur MiSTer
+// simulé (tests/materiel/modele/smpc_mister) : 120 pour une commande simple, 324 pour SETSMEM, 474
+// pour SETTIME, 1080 pour INTBACK sans périphériques. Mednafen (smpc.cpp, SMPC_EAT_CLOCKS) donne
+// 92 + 234, 92 + 380, 92 + 952 : les mêmes à quelques cycles près. SmpcExec retire à chaque pas
+// de ligne la valeur de la table « cycles » de yabause.c : environ une unité pour SMPC_PAR_UNITE cycles.
+#define SMPC_PAR_UNITE 4
+#define SMPC_DUREE(c) ((c) / SMPC_PAR_UNITE)
+
 void SmpcExec(s32 t) {
   if (intback_wait_for_vblankout == 1 || intback_wait_for_vblankout == 3)
   {
@@ -701,7 +710,11 @@ void SmpcExec(s32 t) {
         return;
       }
       intback_wait_for_vblankout = 0;
-      SmpcInternalVars->timing = 1;
+      /* La collecte commence ici et dure comme hors du retour vertical : environ 1500 cycles du SMPC (MiSTer
+         simulé ; Mednafen : JR_WAIT(!vb) puis lecture des ports). Mimas rendait les manettes aussitôt
+         V-BLANK-OUT : Batman Forever (suite écrite pendant le retour vertical) affichait « NO PAD IN
+         PORT 1 » sans fin. */
+      SmpcInternalVars->timing = SMPC_DUREE(1500);
       SMPCLOG("Intback after vblank out\n");
     }
   }
@@ -797,14 +810,6 @@ u32 FASTCALL SmpcReadLong(SH2_struct *context, u8* mem, USED_IF_SMPC_DEBUG u32 a
 }
 
 //////////////////////////////////////////////////////////////////////////////
-
-// Durée d'exécution d'une commande, en cycles du SMPC (4 MHz), mesurée sur le SMPC du cœur MiSTer
-// simulé (tests/materiel/modele/smpc_mister) : 120 pour une commande simple, 324 pour SETSMEM, 474
-// pour SETTIME, 1080 pour INTBACK sans périphériques. Mednafen (smpc.cpp, SMPC_EAT_CLOCKS) donne
-// 92 + 234, 92 + 380, 92 + 952 : les mêmes à quelques cycles près. SmpcExec retire à chaque pas
-// de ligne la valeur de la table « cycles » de yabause.c : environ une unité pour SMPC_PAR_UNITE cycles.
-#define SMPC_PAR_UNITE 4
-#define SMPC_DUREE(c) ((c) / SMPC_PAR_UNITE)
 
 /* Début d'une collecte des manettes : 1 si elle attend la ligne de la collecte optimisée. Demandée pendant
    le retour vertical, la collecte optimisée part à cette ligne de l'image suivante (MiSTer : INTBACK à la
