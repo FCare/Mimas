@@ -77,7 +77,6 @@ static int oldNeedVdp1draw = 0;
 static int Vdp1Draw(void);
 static void FASTCALL Vdp1ReadCommand(vdp1cmd_struct *cmd, u32 addr, u8* ram);
 
-extern void addVdp1Framecount ();
 
 static void checkFBSync();
 
@@ -1576,7 +1575,6 @@ void Vdp1FrameChange(void)
     // Frame Change
     if (swap_frame_buffer == 1)
     {
-      addVdp1Framecount();
       FRAMELOG("####Swap Line %d (v=%d,m=%d)\n", yabsys.LineCount , yabsys.VBlankLineCount, yabsys.MaxLineCount);
       lastHash = -1;
       Vdp1SwitchFrame();

@@ -55,7 +55,6 @@ typedef struct
    u32 basetime;   // Initial time in clocksync mode (0 = start w/ system time)
    int usethreads;
    int numthreads;
-   int osdcoretype;
    int skip_load;//skip loading in YabauseInit so tests can be run without a bios
    int video_filter_type;
    int video_upscale_type;

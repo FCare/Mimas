@@ -1102,6 +1102,14 @@ les liens suivants étaient lus hors de la mémoire du VDP1, dans ce que le tas 
   2172) repartait de 08H au lieu de 00H ; seule différence d'image vue : un point parasite en (0,0),
   une image sur deux de 2325 à 2999, qui disparaît. Attendus d'Akumajou réacceptés.
 
+## Code de Kronos jamais exécuté retiré (branche `cmdlink`, 22 décembre 2026)
+
+Demande de Francois. Partis (2 100 lignes) : l'affichage à l'écran de Kronos (`core/osd`, compteur
+d'images et messages dessinés sur l'image, police ; libretro forçait la version vide), les films
+d'entrées de Yabause (`movie.c`, enregistrement des appuis ; rien ne permettait de les lancer, les
+parties rejouées font ce travail) et `debug.c` (jamais compilé). Le compte des images par seconde
+qui sert au rythme (`FPSDisplay`, `syncVideoMode`) reste.
+
 ## Mimas pour Windows (branche `windows`, 20 décembre 2026)
 
 - `outils/windows/construire.sh` : `mimas_libretro.dll` compilée par MinGW-w64 dans Docker,

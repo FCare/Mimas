@@ -34,7 +34,6 @@ else()
 endif()
 
 set(SOURCES
-  ${SRC}/core/osd/src/osdcore.c
   ${SRC}/sys/bios/src/bios.c
   ${SRC}/core/cd/libretro/cd-libretro.c
   ${SRC}/utils/src/cheat.c
@@ -52,7 +51,6 @@ set(SOURCES
   ${SRC}/sys/state/src/savestate.c
   ${SRC}/sys/state/src/savestate_io.c
   ${SRC}/sys/state/src/savestate_info.c
-  ${SRC}/ctrl/src/movie.c
   ${SRC}/core/peripheral/common/peripheral.c
   ${SRC}/sys/scsp/src/scspdsp.c
   ${SRC}/sys/scsp/src/scsp.c
@@ -177,7 +175,7 @@ target_include_directories(mimas_libretro PRIVATE
   ${SRC}/sys/bios/include ${SRC}/sys/vdp1/include ${SRC}/sys/vdp2/include ${SRC}/sys/sh2/include
   ${SRC}/sys/memory/include ${SRC}/sys/state/include ${MIMAS_GIT_INFO_DIR} ${SRC}/sys/smpc/include ${SRC}/sys/scsp/include ${SRC}/sys/scu/include
   ${SRC}/core/sh2/sh2_mimas/include ${SRC}/core/video ${SRC}/core/video/vulkan
-  ${SRC}/core/peripheral/common ${SRC}/core/m68k ${SRC}/core/osd/include
+  ${SRC}/core/peripheral/common ${SRC}/core/m68k
   ${SRC}/utils/include ${SRC}/tools/junzip ${SRC}/ctrl/include ${SRC}/ctrl/threads
   ${RETRO}/include ${CHDR}/src ${LZMA}/C ${CHDR}/deps/crypto ${FLAC}/include ${FLAC}/src/libFLAC/include ${ZLIB})
 
