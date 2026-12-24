@@ -2116,6 +2116,10 @@ cache **et** cohérente, que PowerVR n'a pas ; `kvk_memory_type` rendait alors l
 maintenant `KVK_NO_MEMORY_TYPE`, et la relecture prend une mémoire en cache invalidée avant lecture.
 `MIMAS_VK_MEMOIRE_POWERVR=1` imite ces types de mémoire. **À FAIRE** : confirmer sur le Pixel 10.
 
+Burning Rangers a planté une fois dans le pilote NVIDIA pendant la vérification de cette fusion (image 13440) : le
+fil principal et le fil VDP1 fautaient au même instant à la même adresse. Ils enregistraient leurs commandes dans
+un même `VkCommandPool`, interdit par Vulkan, depuis que le VDP1 a son fil. Le VDP1 a maintenant le sien (`vk_vdp1.c`).
+
 ## Application Android (branche `android-saf`, 24 décembre 2026)
 
 `mimas.apk`, autonome : choix du BIOS et du jeu, manette tactile, pause, états, rapport de plantage à l'écran
