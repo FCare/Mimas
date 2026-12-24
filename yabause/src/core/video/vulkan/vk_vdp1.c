@@ -74,6 +74,8 @@ static struct {
   int cur;
   VkDescriptorSetLayout set_layout[L_COUNT];
   VkPipelineLayout layout[L_COUNT];
+  VkCommandPool cmd_pool;    /* à part de g_vk.pool : le fil VDP1 enregistre pendant que le fil principal compose, et
+                                Vulkan interdit deux fils à la fois dans un même réservoir (plantage du pilote NVIDIA) */
   VkDescriptorPool pool;
   VkDescriptorSet set[L_COUNT][2];
   VkPipeline pipe[NB_PRG];
@@ -303,11 +305,12 @@ void vk1_deinit(void) {
   }
   vkDestroyDescriptorPool(d, V.pool, NULL);
   for (int i = 0; i < VK1_BATCHES; ++i) {
-    vkFreeCommandBuffers(d, g_vk.pool, 1, &V.batch[i].cmd);
+    vkFreeCommandBuffers(d, V.cmd_pool, 1, &V.batch[i].cmd);
     vkDestroyFence(d, V.batch[i].fence, NULL);
   }
   destroy_images();
   vk1_buffer_destroy(&V.ram);
+  vkDestroyCommandPool(d, V.cmd_pool, NULL);
   vk1_buffer_destroy(&V.ring);
   vk1_buffer_destroy(&V.readback);
   memset(&V, 0, sizeof(V));
@@ -338,8 +341,12 @@ static int vk1_init_once(void) {
           !vk1_buffer(&V.readback, 0x40000 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     return 0;
+  VkCommandPoolCreateInfo cpi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+  cpi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+  cpi.queueFamilyIndex = g_vk.queue_family;
+  if (vkCreateCommandPool(g_vk.device, &cpi, NULL, &V.cmd_pool) != VK_SUCCESS) return 0;
   VkCommandBufferAllocateInfo cai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-  cai.commandPool = g_vk.pool;
+  cai.commandPool = V.cmd_pool;
   cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
   cai.commandBufferCount = 1;
   VkFenceCreateInfo fci = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
