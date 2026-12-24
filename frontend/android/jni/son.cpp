@@ -9,7 +9,7 @@ namespace mimas {
 void Son::ouvrir(int frequence) {
   fermer();
   frequence_ = frequence;
-  vise_ = static_cast<uint32_t>(frequence / 20);
+  if (!vise_) vise_ = static_cast<uint32_t>(frequence / 16);   // un niveau déjà relevé est gardé
   AAudioStreamBuilder* b = nullptr;
   if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return;
   AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
@@ -54,7 +54,12 @@ void Son::ecrire(const int16_t* s, size_t n) {
 
 double Son::avance() const {
   if (!flux_) return 0;
-  return (static_cast<double>(ecrit_.load() - lu_.load()) - vise_) / frequence_;
+  return (static_cast<double>(ecrit_.load() - lu_.load()) - vise_.load()) / frequence_;
+}
+
+int Son::trous(int* ms) {
+  *ms = static_cast<int>(manque_.exchange(0) * 1000LL / frequence_);
+  return trous_.exchange(0);
 }
 
 aaudio_data_callback_result_t Son::rappel(AAudioStream*, void* moi, void* sortie, int32_t n) {
@@ -62,11 +67,18 @@ aaudio_data_callback_result_t Son::rappel(AAudioStream*, void* moi, void* sortie
   auto* d = static_cast<int16_t(*)[2]>(sortie);
   uint32_t l = s.lu_.load(std::memory_order_relaxed);
   const uint32_t dispo = s.ecrit_.load(std::memory_order_acquire) - l;
-  if (dispo >= s.vise_) s.amorce_ = true;
+  const uint32_t vise = s.vise_.load(std::memory_order_relaxed);
+  if (dispo >= vise) s.amorce_ = true;
   int32_t k = s.amorce_ ? static_cast<int32_t>(std::min<uint32_t>(dispo, static_cast<uint32_t>(n))) : 0;
   for (int32_t i = 0; i < k; ++i, ++l) { d[i][0] = s.anneau_[l % kAnneau][0]; d[i][1] = s.anneau_[l % kAnneau][1]; }
   if (k < n) {
     std::memset(d + k, 0, static_cast<size_t>(n - k) * 4);
+    if (s.amorce_) {
+      ++s.trous_;
+      // ce téléphone a des images plus longues que la réserve : la relever d'une image, jusqu'à 150 ms
+      s.vise_ = std::min<uint32_t>(vise + s.frequence_ / 60, s.frequence_ * 3 / 20);
+    }
+    if (l) s.manque_ += n - k;                 // pas le silence du démarrage
     s.amorce_ = false;
   }
   s.lu_.store(l, std::memory_order_release);

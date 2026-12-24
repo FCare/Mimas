@@ -130,6 +130,7 @@ std::string jouer() {
 
     auto prochaine = Horloge::now(), mesure = prochaine;
     int depuis = 0, total = 0;
+    double longue = 0;                       // image la plus longue depuis la dernière mesure, en ms
     bool en_pause = false;
     for (;;) {
       int commande;
@@ -162,11 +163,13 @@ std::string jouer() {
       if (commande == kRedemarrer) h.reset();
       if (en_pause) continue;
 
+      const auto debut = Horloge::now();
       h.run_frame();
       if (h.frame_valid()) {
         g->affichage.presenter(h.vk_image(), h.frame_width(), h.frame_height());
         ++g->images;
       }
+      longue = std::max(longue, std::chrono::duration<double, std::milli>(Horloge::now() - debut).count());
       if (h.shutdown_requested()) return "Le cœur a demandé l'arrêt";
       if (g->son.a_rouvrir()) g->son.ouvrir(frequence);
       ++total;
@@ -181,10 +184,11 @@ std::string jouer() {
         if (fstat(2, &st) == 0 && st.st_size > 2000000) { ftruncate(2, 0); std::fprintf(stderr, "[app] journal vidé\n"); }
       }
 
-      // Rythme : l'horloge, corrigée d'au plus 1 % pour garder 50 ms de son en réserve.
+      // Rythme : l'horloge, corrigée d'au plus 1 % pour garder la réserve de son (son.h). Après une image
+      // très longue, les suivantes s'enchaînent deux fois plus vite pour la refaire avant qu'elle se vide.
       const double fps = h.av_info().timing.fps > 1 ? h.av_info().timing.fps : 60;
       double periode = 1.0 / fps, a = g->son.avance() * 0.2;
-      periode *= 1.0 + (a > 0.01 ? 0.01 : a < -0.01 ? -0.01 : a);
+      periode *= a < -0.004 ? 0.5 : 1.0 + (a > 0.01 ? 0.01 : a);   // -0,004 : 20 ms sous le niveau visé
       prochaine += std::chrono::nanoseconds(int64_t(periode * 1e9));
       const auto t = Horloge::now();
       if (prochaine > t) std::this_thread::sleep_until(prochaine);
@@ -193,7 +197,12 @@ std::string jouer() {
       if (ecoule >= 1) {
         g->vitesse = float(depuis / ecoule);
         g->cadence = float(fps);
-        if (total < 6000 || total % 3600 < 70) std::fprintf(stderr, "[app] %d images, %.1f par seconde sur %.1f\n", total, depuis / ecoule, fps);
+        int ms = 0;
+        const int trous = g->son.trous(&ms);
+        if (total < 6000 || total % 3600 < 70 || trous)
+          std::fprintf(stderr, "[app] %d images, %.1f par seconde sur %.1f, la plus longue %.0f ms, son : %d trous (%d ms), réserve %d ms\n",
+                       total, depuis / ecoule, fps, longue, trous, ms, g->son.reserve_ms());
+        longue = 0;
         depuis = 0;
         mesure = Horloge::now();
       }
