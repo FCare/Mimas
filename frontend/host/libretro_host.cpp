@@ -24,11 +24,63 @@ static const char* dlerror() {
 
 #include <cstdarg>
 #include <cstring>
+#include <filesystem>
+#include <string>
+#include <sys/stat.h>
 
 namespace mimas {
 
 namespace {
 LibretroHost* g_host = nullptr;
+
+// Fichiers « saf:// » d'essai (tests/retroarch/saf.sh) : MIMAS_SAF_ESSAI=<dossier> fait lire au cœur les
+// chemins saf://<n'importe quoi>/<fichier> dans ce dossier, avec les façons de RetroArch pour Android :
+// lectures courtes permises et seek qui rend 0. Le système, lui, ne sait pas ouvrir ces chemins.
+struct SafFile { FILE* f; };
+std::string saf_real(const char* p) {
+  const char* d = std::getenv("MIMAS_SAF_ESSAI");
+  if (std::strncmp(p, "saf://", 6) != 0) return p;
+  const char* r = std::strchr(p + 6, '/');
+  return std::string(d ? d : "/nonexistant") + (r ? r : "");
+}
+retro_vfs_file_handle* saf_h(SafFile* s) { return reinterpret_cast<retro_vfs_file_handle*>(s); }
+FILE* saf_f(retro_vfs_file_handle* h) { return reinterpret_cast<SafFile*>(h)->f; }
+const char* saf_path(retro_vfs_file_handle*) { return ""; }
+retro_vfs_file_handle* saf_open(const char* p, unsigned mode, unsigned) {
+  const char* m = mode == RETRO_VFS_FILE_ACCESS_READ ? "rb" : mode & RETRO_VFS_FILE_ACCESS_UPDATE_EXISTING ? "r+b"
+                : mode == RETRO_VFS_FILE_ACCESS_WRITE ? "wb" : "w+b";
+  FILE* f = std::fopen(saf_real(p).c_str(), m);
+  return f ? saf_h(new SafFile{f}) : nullptr;
+}
+int saf_close(retro_vfs_file_handle* h) {
+  int r = std::fclose(saf_f(h));
+  delete reinterpret_cast<SafFile*>(h);
+  return r;
+}
+int64_t saf_tell(retro_vfs_file_handle* h) { return std::ftell(saf_f(h)); }
+int64_t saf_seek(retro_vfs_file_handle* h, int64_t pos, int o) {
+  return std::fseek(saf_f(h), long(pos), o == RETRO_VFS_SEEK_POSITION_START ? SEEK_SET : o == RETRO_VFS_SEEK_POSITION_CURRENT ? SEEK_CUR : SEEK_END);
+}
+int64_t saf_size(retro_vfs_file_handle* h) {
+  long p = std::ftell(saf_f(h)); std::fseek(saf_f(h), 0, SEEK_END);
+  long n = std::ftell(saf_f(h)); std::fseek(saf_f(h), p, SEEK_SET);
+  return n;
+}
+int64_t saf_read(retro_vfs_file_handle* h, void* t, uint64_t n) { return int64_t(std::fread(t, 1, n > 1000 ? 1000 : n, saf_f(h))); }
+int64_t saf_write(retro_vfs_file_handle* h, const void* t, uint64_t n) { return int64_t(std::fwrite(t, 1, n, saf_f(h))); }
+int saf_flush(retro_vfs_file_handle* h) { return std::fflush(saf_f(h)); }
+int saf_stat(const char* p, int32_t* size) {
+  struct stat st;
+  if (stat(saf_real(p).c_str(), &st) != 0) return 0;
+  if (size) *size = int32_t(st.st_size);
+  return RETRO_VFS_STAT_IS_VALID | ((st.st_mode & S_IFMT) == S_IFDIR ? RETRO_VFS_STAT_IS_DIRECTORY : 0);
+}
+int saf_mkdir(const char* p) {
+  std::error_code e;
+  const std::string d = saf_real(p);
+  if (std::filesystem::is_directory(d, e)) return -2;
+  return std::filesystem::create_directory(d, e) ? 0 : -1;
+}
 
 }  // namespace
 
@@ -257,6 +309,22 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
   switch (cmd) {
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
       static_cast<retro_log_callback*>(data)->log = log_cb;
+      return true;
+    case RETRO_ENVIRONMENT_GET_VFS_INTERFACE: {
+      static retro_vfs_interface vfs = [] {
+        retro_vfs_interface v{};
+        v.get_path = saf_path; v.open = saf_open; v.close = saf_close; v.size = saf_size; v.tell = saf_tell;
+        v.seek = saf_seek; v.read = saf_read; v.write = saf_write; v.flush = saf_flush; v.stat = saf_stat; v.mkdir = saf_mkdir;
+        return v;
+      }();
+      auto* i = static_cast<retro_vfs_interface_info*>(data);
+      if ((!h.vfs_ && !std::getenv("MIMAS_SAF_ESSAI")) || i->required_interface_version > 3) return false;
+      i->required_interface_version = 3;
+      i->iface = h.vfs_ ? h.vfs_ : &vfs;
+      return true;
+    }
+    case RETRO_ENVIRONMENT_SET_MESSAGE:
+      h.message_ = static_cast<const retro_message*>(data)->msg;
       return true;
     case RETRO_ENVIRONMENT_SHUTDOWN:   // le cœur demande l'arrêt (MIMAS_ARRET_OPCODE, libretro.c)
       h.shutdown_ = true;

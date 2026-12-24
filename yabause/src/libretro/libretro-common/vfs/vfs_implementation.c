@@ -171,6 +171,7 @@
 #include <memmap.h>
 #include <encodings/utf.h>
 #include <compat/fopen_utf8.h>
+#include "vfs_fopen.h"
 #include <file/file_path.h>
 
 #ifdef HAVE_CDROM
@@ -426,7 +427,7 @@ libretro_vfs_implementation_file *retro_vfs_file_open_impl(
       else
 #endif
       {
-         fp = (FILE*)fopen_utf8(path, mode_str);
+         fp = mimas_fopen(path, mode_str);   /* Mimas : fichiers du frontal (vfs_fopen.h) */
 
          if (!fp)
             goto error;

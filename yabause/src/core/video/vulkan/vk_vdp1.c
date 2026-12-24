@@ -68,6 +68,7 @@ static struct {
   unsigned w, h;
   KvkImage fb[2], mesh[2], access[2];
   Vk1Buffer ram, ring, readback;
+  int readback_invalidate;   /* mémoire en cache mais non cohérente (PowerVR) : à invalider avant de lire */
   VkDeviceSize align;
   Vk1Batch batch[VK1_BATCHES];
   int cur;
@@ -95,9 +96,19 @@ static int vk1_buffer(Vk1Buffer* b, VkDeviceSize size, VkBufferUsageFlags usage,
   VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
   mai.allocationSize = req.size;
   mai.memoryTypeIndex = kvk_memory_type(req.memoryTypeBits, flags);
-  if (vkAllocateMemory(g_vk.device, &mai, NULL, &b->memory) != VK_SUCCESS) return 0;
+  if (mai.memoryTypeIndex == KVK_NO_MEMORY_TYPE || vkAllocateMemory(g_vk.device, &mai, NULL, &b->memory) != VK_SUCCESS) {
+    vkDestroyBuffer(g_vk.device, b->buffer, NULL);
+    memset(b, 0, sizeof(*b));
+    return 0;
+  }
   vkBindBufferMemory(g_vk.device, b->buffer, b->memory, 0);
-  if (flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) vkMapMemory(g_vk.device, b->memory, 0, size, 0, &b->mapped);
+  if ((flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
+      vkMapMemory(g_vk.device, b->memory, 0, size, 0, &b->mapped) != VK_SUCCESS) {
+    vkDestroyBuffer(g_vk.device, b->buffer, NULL);
+    vkFreeMemory(g_vk.device, b->memory, NULL);
+    memset(b, 0, sizeof(*b));
+    return 0;
+  }
   b->size = size;
   return 1;
 }
@@ -322,6 +333,8 @@ static int vk1_init_once(void) {
                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) ||
       !vk1_buffer(&V.readback, 0x40000 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                   VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT) &&
+          !(V.readback_invalidate = vk1_buffer(&V.readback, 0x40000 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) &&
           !vk1_buffer(&V.readback, 0x40000 * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
     return 0;
@@ -361,6 +374,7 @@ static int vk1_init_once(void) {
   for (int f = 0; f < 2; ++f) {
     write_buffer(V.set[L_READ][f], 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, V.readback.buffer, 0x40000 * 4);
   }
+  if (kvk_etape) kvk_etape("VDP1 buffers ready");
   V.prog = -1;
   V.ready = 1;
   return 1;
@@ -422,6 +436,7 @@ int vdp1_backend_init(int w, int h) {
   }
   barrier(b->cmd);
   vk1_flush(1);
+  if (kvk_etape) kvk_etape("VDP1 images ready (%dx%d)", w, h);
   vdp1Ram_update_start = 0x0;
   vdp1Ram_update_end = 0x80000;
   vk1_ram_dirty = 1;
@@ -514,6 +529,12 @@ u32* vdp1_read(int frame) {
   mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
   vkCmdPipelineBarrier(b->cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
   vk1_flush(1);
+  if (V.readback_invalidate) {
+    VkMappedMemoryRange r = {VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+    r.memory = V.readback.memory;
+    r.size = VK_WHOLE_SIZE;
+    vkInvalidateMappedMemoryRanges(g_vk.device, 1, &r);
+  }
   memcpy(&V.read_buf[frame][0], V.readback.mapped, sizeof(V.read_buf[0]));
   return &V.read_buf[frame][0];
 }

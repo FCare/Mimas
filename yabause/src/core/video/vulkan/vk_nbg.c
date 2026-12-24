@@ -941,9 +941,9 @@ static int nbg_buffer(NbgBuffer* b, VkDeviceSize size, VkBufferUsageFlags usage,
   mai.allocationSize = req.size;
   mai.memoryTypeIndex = kvk_memory_type(req.memoryTypeBits, host ? (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
                                                                  : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-  if (vkAllocateMemory(g_vk.device, &mai, NULL, &b->memory) != VK_SUCCESS) return 0;
+  if (mai.memoryTypeIndex == KVK_NO_MEMORY_TYPE || vkAllocateMemory(g_vk.device, &mai, NULL, &b->memory) != VK_SUCCESS) return 0;
   vkBindBufferMemory(g_vk.device, b->buffer, b->memory, 0);
-  if (host) vkMapMemory(g_vk.device, b->memory, 0, size, 0, &b->mapped);
+  if (host && vkMapMemory(g_vk.device, b->memory, 0, size, 0, &b->mapped) != VK_SUCCESS) return 0;
   return 1;
 }
 
@@ -1584,7 +1584,14 @@ int vknbg_render(VkCommandBuffer cmd, unsigned frame, unsigned nframes, const Vk
     mb.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
     mb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
-    for (int k = 1; k < rec.nband; ++k) NBG_COPY_BAND(&rec.band[k]);
+    VkMemoryBarrier cb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    cb.srcAccessMask = cb.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    for (int k = 1; k < rec.nband; ++k) {
+      if (!rec.band[k].count) continue;
+      /* un même bloc peut changer dans plusieurs bandes : sans barrière, l'ordre des copies est libre */
+      if (k > 1) vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &cb, 0, NULL, 0, NULL);
+      NBG_COPY_BAND(&rec.band[k]);
+    }
     mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);

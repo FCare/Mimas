@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Version et numéro : posés par outils/android/construire-apk.sh. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.mimas.saturn">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+  <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true"/>
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <application android:label="Mimas" android:icon="@mipmap/icone" android:theme="@style/Mimas" android:appCategory="game"
+      android:isGame="true" android:allowBackup="true" android:extractNativeLibs="true" android:largeHeap="true"
+      android:enableOnBackInvokedCallback="false">
+    <activity android:name=".Accueil" android:exported="true" android:launchMode="singleTop"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <!-- Processus à part : un plantage du jeu ramène à l'accueil, qui montre le rapport. -->
+    <activity android:name=".EcranJeu" android:process=":jeu" android:exported="false" android:launchMode="singleTop"
+        android:screenOrientation="sensorLandscape" android:theme="@style/Jeu"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"/>
+  </application>
+</manifest>

@@ -17,7 +17,8 @@ typedef int16_t INT16;
 typedef int8_t INT8;
 
 #define core_file FILE
-#define core_fopen(file) fopen(file, "rb")
+FILE *mimas_fopen(const char *chemin, const char *mode);   /* Mimas : libretro/vfs_fopen.c */
+#define core_fopen(file) mimas_fopen(file, "rb")
 #define core_fseek fseek
 #define core_fread(fc, buff, len) fread(buff, 1, len, fc)
 #define core_fclose fclose

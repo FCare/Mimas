@@ -13,7 +13,7 @@ ndk=${ANDROID_NDK_HOME:-$HOME/Android/android-ndk-r27c}
 mkdir -p "$sortie"
 cmake -S "$racine/yabause/src/libretro" -B "$sortie/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
-      -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 >"$sortie/cmake.log" 2>&1 || { tail -20 "$sortie/cmake.log"; exit 1; }
+      -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON >"$sortie/cmake.log" 2>&1 || { tail -20 "$sortie/cmake.log"; exit 1; }
 cmake --build "$sortie/build"
 outils=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin
 # rien d'autre que le système d'Android (libc++ liée en statique ; Vulkan chargé par volk)

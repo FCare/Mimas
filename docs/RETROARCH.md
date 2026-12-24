@@ -99,13 +99,31 @@ outils/android/construire.sh          # NDK r27c ; résultat ~/.cache/mimas-andr
 Le `.so` ne dépend que du système (libc, libm, libdl ; libc++ liée en statique, Vulkan chargé par
 volk). Le recompilateur dynamique des SH-2 a un émetteur ARM64. Dans RetroArch pour Android :
 
-1. Réglages → Pilotes → Vidéo = `vulkan`, puis redémarrer RetroArch ;
-2. Menu principal → Charger un cœur → Installer ou restaurer un cœur → `mimas_libretro_android.so` ;
-3. le BIOS dans le dossier `system` de RetroArch (mêmes noms qu'au chapitre 2).
+1. Menu principal → Charger un cœur → Installer ou restaurer un cœur → `mimas_libretro_android.so` ;
+2. le jeu (`.zip` tel quel, ou `.cue` avec ses `.bin`) et le BIOS `saturn_bios.bin` **dans le même
+   dossier**, par exemple `Download/Jeux` (Android refuse `Download` lui-même) ;
+3. Charger du contenu → « Open… » (sélecteur d'Android) → ce dossier → « Utiliser ce dossier »,
+   Autoriser, puis le jeu → « Charger l'archive ».
 
-PROVISOIRE (22 décembre 2026) : compilé seulement, pas encore lancé sur un téléphone (premier essai
-par Francois) ; le dynarec ARM64 n'a tourné que sous qemu, la vitesse et le coût du tracé exact du
-VDP1 sur un GPU mobile sont inconnus.
+Le pilote vidéo de départ (`gl`) convient : RetroArch passe seul en Vulkan au chargement.
+
+La version du Play Store n'a pas l'autorisation d'accès à tous les fichiers : elle donne au cœur des
+chemins `saf://…` que seul RetroArch sait ouvrir, et ne voit pas un BIOS copié à la main dans
+`RetroArch/system`. Mimas lit donc le disque, le BIOS et les sauvegardes par les fichiers de RetroArch
+(`yabause/src/libretro/vfs_fopen.c`) et cherche aussi le BIOS à côté du jeu. S'il refuse un jeu, la raison
+s'affiche au-dessus d'« échec de chargement du contenu » (« Mimas: BIOS not found… »).
+Test sans téléphone : `tests/retroarch/saf.sh`.
+
+Rapport de plantage (`yabause/src/libretro/journal_plantage.c`) : le cœur note chaque étape du démarrage dans
+`mimas_journal.txt`, à côté de lui. S'il plante ou se fige avant la 300e image, le chargement suivant montre
+la raison à l'écran (« Mimas crashed last time: SIGSEGV in … »), copie le journal à côté du jeu sous le nom
+`mimas-journal.txt` et s'arrête là ; le chargement d'après réessaie. Sous Linux : `MIMAS_JOURNAL=<fichier>`.
+
+Essayé le 22 décembre 2026 dans un émulateur Android 15 (x86_64, RetroArch 1.22.2 sans accès aux
+fichiers, GPU NVIDIA) : Batman Forever démarre. PROVISOIRE : pas encore confirmé sur un téléphone
+(Pixel 10 de Francois, GPU PowerVR : plantage au chargement, cause inconnue) ; le cœur arm64 a démarré Batman
+par la traduction ARM de l'émulateur, jamais sur un vrai processeur ARM ; la vitesse et le coût
+du tracé exact du VDP1 sur un GPU mobile sont inconnus.
 
 ### Vulkan obligatoire
 
@@ -128,6 +146,7 @@ Le BIOS va dans le dossier système de RetroArch (Réglages → Dossiers → Sys
 2. `saturn_bios.bin`
 3. `sega_101.bin` (BIOS japonais, nom de Beetle Saturn)
 4. `mpr-17933.bin` (BIOS américain et européen, nom de Beetle Saturn)
+5. les trois derniers noms dans le dossier du jeu
 
 N'importe quel BIOS Saturn convient sous le nom `saturn_bios.bin` ; un dossier système partagé
 avec Beetle Saturn marche tel quel. La console émulée prend la région du jeu, pas celle du BIOS.

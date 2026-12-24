@@ -87,6 +87,7 @@ tests/vdp1/lancer.sh [n] [graine] [famille]          # tracé exact du VDP1 (1 m
 tests/console.sh [copie]                              # toute la console en un appel : bancs SH-2, SCU, DSP de la SCU, DSP du SCSP, 68000, bus du son et banc matériel, avec un résumé
 tests/sauvegardes/lancer.sh [copie]                  # sauvegardes des jeux de bout en bout (2 min) : écriture automatique, relance, gestionnaire de mémoire du BIOS et cartouche, changement de disque, état chargé ; outils/bup.py liste une mémoire de sauvegarde
 tests/retroarch/lancer.sh [copie]                    # le cœur dans le vrai RetroArch d'Ubuntu (6 min, Xvfb, sans toucher ~/.config) : .info, démarrage, capture, son, manette, sauvegardes, états, options, .m3u ; guide utilisateur docs/RETROARCH.md
+tests/retroarch/saf.sh [compilation]                   # chemins saf:// de RetroArch pour Android, simulés sous Linux (1 min) : zip, cue, m3u, BIOS, sauvegardes, raison des refus
 tests/materiel/lancer.sh [--pal] [copie]              # banc matériel (5 min, --tout pour NTSC et PAL) : disque de test qui vérifie toute la console vue du SH-2 contre la doc Sega ; à relancer après tout changement du matériel émulé
 ORACLE=1 tests/materiel/lancer.sh                    # idem, chaque image aussi rendue par l'oracle logiciel et comparée au point près à Vulkan (docs/RENDU_ORACLE.md)
 tests/oracle/jeux.sh <sortie> [images] [pas] -- "<jeu>"...  # oracle contre Vulkan sur des jeux ; tests/oracle/lancer.sh : oracle contre MiSTer simulé sur les scènes du banc
@@ -95,6 +96,7 @@ outils/paquet/deb.sh [--sortie <dossier>]              # paquet .deb Ubuntu (int
 
 outils/windows/construire.sh                          # cœur pour Windows 10/11 (mimas_libretro.dll et mimas-run.exe, MinGW-w64 dans Docker, interpréteur SH-2 seul) dans ~/.cache/mimas-windows ; voir docs/RETROARCH.md
 outils/android/construire.sh                          # cœur pour Android arm64 (mimas_libretro_android.so, NDK r27c, RetroArch pour Android) dans ~/.cache/mimas-android ; voir docs/RETROARCH.md
+outils/android/construire-apk.sh                      # application Android autonome (mimas.apk : manette tactile, choix du BIOS et du jeu, rapport de plantage) dans ~/.cache/mimas-apk ; voir docs/ANDROID.md
 
 # Le Makefile de yabause/src/libretro ne fait qu'appeler CMake (pour les chaînes qui lancent make)
 make -C yabause/src/libretro
@@ -111,6 +113,7 @@ make -C yabause/src/libretro
 | `yabause/src/libretro` | interface libretro (`libretro.c`), build CMake et Makefile |
 | `frontend/host` | hôte libretro commun |
 | `frontend/app` | interface autonome (SDL3 + Dear ImGui) |
+| `frontend/android` | application Android autonome (Java et JNI), voir `docs/ANDROID.md` |
 | `frontend/test` | `mimas-run` et le script de non-régression |
 | `tests/issues` | issues GitHub ouvertes (lecture seule) : `catalogue.tsv` (273 issues classées), `scenarios.tsv`, `verifier.py`, `RAPPORT.md` |
 | `tests/parties` | parties rejouées de la campagne de non-régression (`tests/campagne.sh`) : `partie.txt`, état de départ, attendus ; voir `LISEZMOI.md` |

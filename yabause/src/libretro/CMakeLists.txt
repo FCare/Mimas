@@ -84,6 +84,8 @@ set(SOURCES
   ${RETRO}/string/stdstring.c
   ${RETRO}/rthreads/rthreads.c
   ${CMAKE_CURRENT_SOURCE_DIR}/libretro.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/vfs_fopen.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/journal_plantage.c
   ${CHDR}/src/chd.c
   ${CHDR}/src/bitstream.c
   ${CHDR}/src/huffman.c

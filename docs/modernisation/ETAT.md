@@ -2094,3 +2094,30 @@ manettes seules. Le jeu va jusqu'au premier combat (partie `batman-forever-manet
 
 Attendus remplacés : 3D Baseball et Yuno (état interne seul, image et son identiques), Alone in the Dark
 (image et son : manettes reçues à la ligne 5 au lieu de 262, personnage du menu à un autre angle).
+
+## RetroArch pour Android sans accès aux fichiers (branche `android-saf`, 22 décembre 2026)
+
+« Échec de chargement du contenu » sur le Pixel 10 de Francois : BIOS invisible (reproduit dans un émulateur
+Android) et chemins `saf://` illisibles par le cœur. Fichiers ouverts par RetroArch (`vfs_fopen.c`), BIOS
+cherché aussi à côté du jeu, raison d'un refus à l'écran. `tests/retroarch/saf.sh`.
+
+Ensuite, plantage au chargement du jeu sur ce téléphone (GPU PowerVR DXT-48-1536), pas reproduit : le même
+cœur arm64 démarre Batman dans l'émulateur, et ses limites Vulkan publiées suffisent. Les couches de
+validation de Khronos ont montré deux fautes, corrigées : plans jamais tracés liés à la composition sans
+disposition définie (`vk_backend.c`), copies successives des mêmes blocs de VRAM sans barrière (`vk_nbg.c`).
+Rien ne dit qu'elles causent le plantage. Le cœur garde maintenant un rapport de plantage
+(`journal_plantage.c`, docs/RETROARCH.md). `MIMAS_VK_SANS_CAPACITES=1` donne à mimas-run un périphérique sans
+capacité facultative, comme RetroArch. Batman Forever : points blancs dans la vidéo d'introduction (images 2800 à 3100), aussi sous
+Linux, cause à chercher.
+
+Rapport du téléphone lu le 24 décembre : `vulkan.powervr.so+0x19c680`, soit `vkMapMemory` (symboles du pilote
+tiré de l'image d'usine du Pixel 10), qui appelle un pointeur nul. La relecture du VDP1 demandait une mémoire en
+cache **et** cohérente, que PowerVR n'a pas ; `kvk_memory_type` rendait alors le type 0, réservé au GPU. Il rend
+maintenant `KVK_NO_MEMORY_TYPE`, et la relecture prend une mémoire en cache invalidée avant lecture.
+`MIMAS_VK_MEMOIRE_POWERVR=1` imite ces types de mémoire. **À FAIRE** : confirmer sur le Pixel 10.
+
+## Application Android (branche `android-saf`, 24 décembre 2026)
+
+`mimas.apk`, autonome : choix du BIOS et du jeu, manette tactile, pause, états, rapport de plantage à l'écran
+(`frontend/android`, docs/ANDROID.md, `outils/android/construire-apk.sh`). Essayée dans l'émulateur Android 15.
+PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à mesurer.

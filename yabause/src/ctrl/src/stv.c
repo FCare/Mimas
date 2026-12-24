@@ -14,6 +14,7 @@
 
 
 #include "stv.h"
+#include "vfs_fopen.h"
 #include "cs0.h"
 #include "junzip.h"
 #include "yabause.h"
@@ -2698,7 +2699,7 @@ char * updateGameList(const char* file, int *nbGames){
 
   memset(fileFound, 0x0, NB_STV_GAMES*MAX_GAME_FILES);
 
-  if(!(fp = fopen(file, "rb"))) {
+  if(!(fp = mimas_fopen(file, "rb"))) {
         LOGSTV("Couldn't open \"%s\"!\n", file);
         return NULL;
   }
@@ -2778,7 +2779,7 @@ int loadBios(int id){
   info.gameId = id;
   info.bios = 1;
   memset(fileFound, 0x0, NB_STV_GAMES*MAX_GAME_FILES);
-  if(!(fp = fopen(biosLink.path, "rb"))) {
+  if(!(fp = mimas_fopen(biosLink.path, "rb"))) {
         LOGSTV("Couldn't open bios\"%s\"!\n", biosLink.path);
         return 0;
   }
@@ -2835,7 +2836,7 @@ int loadGame(const char *romset){
   LOGSTV("Loading game[%d] %s from %s\n", gameId, availableGames[gameId].entry->name, availableGames[gameId].path);
   memset(fileFound, 0x0, NB_STV_GAMES*MAX_GAME_FILES);
 
-  if(!(fp = fopen(availableGames[gameId].path, "rb"))) {
+  if(!(fp = mimas_fopen(availableGames[gameId].path, "rb"))) {
         LOGSTV("Couldn't open \"%s\"!\n", availableGames[gameId].path);
         return -1;
   }
