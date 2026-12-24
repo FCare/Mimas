@@ -2142,5 +2142,6 @@ PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à
   les pistes d'un même fichier partagent son entrée du zip, `ISOCDDeInit` la libérait une fois par piste.
 - Pixel 10 : Wipeout (carte MK-80310, 4xBRZ) à 60 images par seconde.
 - **Coupures de son de l'application** (branche `android-son`) : une image de plus de 50 ms vidait la réserve, refaite
-  à 1 % près seulement. Réserve adaptative et images suivantes enchaînées jusqu'au niveau visé. Intro de Full
+  à 1 % près seulement. Réserve adaptative (120 ms au départ, jusqu'à 400 ms si la vitesse tient ; pas d'option, choix de
+  Francois), reprise à 60 ms après un trou, images suivantes enchaînées jusqu'au niveau visé. Intro de Full
   Throttle dans l'émulateur Android : 25 trous avant, 3 après (démarrage). À FAIRE : mesure sur téléphone (journal).

@@ -50,7 +50,7 @@ réglages prudents : 1, graphismes (aucune capacité Vulkan facultative, sans fi
 | `frontend/android/jni/application.cpp` | fil d'émulation, rythme, états, entrées JNI |
 | `frontend/android/jni/affichage.cpp` | Vulkan : périphérique partagé avec le cœur, image copiée à l'échelle |
 | `frontend/android/jni/fichiers.cpp` | fichiers choisis vus comme `saf://jeu/<nom>` par le VFS libretro |
-| `frontend/android/jni/son.cpp` | AAudio ; réserve de 62 ms, relevée de 17 ms à chaque trou jusqu'à 150 ms ; trous comptés dans le journal |
+| `frontend/android/jni/son.cpp` | AAudio ; réserve de 120 ms, relevée de 17 ms après un trou (si la vitesse tient) jusqu'à 400 ms ; trous comptés dans le journal |
 | `Accueil.java`, `Jeu.java` | BIOS, choix et liste des jeux |
 | `EcranJeu.java`, `Manche.java` | jeu (processus `:jeu`), menu de pause, manette tactile |
 | `Options.java` | options graphiques et carte MPEG |
