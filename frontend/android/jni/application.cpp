@@ -199,6 +199,8 @@ std::string jouer() {
         g->cadence = float(fps);
         int ms = 0;
         const int trous = g->son.trous(&ms);
+        // Trou dû à une image longue : relever la réserve. Si la vitesse ne suit pas, elle n'y peut rien.
+        if (trous && depuis / ecoule > fps * 0.92) g->son.relever();
         if (total < 6000 || total % 3600 < 70 || trous)
           std::fprintf(stderr, "[app] %d images, %.1f par seconde sur %.1f, la plus longue %.0f ms, son : %d trous (%d ms), réserve %d ms\n",
                        total, depuis / ecoule, fps, longue, trous, ms, g->son.reserve_ms());

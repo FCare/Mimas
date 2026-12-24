@@ -9,7 +9,6 @@ namespace mimas {
 void Son::ouvrir(int frequence) {
   fermer();
   frequence_ = frequence;
-  if (!vise_) vise_ = static_cast<uint32_t>(frequence / 16);   // un niveau déjà relevé est gardé
   AAudioStreamBuilder* b = nullptr;
   if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return;
   AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
@@ -57,6 +56,8 @@ double Son::avance() const {
   return (static_cast<double>(ecrit_.load() - lu_.load()) - vise_.load()) / frequence_;
 }
 
+void Son::relever() { vise_ = std::min<uint32_t>(vise_ + frequence_ / 60, frequence_ * 2 / 5); }
+
 int Son::trous(int* ms) {
   *ms = static_cast<int>(manque_.exchange(0) * 1000LL / frequence_);
   return trous_.exchange(0);
@@ -68,16 +69,14 @@ aaudio_data_callback_result_t Son::rappel(AAudioStream*, void* moi, void* sortie
   uint32_t l = s.lu_.load(std::memory_order_relaxed);
   const uint32_t dispo = s.ecrit_.load(std::memory_order_acquire) - l;
   const uint32_t vise = s.vise_.load(std::memory_order_relaxed);
-  if (dispo >= vise) s.amorce_ = true;
+  // Démarrage : attendre la réserve entière. Après un trou : 60 ms seulement, le reste se refait en jouant,
+  // sinon une réserve longue ferait un silence aussi long.
+  if (dispo >= (l ? std::min<uint32_t>(vise, s.frequence_ * 6 / 100) : vise)) s.amorce_ = true;
   int32_t k = s.amorce_ ? static_cast<int32_t>(std::min<uint32_t>(dispo, static_cast<uint32_t>(n))) : 0;
   for (int32_t i = 0; i < k; ++i, ++l) { d[i][0] = s.anneau_[l % kAnneau][0]; d[i][1] = s.anneau_[l % kAnneau][1]; }
   if (k < n) {
     std::memset(d + k, 0, static_cast<size_t>(n - k) * 4);
-    if (s.amorce_) {
-      ++s.trous_;
-      // ce téléphone a des images plus longues que la réserve : la relever d'une image, jusqu'à 150 ms
-      s.vise_ = std::min<uint32_t>(vise + s.frequence_ / 60, s.frequence_ * 3 / 20);
-    }
+    if (s.amorce_) ++s.trous_;
     if (l) s.manque_ += n - k;                 // pas le silence du démarrage
     s.amorce_ = false;
   }
