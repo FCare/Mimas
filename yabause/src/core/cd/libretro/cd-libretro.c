@@ -1553,6 +1553,12 @@ static void ISOCDDeInit(void) {
                      free(disc.session[i].track[j].tr->filename);
                    disc.session[i].track[j].tr->filename = NULL;
                    free(disc.session[i].track[j].tr);
+                   // Several tracks of one file share its entry: don't free it twice
+                   for (k = j+1; k < disc.session[i].track_num; k++)
+                   {
+                      if (disc.session[i].track[k].tr == disc.session[i].track[j].tr)
+                         disc.session[i].track[k].tr = NULL;
+                   }
                  }
                  disc.session[i].track[j].tr = NULL;
                }
@@ -1574,6 +1580,7 @@ static void ISOCDDeInit(void) {
          }
       }
       free(disc.session);
+      disc.session = NULL;
       if (disc.zip != NULL)
         disc.zip->close(disc.zip);
       disc.zip = NULL;

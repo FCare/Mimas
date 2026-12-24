@@ -2138,4 +2138,6 @@ PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à
   adresse impaire (découpage de ffmpeg), et la carte reproduit la lecture par mots de 16 bits de la console.
 - Choix de la cartouche ajouté (branche `android-cartouche`) : le portage de Wipeout veut la RAM de 4 Mo.
   Essayés dans l'émulateur Android : `effets-pal` et Wipeout avec la carte MK-80310.
-- À FAIRE : essai sur téléphone (Pixel 10).
+- **Plantage à la fermeture d'un zip à plusieurs pistes corrigé** (rapport du Pixel 10, branche `zip-pistes`) :
+  les pistes d'un même fichier partagent son entrée du zip, `ISOCDDeInit` la libérait une fois par piste.
+- Pixel 10 : Wipeout (carte MK-80310, 4xBRZ) à 60 images par seconde.
