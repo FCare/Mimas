@@ -16,6 +16,9 @@ class Son {
   bool ouvert() const { return flux_ != nullptr; }
   // Échantillons en attente moins le niveau visé, en secondes : sert à caler le rythme sur la carte son.
   double avance() const;
+  // Trous entendus depuis le dernier appel (réserve vide) et leur durée en ms : pour le journal.
+  int trous(int* ms);
+  int reserve_ms() const { return static_cast<int>(vise_.load() * 1000LL / frequence_); }
 
  private:
   static aaudio_data_callback_result_t rappel(AAudioStream*, void* moi, void* sortie, int32_t n);
@@ -23,10 +26,11 @@ class Son {
   static constexpr uint32_t kAnneau = 16384;   // 0,37 s ; puissance de 2
   AAudioStream* flux_ = nullptr;
   int frequence_ = 44100;
-  uint32_t vise_ = 2205;                       // 50 ms
+  std::atomic<uint32_t> vise_{0};              // réserve visée : 62 ms au départ, relevée à chaque trou
   int16_t anneau_[kAnneau][2] = {};
   std::atomic<uint32_t> ecrit_{0}, lu_{0};
   std::atomic<bool> perdu_{false};
+  std::atomic<int> trous_{0}, manque_{0};      // manque_ : échantillons
   bool amorce_ = false;                        // rappel seulement : attend le niveau visé après un manque
 };
 }  // namespace mimas
