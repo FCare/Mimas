@@ -45,7 +45,7 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
     private final Handler h = new Handler(Looper.getMainLooper());
     private Jeu jeu;
     private Manche manche;
-    private TextView attente, vitesse;
+    private TextView attente, vitesse, compteur;
     private LinearLayout menu;
     private Surface surface;
     private boolean lance, visible, menuOuvert, fermeture, cadenceDite;
@@ -57,7 +57,7 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
         try { jeu = Jeu.lire(new JSONObject(getIntent().getStringExtra("jeu"))); } catch (JSONException | NullPointerException e) { finish(); return; }
         // Avant tout code natif : si ce fichier est encore là à l'accueil, la partie s'est mal terminée.
         Rapport.effacerTraces(this);
-        Rapport.ecrire(Rapport.fichier(this, "en_cours.txt"), Rapport.entete(this, jeu.nom(), mode));
+        Rapport.ecrire(Rapport.fichier(this, "en_cours.txt"), Rapport.entete(this, jeu.nom(), mode) + "Options : " + Options.lire(this) + "\n");
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout f = new FrameLayout(this);
@@ -67,6 +67,12 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
         f.addView(s);
         manche = new Manche(this, this);
         f.addView(manche);
+        compteur = new TextView(this);
+        compteur.setTextColor(0xFFB8F0B8);
+        compteur.setShadowLayer(4, 0, 0, Color.BLACK);
+        compteur.setPadding(0, d(4), 0, 0);
+        f.addView(compteur, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        montrerCompteur();
         attente = new TextView(this);
         attente.setTextColor(0xFFD5D9E2);
         attente.setTextSize(16);
@@ -110,6 +116,7 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
         }
         h.post(() -> {
             if (fermeture) return;
+            Options.appliquer(this);
             Natif.demarrer(getFilesDir().getPath(), jeu.nom(), jeu.noms.toArray(new String[0]), fds, mode);
             lance = true;
             if (surface != null) Natif.fenetre(surface);
@@ -144,6 +151,7 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
             if (m != null) Toast.makeText(this, m, Toast.LENGTH_SHORT).show();
             if (attente.getVisibility() == View.VISIBLE && Natif.images() > 0) attente.setVisibility(View.GONE);
             if (menuOuvert) vitesse.setText(etat());
+            if (Natif.images() > 0) compteur.setText(String.format(Locale.FRENCH, "%.0f / %.0f", Natif.vitesse(), Natif.cadence()));
             // L'écran prend la fréquence du jeu s'il le peut (50 ou 60 images par seconde).
             if (!cadenceDite && Build.VERSION.SDK_INT >= 30 && Natif.cadence() > 0 && surface != null && surface.isValid()) {
                 cadenceDite = true;
@@ -152,6 +160,8 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
         }
         h.postDelayed(this::suivre, 250);
     }
+
+    private void montrerCompteur() { compteur.setVisibility(Options.valeur(this, Options.VITESSE).equals("1") ? View.VISIBLE : View.GONE); }
 
     private String etat() {
         return Natif.images() == 0 ? "Aucune image pour l'instant" : String.format(Locale.FRENCH, "%.0f images par seconde sur %.0f", Natif.vitesse(), Natif.cadence());
@@ -185,6 +195,7 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
         ligne("Reprendre", v -> fermerMenu());
         ligne("Sauvegarder la partie ici", v -> { if (lance) Natif.commande(Natif.SAUVER); fermerMenu(); });
         ligne("Recharger cette sauvegarde", v -> { if (lance) Natif.commande(Natif.CHARGER); fermerMenu(); });
+        ligne("Options graphiques", v -> Options.montrer(this, () -> { if (lance) Options.appliquer(this); montrerCompteur(); }, null));
         ligne("Redémarrer la console", v -> { if (lance) Natif.commande(Natif.REDEMARRER); fermerMenu(); });
         ligne("Partager un rapport", v -> Rapport.enDirect(this, lance ? etat() : "pas encore lancé").partager(this));
         ligne("Quitter le jeu", v -> quitter());
@@ -198,7 +209,7 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
         b.setTextSize(16);
         b.setTextColor(Color.WHITE);
         b.setOnClickListener(l);
-        menu.addView(b, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(44)));
+        menu.addView(b, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(42)));
     }
 
     @Override public void menu() {

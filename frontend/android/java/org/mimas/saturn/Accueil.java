@@ -35,7 +35,7 @@ import org.json.JSONException;
 
 /** Accueil : BIOS une fois, puis les jeux. Après un plantage, le rapport d'abord. */
 public final class Accueil extends Activity {
-    private static final int BIOS = 1, JEU = 2, TAILLE_BIOS = 512 * 1024, MAX_JEUX = 12;
+    private static final int BIOS = 1, JEU = 2, ROM_MPEG = 3, TAILLE_ROM = 512 * 1024, MAX_JEUX = 12;
     private final Handler h = new Handler(Looper.getMainLooper());
     private SharedPreferences p;
     private LinearLayout page;
@@ -151,6 +151,7 @@ public final class Accueil extends Activity {
             }
             if (jeux.isEmpty()) texte("Choisis un jeu : zip, chd, ou le .cue avec tous ses .bin.", 16, 0xFFD5D9E2).setPadding(0, d(24), 0, d(4));
             bouton("Choisir un jeu", jeux.isEmpty(), v -> choisir(JEU));
+            bouton("Options", false, v -> options());
             bouton("Changer de BIOS", false, v -> choisir(BIOS));
         }
         if (p.getInt("mode", 0) > 0)
@@ -166,11 +167,17 @@ public final class Accueil extends Activity {
 
     @Override protected void onActivityResult(int quoi, int res, Intent i) {
         if (res != RESULT_OK || i == null) return;
-        if (quoi == BIOS && i.getData() != null) {
+        if ((quoi == BIOS || quoi == ROM_MPEG) && i.getData() != null) {
             Uri u = i.getData();
             new Thread(() -> {
-                String e = copierBios(u);
-                runOnUiThread(() -> { if (e != null) dire(e); else dessiner(null); });
+                String e = copierRom(u, quoi == BIOS ? bios() : Options.romMpeg(this), quoi == BIOS ? "un BIOS Saturn" : "la ROM de la carte MPEG");
+                runOnUiThread(() -> {
+                    if (e != null) { dire(e); return; }
+                    if (quoi == BIOS) { dessiner(null); return; }
+                    // Une ROM sans carte ne servirait à rien.
+                    if (Options.valeur(this, Options.CARTE_MPEG).equals("disabled")) Options.poser(this, Options.CARTE_MPEG, "enabled");
+                    options();
+                });
             }).start();
         } else if (quoi == JEU) {
             Jeu j = Jeu.depuis(this, i);
@@ -183,35 +190,37 @@ public final class Accueil extends Activity {
         }
     }
 
+    private void options() { Options.montrer(this, () -> {}, () -> choisir(ROM_MPEG)); }
+
     private void dire(String t) { new AlertDialog.Builder(this).setMessage(t).setPositiveButton("OK", null).show(); }
 
-    /** Copie le BIOS dans le dossier du cœur. Rend la raison d'un refus, ou null. */
-    private String copierBios(Uri u) {
+    /** Copie une ROM de 512 Ko (BIOS, carte MPEG) dans le dossier du cœur. Rend la raison d'un refus, ou null. */
+    private String copierRom(Uri u, File f, String quoi) {
         byte[] b = null;
         try (InputStream s = getContentResolver().openInputStream(u)) {
             b = auPlus(s);
         } catch (IOException | RuntimeException e) { return "Fichier illisible : " + e.getMessage(); }
-        if (b == null || b.length != TAILLE_BIOS) {   // pas un BIOS brut : peut-être dans un zip
+        if (b == null || b.length != TAILLE_ROM) {   // pas une ROM brute : peut-être dans un zip
             b = null;
             try (ZipInputStream z = new ZipInputStream(getContentResolver().openInputStream(u))) {
                 for (ZipEntry e; b == null && (e = z.getNextEntry()) != null; ) {
                     byte[] x = auPlus(z);
-                    if (x != null && x.length == TAILLE_BIOS) b = x;
+                    if (x != null && x.length == TAILLE_ROM) b = x;
                 }
             } catch (IOException | RuntimeException e) { /* pas un zip */ }
         }
-        if (b == null) return "Ce n'est pas un BIOS Saturn.\nIl doit faire exactement 512 Ko (524 288 octets).";
-        File f = bios(), t = new File(f.getPath() + ".tmp");
+        if (b == null) return "Ce n'est pas " + quoi + ".\nLe fichier doit faire exactement 512 Ko (524 288 octets).";
+        File t = new File(f.getPath() + ".tmp");
         f.getParentFile().mkdirs();
         try (FileOutputStream o = new FileOutputStream(t)) { o.write(b); } catch (IOException e) { return "Copie impossible : " + e.getMessage(); }
         return t.renameTo(f) ? null : "Copie impossible";
     }
 
-    /** Contenu d'un flux, ou null au-delà de la taille d'un BIOS. */
+    /** Contenu d'un flux, ou null au-delà de la taille d'une ROM. */
     private static byte[] auPlus(InputStream s) throws IOException {
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         byte[] b = new byte[65536];
-        for (int n; (n = s.read(b)) > 0; ) { o.write(b, 0, n); if (o.size() > TAILLE_BIOS) return null; }
+        for (int n; (n = s.read(b)) > 0; ) { o.write(b, 0, n); if (o.size() > TAILLE_ROM) return null; }
         return o.toByteArray();
     }
 

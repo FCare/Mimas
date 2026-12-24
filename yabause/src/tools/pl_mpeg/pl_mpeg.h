@@ -2794,6 +2794,8 @@ plm_video_t * plm_video_create_with_buffer(plm_buffer_t *buffer, int destroy_whe
 	return self;
 }
 
+#define PLM_VIDEO_FRAMES_PADDING(LUMA_WIDTH) ((size_t)(LUMA_WIDTH) + 1)
+
 void plm_video_destroy(plm_video_t *self) {
 	if (self->destroy_buffer_when_done) {
 		plm_buffer_destroy(self->buffer);
@@ -3012,7 +3014,11 @@ int plm_video_decode_sequence_header(plm_video_t *self) {
 	size_t chroma_plane_size = self->chroma_width * self->chroma_height;
 	size_t frame_data_size = (luma_plane_size + 2 * chroma_plane_size);
 
-	self->frames_data = (uint8_t*)PLM_MALLOC(frame_data_size * 3);
+	// Mimas : half-pel prediction at the bottom edge reads one row past the
+	// plane, so past the chunk for the last one. Zeroed row after the frames.
+	size_t frames_bytes = frame_data_size * 3 + PLM_VIDEO_FRAMES_PADDING(self->luma_width);
+	self->frames_data = (uint8_t*)PLM_MALLOC(frames_bytes);
+	memset(self->frames_data, 0, frames_bytes);
 	plm_video_init_frame(self, &self->frame_current, self->frames_data + frame_data_size * 0);
 	plm_video_init_frame(self, &self->frame_forward, self->frames_data + frame_data_size * 1);
 	plm_video_init_frame(self, &self->frame_backward, self->frames_data + frame_data_size * 2);

@@ -429,7 +429,8 @@ void MpegDecStateSync(StateIO *io) {
          vdec->frames_data = NULL;
          if (vdec->has_sequence_header) {
             size_t taille = (size_t)vdec->luma_width * vdec->luma_height + 2 * (size_t)vdec->chroma_width * vdec->chroma_height;
-            vdec->frames_data = (uint8_t *)PLM_MALLOC(taille * 3);
+            vdec->frames_data = (uint8_t *)PLM_MALLOC(taille * 3 + PLM_VIDEO_FRAMES_PADDING(vdec->luma_width));
+            memset(vdec->frames_data + taille * 3, 0, PLM_VIDEO_FRAMES_PADDING(vdec->luma_width));
             plm_video_init_frame(vdec, &vdec->frame_current, vdec->frames_data + off[0]);
             plm_video_init_frame(vdec, &vdec->frame_forward, vdec->frames_data + off[1]);
             plm_video_init_frame(vdec, &vdec->frame_backward, vdec->frames_data + off[2]);

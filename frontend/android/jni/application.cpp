@@ -16,6 +16,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -51,6 +52,9 @@ struct Jeu {
   std::atomic<float> vitesse{0}, cadence{0};
 };
 Jeu* g = nullptr;
+// Options.java : posées avant demarrer() ou pendant le jeu, prises par le fil d'émulation.
+std::mutex g_options_m;
+std::map<std::string, std::string> g_options_neuves, g_options;
 
 void rediriger_sortie(const std::string& chemin) {
   const int fd = open(chemin.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0600);
@@ -86,6 +90,22 @@ void charger_etat(LibretroHost& h) {
   dire(lu && h.load_state(d) ? "Partie chargée" : "Cette sauvegarde ne peut pas être chargée");
 }
 
+// Options reçues depuis le dernier appel : cadrage pour l'application, le reste pour le cœur.
+void appliquer_options(LibretroHost& h) {
+  std::lock_guard l(g_options_m);
+  for (const auto& [cle, valeur] : g_options_neuves) {
+    std::string& v = g_options[cle];
+    if (v == valeur) continue;
+    v = valeur;
+    if (cle.rfind("mimas_", 0) == 0) h.set_option(cle, valeur);
+  }
+  g_options_neuves.clear();
+  g->affichage.cadrer(g_options["cadre"] == "etire"    ? Affichage::Cadre::kEtire
+                      : g_options["cadre"] == "entier" ? Affichage::Cadre::kEntier
+                                                       : Affichage::Cadre::kQuatreTiers,
+                      g_options["lissage"] != "0");
+}
+
 // Rend un texte vide si le jeu s'est arrêté normalement.
 std::string jouer() {
   std::string e;
@@ -94,6 +114,7 @@ std::string jouer() {
     h.set_vfs(fichiers_vfs());
     h.set_directories(g->dossier + "/system", g->dossier + "/saves");   // lus dès retro_init
     std::fprintf(stderr, "[app] chargement du cœur\n");
+    appliquer_options(h);
     if (!h.load_core("libmimas_libretro.so", &e)) return "Cœur Mimas illisible : " + e;
     std::fprintf(stderr, "[app] cœur %s, réglages %d\n", h.core_name().c_str(), g->mode);
     if (!g->affichage.init(g->mode >= kVulkanPrudent, &e)) return e;
@@ -120,6 +141,7 @@ std::string jouer() {
           if (g->redessiner) {   // fenêtre revenue pendant la pause : y remettre la dernière image
             g->redessiner = false;
             l.unlock();
+            appliquer_options(h);
             if (h.frame_valid()) g->affichage.presenter(h.vk_image(), h.frame_width(), h.frame_height());
             continue;
           }
@@ -134,6 +156,7 @@ std::string jouer() {
           depuis = 0;
         }
       }
+      appliquer_options(h);
       if (commande == kSauver) sauver_etat(h);
       if (commande == kCharger) charger_etat(h);
       if (commande == kRedemarrer) h.reset();
@@ -242,6 +265,11 @@ NATIF(void, fenetre)(JNIEnv* env, jclass, jobject surface) {
   if (!g) return;
   g->affichage.fenetre(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
   if (surface) demander_dessin();
+}
+
+NATIF(void, option)(JNIEnv* env, jclass, jstring cle, jstring valeur) {
+  { std::lock_guard l(g_options_m); g_options_neuves[texte(env, cle)] = texte(env, valeur); }
+  if (g) demander_dessin();
 }
 
 NATIF(void, tailleChangee)(JNIEnv*, jclass) {

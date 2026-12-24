@@ -2125,3 +2125,15 @@ un même `VkCommandPool`, interdit par Vulkan, depuis que le VDP1 a son fil. Le 
 `mimas.apk`, autonome : choix du BIOS et du jeu, manette tactile, pause, états, rapport de plantage à l'écran
 (`frontend/android`, docs/ANDROID.md, `outils/android/construire-apk.sh`). Essayée dans l'émulateur Android 15.
 PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à mesurer.
+
+## Options et carte MPEG de l'application Android (branche `android-options`, 24 décembre 2026)
+
+- Écran d'options (cadrage, lissage, agrandissement, filtre, saut d'images, compteur, norme, carte MPEG et sa
+  ROM) : `Options.java`, docs/ANDROID.md. Essayé dans l'émulateur Android : Video CD Flashdance lu,
+  options changées en cours de lecture.
+- **Plantage du décodeur MPEG corrigé** : `pl_mpeg` lisait jusqu'à une ligne après le dernier plan quand un
+  vecteur de mouvement vise le bord bas ; une ligne nulle suit maintenant les trois images
+  (`PLM_VIDEO_FRAMES_PADDING`).
+- Les blocs abîmés de l'ancien disque `effets-ntsc.cue` se voient aussi sur PC : ses paquets commencent à une
+  adresse impaire (découpage de ffmpeg), et la carte reproduit la lecture par mots de 16 bits de la console.
+- À FAIRE : essai sur téléphone (Pixel 10).
