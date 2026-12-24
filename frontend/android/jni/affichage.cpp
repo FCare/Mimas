@@ -223,13 +223,16 @@ void Affichage::presenter(const retro_vulkan_image* image, unsigned w, unsigned 
   // Écran 4:3 de la Saturn, centré, aussi grand que possible.
   int32_t lw = int32_t(taille_.width), lh = lw * 3 / 4;
   if (lh > int32_t(taille_.height)) lh = int32_t(taille_.height), lw = lh * 4 / 3;
+  const Cadre cadre = cadre_;
+  if (cadre == Cadre::kEtire) lw = int32_t(taille_.width), lh = int32_t(taille_.height);
+  if (cadre == Cadre::kEntier && lh >= int32_t(h)) lh = lh / int32_t(h) * int32_t(h), lw = lh * 4 / 3;
   const int32_t x = (int32_t(taille_.width) - lw) / 2, y = (int32_t(taille_.height) - lh) / 2;
   VkImageBlit z{};
   z.srcSubresource = z.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
   z.srcOffsets[1] = {int32_t(w), int32_t(h), 1};
   z.dstOffsets[0] = {x, y, 0};
   z.dstOffsets[1] = {x + lw, y + lh, 1};
-  vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, images_[k], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &z, VK_FILTER_LINEAR);
+  vkCmdBlitImage(cmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, images_[k], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &z, lisse_ ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
   b[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
   b[0].newLayout = image->image_layout;
   b[0].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;

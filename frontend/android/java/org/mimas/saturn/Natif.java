@@ -8,6 +8,8 @@ final class Natif {
     static final int SAUVER = 1, CHARGER = 2, REDEMARRER = 3;
 
     static native void demarrer(String dossier, String principal, String[] noms, int[] fds, int mode);
+    /** Avant ou pendant le jeu. */
+    static native void option(String cle, String valeur);
     static native void fenetre(Surface s);
     static native void tailleChangee();
     static native void boutons(int masque);
