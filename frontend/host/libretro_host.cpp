@@ -318,11 +318,14 @@ bool LibretroHost::environ_cb(unsigned cmd, void* data) {
         return v;
       }();
       auto* i = static_cast<retro_vfs_interface_info*>(data);
-      if (!std::getenv("MIMAS_SAF_ESSAI") || i->required_interface_version > 3) return false;
+      if ((!h.vfs_ && !std::getenv("MIMAS_SAF_ESSAI")) || i->required_interface_version > 3) return false;
       i->required_interface_version = 3;
-      i->iface = &vfs;
+      i->iface = h.vfs_ ? h.vfs_ : &vfs;
       return true;
     }
+    case RETRO_ENVIRONMENT_SET_MESSAGE:
+      h.message_ = static_cast<const retro_message*>(data)->msg;
+      return true;
     case RETRO_ENVIRONMENT_SHUTDOWN:   // le cœur demande l'arrêt (MIMAS_ARRET_OPCODE, libretro.c)
       h.shutdown_ = true;
       return true;

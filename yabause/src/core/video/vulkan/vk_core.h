@@ -40,7 +40,9 @@ void kvk_pipeline_cache_save(void);
 int kvk_init(const struct retro_hw_render_interface_vulkan* iface);
 void kvk_deinit(void);
 
-uint32_t kvk_memory_type(uint32_t type_bits, VkMemoryPropertyFlags flags);
+#define KVK_NO_MEMORY_TYPE UINT32_MAX
+uint32_t kvk_memory_type(uint32_t type_bits, VkMemoryPropertyFlags flags); /* KVK_NO_MEMORY_TYPE si aucun ne convient */
+extern void (*kvk_etape)(const char* fmt, ...); /* journal de démarrage (libretro/journal_plantage.c), ou NULL */
 
 typedef struct {
   VkImage image;

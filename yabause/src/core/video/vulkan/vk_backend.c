@@ -178,9 +178,9 @@ static int buffer_create(KvkBuffer* b, VkDeviceSize size, VkBufferUsageFlags usa
   VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
   mai.allocationSize = req.size;
   mai.memoryTypeIndex = kvk_memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-  if (vkAllocateMemory(g_vk.device, &mai, NULL, &b->memory) != VK_SUCCESS) return 0;
+  if (mai.memoryTypeIndex == KVK_NO_MEMORY_TYPE || vkAllocateMemory(g_vk.device, &mai, NULL, &b->memory) != VK_SUCCESS) return 0;
   vkBindBufferMemory(g_vk.device, b->buffer, b->memory, 0);
-  vkMapMemory(g_vk.device, b->memory, 0, size, 0, &b->mapped);
+  if (vkMapMemory(g_vk.device, b->memory, 0, size, 0, &b->mapped) != VK_SUCCESS) return 0;
   b->size = size;
   return 1;
 }
@@ -802,6 +802,7 @@ static int vk_render_init(void) {
   vkQueueWaitIdle(g_vk.queue);
   if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
   buffer_destroy(&lut_stage);
+  if (kvk_etape) kvk_etape("composition images ready");
   R.ready = 1;
   return 1;
 }

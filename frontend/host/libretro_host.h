@@ -102,6 +102,10 @@ class LibretroHost {
   // Périphérique libretro branché sur le port (RETRO_DEVICE_JOYPAD d'office, RETRO_DEVICE_ANALOG
   // pour la manette 3D, RETRO_DEVICE_NONE). Peut changer en cours de jeu.
   void set_port_device(unsigned port, unsigned device);
+  // Fichiers ouverts par le frontal (chemins à schéma « saf:// », interface Android). À donner avant load_core.
+  void set_vfs(retro_vfs_interface* vfs) { vfs_ = vfs; }
+  // Dernier message du cœur pour l'utilisateur (raison d'un refus), vide sinon.
+  const std::string& last_message() const { return message_; }
   void set_audio_sink(AudioSink sink) { audio_ = std::move(sink); }
   // Sondage des manettes demandé par le cœur (début de retro_run, INTBACK du SMPC, lecture
   // directe des ports) : le frontal peut y relire ses manettes et rappeler set_buttons, pour que
@@ -148,7 +152,8 @@ class LibretroHost {
   static void vk_set_signal_semaphore(void* handle, VkSemaphore semaphore);
 
   void* lib_ = nullptr;
-  std::string core_name_, system_dir_, save_dir_;
+  std::string core_name_, system_dir_, save_dir_, message_;
+  retro_vfs_interface* vfs_ = nullptr;
   retro_hw_render_callback hw_{};
   retro_system_av_info av_{};
   bool game_loaded_ = false, frame_valid_ = false, options_changed_ = false, shutdown_ = false;

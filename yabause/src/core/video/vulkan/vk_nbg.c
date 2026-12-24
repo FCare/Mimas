@@ -941,9 +941,9 @@ static int nbg_buffer(NbgBuffer* b, VkDeviceSize size, VkBufferUsageFlags usage,
   mai.allocationSize = req.size;
   mai.memoryTypeIndex = kvk_memory_type(req.memoryTypeBits, host ? (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
                                                                  : VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-  if (vkAllocateMemory(g_vk.device, &mai, NULL, &b->memory) != VK_SUCCESS) return 0;
+  if (mai.memoryTypeIndex == KVK_NO_MEMORY_TYPE || vkAllocateMemory(g_vk.device, &mai, NULL, &b->memory) != VK_SUCCESS) return 0;
   vkBindBufferMemory(g_vk.device, b->buffer, b->memory, 0);
-  if (host) vkMapMemory(g_vk.device, b->memory, 0, size, 0, &b->mapped);
+  if (host && vkMapMemory(g_vk.device, b->memory, 0, size, 0, &b->mapped) != VK_SUCCESS) return 0;
   return 1;
 }
 

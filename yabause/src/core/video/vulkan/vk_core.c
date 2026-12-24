@@ -209,6 +209,11 @@ int kvk_init(const struct retro_hw_render_interface_vulkan* iface) {
               VK_VERSION_MINOR(pp.apiVersion), VK_VERSION_PATCH(pp.apiVersion));
   }
   vkGetPhysicalDeviceMemoryProperties(g_vk.gpu, &g_vk.mem_props);
+  /* Essai : les types de mémoire de PowerVR (Pixel 10), où la mémoire en cache n'est pas cohérente. */
+  if (getenv("MIMAS_VK_MEMOIRE_POWERVR"))
+    for (uint32_t i = 0; i < g_vk.mem_props.memoryTypeCount; ++i)
+      if (g_vk.mem_props.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
+        g_vk.mem_props.memoryTypes[i].propertyFlags &= ~VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
   VkCommandPoolCreateInfo pci = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
   pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
   pci.queueFamilyIndex = g_vk.queue_family;
@@ -232,7 +237,12 @@ void kvk_deinit(void) {
 uint32_t kvk_memory_type(uint32_t type_bits, VkMemoryPropertyFlags flags) {
   for (uint32_t i = 0; i < g_vk.mem_props.memoryTypeCount; ++i)
     if ((type_bits & (1u << i)) && (g_vk.mem_props.memoryTypes[i].propertyFlags & flags) == flags) return i;
-  return 0;
+  /* « Rapide pour le GPU » n'est qu'un souhait. Mémoire lisible par le processeur : jamais un autre type à la
+     place, le pilote PowerVR (Pixel 10) appelle un pointeur nul quand vkMapMemory reçoit une mémoire du GPU seul. */
+  if (flags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)
+    for (uint32_t i = 0; i < g_vk.mem_props.memoryTypeCount; ++i)
+      if (type_bits & (1u << i)) return i;
+  return KVK_NO_MEMORY_TYPE;
 }
 
 int kvk_image_create(KvkImage* img, uint32_t w, uint32_t h, VkFormat format, VkImageUsageFlags usage) {
@@ -314,7 +324,7 @@ VkShaderModule kvk_compile_glsl(const char* source, VkShaderStageFlagBits stage,
     if (m) g_glsl_compiled++;
   }
   g_tm_glsl_ns += core_now_ns() - t0;
-  if (kvk_etape) kvk_etape("pipeline %s (shader %s)", name, m ? "ok" : "FAILED");
+  if (kvk_etape) kvk_etape("shader %s: %s", name, m ? "ok" : "FAILED");
   return m;
 }
 
