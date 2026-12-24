@@ -30,6 +30,7 @@ Bouton « Options » de l'accueil, ou « Options graphiques » dans la pause (ef
 | Saut d'images | `mimas_skipframe` |
 | Images par seconde | compteur en haut de l'écran |
 | Télévision | NTSC ou PAL, accueil seulement |
+| Cartouche | `mimas_addon_cartridge`, accueil seulement : sauvegarde 512 Ko, RAM 1 ou 4 Mo (portage de Wipeout). Les jeux du commerce connus de `db.c` ont la leur d'office. |
 | Carte MPEG | `mimas_mpeg_card`, accueil seulement : carte NTSC ou MK-80310 |
 | ROM de la carte MPEG | 512 Ko, zip accepté ; sert au lecteur de Video CD. La choisir branche la carte NTSC. |
 

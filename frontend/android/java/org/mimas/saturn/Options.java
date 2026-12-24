@@ -10,7 +10,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Options graphiques et carte MPEG. Les clés « mimas_ » sont celles du cœur (libretro_core_options.h), les
+ * Options graphiques, cartouche et carte MPEG. Les clés « mimas_ » sont celles du cœur (libretro_core_options.h), les
  * autres celles de l'application. Rangées dans un fichier et pas dans SharedPreferences : l'accueil et le jeu
  * sont deux processus, et chacun relit ce que l'autre a changé.
  */
@@ -43,6 +43,9 @@ final class Options {
         new Choix("mimas_skipframe", "Saut d'images", true, "0", "Aucun", "1", "1 image sur 2", "2", "2 images sur 3", "3", "3 images sur 4"),
         new Choix(VITESSE, "Afficher les images par seconde", true, "0", "Non", "1", "Oui"),
         new Choix("mimas_videoformattype", "Télévision", false, "auto", "Automatique", "NTSC", "NTSC, 60 Hz", "PAL", "PAL, 50 Hz"),
+        // les jeux du commerce qui veulent une cartouche RAM l'ont d'office (db.c)
+        new Choix("mimas_addon_cartridge", "Cartouche", false, "512K_backup_ram", "Sauvegarde, 512 Ko", "4M_extended_ram", "RAM, 4 Mo",
+            "1M_extended_ram", "RAM, 1 Mo", "none", "Aucune"),
         new Choix(CARTE_MPEG, "Carte MPEG (Video CD)", false, "disabled", "Aucune", "enabled", "Carte NTSC (celle qu'attendent les jeux)",
             "mk80310", "Carte PAL MK-80310 (la plupart des jeux sautent leurs films)"),
     };

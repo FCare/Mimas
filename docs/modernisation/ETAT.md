@@ -2136,4 +2136,6 @@ PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à
   (`PLM_VIDEO_FRAMES_PADDING`).
 - Les blocs abîmés de l'ancien disque `effets-ntsc.cue` se voient aussi sur PC : ses paquets commencent à une
   adresse impaire (découpage de ffmpeg), et la carte reproduit la lecture par mots de 16 bits de la console.
+- Choix de la cartouche ajouté (branche `android-cartouche`) : le portage de Wipeout veut la RAM de 4 Mo.
+  Essayés dans l'émulateur Android : `effets-pal` et Wipeout avec la carte MK-80310.
 - À FAIRE : essai sur téléphone (Pixel 10).
