@@ -1,0 +1,46 @@
+# Rapports d'erreur de Mimas pour Android : réception (exposée par Traefik) et agent (la clé, aucun port).
+# Voir LISEZMOI.md. La clé de la forge est dans agent.env, jamais dans le dépôt.
+services:
+  recepteur:
+    build: .
+    image: mimas-rapports
+    container_name: mimas-rapports
+    command: python3 /recepteur.py
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    volumes: ["./donnees/recus:/donnees/recus"]
+    networks: [ansible]
+    logging: &journal {driver: json-file, options: {max-size: "5m", max-file: "2"}}
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=ansible
+      - traefik.http.routers.mimas-rapports.rule=Host(`rapports.caronboulme.fr`)
+      - traefik.http.routers.mimas-rapports.entrypoints=websecure
+      - traefik.http.routers.mimas-rapports.tls.certresolver=letsencrypt
+      - traefik.http.routers.mimas-rapports.middlewares=mimas-rapports-debit
+      - traefik.http.middlewares.mimas-rapports-debit.ratelimit.average=10
+      - traefik.http.middlewares.mimas-rapports-debit.ratelimit.period=1m
+      - traefik.http.middlewares.mimas-rapports-debit.ratelimit.burst=10
+      - traefik.http.services.mimas-rapports.loadbalancer.server.port=8000
+
+  agent:
+    image: mimas-rapports
+    depends_on: [recepteur]
+    container_name: mimas-rapports-agent
+    command: python3 /agent.py
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    env_file: agent.env
+    volumes: ["./donnees/recus:/donnees/recus:ro", "./donnees/etat:/donnees/etat"]
+    networks: [ansible]
+    logging: *journal
+
+networks:
+  ansible:
+    external: true
