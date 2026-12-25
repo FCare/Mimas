@@ -69,5 +69,17 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends build-essential python3 xz-utils
+      # Le banc de la SCU départage Mimas et MiSTer par Mednafen : sans lui, les 376 cas où
+      # Mednafen donne raison à Mimas comptent comme des écarts.
+      - name: Mednafen (second avis)
+        if: matrix.banc == 'scu'
+        run: |
+          git init -q /tmp/mednafen
+          cd /tmp/mednafen
+          git remote add origin https://github.com/libretro-mirrors/mednafen-git.git
+          git fetch -q --depth 1 origin f0ee9d595db68ad5247ba5ac6a8367fdced9c3fc
+          git checkout -q FETCH_HEAD
       - name: Banc
+        env:
+          MEDNAFEN: /tmp/mednafen/src/ss
         run: tests/${{ matrix.banc }}/lancer.sh
