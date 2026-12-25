@@ -1,0 +1,73 @@
+# CI de Mimas (Forgejo Actions, runner « nestor »).
+#
+# Seulement ce qui se vérifie sans BIOS, sans jeu et sans GPU : le dépôt est public et le
+# runner n'a rien de tout cela. La campagne, le banc matériel et les bancs qui simulent le cœur
+# MiSTer restent du ressort de outils/fusionner.sh (docs/modernisation/VERIFICATION.md).
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compilation:
+    name: Compilation et paquet Ubuntu 24.04
+    runs-on: docker
+    # Ubuntu 24.04 avec git et un Node récent (exigé par les actions)
+    container: ghcr.io/catthehacker/ubuntu:act-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # deb.sh tire la version de git describe
+      # Mêmes dépendances que outils/paquet/conteneur/Dockerfile : garder les deux en phase.
+      - name: Dépendances
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends \
+            build-essential cmake ninja-build git ca-certificates pkg-config python3 \
+            dpkg-dev fakeroot file binutils libvulkan-dev \
+            libx11-dev libxext-dev libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl-dev \
+            libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev libdbus-1-dev \
+            libdrm-dev libgbm-dev libusb-1.0-0-dev
+          git clone -q --depth 1 -b vulkan-sdk-1.4.304.0 https://github.com/KhronosGroup/Vulkan-Headers /tmp/vh
+          cmake -S /tmp/vh -B /tmp/vh/b -DVULKAN_HEADERS_ENABLE_MODULE=OFF
+          cmake --install /tmp/vh/b
+      - name: Compilation et paquet .deb
+        run: |
+          git config --global --add safe.directory "$PWD"
+          outils/paquet/deb.sh --build /tmp/build --sortie "$PWD/paquet"
+      - name: Le paquet s'installe et le cœur se charge
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends ./paquet/*.deb
+          python3 -I -c 'import ctypes; print("API libretro", ctypes.CDLL("/usr/lib/mimas/mimas_libretro.so").retro_api_version())'
+      - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: mimas-ubuntu24.04
+          path: paquet/*.deb
+          retention-days: 14
+
+  bancs:
+    name: Banc ${{ matrix.banc }}
+    runs-on: docker
+    container: ghcr.io/catthehacker/ubuntu:act-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        banc: [sh2, scu, scu-dsp]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends build-essential python3 xz-utils
+      - name: Banc
+        run: tests/${{ matrix.banc }}/lancer.sh
