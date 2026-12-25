@@ -2141,6 +2141,12 @@ PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à
 - **Plantage à la fermeture d'un zip à plusieurs pistes corrigé** (rapport du Pixel 10, branche `zip-pistes`) :
   les pistes d'un même fichier partagent son entrée du zip, `ISOCDDeInit` la libérait une fois par piste.
 - Pixel 10 : Wipeout (carte MK-80310, 4xBRZ) à 60 images par seconde.
+- **Plantage du Pixel 10 dans Burning Rangers corrigé** (rapport du 25 décembre, branche `vdp1-attente`) :
+  SIGSEGV dans `vkCmdFillBuffer` (tampon de commandes déjà clos) pendant une relecture du tampon d'image du VDP1.
+  Le fil VDP1 répondait à une demande de synchro sans revoir sa file : un message rangé entre la fin de `drain` et la
+  lecture de la demande était tracé pendant que le fil principal enregistrait aussi. Reproduit sur PC en
+  ajoutant 30 us à cet endroit (partie burning-rangers : 8 réveils prématurés ou plus et images fausses ;
+  corrigé : aucun, images attendues). `YabSemWait` reprend aussi après un signal.
 - **Coupures de son de l'application** (branche `android-son`) : une image de plus de 50 ms vidait la réserve, refaite
   à 1 % près seulement. Réserve adaptative (120 ms au départ, jusqu'à 400 ms si la vitesse tient ; pas d'option, choix de
   Francois), reprise à 60 ms après un trou, images suivantes enchaînées jusqu'au niveau visé. Intro de Full

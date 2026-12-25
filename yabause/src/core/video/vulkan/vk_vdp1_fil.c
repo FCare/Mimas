@@ -126,8 +126,16 @@ static void* worker(void* p) {
   in_worker = 1;
   for (;;) {
     drain();
-    if (__atomic_load_n(&sync_wanted, __ATOMIC_ACQUIRE)) vk1x_flush_lot();
-    if (__atomic_exchange_n(&sync_wanted, 0, __ATOMIC_ACQ_REL)) YabSemPost(idle_sem);
+    if (__atomic_load_n(&sync_wanted, __ATOMIC_SEQ_CST)) {
+      /* La demande est vue : le fil principal attend et ne range plus rien, mais il a pu ranger des
+         messages entre la fin de drain et cette lecture. Les tracer avant de répondre : sinon les deux
+         fils enregistrent en même temps dans le même tampon de commandes (plantage du pilote PowerVR,
+         Burning Rangers sur Pixel 10). */
+      if (__atomic_load_n(&ring_head, __ATOMIC_SEQ_CST) != ring_tail) continue;
+      vk1x_flush_lot();
+      __atomic_store_n(&sync_wanted, 0, __ATOMIC_SEQ_CST);
+      YabSemPost(idle_sem);
+    }
     /* s'endormir, sauf si un message ou une demande est arrivé entre-temps */
     __atomic_store_n(&sleeping, 1, __ATOMIC_SEQ_CST);
     if (__atomic_load_n(&ring_head, __ATOMIC_SEQ_CST) != ring_tail || __atomic_load_n(&sync_wanted, __ATOMIC_SEQ_CST)) {
