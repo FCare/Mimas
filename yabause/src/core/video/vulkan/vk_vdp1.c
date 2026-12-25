@@ -122,20 +122,11 @@ static void vk1_buffer_destroy(Vk1Buffer* b) {
   memset(b, 0, sizeof(*b));
 }
 
-static void submit(VkCommandBuffer cmd, VkFence fence) {
-  VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
-  si.commandBufferCount = 1;
-  si.pCommandBuffers = &cmd;
-  if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
-  vkQueueSubmit(g_vk.queue, 1, &si, fence);
-  if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
-}
-
 static Vk1Batch* begin(void) {
   Vk1Batch* b = &V.batch[V.cur];
   if (b->recording) return b;
   if (b->submitted) {
-    vkWaitForFences(g_vk.device, 1, &b->fence, VK_TRUE, UINT64_MAX);
+    kvk_attendre(b->fence, "tracé VDP1");
     b->submitted = 0;
   }
   vkResetFences(g_vk.device, 1, &b->fence);
@@ -168,15 +159,15 @@ void vk1_flush(int wait) {
   if (b->recording) {
     if (b->timer) kvk_timer_end((KvkGpuTimer*)b->timer, b->cmd);
     vkEndCommandBuffer(b->cmd);
-    submit(b->cmd, b->fence);
+    /* envoi refusé : la barrière ne viendra jamais, ne pas l'attendre */
+    b->submitted = kvk_envoyer(b->cmd, b->fence, "tracé VDP1");
     b->recording = 0;
-    b->submitted = 1;
     V.cur = (V.cur + 1) % VK1_BATCHES;
   }
   if (wait) {
     for (int i = 0; i < VK1_BATCHES; ++i)
       if (V.batch[i].submitted) {
-        vkWaitForFences(g_vk.device, 1, &V.batch[i].fence, VK_TRUE, UINT64_MAX);
+        kvk_attendre(V.batch[i].fence, "tracé VDP1");
         V.batch[i].submitted = 0;
       }
     g_wait_ns += now_ns() - t0;

@@ -22,6 +22,25 @@ namespace mimas {
 namespace {
 std::mutex g_queue_mutex;
 retro_hw_render_interface_vulkan g_iface{};
+
+// Un envoi refusé ne signale jamais sa barrière : le dire, et ne pas l'attendre.
+bool envoyer(VkQueue file, const VkSubmitInfo& si, VkFence barriere, const char* quoi) {
+  const VkResult r = vkQueueSubmit(file, 1, &si, barriere);
+  if (r != VK_SUCCESS) std::fprintf(stderr, "[hôte] envoi refusé par le pilote (%s) : erreur %d\n", quoi, static_cast<int>(r));
+  return r == VK_SUCCESS;
+}
+
+// Jamais sans fin ni sans un mot (une campagne est restée bloquée 27 minutes dans une relecture, 25 décembre
+// 2026) : un GPU muet une minute arrête le programme, avec sa trace.
+bool attendre(VkDevice gpu, VkFence barriere, const char* quoi) {
+  for (int s = 10;; s += 10) {
+    const VkResult r = vkWaitForFences(gpu, 1, &barriere, VK_TRUE, 10'000'000'000ull);
+    if (r == VK_SUCCESS) return true;
+    std::fprintf(stderr, "[hôte] attente du GPU (%s), %d s : résultat %d\n", quoi, s, static_cast<int>(r));
+    if (r != VK_TIMEOUT) return false;
+    if (s >= 60) std::abort();
+  }
+}
 }  // namespace
 
 std::mutex& LibretroHost::vulkan_queue_mutex() { return g_queue_mutex; }
@@ -149,8 +168,7 @@ void LibretroHost::submit_vulkan_frame() {
   // (wait_sync_index), ou avant une relecture.
   VkFence fence = vk_fences_[vk_sync_index_];
   vkResetFences(vk_device_, 1, &fence);
-  vkQueueSubmit(vk_queue_, 1, &si, fence);
-  vk_fence_pending_[vk_sync_index_] = true;
+  vk_fence_pending_[vk_sync_index_] = envoyer(vk_queue_, si, fence, "image");
   vk_sync_index_ = (vk_sync_index_ + 1) % kVkFrames;
   vk_pending_cmds_.clear();
   vk_wait_semaphores_.clear();
@@ -258,13 +276,14 @@ std::vector<uint8_t> LibretroHost::read_rgb_vulkan() const {
   si.commandBufferCount = 1;
   si.pCommandBuffers = &cmd;
   const auto r1 = std::chrono::steady_clock::now();
+  bool parti;
   {
     std::lock_guard lock(g_queue_mutex);
     vkResetFences(vk_device_, 1, &r.fence);
-    vkQueueSubmit(vk_queue_, 1, &si, r.fence);
+    parti = envoyer(vk_queue_, si, r.fence, "relecture");
   }
   // La barrière couvre la copie et, par l'ordre de soumission, tout le travail de l'image.
-  vkWaitForFences(vk_device_, 1, &r.fence, VK_TRUE, UINT64_MAX);
+  if (!parti || !attendre(vk_device_, r.fence, "relecture")) return rgb;
   const auto r2 = std::chrono::steady_clock::now();
   if (!r.coherent) {
     VkMappedMemoryRange mr{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
@@ -316,7 +335,7 @@ void LibretroHost::vk_wait_sync_index(void* handle) {
   auto* h = static_cast<LibretroHost*>(handle);
   const uint32_t i = h->vk_sync_index_;
   if (h->vk_fence_pending_[i]) {
-    vkWaitForFences(h->vk_device_, 1, &h->vk_fences_[i], VK_TRUE, UINT64_MAX);
+    attendre(h->vk_device_, h->vk_fences_[i], "image");
     h->vk_fence_pending_[i] = false;
   }
 }
