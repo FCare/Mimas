@@ -37,8 +37,9 @@ Bouton « Options » de l'accueil, ou « Options graphiques » dans la pause (ef
 Video CD : brancher la carte et choisir sa ROM, puis choisir le disque comme un jeu ; A sur « lecture ».
 Les options sont dans `files/options.json`, et recopiées en tête du rapport de plantage.
 
-Après un plantage, l'accueil montre où le jeu s'est arrêté et partage le rapport, aussi enregistré dans
-Téléchargements. Si le démarrage n'a pas abouti (moins de 300 images), il propose de réessayer avec des
+Après un plantage, l'accueil montre où le jeu s'est arrêté. « Envoyer le rapport » (aussi dans la pause) l'adresse à
+https://rapports.caronboulme.fr, où un agent en fait un ticket (`outils/rapports/LISEZMOI.md`) ; rien ne part sans cet
+appui. « Partager » le donne à une autre application et l'enregistre dans Téléchargements. Si le démarrage n'a pas abouti (moins de 300 images), il propose de réessayer avec des
 réglages prudents : 1, graphismes (aucune capacité Vulkan facultative, sans fils VDP1 et VDP2, sans cache) ;
 2, en plus l'interpréteur SH-2.
 

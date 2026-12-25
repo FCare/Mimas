@@ -173,6 +173,7 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
         Rapport r = Rapport.enDirect(this, raison);
         new AlertDialog.Builder(this).setTitle("Le jeu ne démarre pas").setMessage(raison).setCancelable(false)
             .setPositiveButton("Fermer", (x, y) -> quitter())
+            .setNegativeButton("Envoyer le rapport", (x, y) -> { refuser(raison); r.envoyer(this, null); })
             .setNeutralButton("Partager le rapport", (x, y) -> { r.partager(this); refuser(raison); }).show();
     }
 
@@ -197,6 +198,7 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
         ligne("Recharger cette sauvegarde", v -> { if (lance) Natif.commande(Natif.CHARGER); fermerMenu(); });
         ligne("Options graphiques", v -> Options.montrer(this, () -> { if (lance) Options.appliquer(this); montrerCompteur(); }, null));
         ligne("Redémarrer la console", v -> { if (lance) Natif.commande(Natif.REDEMARRER); fermerMenu(); });
+        ligne("Envoyer un rapport", v -> Rapport.enDirect(this, lance ? etat() : "pas encore lancé").envoyer(this, null));
         ligne("Partager un rapport", v -> Rapport.enDirect(this, lance ? etat() : "pas encore lancé").partager(this));
         ligne("Quitter le jeu", v -> quitter());
         return menu;

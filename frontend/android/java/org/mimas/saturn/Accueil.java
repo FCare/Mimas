@@ -129,7 +129,8 @@ public final class Accueil extends Activity {
             TextView t = texte(r.resume, 13, 0xFFD5D9E2);
             t.setTypeface(Typeface.MONOSPACE);
             t.setTextIsSelectable(true);
-            bouton("Partager le rapport", true, v -> r.partager(this));
+            bouton("Envoyer le rapport", true, v -> r.envoyer(this, () -> { ((Button) v).setText("Rapport envoyé"); v.setEnabled(false); }));
+            bouton("Partager le rapport", false, v -> r.partager(this));
             bouton("Copier le rapport", false, v -> r.copier(this));
             int suivant = Math.min(p.getInt("mode", 0) + 1, 2);
             if (!jeux.isEmpty()) {
@@ -156,7 +157,7 @@ public final class Accueil extends Activity {
         }
         if (p.getInt("mode", 0) > 0)
             bouton("Réglages prudents actifs : revenir aux normaux", false, v -> { p.edit().putInt("mode", 0).commit(); dessiner(null); });
-        texte("Version " + Rapport.version(this), 12, 0xFF6C7486).setPadding(0, d(20), 0, 0);
+        texte("Version " + Rapport.version(this) + ", téléphone " + Rapport.telephone(this), 12, 0xFF6C7486).setPadding(0, d(20), 0, 0);
     }
 
     private void choisir(int quoi) {
