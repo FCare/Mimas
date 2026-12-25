@@ -1,0 +1,62 @@
+# Fiche du cœur pour RetroArch (docs/RETROARCH.md) : à copier dans le dossier « info » de
+# RetroArch, à côté de mimas_libretro.so dans le dossier « cores ». Le paquet .deb l'installe
+# dans /usr/share/libretro/info.
+
+# Software Information
+display_name = "Sega - Saturn/ST-V (Mimas)"
+authors = "Guillaume Duhammel|Theo Berkau|Anders Montonen|devmiyax|FCare|barbudreadmon"
+supported_extensions = "cue|iso|mds|ccd|zip|chd|m3u"
+corename = "Mimas"
+categories = "Emulator"
+license = "GPLv2"
+permissions = ""
+display_version = "2.7.0"
+
+# Hardware Information
+manufacturer = "Sega"
+systemname = "Saturn"
+systemid = "sega_saturn"
+
+# Libretro Features
+supports_no_game = "false"
+database = "Sega - Saturn|Sega - ST-V"
+hw_render = "true"
+required_hw_api = "Vulkan >= 1.1"
+savestate = "true"
+savestate_features = "basic"
+cheats = "true"
+input_descriptors = "true"
+memory_descriptors = "true"
+libretro_saves = "false"
+core_options = "true"
+core_options_version = "1.0"
+load_subsystem = "false"
+needs_fullpath = "true"
+disk_control = "true"
+is_experimental = "false"
+
+# Firmware / BIOS
+# Le cœur cherche, dans l'ordre : mimas/saturn_bios.bin, saturn_bios.bin, sega_101.bin,
+# mpr-17933.bin (dossier système de RetroArch). Un seul suffit.
+firmware_count = 6
+firmware0_desc = "saturn_bios.bin (Saturn BIOS, n'importe quelle région)"
+firmware0_path = "saturn_bios.bin"
+firmware0_opt = "true"
+firmware1_desc = "sega_101.bin (Saturn JP BIOS)"
+firmware1_path = "sega_101.bin"
+firmware1_opt = "true"
+firmware2_desc = "mpr-17933.bin (Saturn US/EU BIOS)"
+firmware2_path = "mpr-17933.bin"
+firmware2_opt = "true"
+firmware3_desc = "stvbios.zip (ST-V BIOS from MAME)"
+firmware3_path = "stvbios.zip"
+firmware3_opt = "true"
+firmware4_desc = "mpeg_card.bin (Video CD card ROM)"
+firmware4_path = "mpeg_card.bin"
+firmware4_opt = "true"
+firmware5_desc = "mpeg_card_mk-80310.bin (PAL Video CD card MK-80310 ROM)"
+firmware5_path = "mpeg_card_mk-80310.bin"
+firmware5_opt = "true"
+notes = "(!) A Saturn BIOS is required: saturn_bios.bin, sega_101.bin or mpr-17933.bin.|(!) sega_101.bin (md5): 85ec9ca47d8f6807718151cbcca8b964|(!) mpr-17933.bin (md5): 3240872c70984b6cbfda1586cab68dbe|(!) Vulkan video driver required.|(!) Game saves: <saves>/mimas/saturn/<game>.ram"
+
+description = "Mimas is a Sega Saturn and ST-V emulator derived from Yabause and Kronos, modernised for accuracy: SH-2, SCU, SCSP, 68000 and VDP checked against real hardware and the MiSTer core. Rendering is Vulkan only (with internal resolution increase and upscaling filters), so the Vulkan video driver must be selected in RetroArch."

@@ -1,0 +1,2 @@
+# le .gitignore de la racine écarte les *.so
+!*.so
