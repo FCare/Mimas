@@ -2,6 +2,7 @@ package org.mimas.saturn;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.AlertDialog;
 import android.app.ApplicationExitInfo;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -11,6 +12,9 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
+import android.provider.Settings;
+import android.text.InputFilter;
+import android.widget.EditText;
 import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -18,13 +22,17 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import org.json.JSONObject;
 
 /**
  * Ce qui reste d'une partie après un arrêt brutal, dans le dossier privé de l'application :
@@ -35,8 +43,10 @@ import java.util.Locale;
  */
 final class Rapport {
     static final String[] TRACES = {"en_cours.txt", "demarre", "mimas_journal.txt", "mimas_sortie.txt"};
+    /** Reçoit les rapports et en fait des tickets : outils/rapports. */
+    private static final String SERVICE = "https://rapports.caronboulme.fr/rapport";
     String resume, texte;
-    boolean auDemarrage;
+    boolean auDemarrage, demande;
 
     static File fichier(Context c, String nom) { return new File(c.getFilesDir(), nom); }
     static void effacerTraces(Context c) { for (String n : TRACES) fichier(c, n).delete(); }
@@ -95,7 +105,7 @@ final class Rapport {
             if (fin.getDescription() != null) s.append(", ").append(fin.getDescription());
             s.append("\n").append(trace(fin));
         }
-        r.texte = s + corps(c, journal);
+        r.texte = s + corps(c, journal, enCours.lastModified());
         ecrire(fichier(c, "dernier_rapport.txt"), r.texte);
         ecrire(fichier(c, "dernier_resume.txt"), (r.auDemarrage ? "1" : "0") + r.resume);
         effacerTraces(c);
@@ -117,21 +127,26 @@ final class Rapport {
     /** Pendant une partie : écran noir, image figée, lenteur. */
     static Rapport enDirect(Context c, String etat) {
         Rapport r = new Rapport();
+        r.demande = true;
         r.resume = "Rapport demandé pendant le jeu";
-        r.texte = lire(fichier(c, "en_cours.txt"), 4000) + r.resume + "\n" + etat + "\n" + corps(c, lire(fichier(c, "mimas_journal.txt"), 60000));
+        r.texte = lire(fichier(c, "en_cours.txt"), 4000) + r.resume + "\n" + etat + "\n" + corps(c, lire(fichier(c, "mimas_journal.txt"), 60000), fichier(c, "en_cours.txt").lastModified());
         return r;
     }
 
-    private static String corps(Context c, String journal) {
+    private static String corps(Context c, String journal, long debut) {
         return "\n== Étapes du cœur ==\n" + journal + "\n== Messages ==\n" + lire(fichier(c, "mimas_sortie.txt"), 60000)
-            + "\n== Système ==\n" + logcat();
+            + "\n== Système ==\n" + logcat(debut);
     }
 
     // Android ne montre à une application que ses propres lignes, pilote graphique compris.
-    private static String logcat() {
+    // Depuis le début de la partie : un arrêt plus ancien tromperait celui qui lit.
+    private static String logcat(long debut) {
         try {
-            Process p = new ProcessBuilder("logcat", "-d", "-b", "main,system,crash", "-t", "300").redirectErrorStream(true).start();
-            return new String(tout(p.getInputStream(), 80000), StandardCharsets.UTF_8);
+            String depuis = debut > 0 ? new SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT).format(new Date(debut)) : "300";
+            Process p = new ProcessBuilder("logcat", "-d", "-b", "main,system,crash", "-t", depuis).redirectErrorStream(true).start();
+            byte[] b = tout(p.getInputStream(), 4000000);
+            int d = Math.max(0, b.length - 80000);
+            return new String(b, d, b.length - d, StandardCharsets.UTF_8);
         } catch (IOException e) { return ""; }
     }
 
@@ -171,6 +186,58 @@ final class Rapport {
             if (i.getReason() != ApplicationExitInfo.REASON_CRASH_NATIVE) return new String(b, 0, Math.min(b.length, 30000), StandardCharsets.UTF_8);
             return Tombe.texte(b);
         } catch (Exception e) { return "trace illisible : " + e + "\n"; }
+    }
+
+    /**
+     * Identifiant court du téléphone, pour relier ses rapports. Android en donne un par application signée : il reste le
+     * même après une réinstallation et ne dit rien du téléphone ailleurs ; seule son empreinte sort d'ici.
+     */
+    static String telephone(Context c) {
+        try {
+            String id = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ANDROID_ID);
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(("mimas " + id).getBytes(StandardCharsets.UTF_8));
+            StringBuilder s = new StringBuilder();
+            for (int i = 0; i < 4; ++i) s.append(String.format(Locale.ROOT, "%02x", h[i]));
+            return s.toString();
+        } catch (Exception e) { return ""; }
+    }
+
+    /** Demande un mot au joueur, puis envoie le rapport. <fait> est appelé après un envoi réussi. */
+    void envoyer(Activity a, Runnable fait) {
+        EditText mot = new EditText(a);
+        mot.setHint("Que faisais-tu ? (facultatif)");
+        mot.setFilters(new InputFilter[] {new InputFilter.LengthFilter(2000)});
+        new AlertDialog.Builder(a).setTitle("Envoyer le rapport")
+            .setMessage("Un ticket public de Mimas montrera un résumé (jeu, version, modèle du téléphone, pile d'appels), ton commentaire et "
+                + "l'identifiant " + telephone(a) + " de ce téléphone. Le rapport complet, avec le journal de l'application, reste sur le serveur.")
+            .setView(mot).setNegativeButton("Annuler", null)
+            .setPositiveButton("Envoyer", (x, y) -> new Thread(() -> {
+                String e = poster(telephone(a), mot.getText().toString());
+                a.runOnUiThread(() -> {
+                    Toast.makeText(a, e == null ? "Rapport envoyé, merci" : "Envoi impossible : " + e, Toast.LENGTH_LONG).show();
+                    if (e == null && fait != null && !a.isFinishing()) fait.run();
+                });
+            }).start()).show();
+    }
+
+    /** Rend la raison d'un échec, ou null. */
+    private String poster(String telephone, String mot) {
+        HttpURLConnection h = null;
+        try {
+            byte[] b = new JSONObject().put("type", demande ? "demande" : "plantage").put("telephone", telephone).put("commentaire", mot)
+                .put("texte", texte).toString().getBytes(StandardCharsets.UTF_8);
+            h = (HttpURLConnection) new URL(SERVICE).openConnection();
+            h.setConnectTimeout(10000);
+            h.setReadTimeout(20000);
+            h.setRequestProperty("Content-Type", "application/json");
+            h.setFixedLengthStreamingMode(b.length);
+            h.setDoOutput(true);
+            try (OutputStream o = h.getOutputStream()) { o.write(b); }
+            int code = h.getResponseCode();
+            return code == 200 ? null : code == 429 ? "trop de rapports, réessaie plus tard" : "le serveur répond " + code;
+        } catch (Exception e) {
+            return "pas de réponse du serveur";
+        } finally { if (h != null) h.disconnect(); }
     }
 
     /** Range le rapport dans Téléchargements et ouvre le partage d'Android. */
