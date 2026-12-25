@@ -141,7 +141,7 @@ int YabSemTryWait(YabSem * mtx ){
 void YabSemWait( YabSem * mtx ){
     YabSem_pthread * pmtx;
     pmtx = (YabSem_pthread *)mtx;
-    sem_wait(&pmtx->sem);
+    while (sem_wait(&pmtx->sem) != 0 && errno == EINTR) {}   /* un signal ne vaut pas un réveil */
 }
 
 YabSem * YabThreadCreateSem(int val){
