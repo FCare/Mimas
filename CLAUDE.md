@@ -107,6 +107,7 @@ make -C yabause/src/libretro
 
 | Dossier | Contenu |
 |---|---|
+| `release` | binaires publiés (Git LFS) : version autonome Linux, APK Android, cœurs RetroArch ; voir `release/LISEZMOI.md` |
 | `yabause/src/sys` | matériel émulé : SH-2, SCU, SCSP, SMPC, VDP1, VDP2, mémoire, BIOS |
 | `yabause/src/core` | cœurs interchangeables (SH-2 Mimas, 68000 Moira exact au cycle de bus (`core/m68k`, `MOIRA.txt`), rendu Vulkan, CD libretro) |
 | `yabause/src/ctrl` | boucle de la machine (`yabause.c`), ST-V, fils d'exécution |
