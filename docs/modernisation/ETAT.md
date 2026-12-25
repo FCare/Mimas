@@ -2147,6 +2147,12 @@ PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à
   lecture de la demande était tracé pendant que le fil principal enregistrait aussi. Reproduit sur PC en
   ajoutant 30 us à cet endroit (partie burning-rangers : 8 réveils prématurés ou plus et images fausses ;
   corrigé : aucun, images attendues). `YabSemWait` reprend aussi après un signal.
+- **Blocage de batman-forever-manette, vu une fois** (25 décembre, PC, NVIDIA 595.112.07, 16c68c101, donc sans
+  `vdp1-attente`) : la barrière de la relecture (`read_rgb_vulkan`) n'a jamais été signalée. Cause non trouvée : la course du
+  fil VDP1 arrive aussi dans cette partie (images fausses avec 30 us de retard), mais elle n'a donné ni blocage ni envoi
+  refusé, et l'état des lots VDP1 dans le core était cohérent. Les envois refusés sont maintenant écrits dans le
+  journal et les attentes du GPU s'arrêtent au bout d'une minute (`kvk_envoyer`, `kvk_attendre`, `envoyer`, `attendre`).
+  **À FAIRE** : lire ce message si le blocage revient.
 - **Coupures de son de l'application** (branche `android-son`) : une image de plus de 50 ms vidait la réserve, refaite
   à 1 % près seulement. Réserve adaptative (120 ms au départ, jusqu'à 400 ms si la vitesse tient ; pas d'option, choix de
   Francois), reprise à 60 ms après un trou, images suivantes enchaînées jusqu'au niveau visé. Intro de Full

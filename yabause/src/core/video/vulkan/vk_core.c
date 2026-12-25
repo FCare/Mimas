@@ -480,3 +480,26 @@ void kvk_timer_report(void) {
         YuiMsg("[temps] GPU, %s, %s : %llu fois, %.3f ms en moyenne, %.3f ms au plus\n", marks_acc[g].group, marks_acc[g].names[i - 1],
                marks_acc[g].n[i], (double)marks_acc[g].ns[i] / (double)marks_acc[g].n[i] / 1e6, (double)marks_acc[g].max[i] / 1e6);
 }
+
+/* Envoi d'un tampon de commandes ; 0 si le pilote le refuse (la barrière ne sera alors jamais signalée). */
+int kvk_envoyer(VkCommandBuffer cmd, VkFence fence, const char* quoi) {
+  VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
+  si.commandBufferCount = 1;
+  si.pCommandBuffers = &cmd;
+  if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
+  VkResult r = vkQueueSubmit(g_vk.queue, 1, &si, fence);
+  if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
+  if (r != VK_SUCCESS) fprintf(stderr, "[vulkan] envoi refusé (%s) : erreur %d\n", quoi, (int)r);
+  return r == VK_SUCCESS;
+}
+
+/* Attente d'une barrière. Jamais sans fin ni sans un mot : un GPU muet une minute arrête le programme, avec sa trace. */
+void kvk_attendre(VkFence fence, const char* quoi) {
+  for (int s = 10;; s += 10) {
+    VkResult r = vkWaitForFences(g_vk.device, 1, &fence, VK_TRUE, 10000000000ull);
+    if (r == VK_SUCCESS) return;
+    fprintf(stderr, "[vulkan] attente du GPU (%s), %d s : résultat %d\n", quoi, s, (int)r);
+    if (r != VK_TIMEOUT) return;
+    if (s >= 60) abort();
+  }
+}

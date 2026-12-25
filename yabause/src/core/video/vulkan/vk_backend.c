@@ -794,11 +794,8 @@ static int vk_render_init(void) {
                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   vkEndCommandBuffer(cmd);
-  VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
-  si.commandBufferCount = 1;
-  si.pCommandBuffers = &cmd;
+  kvk_envoyer(cmd, VK_NULL_HANDLE, "images de composition");
   if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
-  vkQueueSubmit(g_vk.queue, 1, &si, VK_NULL_HANDLE);
   vkQueueWaitIdle(g_vk.queue);
   if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
   buffer_destroy(&lut_stage);
@@ -833,11 +830,8 @@ static VkCommandBuffer disp_cmd_begin(void) {
 
 static void disp_cmd_end(VkCommandBuffer cmd) {
   vkEndCommandBuffer(cmd);
-  VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
-  si.commandBufferCount = 1;
-  si.pCommandBuffers = &cmd;
+  kvk_envoyer(cmd, VK_NULL_HANDLE, "images de composition");
   if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
-  vkQueueSubmit(g_vk.queue, 1, &si, VK_NULL_HANDLE);
   vkQueueWaitIdle(g_vk.queue);
   if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
   vkFreeCommandBuffers(g_vk.device, g_vk.pool, 1, &cmd);
