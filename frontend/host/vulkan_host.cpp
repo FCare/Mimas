@@ -23,22 +23,29 @@ namespace {
 std::mutex g_queue_mutex;
 retro_hw_render_interface_vulkan g_iface{};
 
+// Android : appels au pilote d'avant ces protections, voir vk_core.c (PROTEGER).
+#ifdef __ANDROID__
+constexpr bool kProteger = false;
+#else
+constexpr bool kProteger = true;
+#endif
+
 // Un envoi refusé ne signale jamais sa barrière : le dire, et ne pas l'attendre.
 bool envoyer(VkQueue file, const VkSubmitInfo& si, VkFence barriere, const char* quoi) {
   const VkResult r = vkQueueSubmit(file, 1, &si, barriere);
   if (r != VK_SUCCESS) std::fprintf(stderr, "[hôte] envoi refusé par le pilote (%s) : erreur %d\n", quoi, static_cast<int>(r));
-  return r == VK_SUCCESS;
+  return !kProteger || r == VK_SUCCESS;
 }
 
 // Jamais sans fin ni sans un mot (une campagne est restée bloquée 27 minutes dans une relecture, 25 décembre
 // 2026) : un GPU muet une minute arrête le programme, avec sa trace.
 bool attendre(VkDevice gpu, VkFence barriere, const char* quoi) {
   for (int s = 10;; s += 10) {
-    const VkResult r = vkWaitForFences(gpu, 1, &barriere, VK_TRUE, 10'000'000'000ull);
+    const VkResult r = vkWaitForFences(gpu, 1, &barriere, VK_TRUE, kProteger ? 10'000'000'000ull : UINT64_MAX);
     if (r == VK_SUCCESS) return true;
     std::fprintf(stderr, "[hôte] attente du GPU (%s), %d s : résultat %d\n", quoi, s, static_cast<int>(r));
     if (r != VK_TIMEOUT) return false;
-    if (s >= 60) std::abort();
+    if (kProteger && s >= 60) std::abort();
   }
 }
 }  // namespace

@@ -33,6 +33,7 @@ void kvk_set_cache_dir(const char* dir);
 
 /* À appeler après chaque création de pipeline avec g_vk.pcache : le cache sera réécrit. */
 int kvk_envoyer(VkCommandBuffer cmd, VkFence fence, const char* quoi);   /* 0 si le pilote refuse l'envoi */
+void kvk_envoyer_et_finir(VkCommandBuffer cmd, const char* quoi);
 void kvk_attendre(VkFence fence, const char* quoi);
 void kvk_pipeline_created(void);
 /* Réécrit le cache du pilote s'il a changé (aussi fait par kvk_deinit). */

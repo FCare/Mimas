@@ -663,10 +663,11 @@ int deflateFile(JZFile *zip, int idx, JZFileHeader *header, char *filename, void
           exit(-1);
         }
         CDLOG("uncompressed %d %f %f\n", header->uncompressedSize, header->uncompressedSize/2448.0, header->uncompressedSize/2352.0);
-        if((entry->zipBuffer = (u8*)malloc(header->uncompressedSize)) == NULL) {
+        if((entry->zipBuffer = (u8*)malloc((size_t)header->uncompressedSize + 1)) == NULL) {
           printf("Couldn't allocate memory!\n");
           exit(-1);
         }
+        entry->zipBuffer[header->uncompressedSize] = 0;   /* .cue lu par sscanf : il s'arrête là */
         if (jzReadData(zip, header, entry->zipBuffer) == Z_OK)
           entry->size = header->uncompressedSize;
         else {
@@ -783,7 +784,7 @@ static int LoadBinCueInZip(const char *filename, RFILE *fp)
 
    data = cue->zipBuffer;
    // Allocate buffer with enough space for reading cue
-   if ((temp_buffer = (char *)calloc(size, 1)) == NULL)
+   if ((temp_buffer = (char *)calloc(size + 1, 1)) == NULL)
       return -1;
    // Time to generate TOC
    for (;;)

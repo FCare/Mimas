@@ -481,25 +481,47 @@ void kvk_timer_report(void) {
                marks_acc[g].n[i], (double)marks_acc[g].ns[i] / (double)marks_acc[g].n[i] / 1e6, (double)marks_acc[g].max[i] / 1e6);
 }
 
-/* Envoi d'un tampon de commandes ; 0 si le pilote le refuse (la barrière ne sera alors jamais signalée). */
-int kvk_envoyer(VkCommandBuffer cmd, VkFence fence, const char* quoi) {
+/* Android : mêmes appels au pilote qu'avant les protections ci-dessous (attente sans fin, barrière toujours attendue).
+   Avec elles, des jeux ne démarraient plus par intermittence sur Pixel 10 (PowerVR), et redémarraient sans elles
+   (26 et 27 décembre 2026) ; lequel des appels gêne ce pilote n'est pas établi. Même règle dans vulkan_host.cpp. */
+#ifdef __ANDROID__
+#define PROTEGER 0
+#else
+#define PROTEGER 1
+#endif
+
+static int envoyer(VkCommandBuffer cmd, VkFence fence, const char* quoi) {
   VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
   si.commandBufferCount = 1;
   si.pCommandBuffers = &cmd;
-  if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
   VkResult r = vkQueueSubmit(g_vk.queue, 1, &si, fence);
-  if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
   if (r != VK_SUCCESS) fprintf(stderr, "[vulkan] envoi refusé (%s) : erreur %d\n", quoi, (int)r);
-  return r == VK_SUCCESS;
+  return !PROTEGER || r == VK_SUCCESS;
 }
 
-/* Attente d'une barrière. Jamais sans fin ni sans un mot : un GPU muet une minute arrête le programme, avec sa trace. */
+/* Envoi d'un tampon de commandes ; 0 si le pilote le refuse (la barrière ne sera alors jamais signalée). */
+int kvk_envoyer(VkCommandBuffer cmd, VkFence fence, const char* quoi) {
+  if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
+  int ok = envoyer(cmd, fence, quoi);
+  if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
+  return ok;
+}
+
+/* Envoi, puis attente de la file, sans rendre la file entre les deux. */
+void kvk_envoyer_et_finir(VkCommandBuffer cmd, const char* quoi) {
+  if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
+  envoyer(cmd, VK_NULL_HANDLE, quoi);
+  vkQueueWaitIdle(g_vk.queue);
+  if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
+}
+
+/* Attente d'une barrière. Sur PC, jamais sans fin ni sans un mot : un GPU muet une minute arrête le programme, avec sa trace. */
 void kvk_attendre(VkFence fence, const char* quoi) {
   for (int s = 10;; s += 10) {
-    VkResult r = vkWaitForFences(g_vk.device, 1, &fence, VK_TRUE, 10000000000ull);
+    VkResult r = vkWaitForFences(g_vk.device, 1, &fence, VK_TRUE, PROTEGER ? 10000000000ull : UINT64_MAX);
     if (r == VK_SUCCESS) return;
     fprintf(stderr, "[vulkan] attente du GPU (%s), %d s : résultat %d\n", quoi, s, (int)r);
     if (r != VK_TIMEOUT) return;
-    if (s >= 60) abort();
+    if (PROTEGER && s >= 60) abort();
   }
 }
