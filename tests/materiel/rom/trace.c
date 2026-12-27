@@ -347,7 +347,7 @@ void tests_trace(void) {
     // genre : comme figure(), 9 polygone plein écran ; 10 commandes sautées (JP = 100 : lues, pas tracées) ;
     // 11 sauts (JP = 101, saut à l'adresse de CMDLINK) ; 12 appels (JP = 110) d'un sous-programme qui
     // trace un petit polygone et revient (JP = 011) ; 13 sprite normal de 8 x 8, 14 polygone de 8 x 8,
-    // 15 ligne de 8 points, en quadrillage
+    // 15 ligne de 8 points, 16 sprite déformé de 8 x 8, en quadrillage
     static const struct { const char *nom; u8 genre; u16 n; u16 pmod; s16 x0, y0, x1, y1; u16 tvmr, fbcr; } d[] = {
       {"D POLYGONES PLEIN ECRAN", 9, 4, 0x00C0, 0, 0, 0, 0}, {"D PETITS POLYGONES", 2, 60, 0x00C0, 100, 60, 140, 90},
       {"D POLYGONES DEMI TRANSP", 9, 4, 0x00C3, 0, 0, 0, 0}, {"D POLYGONES GOURAUD", 9, 4, 0x00C4, 0, 0, 0, 0},
@@ -374,6 +374,8 @@ void tests_trace(void) {
       // coût fixe d'une commande, Gouraud compris : 1000 très petites figures, sans puis avec Gouraud
       {"D 1000 SPRITES 8X8", 13, 1000, 0x00E8, 0, 0, 0, 0}, {"D 1000 SPRITES 8X8 GOURAUD", 13, 1000, 0x00EC, 0, 0, 0, 0},
       {"D 1000 POLYGONES 8X8", 14, 1000, 0x00C0, 0, 0, 0, 0}, {"D 1000 POLYGONES 8X8 GOURAUD", 14, 1000, 0x00C4, 0, 0, 0, 0},
+      {"D 1000 DEFORMES 8X8", 16, 1000, 0x00E8, 0, 0, 0, 0}, {"D 1000 DEFORMES 8X8 GOURAUD", 16, 1000, 0x00EC, 0, 0, 0, 0},
+      {"D SPRITES GOURAUD", 6, 30, 0x002C, 0, 0, 250, 160}, {"D DEFORMES GOURAUD", 3, 10, 0x002C, 0, 0, 319, 223},
       {"D 1000 LIGNES DE 8", 15, 1000, 0x00C0, 0, 0, 0, 0}, {"D 1000 LIGNES DE 8 GOURAUD", 15, 1000, 0x00C4, 0, 0, 0, 0},
     };
     unsigned k2;
@@ -417,7 +419,7 @@ void tests_trace(void) {
           c[6] = 0; c[7] = 0; c[8] = (u16)lx; c[9] = 0; c[10] = (u16)lx; c[11] = (u16)ly; c[12] = 0; c[13] = (u16)ly;
           c[14] = (u16)((TABLES + (hasard() & 0xFF) * 8) / 8);
         } else if (d[k2].genre >= 13) {
-          static const u16 comm[3] = {0, 4, 6};
+          static const u16 comm[4] = {0, 4, 6, 2};
           const u16 x = (u16)((i % 40) * 8), y = (u16)((i / 40) * 8);
           c = commande(comm[d[k2].genre - 13]);
           c[2] = d[k2].pmod; c[3] = (u16)(hasard() | 0x8000);

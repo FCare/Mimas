@@ -2163,7 +2163,8 @@ PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à
   Francois), reprise à 60 ms après un trou, images suivantes enchaînées jusqu'au niveau visé. Intro de Full
   Throttle dans l'émulateur Android : 25 trous avant, 3 après (démarrage). À FAIRE : mesure sur téléphone (journal).
 - **Durée des commandes du VDP1** (27 décembre, branche `vdp1-cout-commande`) : la part fixe d'une commande (72 cycles du
-  VDP1 par sprite, 48 par polygone, 22 par ligne) et le Gouraud étaient calculés puis perdus ; corrigé. Polygone avec
-  Gouraud : un tiers de temps en plus (mesure de Sega, avril 1996, décision de Francois), **PROVISOIRE** sur sa répartition ;
-  autres primitives : MiSTer. Détail : `docs/modernisation/VDP1_EXACT.md`, « Coût du Gouraud ». **À FAIRE** : mesurer les
-  scènes `D 1000 ...` du banc sur console.
+  VDP1 par sprite, 48 par polygone, 22 par ligne) et le Gouraud étaient calculés puis perdus ; corrigé. Quadrilatère avec
+  Gouraud, texturé ou non (branche `gouraud-quads`) : un tiers de la durée du polygone sans texture de même forme en plus
+  (mesure de Sega, avril 1996, décisions de Francois), **PROVISOIRE** sur sa répartition ; lignes et polylignes : MiSTer.
+  Détail : `docs/modernisation/VDP1_EXACT.md`, « Coût du Gouraud ». **À FAIRE** : relevé sur console du disque
+  `tests/vdp1/disques/vdp1-gouraud-pal.cue`.

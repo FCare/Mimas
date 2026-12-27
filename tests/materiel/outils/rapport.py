@@ -115,21 +115,51 @@ def comparer_une_scene(prefixe, modele, n):
         return dict(n=n, nom="scène %d" % n, ref="", aux="", provisoire=False, ecarts=-1, detail=str(e))
 
 
-def debuts_commandes(journal, etat):
-    """Instant où chaque commande devient la commande en cours chez le VDP1 de MiSTer simulé (lignes « C cycle
-    adresse » du journal de vdp1ref) : {COPR: cycle}, et le retard total ajouté. Un polygone avec Gouraud dure un
-    tiers de plus que sans : mesure de Sega (DevelopMental, avril 1996, DTS), qui prime ici sur MiSTer (décision
-    de Francois, 27 décembre 2026) ; le surcoût de MiSTer (14 cycles de l'horloge du système) est remplacé. Aucune
-    scène de durée ne combine ce cas avec une lecture du tampon, dont la note ne dit rien."""
-    lus = [(int(c), int(a, 16)) for t, c, a in (l.split() for l in open(journal) if l.startswith("C "))]
+def duree_vdp1(v1, base, etat):
+    """Durée attendue d'une liste : (cycles, {COPR: instant où la commande devient la commande en cours}), d'après
+    le VDP1 de MiSTer simulé (total et lignes « C cycle adresse » du journal de vdp1ref). Un quadrilatère avec
+    Gouraud, texturé ou non, dure un tiers du polygone sans texture de même forme en plus de sa durée sans Gouraud :
+    mesure de Sega (DevelopMental, avril 1996, DTS) et décisions de Francois (27 décembre 2026), qui priment ici
+    sur MiSTer. La liste est donc simulée deux fois, ces quadrilatères sans Gouraud puis en polygones."""
+    import os
+    import subprocess
+
+    def simule(e, suffixe):
+        f, journal = base + suffixe + ".etat", base + suffixe + ".txt"
+        open(f, "wb").write(e)
+        m = subprocess.run([v1, f, base + suffixe + ".ppm"], env=dict(os.environ, VDP1REF_JOURNAL=journal), capture_output=True, text=True)
+        lus = [(int(c), int(a, 16)) for t, c, a in (x.split() for x in open(journal) if x.startswith("C "))]
+        for x in (f, journal, base + suffixe + ".ppm"):
+            os.remove(x)
+        return int(m.stdout.split()[1]) if m.stdout.startswith("cycles") else 0, lus
+
+    total, lus = simule(etat, ".duree")
+    sans, poly, quads = bytearray(etat), bytearray(etat), set()
+    for adr in {a for _, a in lus}:
+        o = 0x2000 + adr * 2
+        m = list(struct.unpack(">16H", etat[o:o + 32]))
+        if m[0] & 0xC000 or m[0] & 15 > 4 or not m[2] & 4:
+            continue
+        quads.add(adr)
+        sans[o + 4:o + 6] = struct.pack(">H", m[2] & ~4)
+        if m[0] & 15 == 0:                                 # sprite normal : point A et taille du motif
+            x, y, l, h = m[6], m[7], max((m[5] >> 8 & 63) * 8, 1) - 1, max(m[5] & 255, 1) - 1
+            m[8:14] = [v & 0xFFFF for v in (x + l, y, x + l, y + h, x, y + h)]
+        elif m[0] & 15 == 1:
+            raise ValueError("scène de durée avec un sprite agrandi et Gouraud : polygone de même forme à écrire")
+        m[0], m[2] = m[0] & 0x3000 | 4, m[2] & 0x0F00 | 0xC0
+        poly[o:o + 32] = struct.pack(">16H", *m)
     debut, retard = {}, 0
+    if quads:
+        total, lus = simule(bytes(sans), ".duree")
+        _, lus_poly = simule(bytes(poly), ".duree")
+        if [a for _, a in lus] != [a for _, a in lus_poly]:
+            raise ValueError("parcours de la liste différent en polygones")
     for k, (cyc, adr) in enumerate(lus):
         debut.setdefault(adr // 4, cyc + retard)           # adresse en mots -> COPR (adresse / 8)
-        ctrl, _, pmod = struct.unpack(">3H", etat[0x2000 + adr * 2: 0x2006 + adr * 2])
-        if k + 1 < len(lus) and not ctrl & 0xC000 and ctrl & 15 == 4 and pmod & 4:
-            sans = lus[k + 1][0] - cyc - 14
-            retard += round(sans / 3) - 14
-    return debut, retard
+        if adr in quads and k + 1 < len(lus):
+            retard += round((lus_poly[k + 1][0] - lus_poly[k][0]) / 3)
+    return total + retard, debut
 
 
 def _comparer_une_scene(prefixe, modele, n):
@@ -168,12 +198,8 @@ def _comparer_une_scene(prefixe, modele, n):
                 # scène de durée (V1-5) : durée mesurée (tics du FRT / tics par image) contre cycles du VDP1
                 # simulé / cycles par image ; écart admis : 10 %
                 mesure, image, par_image = struct.unpack(">III", etat[0x14:0x20])
-                cycles = int(sortie_std.split()[1]) if sortie_std.startswith("cycles") else 0
+                cycles, debut = duree_vdp1(v1, base, etat)
                 mesure_i = mesure / image if image else 0.0       # en images
-                journal = base + ".copr.txt"
-                subprocess.run([v1, base + ".etat", base + ".copr.ppm"], env=dict(os.environ, VDP1REF_JOURNAL=journal), capture_output=True)
-                debut, surcout = debuts_commandes(journal, etat)
-                cycles += surcout
                 # cycles du VDP1 par image rangés par le disque (norme et horloge) ; sinon 263 lignes de 3416
                 par_image = par_image or 898408
                 attendu_i = cycles / float(par_image)

@@ -39,3 +39,5 @@ yabause/src/core/m68k/musashi/m68kops.c
 yabause/src/core/m68k/musashi/m68kops.h
 .worktrees/
 mpeg-demo-build/
+tests/vdp1/disques/*.bin
+tests/vdp1/disques/*.cue
