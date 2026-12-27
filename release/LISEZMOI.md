@@ -1,6 +1,6 @@
 # Binaires de Mimas
 
-Tous compilés le 27 décembre 2026 depuis le même commit de `master` : `b24d4cc0d`.
+Tous compilés le 27 décembre 2026 depuis le même commit de `master` : `95c022ff7`.
 Ils sont suivis par Git LFS : installer `git-lfs` avant de cloner, ou lancer `git lfs pull` ensuite.
 Ni BIOS ni jeux : à fournir soi-même.
 
