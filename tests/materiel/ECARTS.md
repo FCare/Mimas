@@ -1150,3 +1150,10 @@ Branche `trois-jeux` (9 décembre, soir) : deux vérifications ajoutées (`SF BI
 `DMAC DUREE 256 LONGS` passe à 2800 cycles pour 2898 attendus (hors des 3 % de tolérance) et `SSHON DUREE`
 redevient conforme : sensibilité à la phase du programme de test, qui a grandi (même résultat sans la règle
 d'écriture dans le code de l'autre SH-2). NTSC inchangé hors des nouvelles vérifications.
+
+## Part fixe des commandes du VDP1 et Gouraud (branche `vdp1-cout-commande`, 27 décembre 2026)
+
+Six scènes `D 1000 ...` (sprites 8 x 8, polygones 8 x 8, lignes de 8 points, sans puis avec Gouraud) : toutes en écart avant la
+correction (16 à 21 % trop rapides), conformes après. Attendu : MiSTer simulé, sauf les polygones avec Gouraud, un tiers
+de plus que sans (mesure de Sega, avril 1996, `docs/modernisation/VDP1_EXACT.md`). `SSHON DUREE` passe en écart en
+NTSC (52H pour 7EH) : effet de phase déjà connu du programme de test qui grandit, même résultat avec les binaires de `master`.

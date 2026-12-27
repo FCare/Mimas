@@ -61,7 +61,8 @@ int main(int argc, char **argv) {
     vram_att = t->VRAM_RD && !vram_att;
     if (t->VRAM_RD) vram_adr = t->VRAM_A;
     // début de lecture d'une table de commande (liste au début de la VRAM, pour le banc tests/vdp1)
-    if (jr && t->VRAM_RD && (t->VRAM_A & 0xF) == 0 && t->VRAM_A < 0x800) std::fprintf(jr, "C %ld %05x\n", c - 100, (unsigned)t->VRAM_A);
+    // jusqu'à F000H octets (1920 commandes) : au-delà, le sous-programme de D APPELS ET RETOURS, lu 200 fois, puis les textures
+    if (jr && t->VRAM_RD && (t->VRAM_A & 0xF) == 0 && t->VRAM_A < 0x7800) std::fprintf(jr, "C %ld %05x\n", c - 100, (unsigned)t->VRAM_A);
     n_rd += t->VRAM_RD;
     n_wr += (t->FB1_WE != 0);
     for (int k = 0; k < 2; k++) {
