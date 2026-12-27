@@ -115,6 +115,23 @@ def comparer_une_scene(prefixe, modele, n):
         return dict(n=n, nom="scène %d" % n, ref="", aux="", provisoire=False, ecarts=-1, detail=str(e))
 
 
+def debuts_commandes(journal, etat):
+    """Instant où chaque commande devient la commande en cours chez le VDP1 de MiSTer simulé (lignes « C cycle
+    adresse » du journal de vdp1ref) : {COPR: cycle}, et le retard total ajouté. Un polygone avec Gouraud dure un
+    tiers de plus que sans : mesure de Sega (DevelopMental, avril 1996, DTS), qui prime ici sur MiSTer (décision
+    de Francois, 27 décembre 2026) ; le surcoût de MiSTer (14 cycles de l'horloge du système) est remplacé. Aucune
+    scène de durée ne combine ce cas avec une lecture du tampon, dont la note ne dit rien."""
+    lus = [(int(c), int(a, 16)) for t, c, a in (l.split() for l in open(journal) if l.startswith("C "))]
+    debut, retard = {}, 0
+    for k, (cyc, adr) in enumerate(lus):
+        debut.setdefault(adr // 4, cyc + retard)           # adresse en mots -> COPR (adresse / 8)
+        ctrl, _, pmod = struct.unpack(">3H", etat[0x2000 + adr * 2: 0x2006 + adr * 2])
+        if k + 1 < len(lus) and not ctrl & 0xC000 and ctrl & 15 == 4 and pmod & 4:
+            sans = lus[k + 1][0] - cyc - 14
+            retard += round(sans / 3) - 14
+    return debut, retard
+
+
 def _comparer_une_scene(prefixe, modele, n):
     import os
     import subprocess
@@ -153,6 +170,10 @@ def _comparer_une_scene(prefixe, modele, n):
                 mesure, image, par_image = struct.unpack(">III", etat[0x14:0x20])
                 cycles = int(sortie_std.split()[1]) if sortie_std.startswith("cycles") else 0
                 mesure_i = mesure / image if image else 0.0       # en images
+                journal = base + ".copr.txt"
+                subprocess.run([v1, base + ".etat", base + ".copr.ppm"], env=dict(os.environ, VDP1REF_JOURNAL=journal), capture_output=True)
+                debut, surcout = debuts_commandes(journal, etat)
+                cycles += surcout
                 # cycles du VDP1 par image rangés par le disque (norme et horloge) ; sinon 263 lignes de 3416
                 par_image = par_image or 898408
                 attendu_i = cycles / float(par_image)
@@ -163,14 +184,6 @@ def _comparer_une_scene(prefixe, modele, n):
                 # totale près (sondage du processeur, attente de la VRAM)
                 n_copr = struct.unpack(">I", etat[0x20:0x24])[0]
                 if 0 < n_copr <= 64 and image:
-                    journal = base + ".copr.txt"
-                    env = dict(os.environ, VDP1REF_JOURNAL=journal)
-                    subprocess.run([v1, base + ".etat", base + ".copr.ppm"], env=env, capture_output=True)
-                    debut = {}
-                    for ligne in open(journal):
-                        if ligne.startswith("C "):
-                            _, cyc, adr = ligne.split()
-                            debut.setdefault(int(adr, 16) // 4, int(cyc))   # adresse en mots -> COPR (adresse / 8)
                     pire = None
                     for k in range(n_copr):
                         t, copr = struct.unpack(">II", etat[0x24 + k * 8:0x2C + k * 8])

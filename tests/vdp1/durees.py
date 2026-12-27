@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # Durée d'une commande du VDP1 sans puis avec Gouraud : modèle de Mimas (v1x_commande) contre le VDP1
 # de MiSTer simulé, pour chaque primitive, trois tailles et les trois calculs de couleur que le Gouraud
-# accompagne. Vérifie que le surcoût du Gouraud est celui de MiSTer à 2 cycles du VDP1 près, et que la
+# accompagne. Vérifie que le surcoût du Gouraud est celui de MiSTer à 2 cycles du VDP1 près, sauf pour
+# les polygones : un tiers de leur durée sans Gouraud ni lecture du tampon, à 10 % près (mesure de Sega,
+# DevelopMental, avril 1996 ; décision de Francois). Vérifie aussi que la
 # durée d'une figure de 8 points de côté est juste à 15 % près : c'est là que pèse la part fixe de
 # la commande.
 #   tests/vdp1/durees.py        (15 s ; après tests/vdp1/lancer.sh, qui construit vdp1ref)
@@ -55,9 +57,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 k = [c for c in k if c[0] == t]
                 if not r.startswith("OK") or len(k) != 4: sys.exit("tracé en écart : " + r[:200])
                 (_, ms, es), (_, mg, eg) = k[2:]
-                bon = abs((eg - es) - (mg - ms)) <= 4 and (n > 8 or abs(es - ms) <= 0.15 * ms)
+                if ccb == 0: base = ms
+                surcout = base / 3 if t == 4 else mg - ms
+                marge = 0.1 * surcout if t == 4 else 4
+                bon = abs((eg - es) - surcout) <= marge and (n > 8 or abs(es - ms) <= 0.15 * ms)
                 faux += not bon
-                print("%-15s %4d %4d | %6.0f %6.0f (%+3.0f) | %6.0f %6.0f (%+3.0f) | %s" % (
+                print("%-15s %4d %4d | %6.0f %6.0f (%+4.0f) | %6.0f %6.0f (%+4.0f) | %s" % (
                     NOMS[t], n, ccb, ms / 2, mg / 2, (mg - ms) / 2, es / 2, eg / 2, (eg - es) / 2, "" if bon else "ECART"))
 print("%d écart(s)" % faux)
 sys.exit(faux != 0)
