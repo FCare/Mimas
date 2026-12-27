@@ -2153,6 +2153,11 @@ PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à
   refusé, et l'état des lots VDP1 dans le core était cohérent. Les envois refusés sont maintenant écrits dans le
   journal et les attentes du GPU s'arrêtent au bout d'une minute (`kvk_envoyer`, `kvk_attendre`, `envoyer`, `attendre`).
   **À FAIRE** : lire ce message si le blocage revient.
+- **Démarrages ratés sur Pixel 10** (26 et 27 décembre, branche `envoi-android`) : Full Throttle ne démarrait plus, d'autres
+  jeux par intermittence, avec l'APK ac0e875bf ; Francois voit le jeu se charger avec le même code sans 3f8b759df. Seul écart : les
+  protections ci-dessus. Elles ne servent donc plus que sur PC (`PROTEGER`, `kProteger`) ; sur Android, un envoi refusé est
+  seulement écrit dans le journal. Pas reproduit dans l'émulateur. **PROVISOIRE** : lequel des appels gêne PowerVR n'est pas établi.
+- `.cue` lu d'un zip : fini par un zéro (`sscanf` lisait au-delà du tampon).
 - **Coupures de son de l'application** (branche `android-son`) : une image de plus de 50 ms vidait la réserve, refaite
   à 1 % près seulement. Réserve adaptative (120 ms au départ, jusqu'à 400 ms si la vitesse tient ; pas d'option, choix de
   Francois), reprise à 60 ms après un trou, images suivantes enchaînées jusqu'au niveau visé. Intro de Full

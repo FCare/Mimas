@@ -794,10 +794,7 @@ static int vk_render_init(void) {
                     VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
   vkEndCommandBuffer(cmd);
-  kvk_envoyer(cmd, VK_NULL_HANDLE, "images de composition");
-  if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
-  vkQueueWaitIdle(g_vk.queue);
-  if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
+  kvk_envoyer_et_finir(cmd, "images de composition");
   buffer_destroy(&lut_stage);
   if (kvk_etape) kvk_etape("composition images ready");
   R.ready = 1;
@@ -830,10 +827,7 @@ static VkCommandBuffer disp_cmd_begin(void) {
 
 static void disp_cmd_end(VkCommandBuffer cmd) {
   vkEndCommandBuffer(cmd);
-  kvk_envoyer(cmd, VK_NULL_HANDLE, "images de composition");
-  if (g_vk.iface->lock_queue) g_vk.iface->lock_queue(g_vk.iface->handle);
-  vkQueueWaitIdle(g_vk.queue);
-  if (g_vk.iface->unlock_queue) g_vk.iface->unlock_queue(g_vk.iface->handle);
+  kvk_envoyer_et_finir(cmd, "images de composition");
   vkFreeCommandBuffers(g_vk.device, g_vk.pool, 1, &cmd);
 }
 
