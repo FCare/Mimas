@@ -26,6 +26,7 @@ tests/vdp1/lancer.sh [nombre d'états, 200] [première graine, 1] [famille, 0]
   marcheur ; `temps.py resultats.txt` cale les coûts du modèle de temps (table `v1x_couts`).
 - `durees.py` (15 s, après `lancer.sh`) : durée de chaque primitive sans puis avec Gouraud, Mimas contre
   MiSTer simulé ; code 1 si le surcoût du Gouraud ou la durée d'une figure de 8 points s'écarte.
+- `disque.sh` : disque de mesure du Gouraud pour la vraie console (`rom/gouraud.c`, `disques/LISEZMOI.md`).
 - Compilé avec `-DV1X_DEBUG`, le port écrit ses lignes et ses points sur la sortie d'erreur quand
   `V1X_DEBUG` est posée.
 

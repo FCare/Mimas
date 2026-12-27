@@ -508,14 +508,14 @@ Surcoût du Gouraud par primitive, en cycles du VDP1, quelle que soit la taille 
 
 | Source | Sprites (0 à 3) | Polygone | Polyligne | Ligne |
 |---|---|---|---|---|
-| Mimas (suivi) | comme MiSTer | un tiers de la durée sans Gouraud (Sega, 1996) | comme MiSTer | comme MiSTer |
+| Mimas (suivi) | celui du polygone de même forme | un tiers de la durée sans Gouraud (Sega, 1996) | comme MiSTer | comme MiSTer |
 | MiSTer simulé | -6 à -7 (délai fixe de 10 au lieu de 23, plus la lecture de la table) | +7 | +7 | +6 à +7 |
 | Mednafen | +4 | +4 | +8 | +2 |
 | Manuel corrigé | la table est lue en plus, aucun chiffre | idem | idem | idem |
 | Tutoriel Sega « Workshop 95 » (page PDF 8), sprites | environ +230, formule « provisoire » | | | |
 
-Le manuel est muet. Pour les polygones, décision de Francois (27 décembre 2026) : la mesure de Sega prime
-sur MiSTer. DevelopMental, avril 1996 (DTS-0496.pdf, antime.kapsi.fi), question au support technique : le temps
+Le manuel est muet. Décisions de Francois (27 décembre 2026) : la mesure de Sega prime sur MiSTer, et le
+Gouraud coûte le même nombre de cycles à tous les quadrilatères, sprites normaux, agrandis et déformés compris. DevelopMental, avril 1996 (DTS-0496.pdf, antime.kapsi.fi), question au support technique : le temps
 de tracé de « plusieurs centaines de polygones sans texture », avec et sans Gouraud, montre que le Gouraud
 ralentit le VDP1 « d'environ un tiers » ; « il n'est pas clair » que la pénalité soit la même avec des
 textures. C'est tout ce que la note dit de la durée du VDP1. Elle ne donne ni taille, ni nombre exact, ni
@@ -524,8 +524,11 @@ polygone. PROVISOIRE :
 - « un tiers » est lu comme un temps multiplié par 4/3 (et non une vitesse divisée d'un tiers, soit 3/2) ;
 - le surcoût est pris en proportion de la durée du polygone, ce qui respecte la mesure à toute taille ;
 - il est calculé sans les lectures du tampon (demi-transparence, MSB), que la note n'évoque pas ;
-- sprites, lignes et polylignes, non mesurés : règle habituelle, donc MiSTer.
-Une mesure des scènes `D 1000 ...` sur console trancherait.
+- un sprite reçoit le tiers de la durée du polygone sans texture de même forme (mêmes lignes, mêmes points),
+  pas le tiers de sa propre durée : 74 cycles en 8 x 8, 1676 en 64 x 64 dans les deux cas ;
+- lignes et polylignes, non mesurées : règle habituelle, donc MiSTer.
+À trancher sur console par le disque `tests/vdp1/disques/vdp1-gouraud-pal.cue` (`tests/vdp1/disque.sh`), qui sépare le
+coût par figure, par ligne et par point ; lecture de l'écran dans `tests/vdp1/disques/LISEZMOI.md`.
 
 ### Écarts à la proposition
 
