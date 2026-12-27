@@ -1157,3 +1157,9 @@ Six scènes `D 1000 ...` (sprites 8 x 8, polygones 8 x 8, lignes de 8 points, sa
 correction (16 à 21 % trop rapides), conformes après. Attendu : MiSTer simulé, sauf les polygones avec Gouraud, un tiers
 de plus que sans (mesure de Sega, avril 1996, `docs/modernisation/VDP1_EXACT.md`). `SSHON DUREE` passe en écart en
 NTSC (52H pour 7EH) : effet de phase déjà connu du programme de test qui grandit, même résultat avec les binaires de `master`.
+
+Suite (branche `gouraud-quads`, 27 décembre 2026) : le Gouraud coûte le même nombre de cycles à tous les quadrilatères
+(décision de Francois). Quatre scènes de plus (`D 1000 DEFORMES 8X8` sans et avec Gouraud, `D SPRITES GOURAUD`,
+`D DEFORMES GOURAUD`) ; les scènes de sprites avec Gouraud sont en écart avec les binaires de `master` et conformes avec
+la correction, NTSC et PAL. `SSHON DUREE` (écart en PAL aussi), `DMAC DUREE 256 LONGS` et `BRUIT TRANCHE 1 DECALEE`
+changent de verdict d'une passe à l'autre : effet de phase déjà connu, sans rapport avec le VDP1.
