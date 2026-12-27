@@ -2162,3 +2162,8 @@ PROVISOIRE : jamais lancée sur un vrai téléphone, vitesse et retard du son à
   à 1 % près seulement. Réserve adaptative (120 ms au départ, jusqu'à 400 ms si la vitesse tient ; pas d'option, choix de
   Francois), reprise à 60 ms après un trou, images suivantes enchaînées jusqu'au niveau visé. Intro de Full
   Throttle dans l'émulateur Android : 25 trous avant, 3 après (démarrage). À FAIRE : mesure sur téléphone (journal).
+- **Durée des commandes du VDP1** (27 décembre, branche `vdp1-cout-commande`) : la part fixe d'une commande (72 cycles du
+  VDP1 par sprite, 48 par polygone, 22 par ligne) et le Gouraud étaient calculés puis perdus ; corrigé. Polygone avec
+  Gouraud : un tiers de temps en plus (mesure de Sega, avril 1996, décision de Francois), **PROVISOIRE** sur sa répartition ;
+  autres primitives : MiSTer. Détail : `docs/modernisation/VDP1_EXACT.md`, « Coût du Gouraud ». **À FAIRE** : mesurer les
+  scènes `D 1000 ...` du banc sur console.

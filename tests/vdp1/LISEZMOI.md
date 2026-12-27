@@ -24,6 +24,8 @@ tests/vdp1/lancer.sh [nombre d'états, 200] [première graine, 1] [famille, 0]
   `VDP1REF_JOURNAL=j.txt vdp1ref e.kbv1 /dev/null`, puis `compare e.kbv1 j.txt`.
 - `V1X_TEMPS=1` : `compare` écrit aussi, par commande, la durée chez MiSTer et les grandeurs du
   marcheur ; `temps.py resultats.txt` cale les coûts du modèle de temps (table `v1x_couts`).
+- `durees.py` (15 s, après `lancer.sh`) : durée de chaque primitive sans puis avec Gouraud, Mimas contre
+  MiSTer simulé ; code 1 si le surcoût du Gouraud ou la durée d'une figure de 8 points s'écarte.
 - Compilé avec `-DV1X_DEBUG`, le port écrit ses lignes et ses points sur la sortie d'erreur quand
   `V1X_DEBUG` est posée.
 

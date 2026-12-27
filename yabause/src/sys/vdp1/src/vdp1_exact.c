@@ -796,6 +796,7 @@ long v1x_commande(V1xEtat* s, const V1xMemoire* m, uint32_t adr) {
   uint16_t w[16];
   R r;
   V1xCmd c;
+  double avant[16];
   for (i = 0; i < 16; i++) w[i] = vram_w(m, wa + i);
   s->adr_commande = adr;
   memset(&r, 0, sizeof(r));
@@ -860,6 +861,9 @@ long v1x_commande(V1xEtat* s, const V1xMemoire* m, uint32_t adr) {
   /* tables lues au début de la commande */
   if (w[2] & 4) for (i = 0; i < 4; i++) s->grd[i] = vram_w(m, (((uint32_t)w[14]) << 2) + i);
   if (r.comm <= 3 && r.cm == 1) for (i = 0; i < 16; i++) s->clt[i] = vram_w(m, ((((uint32_t)w[3]) >> 2) << 4) + i);
+  /* relevé avant les compteurs de la commande : sa part fixe (commande, table de couleurs, Gouraud)
+     entre dans la durée comme celle des lignes et des points */
+  memcpy(avant, s->stat, sizeof(avant));
   s->stat[0]++;
   if (r.comm <= 3) s->stat[1]++;
   if (r.comm <= 3 && r.cm == 1) s->stat[2]++;
@@ -876,11 +880,21 @@ long v1x_commande(V1xEtat* s, const V1xMemoire* m, uint32_t adr) {
     /* durée : grandeurs relevées par le marcheur pendant la commande, pondérées par les coûts
        calés sur le VDP1 de MiSTer simulé (tests/vdp1/temps.py) */
     static const int col[11] = {0, 2, 3, 5, 6, 7, 8, 9, 10, 12, 14};
-    double avant[16], d = 0;
+    double d = 0;
     int k;
-    memcpy(avant, s->stat, sizeof(avant));
     if (trace(s, m, &c, &r) < 0) return -1;
     for (k = 0; k < 11; k++) d += v1x_couts[r.comm & 7][k] * (s->stat[col[k]] - avant[col[k]]);
+    if (r.comm == 4 && (w[2] & 4)) {
+      /* Polygone avec Gouraud : un tiers de temps en plus. Sega (DevelopMental, avril 1996, DTS) a mesuré
+         le temps de tracé de plusieurs centaines de polygones sans texture avec et sans Gouraud ; décision
+         de Francois (27 décembre 2026) : cette mesure prime sur MiSTer (7 cycles du VDP1 par polygone).
+         La note ne dit pas si le surcoût est par point, par ligne ou par polygone : il est pris en
+         proportion de la durée, ce qui la respecte à toute taille. PROVISOIRE : calculée sans les lectures
+         du tampon (demi-transparence), que la note n'évoque pas. Figures texturées et lignes : la note
+         ne les a pas mesurées, MiSTer (colonne Gouraud de v1x_couts). */
+      double g = v1x_couts[4][2], lus = v1x_couts[4][9] * (s->stat[12] - avant[12]);
+      d += (d - g - lus) / 3.0 - g;
+    }
     return d < 16 ? 16 : (long)(d + 0.5);
   }
 }

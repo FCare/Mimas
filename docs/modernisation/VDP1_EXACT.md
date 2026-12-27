@@ -497,6 +497,36 @@ garder l'ancien tracé en repli.
 L'ancien tracé (`MIMAS_VDP1=ancien`, et le tracé agrandi 2X, 4X qui le gardait) a été retiré le
 21 décembre 2026, à la demande de Francois : le tracé exact est le seul tracé du VDP1.
 
+### Coût du Gouraud et part fixe d'une commande (27 décembre 2026)
+
+Jusqu'à cette date, `v1x_commande` relevait les grandeurs après avoir compté la commande : ses coûts
+fixes (commande, table de couleurs, Gouraud) étaient perdus. Il manquait 72 cycles du VDP1 par sprite,
+48 par polygone, 22 par ligne, et le Gouraud ne coûtait rien. Corrigé, vérifié par
+`tests/vdp1/durees.py` et les scènes `D 1000 ...` du banc matériel.
+
+Surcoût du Gouraud par primitive, en cycles du VDP1, quelle que soit la taille :
+
+| Source | Sprites (0 à 3) | Polygone | Polyligne | Ligne |
+|---|---|---|---|---|
+| Mimas (suivi) | comme MiSTer | un tiers de la durée sans Gouraud (Sega, 1996) | comme MiSTer | comme MiSTer |
+| MiSTer simulé | -6 à -7 (délai fixe de 10 au lieu de 23, plus la lecture de la table) | +7 | +7 | +6 à +7 |
+| Mednafen | +4 | +4 | +8 | +2 |
+| Manuel corrigé | la table est lue en plus, aucun chiffre | idem | idem | idem |
+| Tutoriel Sega « Workshop 95 » (page PDF 8), sprites | environ +230, formule « provisoire » | | | |
+
+Le manuel est muet. Pour les polygones, décision de Francois (27 décembre 2026) : la mesure de Sega prime
+sur MiSTer. DevelopMental, avril 1996 (DTS-0496.pdf, antime.kapsi.fi), question au support technique : le temps
+de tracé de « plusieurs centaines de polygones sans texture », avec et sans Gouraud, montre que le Gouraud
+ralentit le VDP1 « d'environ un tiers » ; « il n'est pas clair » que la pénalité soit la même avec des
+textures. C'est tout ce que la note dit de la durée du VDP1. Elle ne donne ni taille, ni nombre exact, ni
+cycles, ni la machine de mesure, et ne permet pas de savoir si le surcoût est par point, par ligne ou par
+polygone. PROVISOIRE :
+- « un tiers » est lu comme un temps multiplié par 4/3 (et non une vitesse divisée d'un tiers, soit 3/2) ;
+- le surcoût est pris en proportion de la durée du polygone, ce qui respecte la mesure à toute taille ;
+- il est calculé sans les lectures du tampon (demi-transparence, MSB), que la note n'évoque pas ;
+- sprites, lignes et polylignes, non mesurés : règle habituelle, donc MiSTer.
+Une mesure des scènes `D 1000 ...` sur console trancherait.
+
 ### Écarts à la proposition
 
 - **Pas de formules fermées sur le GPU** : une invocation par ligne refait la boucle de l'automate
