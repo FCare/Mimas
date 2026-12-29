@@ -1380,8 +1380,8 @@ void generate_sample(struct Scsp * s, int rbp, int rbl, s16 * out_l, s16* out_r,
    // Les 128 pas s'exécutent à chaque échantillon, instructions nulles comprises : elles
    // font avancer le registre de décalage et terminent les accès mémoire en attente
    // (cœur MiSTer et Mednafen). S'arrêter au dernier pas non nul changeait le résultat.
-   for (i = 0; i < 128; i++)
-      ScspDspExec(&scsp_dsp, i, SoundRam);
+   // ScspDspEchantillon s'arrête trois pas après le dernier non nul : même état au bit près.
+   ScspDspEchantillon(&scsp_dsp, SoundRam);
 
    if (!scsp_dsp.mdec_ct){
      scsp_dsp.mdec_ct = (0x2000 << rbl);

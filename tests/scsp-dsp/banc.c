@@ -46,6 +46,8 @@ static void mimas_echantillon(const EtatDsp *e) {
     scsp_dsp.updated = 0;
   }
   for (i = 0; i < scsp_dsp.last_step; i++) ScspDspExec(&scsp_dsp, i, (u8 *)ramk);
+#elif defined(MIMAS_DSP_ECHANTILLON)
+  (void)i; ScspDspEchantillon(&scsp_dsp, (u8 *)ramk);
 #else
   for (i = 0; i < 128; i++) ScspDspExec(&scsp_dsp, i, (u8 *)ramk);
 #endif
