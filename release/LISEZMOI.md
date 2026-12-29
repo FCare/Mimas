@@ -1,6 +1,6 @@
 # Binaires de Mimas
 
-Tous compilés le 27 décembre 2026 depuis le même commit de `master` : `95c022ff7`.
+Compilés le 27 décembre 2026 depuis le commit `95c022ff7`, sauf `android/mimas.apk` : 29 décembre 2026, `6c419d113`.
 Ils sont suivis par Git LFS : installer `git-lfs` avant de cloner, ou lancer `git lfs pull` ensuite.
 Ni BIOS ni jeux : à fournir soi-même.
 
