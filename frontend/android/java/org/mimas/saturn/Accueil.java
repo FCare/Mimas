@@ -35,7 +35,7 @@ import org.json.JSONException;
 
 /** Accueil : BIOS une fois, puis les jeux. Après un plantage, le rapport d'abord. */
 public final class Accueil extends Activity {
-    private static final int BIOS = 1, JEU = 2, ROM_MPEG = 3, TAILLE_ROM = 512 * 1024, MAX_JEUX = 12;
+    private static final int BIOS = 1, JEU = 2, ROM_MPEG = 3, TAILLE_ROM = 512 * 1024, MAX_JEUX = 4;
     private final Handler h = new Handler(Looper.getMainLooper());
     private SharedPreferences p;
     private LinearLayout page;
@@ -225,11 +225,15 @@ public final class Accueil extends Activity {
         return o.toByteArray();
     }
 
+    /** Les derniers jeux lancés, du plus récent au plus ancien ; un fichier téléchargé de nouveau remplace le précédent. */
     private List<Jeu> jeux() {
         List<Jeu> l = new ArrayList<>();
         try {
             JSONArray a = new JSONArray(p.getString("jeux", "[]"));
-            for (int i = 0; i < a.length(); ++i) l.add(Jeu.lire(a.getJSONObject(i)));
+            for (int i = 0; i < a.length() && l.size() < MAX_JEUX; ++i) {
+                Jeu j = Jeu.lire(a.getJSONObject(i));
+                if (l.stream().noneMatch(j::memeJeu)) l.add(j);
+            }
         } catch (JSONException e) { /* liste perdue */ }
         return l;
     }
@@ -249,7 +253,7 @@ public final class Accueil extends Activity {
     private void lancer(Jeu j) {
         if (partieVivante()) { Toast.makeText(this, "Le jeu précédent se ferme, réessaie dans un instant", Toast.LENGTH_SHORT).show(); return; }
         List<Jeu> l = jeux();
-        l.removeIf(k -> k.uris.equals(j.uris));
+        l.removeIf(j::memeJeu);
         l.add(0, j);
         garder(l);
         Rapport.oublier(this);
