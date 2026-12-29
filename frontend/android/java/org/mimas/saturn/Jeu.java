@@ -58,6 +58,9 @@ final class Jeu {
         return null;
     }
 
+    /** Mêmes fichiers, ou mêmes noms (les sauvegardes rapides vont par nom). */
+    boolean memeJeu(Jeu j) { return uris.equals(j.uris) || noms.equals(j.noms); }
+
     String nom() { return noms.get(principal); }
     String titre() { int p = nom().lastIndexOf('.'); return p > 0 ? nom().substring(0, p) : nom(); }
 

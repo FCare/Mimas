@@ -12,7 +12,7 @@ version ne s'installe plus par-dessus l'ancienne (il faut désinstaller, ce qui 
 1. Installer l'APK (Android demande d'autoriser les sources inconnues).
 2. « Choisir le BIOS » : fichier de 512 Ko, zip accepté. Il est copié dans l'application.
 3. « Choisir un jeu » : zip, chd, iso, ou le `.cue` avec tous ses `.bin` (appui long pour en prendre plusieurs).
-   Le jeu se lance et reste dans la liste ; appui long sur un jeu pour le retirer.
+   Le jeu se lance ; l'accueil garde les 4 derniers. Appui long sur un jeu pour le retirer de la liste.
 
 Manette à l'écran : croix, A B C, X Y Z, L, R, START. ☰ ouvre la pause (sauvegarder et recharger la partie,
 redémarrer, rapport, quitter), comme le geste « retour ». Une manette Bluetooth ou USB marche aussi (Select : pause).
