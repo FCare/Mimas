@@ -178,6 +178,7 @@ union ScspDspInstruction {
 #endif
 
 void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram);
+void ScspDspEchantillon(ScspDsp* dsp, u8 * sound_ram);
 
 extern ScspDsp scsp_dsp;
 

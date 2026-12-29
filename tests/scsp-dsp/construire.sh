@@ -20,6 +20,7 @@ gcc -O2 -w ${SCSPDSP_DEFS:-} "${defs[@]}" "${incs[@]}" -c "$src/sys/scsp/src/scs
 # Les copies d'avant la correction arrêtaient le programme au dernier pas non nul (dans scsp.c).
 tronque=()
 grep -q "scsp_dsp.last_step = i + 1" "$src/sys/scsp/src/scsp.c" && tronque=(-DMIMAS_DSP_TRONQUE)
+grep -q ScspDspEchantillon "$src/sys/scsp/include/scspdsp.h" && tronque=(-DMIMAS_DSP_ECHANTILLON)
 gcc -O2 -w ${SCSPDSP_DEFS:-} "${defs[@]}" "${incs[@]}" "${tronque[@]}" -I"$ici" -c "$ici/banc.c" -o "$sortie/banc.o"
 python3 "$ici/adapte.py" "$MEDNAFEN" "$sortie"
 g++ -O2 -w -fpermissive -I"$ici" -I"$sortie" -c "$ici/mednafen_colle.cpp" -o "$sortie/mednafen.o"

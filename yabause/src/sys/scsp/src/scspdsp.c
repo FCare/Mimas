@@ -217,6 +217,22 @@ void ScspDspExec(ScspDsp* dsp, int addr, u8 * sound_ram)
 }
 
 
+/* Un échantillon : les 128 pas, sans exécuter les pas nuls de la fin quand ils ne changent plus rien.
+   Un pas nul relit les mêmes valeurs (MEMS[0], TEMP[MDEC_CT], FRC_REG, MADRS[0]) et n'écrit que des
+   registres internes : le premier leur donne leur valeur définitive, sauf l'accès mémoire en attente
+   (latch_cnt <= 2) et NOFL (deux pas de retard), finis au deuxième. Trois pas nuls laissent donc
+   exactement l'état de 128. Un programme vide (Doom) coûte trois pas, un programme plein rien de plus. */
+void ScspDspEchantillon(ScspDsp* dsp, u8 * sound_ram)
+{
+  int i, fin = 127;
+  while (fin >= 0 && (dsp->mpro[fin] == 0 || !dsp->mpro_set[fin])) fin--;
+  fin += 3;
+  if (fin > 127) fin = 127;
+  for (i = 0; i <= fin; i++)
+    ScspDspExec(dsp, i, sound_ram);
+}
+
+
 //sign extended to 32 bits instead of 24
 s32 float_to_int(u16 f_val)
 {
