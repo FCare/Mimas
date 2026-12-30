@@ -1133,6 +1133,8 @@ qui sert au rythme (`FPSDisplay`, `syncVideoMode`) reste.
 
 Étape 5 (chronologie) : déterminisme fait ; suite : instrumentation de la chronologie, puis ordonnanceur à horizons et SH-2 au cycle. Retrait d'OpenGL : question posée à Francois (ma recommandation : garder OpenGL en secours jusqu'à ce qu'il ait essayé Vulkan dans RetroArch et sur Android).
 
+Lecteur de CD : le portage de Crash passe dans Mimas et échoue sur la console de Francois (30 décembre 2026). Drapeaux corrigés (branche `cd-drapeaux`) : 61H et 63H ne lèvent plus que DRDY, un peu après la réponse ; EHST vient après 06H, ou à la fin de 62H. Le port lu avant DRDY rend l'ancien contenu de sa FIFO (MiSTer) : l'ancien disque de Crash et l'image publiée de Wipeout plantent alors dans Mimas. Section MSS CS2 version 5. PROVISOIRE : durées de Mednafen (41 et 43 µs) et port lu avant DRDY ; relevés à faire avec le banc matériel sur console. Détail : `docs/modernisation/CRASH_LECTEUR_CD.md`.
+
 ## Processeurs hors SH-2 (branche `processeurs-annexes`, 5 décembre 2026)
 
 Demande : valider de façon exhaustive, puis optimiser, les processeurs autres que les SH-2.
