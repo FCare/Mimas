@@ -164,7 +164,8 @@ public final class EcranJeu extends Activity implements SurfaceHolder.Callback, 
     private void montrerCompteur() { compteur.setVisibility(Options.valeur(this, Options.VITESSE).equals("1") ? View.VISIBLE : View.GONE); }
 
     private String etat() {
-        return Natif.images() == 0 ? "Aucune image pour l'instant" : String.format(Locale.FRENCH, "%.0f images par seconde sur %.0f", Natif.vitesse(), Natif.cadence());
+        return Natif.images() == 0 ? "Aucune image pour l'instant" : String.format(Locale.FRENCH, "%.0f images par seconde sur %.0f (%.1f ms par image, dont %.1f de processeur)",
+            Natif.vitesse(), Natif.cadence(), Natif.duree(), Natif.calcul());
     }
 
     private void refuser(String raison) {

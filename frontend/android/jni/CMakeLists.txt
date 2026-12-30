@@ -5,7 +5,7 @@ project(mimas_app LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(FRONTAL ${CMAKE_CURRENT_SOURCE_DIR}/../..)
-add_library(mimas_app SHARED application.cpp affichage.cpp son.cpp fichiers.cpp
+add_library(mimas_app SHARED application.cpp affichage.cpp son.cpp fichiers.cpp rythme.cpp
   ${FRONTAL}/host/libretro_host.cpp ${FRONTAL}/host/vulkan_host.cpp)
 target_include_directories(mimas_app PRIVATE ${FRONTAL} ${FRONTAL}/../yabause/src/libretro/libretro-common/include)
 target_compile_definitions(mimas_app PRIVATE VK_USE_PLATFORM_ANDROID_KHR)
