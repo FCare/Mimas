@@ -32,6 +32,6 @@ if git -C "$copie" diff --name-only "$(git -C "$racine" rev-parse master)" maste
 echo "master $(git -C "$racine" rev-parse --short master) -> GitHub $(git -C "$copie" rev-parse --short master)"
 [ "${1:-}" = --a-blanc ] && exit 0
 
-git -C "$racine" lfs fetch -q --all caronboulme master
+git -C "$racine" lfs fetch --all caronboulme master
 git -C "$racine" lfs push --all "$url" master
 git -C "$copie" -c core.hooksPath=/dev/null push "$url" master:master
