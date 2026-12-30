@@ -18,7 +18,7 @@ description: Reprendre la modernisation de Mimas (Vulkan, cycles, rendu par lign
    (empreintes comparées à `docs/modernisation/empreintes-reference.txt`), et
    `frontend/test/determinisme.sh` (deux exécutions identiques).
 2. Mettre à jour `ETAT.md` (et `PLAN.md` si une décision change).
-3. Commit local. **Jamais de push vers GitHub** ; vers `caronboulme` seulement sur demande.
+3. Commit local. Push vers `caronboulme` ou GitHub (`outils/publier-github.sh`, jamais `git push`) seulement sur demande.
 
 # Banc de test matériel
 

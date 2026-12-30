@@ -41,3 +41,10 @@ yabause/src/core/m68k/musashi/m68kops.h
 mpeg-demo-build/
 tests/vdp1/disques/*.bin
 tests/vdp1/disques/*.cue
+# Sauvegardes d'état : elles contiennent la mémoire des jeux, jamais dans le dépôt (tests/parties/LISEZMOI.md)
+*.mss
+*.kss
+*.jss
+*.yss
+# Disques d'essai faits avec un film du commerce
+tests/mpeg/disques/temoin-*

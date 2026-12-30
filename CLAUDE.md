@@ -17,9 +17,14 @@ en anglais et on suit son style.
 
 ## Règles
 
-- **Git** : branche de travail `master`. Remotes : `github` (FCare/Kronos) en lecture
-  seule, push désactivé exprès ; `caronboulme` (Forgejo de Francois). **Ne jamais pousser vers
-  GitHub.** Pousser vers `caronboulme` seulement quand Francois le demande.
+- **Git** : branche de travail `master`. Remotes : `caronboulme` (Forgejo de Francois), dépôt
+  principal, poussé seulement quand Francois le demande ; `github` (FCare/Kronos) en lecture
+  seule, push désactivé exprès. Mimas est aussi publié sur https://github.com/FCare/Mimas (décision
+  de Francois, 30 décembre 2026) : seulement `master`, seulement quand Francois le demande, et
+  **seulement par `outils/publier-github.sh`**, qui retire les sauvegardes d'état de l'historique
+  (les commits y ont donc d'autres numéros). Jamais de `git push` direct vers GitHub.
+- **Sauvegardes d'état** (`.mss`, `.kss`, `.jss`) : mémoire des jeux, jamais dans le dépôt ; états de
+  départ de la campagne dans `~/workspace/mimas-etats` (`tests/parties/LISEZMOI.md`).
 - **BIOS et jeux** : `/run/media/francois/Archives/Saturn`, lecture seule, jamais dans le dépôt.
 - **Sources de référence** : téléchargement libre (GitHub, fork fafling/mimas pour la doc
   corrigée, doc japonaise sur techdocs.exodusemulator.com, cœur MiSTer Saturn). Le prototype

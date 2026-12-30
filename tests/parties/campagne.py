@@ -2,7 +2,7 @@
 """Campagne de non-régression par parties rejouées (appelée par tests/campagne.sh).
 
 Voir tests/parties/LISEZMOI.md. Une partie = un dossier de tests/parties/ avec partie.txt (format :
-frontend/host/partie.h), éventuellement l'état de départ (depart.mss) et les attendus (attendu.txt,
+frontend/host/partie.h), éventuellement l'état de départ (depart.mss, hors du dépôt : voir ETATS) et les attendus (attendu.txt,
 une ligne par image clé, écrite par mimas-run --empreintes et acceptée par --accepter).
 """
 import argparse
@@ -25,6 +25,8 @@ DEPOT = ICI.parent.parent
 CACHE = Path.home() / ".cache" / "mimas-campagne"
 SATURN = Path(os.environ.get("SATURN_DIR", "/run/media/francois/Archives/Saturn"))
 BIOS = SATURN / "Sega Saturn BIOS v1.01 (multinorm).bin"
+# États de départ des parties (<partie>/depart.mss) : ils contiennent la mémoire des jeux, donc jamais dans le dépôt.
+ETATS = Path(os.environ.get("MIMAS_ETATS", Path.home() / "workspace" / "mimas-etats"))
 REDUMP = SATURN / "Sega - Saturn - redump"
 # Un mimas-run rejouant une partie monte à ~1 Go (mesuré le 8 décembre 2026 : 0,97 Go sur NiGHTS) :
 # plafond par commande pour mimas-verrou, et marge pour choisir le parallélisme.
@@ -35,7 +37,7 @@ OCTETS_PAR_MIMAS = 2 * 1024**3
 RESULTATS = CACHE / "resultats"
 JOURS_RESULTATS = 21
 # Variables d'environnement des scripts eux-mêmes, sans effet sur l'émulation.
-ENV_SANS_EFFET = {"MIMAS_BIN", "MIMAS_MEM", "MIMAS_FIL", "MIMAS_EMPLACEMENTS", "MIMAS_COMPILE", "MIMAS_SANS_CACHE"}
+ENV_SANS_EFFET = {"MIMAS_BIN", "MIMAS_ETATS", "MIMAS_MEM", "MIMAS_FIL", "MIMAS_EMPLACEMENTS", "MIMAS_COMPILE", "MIMAS_SANS_CACHE"}
 
 
 def git(*args, cwd=DEPOT):
@@ -298,6 +300,24 @@ def elaguer_resultats():
 
 # ---------------------------------------------------------------------------- une partie
 
+def placer_depart(dossier, depart):
+    """État de départ à côté de partie.txt : lien vers ETATS. Un nouvel état (F9) est d'abord rangé dans ETATS."""
+    if depart == "allumage" or Path(depart).is_absolute():
+        return ""
+    local, garde = dossier / depart, ETATS / dossier.name / depart
+    if local.is_file() and not local.is_symlink():
+        if not garde.exists():
+            garde.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(local, garde)
+        return ""
+    if not garde.is_file():
+        return f"état de départ absent : {garde} (hors du dépôt, voir tests/parties/LISEZMOI.md)"
+    if not (local.is_symlink() and local.resolve() == garde.resolve()):
+        local.unlink(missing_ok=True)
+        local.symlink_to(garde)
+    return ""
+
+
 def jouer(nom, sortie, bin_actuel, accepter, emp=None):
     dossier = ICI / nom
     partie = dossier / "partie.txt"
@@ -317,6 +337,9 @@ def jouer(nom, sortie, bin_actuel, accepter, emp=None):
         r["note"] = f"disque introuvable : {disque}"
         return r
     r["disque_chemin"] = disque
+    r["note"] = placer_depart(dossier, p["depart"])
+    if r["note"]:
+        return r
     attendu = dossier / "attendu.txt"
     r["attendus"], entete = lire_empreintes(attendu)
     r["ident_ref"], r["commit_ref"] = "", ""

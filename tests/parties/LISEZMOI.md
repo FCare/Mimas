@@ -58,7 +58,9 @@ Accepter de préférence sur un arbre commité.
 ## Une partie
 
 Un dossier par partie : `partie.txt` (format décrit dans `frontend/host/partie.h`), l'état de départ
-s'il y en a un (`depart.mss`), et `attendu.txt`. Tout est dans git ; une partie sans `attendu.txt`
+s'il y en a un (`depart.mss`), et `attendu.txt`. `depart.mss` contient la mémoire du jeu : il n'est **jamais
+dans le dépôt** (`.gitignore`), mais dans `~/workspace/mimas-etats/<partie>/` (`MIMAS_ETATS=` pour un autre
+dossier), que la campagne relie d'elle-même. Sans lui, la partie est en « erreur ». Le reste est dans git ; une partie sans `attendu.txt`
 est signalée « nouveau » et ne fait pas échouer la campagne.
 
 Les huit jeux de référence (`nights`, `daytona`, ...) sont pour l'instant des parties programmées
@@ -97,7 +99,7 @@ Ouvrir `~/.cache/mimas-campagne/dernier/rapport.html`. Une ligne par partie, ave
     `mimas-run --state-load`, et comparer les deux états de la première image en écart :
     `outils/mss.py diff etat-<F>-reference.mss etat-<F>-actuel.mss`.
 - **nouveau** : partie sans attendus, lancer `tests/campagne.sh --accepter <partie>`.
-- **erreur** (code 2) : disque introuvable, partie illisible ou mimas-run planté ; le journal est
+- **erreur** (code 2) : disque ou état de départ introuvable, partie illisible ou mimas-run planté ; le journal est
   dans `<partie>/mimas-run.log` du dossier de résultats.
 
 ## Ajouter un jeu en y jouant
@@ -121,12 +123,13 @@ Ouvrir `~/.cache/mimas-campagne/dernier/rapport.html`. Une ligne par partie, ave
    cp -r ~/.config/mimas/parties/<jeu>-<date> tests/parties/<nom-court>
    tests/campagne.sh --accepter <nom-court>
    tests/campagne.sh <nom-court>          # doit dire « identique »
+   # la campagne a copié depart.mss dans ~/workspace/mimas-etats/<nom-court>/ ; git l'ignore
    git add tests/parties/<nom-court> && git commit -m "Campagne : partie <nom-court>"
    ```
 
 Une partie peut durer ce qu'on veut : la campagne rejoue sans limite de vitesse (environ 70 images
 par seconde par partie quand huit tournent ensemble). Pour réenregistrer une partie, remplacer son
-dossier de la même façon. Pour la retirer, `git rm -r tests/parties/<nom-court>`.
+dossier de la même façon, et son `depart.mss` dans `~/workspace/mimas-etats`. Pour la retirer, `git rm -r tests/parties/<nom-court>`.
 
 Pendant l'enregistrement, l'interface donne les manettes au cœur une fois par image (pas de
 sondage tardif) pour que le rejeu soit exact ; la latence est donc celle d'avant le réglage du
