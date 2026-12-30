@@ -147,7 +147,18 @@ Ce que fait `cs2.c` maintenant :
 - section CS2 de la sauvegarde d'état en version 5 ; banc matériel : `CD 61H`, `CD 62H`, `CD 63H`
   (12 vérifications, référence `CD RE DATA-TRANSFER TASK 12`).
 
-@@ESSAIS@@
+Essais (Crash : sans cartouche, niveau 1, 4600 images ; Wipeout : 8000 images, démo en course) :
+
+| Disque | Mimas corrigé | Lecteur ralenti (outil d'essai, non gardé) |
+|---|---|---|
+| ancienne paire, PAL | « Exception 9 », PC 060173D2, dans le niveau 1 | « Exception 9 », PC 06037F54, au chargement |
+| ancienne paire, NTSC | 36 mots lus trop tôt, pas d'arrêt dans la durée de l'essai | « Exception 9 », PC 06037F54, au chargement |
+| paire actuelle (8b37baa), PAL et NTSC | aucune lecture avant DRDY | aucune lecture avant DRDY |
+| Wipeout publié (ad2cbc8), 50 et 60 Hz | « Illegal instruction » au démarrage | non refait |
+| Wipeout corrigé (13d1d70), 50 et 60 Hz | aucune lecture avant DRDY | aucune lecture avant DRDY |
+
+Lecteur ralenti : réponse aux commandes à 15 µs, fin de transfert à 60 µs plus 10 µs par secteur. Ces durées
+sont choisies, pas mesurées. L'arrêt sur console est à PC 06037F7E, 42 octets plus loin.
 
 **PROVISOIRE** : toutes les durées de la tâche 12, le port lu avant DRDY, et l'effet de 62H sur la partition,
 visible dès la réponse comme dans Mednafen. Le banc matériel relève sur la console ce qui départagera :
