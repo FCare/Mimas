@@ -75,6 +75,7 @@ typedef struct Block {
   u32 lo;               /* index of its entry in cacheCode[cpu][zone] */
   u16 n;                /* number of entries covered */
   u8 cpu, zone;
+  u8 nc;                /* compiled for code read on the bus at every instruction (see dynNoCache) */
   u32 *mm;              /* mismatch word, in the code arena: 0 = the block may run */
   u8 *code;             /* header (entry for linked jumps) */
   struct Block *hnext;  /* hash chain */
@@ -94,6 +95,7 @@ typedef struct {
   u32 frtReads;         /* reads of the FRT status register (FTCSR) through the memory functions */
   u32 seqPC;            /* address following the last interpreted instruction */
   int fromNative;
+  u8 runNc;             /* kind (nc) of the last native code entered: only blocks of one kind are linked */
   /* waiting loop being watched (see SH2DynWait) */
   u64 waitKey; u32 waitRegs[22]; u32 waitSlow, waitSpan, waitFrt, waitMiss, waitN;
   u32 waitHistCyc[16], waitHistBus[16]; u8 waitHistFrt[16];
@@ -161,9 +163,9 @@ enum { T0, T1, T2, T3 };
 
 static INLINE u32 hashPC(u32 pc) { return ((pc >> 1) ^ (pc >> 13)) & (HASH_SIZE - 1); }
 
-static Block *lookup(Dyn *d, u32 pc) {
+static Block *lookup(Dyn *d, u32 pc, u8 nc) {
   Block *b = d->hash[hashPC(pc)];
-  while (b != NULL && b->pc != pc) b = b->hnext;
+  while (b != NULL && (b->pc != pc || b->nc != nc)) b = b->hnext;
   return b;
 }
 
@@ -248,6 +250,7 @@ static struct {
   int i;        /* index of the instruction being translated */
   u32 pc;       /* its address */
   int delay;    /* translating a delay slot instruction: regs.PC already holds destination - 2 */
+  int nc;       /* block for code read on the bus (Block.nc) */
   int hadCall;  /* the instruction called C code: the exit flag must be tested */
   int didWrite; /* the instruction writes to memory (set by wr) */
   u32 waitExit; /* waitLoop's branch leads to « BRA start ; NOP » at this address (1 : none) */
@@ -298,6 +301,7 @@ static void rd(int size) {
   /* an unaligned word or longword goes to the memory function, which raises the address error */
   patch_t p[4], done;
   int i;
+  if (tr.nc) { rdCall(size); return; }   /* cache off: the read costs a bus access, counted by the memory function */
   const int np = be_ram_rcheck(size, p);
   be_ram_load(size);
   done = be_jmp();
@@ -334,6 +338,7 @@ static void wr(int size) {
      code in the page: the memory function would do nothing but write; otherwise call it */
   patch_t p[5], done;
   int i;
+  if (tr.nc) { wrCall(size); return; }
   const int np = be_ram_wcheck(size, p);
   be_ram_store(size);
   done = be_jmp();
@@ -798,7 +803,12 @@ static void emitTail(int tail) {
    chaque instruction de mot pair, devant le créneau de retard et devant les instructions qui
    peuvent être atteintes par un saut (début de bloc, cible d'un saut interne) ; pour une
    instruction de mot impair atteinte en séquence, l'interpréteur ne ferait rien. */
+/* Code read on the bus (cache off, or address outside the cached area): what the interpreter does
+   before each instruction (SH2FetchCost). The read may end a DMA of the SCU and raise an interrupt:
+   the exit flag is then tested after every instruction (tr.hadCall, see translate). */
+static void FASTCALL dynFetchBus(SH2_struct *sh, u32 pc) { SH2FetchCost(sh, pc); }
 static void emitFetch(u32 pc) {
+  if (tr.nc) { be_movi(T1, pc); ccall((void *)dynFetchBus, 0); return; }
   patch_t p = be_jz_cacheoff();
   be_movi(T1, pc);
   ccall((void *)SH2CacheFetch, 0);
@@ -870,7 +880,7 @@ static void translate(u16 op, int kind) {
   int cyc, dni;
   u16 slotop = 0;
   patch_t p;
-  tr.hadCall = 0; tr.delay = 0;
+  tr.hadCall = tr.nc; tr.delay = 0;   /* nc: emitFetch has just called C code */
   if (hasDelay(kind)) peek(pc + 2, &slotop);
   switch (kind) {
     case K_BODY: body(op, &cyc, &dni); postSeq(cyc, dni); break;
@@ -882,6 +892,7 @@ static void translate(u16 op, int kind) {
          cycles += 3 * ceil((target - cycles) / 3), or 3 when the slice is already over
          (instruction forced by doNotInterrupt). Nothing else changes, no C code is called. */
       patch_t p1, p2;
+      if (tr.nc) { emitHandler(op); addFix(be_jmp(), FX_DYN, 0, 0); break; }   /* each turn reads the instruction on the bus */
       be_sti(OFF_PC, pc);
       be_cyc_get(T0); be_ld(T1, OFF_TGT);
       be_setcc(T3, T0, T1, CC_LO); p1 = be_jz(T3);
@@ -909,7 +920,7 @@ static void translate(u16 op, int kind) {
       be_sti(OFF_PC, dest - 2); be_cyc_add(2);
       emitDelayedExit(pc + 2, slotop, 0, dest, TAIL_NONE);
       be_bind(p, E);
-      tr.hadCall = 0;
+      tr.hadCall = tr.nc;
       postSeq(1, 0);
       break;
     }
@@ -961,7 +972,7 @@ static void emitCountdown(u32 RN) {
 
 /* Compiles the block starting at pc. NULL when the first instruction cannot be compiled
    now (not decoded yet, hook, zone without direct access). */
-static Block *compileBlock(SH2_struct *ctx, u32 pc) {
+static Block *compileBlock(SH2_struct *ctx, u32 pc, u8 nc) {
   const int cpu = ctx->isslave;
   const int zone = cacheId[(pc >> 20) & 0xFFF];
   const u32 lo = (pc >> 1) & cacheMask[zone];
@@ -991,7 +1002,7 @@ static Block *compileBlock(SH2_struct *ctx, u32 pc) {
   if ((size_t)(arena + ARENA_SIZE - E) < ARENA_MARGIN || poolUsed + sizeof(Block) > POOL_SIZE) flushAll();
   b = (Block *)(pool + poolUsed); poolUsed += (sizeof(Block) + 15) & ~(size_t)15;
   memset(b, 0, sizeof(*b));
-  b->pc = pc; b->lo = lo; b->n = (u16)n; b->cpu = (u8)cpu; b->zone = (u8)zone;
+  b->pc = pc; b->lo = lo; b->n = (u16)n; b->cpu = (u8)cpu; b->zone = (u8)zone; b->nc = nc;
   memcpy(b->ops, ops, sizeof(u16) * (size_t)n);
 
   E = (u8 *)(((uintptr_t)E + 15) & ~(uintptr_t)15);
@@ -999,11 +1010,11 @@ static Block *compileBlock(SH2_struct *ctx, u32 pc) {
   b->code = E;
   hdr = be_header(b->mm);
   nfix = 0;
-  tr.b = b;
+  tr.b = b; tr.nc = nc;
   /* read-only loop on the first instruction: translated instructions that write nothing,
      closed by a BT or BF back to it (the count-down DT ; BF has its own shortcut) */
   tr.waitLoop = -1; tr.waitExit = 1;
-  if ((ops[0] & 0xF0FF) != 0x4010) {
+  if (!nc && (ops[0] & 0xF0FF) != 0x4010) {
     int e;
     for (e = 1; e < n && e <= 12; e++) {
       if (kinds[e] == K_BT || kinds[e] == K_BF) {
@@ -1049,9 +1060,9 @@ static Block *compileBlock(SH2_struct *ctx, u32 pc) {
     b->off[i] = (u32)(E - b->code);
     tr.i = i; tr.pc = pc + 2u * (u32)i;
     if (g_exact_mode) be_st_cyc(OFF_UNITSTART);   /* mode exact : début de l'instruction (aheadHook, yabause.c) */
-    if (((tr.pc & 2) == 0) || isTarget[i]) emitFetch(tr.pc);
+    if (nc || ((tr.pc & 2) == 0) || isTarget[i]) emitFetch(tr.pc);
     else be_sti(OFF_FETCHNEXT, tr.pc + 2);   /* ce que ferait SH2CacheFetch : aucun accès, fetchNext suit */
-    if ((ops[i] & 0xF0FF) == 0x4010 && i + 1 < n && kinds[i + 1] == K_BF && (ops[i + 1] & 0xFF) == 0xFD)
+    if (!nc && (ops[i] & 0xF0FF) == 0x4010 && i + 1 < n && kinds[i + 1] == K_BF && (ops[i + 1] & 0xFF) == 0xFD)
       emitCountdown(OFF_R((ops[i] >> 8) & 15));
     translate(ops[i], kinds[i]);
   }
@@ -1117,6 +1128,8 @@ FASTCALL void SH2MimasDynarecExec(SH2_struct *context, u32 cycles) {
 static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
   Dyn *d = dyn[context->isslave];
   if (arena == NULL) { SH2MimasInterpreterExec(context, cycles); return; } /* no executable memory */
+  static int noNc = -1;   /* MIMAS_SH2DYN_NONC=1 : code lu sur le bus laissé à l'interpréteur (pour mesurer et comparer) */
+  if (noNc < 0) noNc = getenv("MIMAS_SH2DYN_NONC") != NULL;
   d->spanId++;
   context->target_cycles = context->cycles + cycles;
   if (context->intPriority != 0) SH2HandleInterrupts(context); /* it does nothing otherwise */
@@ -1133,13 +1146,15 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     u32 id;
     context->doNotInterrupt = 0;
     if (UNLIKELY(context->aeVec != 0)) { SH2AddressErrorTake(context); continue; }   // erreur d'adresse en attente (le code natif est sorti après l'instruction fautive)
-    /* Cache éteint, chaque instruction coûte sa lecture sur le bus (SH2FetchCost) : le code
-       natif ne la compte pas, l'interpréteur s'en charge. Cache allumé, le code natif lit ses
-       instructions par le cache comme l'interpréteur (emitFetch). Le code natif sort dès que l'état
-       du cache change (SH2CacheStateHook). Les blocs ne sont compilés que dans des zones de
-       même coût de lecture (BIOS, RAM basse, RAM haute) : un saut lié d'un bloc à l'autre ne
-       peut pas mener du natif permis au natif interdit. */
-    if ((!context->cacheCE || (pc >> 29) != 0) && sh2FetchQ[(pc >> 16) & 0xFFF] != 0) {
+    /* Cache éteint (ou PC hors de la zone cachée), chaque instruction coûte sa lecture sur le bus
+       (SH2FetchCost). Des blocs à part (nc) la comptent avant chaque instruction, comme
+       l'interpréteur, et passent par les fonctions de mémoire pour toutes les données ; un bloc nc
+       n'est lié qu'à des blocs nc. Cache allumé, le code natif lit ses instructions par le cache
+       (emitFetch). Le code natif sort dès que l'état du cache change (SH2CacheStateHook). Les blocs
+       ne sont compilés que dans des zones de même coût de lecture (BIOS, RAM basse, RAM haute).
+       Mode exact : ces instructions restent à l'interpréteur (avance privée d'un processeur). */
+    const u8 nc = (!context->cacheCE || (pc >> 29) != 0) && sh2FetchQ[(pc >> 16) & 0xFFF] != 0;
+    if (nc && (g_exact_mode || noNc)) {
       d->resBlk = NULL;
       d->link = NULL;
       d->fromNative = 0;
@@ -1157,20 +1172,20 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
       /* resume inside the block left at the end of the previous slice */
       Block *b = d->resBlk;
       d->resBlk = NULL;
-      if ((*b->mm == 0) && (pc == b->pc + 2u * d->resIdx)) entry = b->code + b->off[d->resIdx];
+      if ((*b->mm == 0) && (b->nc == nc) && (pc == b->pc + 2u * d->resIdx)) entry = b->code + b->off[d->resIdx];
     }
     if ((entry == NULL) && (d->fromNative || (pc != d->seqPC))) {
-      Block *b = lookup(d, pc);
+      Block *b = lookup(d, pc, nc);
       SH2DynStat.lookups++;
       if (b == NULL) {
         const u32 h = hashPC(pc);
         if (SH2DynForce || (++d->heat[h] >= SH2DynThreshold)) {
           d->heat[h] = 0;
-          b = compileBlock(context, pc); /* may flush everything, d->link included */
+          b = compileBlock(context, pc, nc); /* may flush everything, d->link included */
         }
       }
       if (b != NULL) {
-        if (d->link != NULL) { be_patch_link(d->link, b->code); SH2DynStat.links++; }
+        if (d->link != NULL && d->runNc == nc) { be_patch_link(d->link, b->code); SH2DynStat.links++; }
         if (*b->mm == 0) entry = b->code + b->off[0];
       }
     }
@@ -1178,6 +1193,7 @@ static FASTCALL void dynExecInner(SH2_struct *context, u32 cycles) {
     if (entry != NULL) {
       d->exitFlag = 0;
       d->fromNative = 1;
+      d->runNc = nc;
       SH2DynStat.enters++;
       { PROF_T0(); dynEnter(context, d, entry); PROF_ADD(profNative); }
       if (context->blockingMask & A_BUS_ACCESS) { d->resBlk = NULL; SH2MimasInterpreterExecSaveRest(context); break; }   // un DMA du SCU vient de démarrer
