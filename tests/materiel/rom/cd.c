@@ -24,6 +24,7 @@ static u16 frc(void) { u16 h = FRC_H; return (u16)((h << 8) | FRC_L); }
 #define FIN_DISQUE (PISTE3 + 150u)
 
 #define ESEL   0x0040
+#define EHST   0x0080
 static u16 r[4];
 
 // Envoie une commande et attend CMOK, sans rien d'autre ; rend 0 si le bloc CD ne répond pas
@@ -189,6 +190,87 @@ static void autres_commandes(void) {
   bm_verifie("CD 63H NOMBRE NUL : WAIT", 0x80, (u32)(r[0] >> 8) & 0xF0);
   commande(0x6100, 0, 0x0000, 0xFFFF);
   bm_verifie("CD 61H VIDE : WAIT", 0x80, (u32)(r[0] >> 8) & 0xF0);
+  // Drapeaux de 61H, 62H et 63H (micrologiciel du bloc CD, RE data-transfer.md, « Task 12 » et « Transfer
+  // start » ; Mednafen, cdb.cpp) : la réponse (CMOK) vient d'abord, puis la tâche 12 lève DRDY seul quand
+  // les données sont prêtes (61H, 63H) ; EHST vient après 06H, ou quand 62H a rendu les secteurs. Mimas
+  // levait DRDY et EHST avec CMOK, ce qui cachait un défaut du portage de Crash
+  // (docs/modernisation/CRASH_LECTEUR_CD.md).
+  {
+    static const char *const noms[2][4] = {
+      {"CD 61H : NI DRDY NI EHST AVEC CMOK", "CD 61H : DRDY SANS EHST", "CD 61H : EHST APRES 06H", "CD 61H : SECTEUR ENTIER"},
+      {"CD 63H : NI DRDY NI EHST AVEC CMOK", "CD 63H : DRDY SANS EHST", "CD 63H : EHST APRES 06H", "CD 63H : SECTEUR ENTIER"},
+    };
+    u32 n, avec, pret, fin;
+    for (n = 0; n < 2; n++) {                                  // deux secteurs écrits dans la partition 5
+      commande(0x6400, 0, 0x0500, 1);
+      for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+      for (k = 0; k < 1024; k++) DONNEE16 = (u16)(0x5A00 + n * 0x1000 + k * 7);
+      HIRQ = (u16)~EHST;
+      commande(0x0600, 0, 0, 0);
+      for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break;
+    }
+    bm_ref("CD RE DATA-TRANSFER TASK 12");
+    for (n = 0; n < 2; n++) {
+      HIRQ = (u16)~EHST;
+      envoie(n ? 0x6300 : 0x6100, 0, 0x0500, 1);
+      avec = HIRQ & (DRDY | EHST);
+      for (i = 0; i < 4000000; i++) if (HIRQ & (DRDY | EHST)) break;
+      pret = HIRQ & (DRDY | EHST);
+      for (egaux = 0, k = 0; k < 1024; k++) egaux += DONNEE16 == (u16)(0x5A00 + k * 7);
+      fin = HIRQ & EHST;                                       // tout lu, transfert encore ouvert
+      envoie(0x0600, 0, 0, 0);
+      for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break;
+      bm_verifie(noms[n][0], 0, avec);
+      bm_verifie(noms[n][1], DRDY, pret);
+      bm_verifie(noms[n][2], EHST, fin ? 0 : HIRQ & EHST);
+      bm_verifie(noms[n][3], 1024, egaux);
+    }
+    HIRQ = (u16)~EHST;
+    envoie(0x6200, 0, 0x0500, 1);                              // le second secteur
+    avec = HIRQ & (DRDY | EHST);
+    for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break;
+    bm_verifie("CD 62H : EHST APRES CMOK", 0, avec);
+    bm_verifie("CD 62H : EHST SANS DRDY", EHST, HIRQ & (DRDY | EHST));
+    commande(0x5100, 0, 0x0500, 0);
+    bm_verifie("CD 62H : PARTITION VIDE", 0, r[3]);
+    // À relever sur la console (PROVISOIRE dans Mimas) : durées en pas du FRT (8 périodes du SH-2), et mots
+    // justes quand le port de données est lu dès la réponse, sans attendre DRDY
+    {
+      u16 t0, t1;
+      for (n = 0; n < 3; n++) {
+        commande(0x6400, 0, 0x0500, 1);
+        for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break;
+        for (k = 0; k < 1024; k++) DONNEE16 = (u16)(0x5A00 + n * 0x1000 + k * 7);
+        HIRQ = (u16)~EHST;
+        commande(0x0600, 0, 0, 0);
+        for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break;
+      }
+      TCR_ = 0;
+      HIRQ = (u16)~EHST;
+      envoie(0x6300, 0, 0x0500, 1);
+      t0 = frc(); for (i = 0; i < 4000000; i++) if (HIRQ & DRDY) break; t1 = frc();
+      bm_releve("CD 63H : CMOK A DRDY", (u16)(t1 - t0));
+      for (k = 0; k < 1024; k++) (void)DONNEE16;
+      HIRQ = (u16)~EHST;
+      envoie(0x0600, 0, 0, 0);
+      t0 = frc(); for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break; t1 = frc();
+      bm_releve("CD 06H : CMOK A EHST", (u16)(t1 - t0));
+      HIRQ = (u16)~EHST;
+      envoie(0x6300, 0, 0x0500, 1);
+      for (egaux = 0, k = 0; k < 1024; k++) egaux += DONNEE16 == (u16)(0x6A00 + k * 7);
+      envoie(0x0600, 0, 0, 0);
+      for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break;
+      bm_releve("CD 63H LU SANS DRDY : JUSTES", egaux);
+      HIRQ = (u16)~EHST;
+      envoie(0x6200, 0, 0x0500, 1);
+      t0 = frc(); for (i = 0; i < 4000000; i++) if (HIRQ & EHST) break; t1 = frc();
+      bm_releve("CD 62H : CMOK A EHST", (u16)(t1 - t0));
+    }
+    HIRQ = (u16)~EHST;
+    envoie(0x6300, 0, 0x1800, 1);                              // partition 24 : rejet, aucun travail
+    attente_vblank();
+    bm_verifie("CD 63H REJET : NI DRDY NI EHST", 0, HIRQ & (DRDY | EHST));
+  }
   bm_ref("CD ST-038");
 }
 

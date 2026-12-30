@@ -127,6 +127,22 @@ static INLINE void doMPEGReport(u8 status)
 static int cs2_muet;   /* réglage exécuté en différé (tâches 4 et 5) : sa réponse est jetée */
 static void cs2_reglages_raz(void);
 static void cs2_porte_raz(void);
+/* Données d'un 61H ou d'un 63H pas encore prêtes, et mémoire FIFO du port de données (voir la porte
+   des commandes de données, plus bas) */
+static s32 cs2_pret_reste, cs2_efface_reste;
+static u16 cs2_fifo[6];
+static u8 cs2_fifo_pos;
+
+static void cs2_fifo_range(u16 mot) {
+  cs2_fifo[cs2_fifo_pos] = mot;
+  cs2_fifo_pos = (cs2_fifo_pos + 1) % 6;
+}
+static u16 cs2_fifo_ancien(void) {
+  const u16 mot = cs2_fifo[cs2_fifo_pos];
+  cs2_fifo_pos = (cs2_fifo_pos + 1) % 6;
+  return mot;
+}
+
 static INLINE void Cs2SetIRQ(u32 irq){
   if (cs2_muet) return;
   Cs2Area->reg.HIRQ |= irq;
@@ -157,6 +173,7 @@ void FASTCALL Cs2WriteByte(SH2_struct *context, UNUSED u8* memory, u32 addr, u8 
 
 u16 FASTCALL Cs2ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr) {
   u16 val = 0;
+  const u32 mots = Cs2Area->cdwnum;
   addr &= 0x3F; // fix me(I should really have proper mapping)
 
   switch(addr) {
@@ -198,6 +215,7 @@ u16 FASTCALL Cs2ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr) {
     case 0x2A: if (MpegCartePresente()) return MpegCarteLitRGB();
                return Cs2Area->reg.MPEGRGB;
     case 0x00:
+                  if (cs2_pret_reste > 0) return cs2_fifo_ancien();   // lu avant DRDY
                   // transfer info
                   switch (Cs2Area->infotranstype) {
                      case 0:
@@ -348,6 +366,7 @@ u16 FASTCALL Cs2ReadWord(SH2_struct *context, UNUSED u8* memory, u32 addr) {
              break;
   }
 
+  if (addr == 0x00 && Cs2Area->cdwnum != mots) cs2_fifo_range(val);
   return val;
 }
 
@@ -459,6 +478,10 @@ u32 FASTCALL Cs2ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr) {
     case 0x28: if (MpegCartePresente()) { u32 h = MpegCarteLitRGB(); return (h << 16) | MpegCarteLitRGB(); }
                return ((Cs2Area->reg.MPEGRGB << 16) | Cs2Area->reg.MPEGRGB);
     case 0x00:
+                  if (cs2_pret_reste > 0) {   // lu avant DRDY
+                     const u32 haut = cs2_fifo_ancien();
+                     return (haut << 16) | cs2_fifo_ancien();
+                  }
                   // Table des matières et informations de fichier lues en 32 bits : la même file que
                   // la lecture en 16 bits, deux mots de suite (Mednafen sert une seule file pour les
                   // deux largeurs ; Mimas rendait 0).
@@ -484,6 +507,7 @@ u32 FASTCALL Cs2ReadLong(SH2_struct *context, UNUSED u8* memory, u32 addr) {
                         }
 
                         val = T1ReadLong(ptr, 0);
+                        cs2_fifo_range((u16)(val >> 16)); cs2_fifo_range((u16)val);
                         // CDLOG("[CS2] get addr = %d,val = %08X\n", Cs2Area->datatransoffset, val);
 
                         // increment datatransoffset/cdwnum
@@ -710,6 +734,7 @@ void Cs2Reset(void) {
 
   cs2_reglages_raz();
   cs2_porte_raz();
+  memset(cs2_fifo, 0, sizeof(cs2_fifo)); cs2_fifo_pos = 0;
 
   resetSyncVideo();
   switch (Cs2Area->cdi->GetStatus())
@@ -1232,7 +1257,23 @@ static void cs2_reglages_raz(void) {
    après le 06H d'un transfert de 42 secteurs n'est pas exécuté, la partition garde ses secteurs et
    le programme qui ne renvoie pas la commande lit des zéros ; renvoyer sur WAIT et attendre EHST.
    PROVISOIRE : durée de la fin par la tâche 12 non mesurée (20 µs, plus 2 µs par secteur rendu).
-   À FAIRE : 02H, 20H et 73H passent aussi par la porte et ouvrent un transfert sur la console. */
+   À FAIRE : 02H, 20H et 73H passent aussi par la porte et ouvrent un transfert sur la console.
+
+   Drapeaux (RE data-transfer.md, « Task 12 » et « Transfer start » ; Mednafen, cdb.cpp) :
+   - 61H et 63H répondent (CMOK), puis la tâche 12 prépare le transfert et lève DRDY seul. EHST ne vient
+     qu'à la fin, après 06H.
+   - 62H répond (CMOK), puis la tâche 12 rend les secteurs et lève EHST.
+   - une commande rejetée (partition 24 ou plus) ne lève que CMOK.
+   Mimas levait DRDY et EHST avec CMOK (docs/modernisation/CRASH_LECTEUR_CD.md).
+   PROVISOIRE : port de données lu avant DRDY : le contrôle de transfert vaut 8 depuis la fin du
+   transfert précédent, le port n'attend pas et rend l'ancien contenu de la FIFO de 6 mots, en avançant
+   (MiSTer, YGR019.sv, TRCTL[3]) ; la préparation remet la FIFO à zéro, ces lectures ne prennent rien au
+   nouveau transfert. Mednafen, lui, rend déjà les nouvelles données. Le banc matériel le relève
+   (CD 63H LU SANS DRDY : JUSTES).
+   PROVISOIRE : durées de Mednafen (460 et 485 périodes à 11,2896 MHz), non mesurées sur console ; effet
+   de 62H sur la partition visible dès la réponse, comme Mednafen (tâche 12 sur la console). */
+#define CS2_PRET_US 41
+#define CS2_EFFACE_US 43
 #define CS2_TACHE12_US 20
 #define CS2_TACHE12_US_SECTEUR 2
 static u8 cs2_transfert_ouvert;
@@ -1250,6 +1291,28 @@ static int cs2_porte_donnees(u8 cmd) {
 static void cs2_porte_raz(void) {
   cs2_transfert_ouvert = 0;
   cs2_tache12_reste = 0;
+  cs2_pret_reste = 0;
+  cs2_efface_reste = 0;
+}
+
+/* 61H ou 63H accepté : la tâche 12 finit d'abord un 62H en cours, puis prépare le transfert */
+static void cs2_transfert_prepare(void) {
+  cs2_transfert_ouvert = 1;
+  cs2_pret_reste = cs2_efface_reste + CS2_PRET_US;
+}
+
+static void cs2_transfert_pret(void) {
+  cs2_pret_reste = 0;
+  cs2_fifo_pos = 0;
+  if (cdlog > 0) fprintf(stderr, "[cd] image %u ligne %d données prêtes, DRDY\n", yabsys.frame_count, yabsys.LineCount);
+  Cs2SetIRQ(CDB_HIRQ_DRDY);
+}
+
+/* Un pas d'une microseconde de la tâche 12 */
+static void cs2_tache12_pas(void) {
+  if (cs2_tache12_reste > 0 && --cs2_tache12_reste == 0) Cs2SetIRQ(CDB_HIRQ_EHST);
+  if (cs2_efface_reste > 0 && --cs2_efface_reste == 0) Cs2SetIRQ(CDB_HIRQ_EHST);
+  if (cs2_pret_reste > 0 && --cs2_pret_reste == 0) cs2_transfert_pret();
 }
 
 void Cs2Exec(u32 timing) {
@@ -1257,7 +1320,7 @@ void Cs2Exec(u32 timing) {
   for (int i = 0; i<timing; i++) {
     cycles++;
     if (cs2_tache4.cmd | cs2_tache5.cmd) cs2_reglages_pas();
-    if (cs2_tache12_reste > 0 && --cs2_tache12_reste == 0) Cs2SetIRQ(CDB_HIRQ_EHST);
+    if (cs2_tache12_reste | cs2_efface_reste | cs2_pret_reste) cs2_tache12_pas();
     if (Cs2Exec_CMD_unit(1) == 1) {
       Cs2Exec_unit(cycles);
       cycles = 0;
@@ -1854,6 +1917,7 @@ void Cs2OpenTray(void)
 
 void Cs2EndDataTransfer(void) {
   s32 i;
+  if (cs2_pret_reste > 0) cs2_transfert_pret();   /* la tâche 12 prépare le transfert avant de voir sa fin */
   if (Cs2Area->cdwnum)
   {
      Cs2Area->reg.CR1 = (u16)((Cs2Area->status << 8) | ((Cs2Area->cdwnum >> 17) & 0xFF));
@@ -2828,7 +2892,7 @@ void Cs2GetSectorData(void)
    if (gsdbufno >= MAX_SELECTORS)
    {
       doCDReport(CDB_STAT_REJECT);
-      Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_EHST);
+      Cs2SetIRQ(CDB_HIRQ_CMOK);
       return;
    }
 
@@ -2849,10 +2913,10 @@ void Cs2GetSectorData(void)
    // lecture par le port de données en 16 bits (comme Get Then Delete Sector Data) : sans cela la
    // lecture rendait 0 sauf si un transfert précédent avait laissé ce type (banc matériel, CD PREMIER FAUX)
    Cs2Area->infotranstype = 5;
-   cs2_transfert_ouvert = 1;
+   cs2_transfert_prepare();
 
    doCDReport(Cs2Area->status);
-   Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_DRDY | CDB_HIRQ_EHST);
+   Cs2SetIRQ(CDB_HIRQ_CMOK);   /* DRDY quand les données sont prêtes, EHST après 06H */
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2871,7 +2935,7 @@ void Cs2DeleteSectorData(void)
    if (dsdbufno >= MAX_SELECTORS)
    {
       doCDReport(CDB_STAT_REJECT);
-      Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_EHST);
+      Cs2SetIRQ(CDB_HIRQ_CMOK);
       return;
    }
 
@@ -2894,7 +2958,8 @@ void Cs2DeleteSectorData(void)
       Cs2Area->isonesectorstored = 0;
 
    doCDReport(Cs2Area->status);
-   Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_EHST);
+   cs2_efface_reste = (cs2_tache12_reste > cs2_efface_reste ? cs2_tache12_reste : cs2_efface_reste) + CS2_EFFACE_US;
+   Cs2SetIRQ(CDB_HIRQ_CMOK);   /* EHST quand la tâche 12 a rendu les secteurs */
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -2912,7 +2977,7 @@ void Cs2GetThenDeleteSectorData(void)
    if (gtdsdbufno >= MAX_SELECTORS)
    {
       doCDReport(CDB_STAT_REJECT);
-      Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_EHST);
+      Cs2SetIRQ(CDB_HIRQ_CMOK);
       return;
    }
 
@@ -2930,10 +2995,10 @@ void Cs2GetThenDeleteSectorData(void)
    Cs2Area->datasectstotrans = (u16)gtdsdsectnum;
 
    Cs2Area->infotranstype = 5;
-   cs2_transfert_ouvert = 1;
+   cs2_transfert_prepare();
 
    doCDReport(Cs2Area->status);
-   Cs2SetIRQ(CDB_HIRQ_CMOK | CDB_HIRQ_DRDY | CDB_HIRQ_EHST);
+   Cs2SetIRQ(CDB_HIRQ_CMOK);   /* DRDY quand les données sont prêtes, EHST après 06H */
 
    return;
 }
@@ -4637,6 +4702,14 @@ void Cs2StateSync(StateIO *io) {
    if (io->version >= 4) {   /* porte des commandes de données et fin par la tâche 12 (version 4) */
       ST8(io, cs2_transfert_ouvert); STS32(io, cs2_tache12_reste);
    } else if (io->loading) cs2_porte_raz();
+   if (io->version >= 5) {   /* DRDY et EHST à venir, FIFO du port de données (version 5) */
+      STS32(io, cs2_pret_reste); STS32(io, cs2_efface_reste);
+      STA16(io, cs2_fifo, 6); ST8(io, cs2_fifo_pos);
+      if (io->loading) cs2_fifo_pos %= 6;
+   } else if (io->loading) {
+      cs2_pret_reste = cs2_efface_reste = 0;
+      memset(cs2_fifo, 0, sizeof(cs2_fifo)); cs2_fifo_pos = 0;
+   }
 }
 
 u32 Cs2GetMasterStackAdress(){ if (cdip) return cdip->msh2stack; else return 0x6002000; }
