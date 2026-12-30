@@ -9,6 +9,7 @@
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -25,6 +26,7 @@
 #include "affichage.h"
 #include "fichiers.h"
 #include "host/libretro_host.h"
+#include "rythme.h"
 #include "son.h"
 
 using namespace mimas;
@@ -50,11 +52,18 @@ struct Jeu {
   std::atomic<uint16_t> boutons{0};
   std::atomic<int> images{0};              // images du jeu affichées
   std::atomic<float> vitesse{0}, cadence{0};
+  std::atomic<float> duree{0}, calcul{0};   // ms par image : en tout (sans l'attente du rythme), dont processeur du fil d'émulation
 };
 Jeu* g = nullptr;
 // Options.java : posées avant demarrer() ou pendant le jeu, prises par le fil d'émulation.
 std::mutex g_options_m;
 std::map<std::string, std::string> g_options_neuves, g_options;
+
+int64_t processeur_ns() {   // temps processeur du fil courant
+  timespec t{};
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+  return int64_t(t.tv_sec) * 1000000000 + t.tv_nsec;
+}
 
 void rediriger_sortie(const std::string& chemin) {
   const int fd = open(chemin.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0600);
@@ -131,6 +140,9 @@ std::string jouer() {
     auto prochaine = Horloge::now(), mesure = prochaine;
     int depuis = 0, total = 0;
     double longue = 0;                       // image la plus longue depuis la dernière mesure, en ms
+    double somme = 0;                        // ms passées dans les images depuis la dernière mesure
+    int64_t processeur = processeur_ns();
+    Rythme rythme;
     bool en_pause = false;
     for (;;) {
       int commande;
@@ -155,6 +167,8 @@ std::string jouer() {
           en_pause = false;
           prochaine = mesure = Horloge::now();
           depuis = 0;
+          somme = 0;
+          processeur = processeur_ns();
         }
       }
       appliquer_options(h);
@@ -169,7 +183,9 @@ std::string jouer() {
         g->affichage.presenter(h.vk_image(), h.frame_width(), h.frame_height());
         ++g->images;
       }
-      longue = std::max(longue, std::chrono::duration<double, std::milli>(Horloge::now() - debut).count());
+      const double ms_image = std::chrono::duration<double, std::milli>(Horloge::now() - debut).count();
+      longue = std::max(longue, ms_image);
+      somme += ms_image;
       if (h.shutdown_requested()) return "Le cœur a demandé l'arrêt";
       if (g->son.a_rouvrir()) g->son.ouvrir(frequence);
       ++total;
@@ -187,6 +203,7 @@ std::string jouer() {
       // Rythme : l'horloge, corrigée d'au plus 1 % pour garder la réserve de son (son.h). Après une image
       // très longue, les suivantes s'enchaînent deux fois plus vite pour la refaire avant qu'elle se vide.
       const double fps = h.av_info().timing.fps > 1 ? h.av_info().timing.fps : 60;
+      rythme.image(int64_t(1e9 / fps), int64_t(ms_image * 1e6));
       double periode = 1.0 / fps, a = g->son.avance() * 0.2;
       periode *= a < -0.004 ? 0.5 : 1.0 + (a > 0.01 ? 0.01 : a);   // -0,004 : 20 ms sous le niveau visé
       prochaine += std::chrono::nanoseconds(int64_t(periode * 1e9));
@@ -197,14 +214,19 @@ std::string jouer() {
       if (ecoule >= 1) {
         g->vitesse = float(depuis / ecoule);
         g->cadence = float(fps);
+        const int64_t p = processeur_ns();
+        const double calcul = double(p - processeur) / 1e6 / depuis;
+        g->duree = float(somme / depuis);
+        g->calcul = float(calcul);
         int ms = 0;
         const int trous = g->son.trous(&ms);
         // Trou dû à une image longue : relever la réserve. Si la vitesse ne suit pas, elle n'y peut rien.
         if (trous && depuis / ecoule > fps * 0.92) g->son.relever();
         if (total < 6000 || total % 3600 < 70 || trous)
-          std::fprintf(stderr, "[app] %d images, %.1f par seconde sur %.1f, la plus longue %.0f ms, son : %d trous (%d ms), réserve %d ms\n",
-                       total, depuis / ecoule, fps, longue, trous, ms, g->son.reserve_ms());
-        longue = 0;
+          std::fprintf(stderr, "[app] %d images, %.1f par seconde sur %.1f, %.1f ms par image dont %.1f de processeur, la plus longue %.0f ms, son : %d trous (%d ms), réserve %d ms\n",
+                       total, depuis / ecoule, fps, somme / depuis, calcul, longue, trous, ms, g->son.reserve_ms());
+        longue = somme = 0;
+        processeur = p;
         depuis = 0;
         mesure = Horloge::now();
       }
@@ -330,3 +352,5 @@ NATIF(jstring, message)(JNIEnv* env, jclass) {
 NATIF(jint, images)(JNIEnv*, jclass) { return g ? g->images.load() : 0; }
 NATIF(jfloat, vitesse)(JNIEnv*, jclass) { return g ? g->vitesse.load() : 0; }
 NATIF(jfloat, cadence)(JNIEnv*, jclass) { return g ? g->cadence.load() : 0; }
+NATIF(jfloat, duree)(JNIEnv*, jclass) { return g ? g->duree.load() : 0; }
+NATIF(jfloat, calcul)(JNIEnv*, jclass) { return g ? g->calcul.load() : 0; }

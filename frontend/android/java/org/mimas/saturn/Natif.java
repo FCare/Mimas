@@ -21,5 +21,8 @@ final class Natif {
     static native int images();
     static native float vitesse();
     static native float cadence();
+    /** Millisecondes par image, et part de calcul du fil d'émulation (le reste : attentes, surtout du GPU). */
+    static native float duree();
+    static native float calcul();
     private Natif() {}
 }
